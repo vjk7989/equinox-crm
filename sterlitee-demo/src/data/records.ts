@@ -18,7 +18,7 @@ const NUMBER: FieldSpec = { type: 'number' }
 const DATE: FieldSpec = { type: 'date' }
 const optionalText = text(undefined, true)
 
-const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS), project: text(D.PROJECTS), status: text(D.LEAD_STATUS), exec: text(), city: text(), created: DATE, partner: text(undefined, true) }
+const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS), project: text(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true) }
 const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: text(D.PROJECTS), exec: text(), status: text(D.VISIT_STATUS), feedback: optionalText }
 const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: text(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: text(D.PAYMENT_MODES), paidOn: optionalText }
 const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), value: NUMBER, exec: text(), stage: text(D.DEAL_STAGES), project: text(D.PROJECTS), created: DATE }
@@ -154,7 +154,7 @@ export const DEALS_STORE = createRecordsStore<D.Deal>({ storageKey: 'sterlitee.d
 export const VISITS_STORE = createRecordsStore<D.Visit>({ storageKey: 'sterlitee.visits', schema: VISIT_SCHEMA, required: ['lead'], seed: D.visits })
 export const PAYMENTS_STORE = createRecordsStore<D.Payment>({ storageKey: 'sterlitee.payments', schema: PAYMENT_SCHEMA, required: ['customer'], seed: D.payments })
 
-export type RecordId = Exclude<DocumentId, 'access'>
+export type RecordId = Extract<DocumentId, 'leads' | 'deals' | 'visits' | 'payments'>
 type RecordsStore = ReturnType<typeof createRecordsStore<{ id: string }>>
 export const RECORD_STORES: Record<RecordId, RecordsStore> = { leads: LEADS_STORE, deals: DEALS_STORE, visits: VISITS_STORE, payments: PAYMENTS_STORE }
 export const RECORD_IDS = Object.keys(RECORD_STORES) as RecordId[]

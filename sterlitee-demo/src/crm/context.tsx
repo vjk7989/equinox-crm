@@ -1,0 +1,30 @@
+import { createContext, useContext } from 'react'
+import type { DocumentId } from '../config'
+import type { Role } from '../auth/roles'
+import type { LeadStatus, StatusGroup } from './leadStatuses'
+import type { Template } from './templates'
+
+type Row = Record<string, any>
+
+export type CrmValue = {
+  statuses: LeadStatus[]
+  groups: StatusGroup[]
+  templates: Template[]
+  visits: Row[]
+  user: { email: string; name: string }
+  role: Role
+  canWriteLeads: boolean
+  isAdmin: boolean
+  missing: DocumentId[]
+  notify: (message: string) => void
+  patchLead: (id: string, changes: Row) => void
+  changeLeadStatus: (lead: Row, statusId: string) => Promise<void>
+}
+
+export const CrmContext = createContext<CrmValue | null>(null)
+
+export function useCrm(): CrmValue {
+  const value = useContext(CrmContext)
+  if (!value) throw new Error('CrmContext missing')
+  return value
+}

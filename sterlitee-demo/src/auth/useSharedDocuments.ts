@@ -8,13 +8,14 @@ export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K
 type Pending = { [K in DocumentId]: Mutation<K>[] }
 type Target = { [K in DocumentId]: { id: K; mutation: Mutation<K> } }[DocumentId]
 
-export type SyncStatus = { shared: boolean; offline: boolean; lastSynced: number | null }
+export type SyncStatus = { shared: boolean; offline: boolean; lastSynced: number | null; missing: DocumentId[] }
 
 const POLL_MS = 15000
 const MAX_CONFLICT_RETRIES = 4
 const TOAST_MS = 5000
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
+const NOT_AVAILABLE = 'Not available on the shared server, saved on this device only'
 
 const mapIds = <TValue,>(build: (id: DocumentId) => TValue) => Object.fromEntries(DOCUMENT_IDS.map(id => [id, build(id)]))
 const emptyPending = () => mapIds(() => []) as unknown as Pending
@@ -24,8 +25,10 @@ export function useSharedDocuments() {
   const [data, setData] = useState<Documents>(readAll)
   const [offline, setOffline] = useState(false)
   const [lastSynced, setLastSynced] = useState<number | null>(null)
+  const [missing, setMissing] = useState<DocumentId[]>([])
   const [toast, setToast] = useState('')
   const pending = useRef<Pending>(emptyPending())
+  const missingIds = useRef(new Set<DocumentId>())
   const queue = useRef<Promise<void>>(Promise.resolve())
   const alive = useRef(true)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>()
@@ -46,6 +49,12 @@ export function useSharedDocuments() {
   }, [])
 
   const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<SaveResult> => {
+    if (!remote.ok && remote.missing) {
+      missingIds.current.add(id)
+      if (mutation) notify(NOT_AVAILABLE)
+      return 'saved'
+    }
+    missingIds.current.delete(id)
     if (!remote.ok) {
       if (mutation) {
         pending.current[id].push(mutation)
@@ -82,6 +91,8 @@ export function useSharedDocuments() {
       return sync(null, attempt + 1)
     }
     const healthy = results.every(result => result === 'saved')
+    const missingNow = DOCUMENT_IDS.filter(id => missingIds.current.has(id))
+    setMissing(previous => (previous.join() === missingNow.join() ? previous : missingNow))
     setOffline(!healthy)
     if (healthy) setLastSynced(Date.now())
   }, [settle])
@@ -104,7 +115,7 @@ export function useSharedDocuments() {
     for (const id of DOCUMENT_IDS) DOCUMENT_SPECS[id].clearLocal()
     setData(mapIds(id => DOCUMENT_SPECS[id].empty) as Documents)
     if (!isSharedStoreConfigured) return
-    const results = await Promise.all(DOCUMENT_IDS.map(id => saveDocument(id, blankRemote(id))))
+    const results = await Promise.all(DOCUMENT_IDS.map(async id => (missingIds.current.has(id) ? 'saved' : saveDocument(id, blankRemote(id)))))
     if (!alive.current) return
     if (results.every(result => result === 'saved')) {
       setOffline(false)
@@ -137,6 +148,6 @@ export function useSharedDocuments() {
     }
   }, [refresh])
 
-  const status: SyncStatus = { shared: isSharedStoreConfigured, offline, lastSynced }
-  return { data, update, reset, status, toast }
+  const status: SyncStatus = { shared: isSharedStoreConfigured, offline, lastSynced, missing }
+  return { data, update, reset, status, toast, notify }
 }

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2 } from 'lucide-react'
+import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
@@ -10,12 +10,21 @@ import { logEvent } from './auth/activityLog'
 import { useSharedDocuments } from './auth/useSharedDocuments'
 import { RECORD_IDS, RECORD_STORES, isRecordId } from './data/records'
 import { SyncNotice } from './auth/SyncNotice'
+import { CrmContext, useCrm, type CrmValue } from './crm/context'
+import { CommitInput } from './crm/fields'
+import { StatusChip, StatusSelect } from './crm/StatusSelect'
+import { LeadDrawer } from './crm/LeadDrawer'
+import { applyStatusChange } from './crm/statusFlow'
+import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
+import { LeadPage } from './pages/LeadPage'
+import { LeadStatuses } from './pages/LeadStatuses'
+import { Templates } from './pages/Templates'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
 
 type Row = Record<string, any>
 type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void }
-type Col = { key: string; label: string; w?: number; kind?: 'chip' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
-type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime'; options?: readonly string[]; def?: any }
+type Col = { key: string; label: string; w?: number; kind?: 'chip' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
+type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus'; options?: readonly string[]; def?: any }
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; fields: Field[]; titleKey: string; prefix: string; seed: Row[] }
 
 const sel = (key: string, label: string, options: readonly string[]): Field => ({ key, label, type: 'select', options })
@@ -27,8 +36,8 @@ const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typ
 
 const CFGS: Cfg[] = [
   { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: D.leads, statusKey: 'status', statusOpts: D.LEAD_STATUS,
-    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip' }, { key: 'budget', label: 'Budget', w: 100, kind: 'money' }, { key: 'config', label: 'Config', w: 90, kind: 'chip' }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'chip' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
-    fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), sel('source', 'Source', D.SOURCES), num('budget', 'Budget (₹)'), sel('config', 'Config', D.CONFIGS), sel('project', 'Project', D.PROJECTS), sel('status', 'Status', D.LEAD_STATUS), sel('exec', 'Assigned to', EN), txt('city', 'City')] },
+    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip' }, { key: 'budget', label: 'Budget', w: 100, kind: 'money' }, { key: 'config', label: 'Config', w: 90, kind: 'chip' }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+    fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), sel('source', 'Source', D.SOURCES), num('budget', 'Budget (₹)'), sel('config', 'Config', D.CONFIGS), sel('project', 'Project', D.PROJECTS), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', EN), txt('city', 'City')] },
   { id: 'inventory', label: 'Inventory', singular: 'Unit', kind: 'unit', prefix: 'U-', titleKey: 'unitNo', seed: D.units, statusKey: 'status', statusOpts: ['Available', 'Blocked', 'Booked', 'Sold'],
     cols: [{ key: 'project', label: 'Project', w: 170 }, { key: 'tower', label: 'Tower', w: 90 }, { key: 'floor', label: 'Floor', w: 60, kind: 'num' }, { key: 'unitNo', label: 'Unit', w: 80 }, { key: 'config', label: 'Config', w: 90, kind: 'chip' }, { key: 'carpet', label: 'Carpet (sq ft)', w: 110, kind: 'num' }, { key: 'sba', label: 'Super built-up', w: 120, kind: 'num' }, { key: 'facing', label: 'Facing', w: 100 }, { key: 'price', label: 'Price', w: 150, kind: 'money', fmt: v => inr(v) }, { key: 'rate', label: 'Rate/sq ft', w: 100, kind: 'num', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 110, kind: 'chip' }, { key: 'rera', label: 'RERA no.', w: 130 }],
     fields: [sel('project', 'Project', D.PROJECTS), txt('tower', 'Tower'), num('floor', 'Floor'), txt('unitNo', 'Unit no.'), txt('config', 'Config'), num('carpet', 'Carpet area (sq ft)'), num('sba', 'Super built-up (sq ft)'), txt('facing', 'Facing'), num('price', 'Price (₹)'), sel('status', 'Status', ['Available', 'Blocked', 'Booked', 'Sold'])] },
@@ -57,6 +66,7 @@ function show(c: Col, row: Row) {
 }
 function cell(c: Col, row: Row) {
   if (c.kind === 'chip') return <Chip v={String(row[c.key])} />
+  if (c.kind === 'status') return <StatusChip value={row[c.key]} />
   return <span className={c.kind === 'num' || c.kind === 'money' ? 'num' : ''}>{show(c, row)}</span>
 }
 const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
@@ -73,6 +83,8 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'payments', label: 'Collections', icon: Wallet },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'team', label: 'Sales Team', icon: UserCog },
+  { id: 'templates', label: 'Templates', icon: FileText },
+  { id: 'lead-statuses', label: 'Lead statuses', icon: Tags },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
 
@@ -87,7 +99,7 @@ const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App() {
   const hash = useHash()
-  const { data: documents, update: updateDocument, reset: resetDocuments, status: syncStatus, toast } = useSharedDocuments()
+  const { data: documents, update: updateDocument, reset: resetDocuments, status: syncStatus, toast, notify } = useSharedDocuments()
   const accessData = documents.access
   const [sessionEmail, setSessionEmail] = useState<string | null>(readSession)
   const [menu, setMenu] = useState(false)
@@ -131,15 +143,15 @@ export default function App() {
   useEffect(() => { if (!role && hash !== 'login') go('login') }, [role, hash])
   if (!user || !role || hash === 'login') return <><Login directory={directory} onSignIn={signIn} onReset={resetAll} /><SyncNotice status={syncStatus} toast={toast} /></>
   const page = hash || role.home
-  const cfg = [...CFGS, DEALS].find(c => c.id === page)
-  const known = isPageId(page)
-  const allowed = known && canView(role, page)
+  const cfg = [...CFGS, DEALS].find(c => c.id === page.split('/')[0])
+  const known = isPageId(page.split('/')[0])
+  const allowed = known && canView(role, page.split('/')[0] as PageId)
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'partners', 'payments', 'tasks', 'team'])
-  const admin = navItems(['settings'])
+  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'partners', 'payments', 'tasks', 'team', 'templates'])
+  const admin = navItems(['lead-statuses', 'settings'])
   const homeNav = NAV.find(n => n.id === role.home)!
-  const link = (n: typeof NAV[number]) => <a key={n.id} href={'#/' + n.id} className={'nav' + (page === n.id ? ' on' : '')}><n.icon size={16} />{n.label}</a>
+  const link = (n: typeof NAV[number]) => <a key={n.id} href={'#/' + n.id} className={'nav' + (pageBase === n.id ? ' on' : '')}><n.icon size={16} />{n.label}</a>
   const demoEmails = ROLES.map(r => r.email)
   const switchable = directory.users.filter(u => u.status !== 'Deactivated' && (!u.builtIn || demoEmails.includes(u.email)))
   const actionsFor = (id: string): RowActions => {
@@ -151,7 +163,30 @@ export default function App() {
     return { add: row => update(rows => [row, ...rows]), patch: (rowId, changes) => update(rows => rows.map(r => r.id === rowId ? { ...r, ...changes } : r)), remove: rowId => update(rows => rows.filter(r => r.id !== rowId)) }
   }
   const tasksScoped = scopeRows(role, 'tasks', tasks)
-  return (<>
+  const [pageBase, pageParam] = page.split('/')
+  const leadRows = scopeRows(role, 'leads', store.leads)
+  const leadsDocument = documents.lead_settings
+  const orderedStatuses = orderStatuses(leadsDocument.statuses, groupNames(leadsDocument))
+  const patchLead = (id: string, changes: Row) => updateDocument('leads', doc => RECORD_STORES.leads.patch(doc, id, changes))
+  const author = { email: user.email, name: user.name }
+  const changeLeadStatus = (lead: Row, nextId: string) => applyStatusChange({ lead, nextId, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
+  const crm: CrmValue = {
+    statuses: orderedStatuses,
+    groups: buildGroups(leadsDocument),
+    templates: documents.templates.templates,
+    visits: store.visits,
+    user: author,
+    role,
+    canWriteLeads: canCreate(role, 'leads'),
+    isAdmin: role.id === 'admin',
+    missing: syncStatus.missing,
+    notify,
+    patchLead,
+    changeLeadStatus,
+  }
+  const reassignLeads = (fromId: string, toId: string) => updateDocument('leads', doc => RECORD_STORES.leads.merge(doc).filter(lead => resolveStatus((lead as Row).status, orderedStatuses).id === fromId).reduce((next, lead) => RECORD_STORES.leads.patch(next, (lead as Row).id, { status: toId }), doc))
+  const openLead = pageBase === 'leads' && pageParam ? leadRows.find(row => row.id === decodeURIComponent(pageParam)) : undefined
+  return (<CrmContext.Provider value={crm}>
     <div className="app">
       <aside className="side">
         <div className="ws"><Logo /><span>Sterlitee Realty</span><ChevronDown size={14} /></div>
@@ -184,14 +219,18 @@ export default function App() {
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'partner-portal' && <PartnerPortal store={store} role={role} onSubmitLead={() => { setNewOn('leads'); go('leads') }} />}
         {allowed && page === 'dashboard' && <Dashboard store={store} />}
-        {allowed && cfg && <ObjectView key={cfg.id} cfg={cfg} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
+        {allowed && pageBase === 'leads' && pageParam && !openLead && (store.leads.some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
+        {allowed && openLead && <LeadPage key={openLead.id} lead={openLead} canAssign={seesAllRecords(role, 'leads') && canCreate(role, 'leads')} execOptions={EN.includes(openLead.exec) ? EN : [openLead.exec, ...EN]} onBack={() => go('leads')} />}
+        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks tasks={tasksScoped} allTasks={tasks} setTasks={setTasks} role={role} />}
         {allowed && page === 'team' && <Team />}
+        {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} />}
+        {allowed && page === 'lead-statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
         {allowed && page === 'settings' && <Settings />}
       </main>
     </div>
     <SyncNotice status={syncStatus} toast={toast} />
-  </>)
+  </CrmContext.Provider>)
 }
 
 function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cfg: Cfg; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
@@ -199,16 +238,17 @@ function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cf
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
   const [open, setOpen] = useState<Row | null>(null)
+  const { statuses } = useCrm()
   const [modal, setModal] = useState(startOpen)
   const editable = canCreate(role, cfg.id as PageId)
   const closeModal = () => { setModal(false); onModalClosed() }
   const [mode, setMode] = useState<'table' | 'board'>(cfg.id === 'deals' ? 'board' : 'table')
   const list = useMemo(() => {
     const s = q.toLowerCase()
-    let out = rows.filter(r => (!status || r[cfg.statusKey!] === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
+    let out = rows.filter(r => (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
     if (sort) out = [...out].sort((a, b) => (a[sort.k] > b[sort.k] ? 1 : a[sort.k] < b[sort.k] ? -1 : 0) * sort.d)
     return out
-  }, [rows, q, status, sort, cfg])
+  }, [rows, q, status, sort, cfg, statuses])
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
   const forcedValues: Row = role.id === 'partner' && cfg.id === 'leads' ? { source: 'Channel Partner', partner: D.DEMO_PARTNER.firm } : role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues).filter(k => k !== 'partner')
@@ -219,7 +259,8 @@ function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cf
         <span className="count">{list.length}</span>
         {cfg.id === 'deals' && <div className="seg"><button className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}><LayoutGrid size={14} />Kanban</button><button className={mode === 'table' ? 'on' : ''} onClick={() => setMode('table')}><Table2 size={14} />Table</button></div>}
         <div className="search"><Search size={14} /><input placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} /></div>
-        {cfg.statusKey && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o}>{o}</option>)}</select></label>}
+        {cfg.id === 'leads' && <label className="sel"><Filter size={14} /><StatusSelect value={status} allLabel="All statuses" onChange={setStatus} /></label>}
+        {cfg.statusKey && cfg.id !== 'leads' && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o}>{o}</option>)}</select></label>}
         <label className="sel"><ArrowUpDown size={14} /><select value={sort ? sort.k + '|' + sort.d : ''} onChange={e => { const [k, d] = e.target.value.split('|'); setSort(k ? { k, d: Number(d) as 1 | -1 } : null) }}><option value="">Sort</option>{cfg.cols.flatMap(c => [<option key={c.key + 1} value={c.key + '|1'}>{c.label} ↑</option>, <option key={c.key + 2} value={c.key + '|-1'}>{c.label} ↓</option>])}</select></label>
         {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
@@ -250,16 +291,11 @@ function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cf
           {!list.length && <div className="empty">No records match.</div>}
         </div>
       )}
-      {open && <Drawer key={open.id} cfg={cfg} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
+      {open && cfg.id === 'leads' && <LeadDrawer key={open.id} lead={rows.find(r => r.id === open.id) ?? open} manage={editable} canAssign={seesAllRecords(role, 'leads') && editable} execOptions={EN.includes(open.exec) ? EN : [open.exec, ...EN]} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={() => { if (confirm(`Delete lead "${open.name}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
+      {open && cfg.id !== 'leads' && <Drawer key={open.id} cfg={cfg} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {modal && editable && <NewModal cfg={cfg} hidden={forced} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
-}
-
-function CommitInput({ value, type = 'text', maxLength, label, onCommit }: { value: string; type?: string; maxLength?: number; label: string; onCommit: (value: string) => void }) {
-  const [draft, setDraft] = useState(value)
-  const commit = () => { if (draft !== value) onCommit(draft) }
-  return <label className="in"><span>{label}</span><input type={type} maxLength={maxLength} min={type === 'number' ? 1 : undefined} value={draft} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
 }
 
 function Drawer({ cfg, row, manage, canAssign, actions, onClose }: { cfg: Cfg; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
@@ -322,7 +358,8 @@ const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local'
 
 function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]; onClose: () => void; onSave: (r: Row) => void }) {
   const fields = cfg.fields.filter(f => !hidden.includes(f.key))
-  const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'select' ? f.options![0] : f.type === 'number' ? 0 : ''])))
+  const { statuses } = useCrm()
+  const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'leadStatus' ? statuses[0]?.id ?? DEFAULT_STATUS_ID : f.type === 'select' ? f.options![0] : f.type === 'number' ? 0 : ''])))
   const [error, setError] = useState('')
   const save = () => {
     const problem = validate(cfg, v)
@@ -342,7 +379,7 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
         <div className="mo-h">New {cfg.singular}<button className="ico" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b">{fields.map(f => (
           <label key={f.key} className="in"><span>{f.label}</span>
-            {f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.options!.map(o => <option key={o}>{o}</option>)}</select>
+            {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.options!.map(o => <option key={o}>{o}</option>)}</select>
               : <input type={INPUT_TYPES[f.type ?? 'text']} maxLength={f.type === 'text' || !f.type ? 120 : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value })} />}
           </label>))}{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>

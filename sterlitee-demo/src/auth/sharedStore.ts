@@ -13,9 +13,11 @@ function fail(operation: string, detail: string) {
 
 const describe = (error: unknown) => (error instanceof DOMException && error.name === 'AbortError' ? 'timed out' : 'blocked (network or CORS)')
 
-export type RemoteDocument = { ok: true; doc: unknown; version: string } | { ok: false }
+export type RemoteDocument = { ok: true; doc: unknown; version: string } | { ok: false; missing?: boolean }
 export type SaveResult = 'saved' | 'conflict' | 'failed'
 export type LoadResult = { ok: true; docs: Record<DocumentId, RemoteDocument> } | { ok: false }
+
+const OPTIONAL_IDS: readonly DocumentId[] = ['templates', 'lead_settings']
 
 export const isSharedStoreConfigured = SUPABASE_URL !== '' && SUPABASE_PUBLISHABLE_KEY !== ''
 
@@ -54,8 +56,11 @@ export async function loadAll(): Promise<LoadResult> {
     for (const id of DOCUMENT_IDS) {
       const row = rows.find(item => item && typeof item === 'object' && item.id === id)
       if (!row) {
-        problems.push(`${id} row missing`)
-        docs[id] = { ok: false }
+        if (OPTIONAL_IDS.includes(id)) docs[id] = { ok: false, missing: true }
+        else {
+          problems.push(`${id} row missing`)
+          docs[id] = { ok: false }
+        }
       } else if (JSON.stringify(row.doc ?? null).length > MAX_DOCUMENT_CHARS) {
         problems.push(`${id} document too large`)
         docs[id] = { ok: false }

@@ -8,6 +8,9 @@ import { offlineText, formatTime } from '../auth/SyncNotice'
 import type { SyncStatus } from '../auth/useSharedDocuments'
 import { RoleModal, UserModal } from './AccessModals'
 import { SignInActivity, useSignInSummary } from './SignInActivity'
+import { useCrm } from '../crm/context'
+import { StatusChip } from '../crm/StatusSelect'
+import { isBookedValue, resolveStatus } from '../crm/leadStatuses'
 import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 
 type Row = Record<string, any>
@@ -66,6 +69,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
 }
 
 export function MyDay({ store, role }: { store: Store; role: Role }) {
+  const { statuses } = useCrm()
   const visits = store.visits.filter(v => v.exec === role.person && v.when.startsWith(TODAY))
   const followUps = store.tasks.filter(t => t.exec === role.person && !t.done && t.due.slice(0, 10) <= TODAY)
   const leads = store.leads.filter(l => l.exec === role.person)
@@ -88,7 +92,7 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
       </div>
       <div className="grid2">
         <div className="panel"><h3>My leads pipeline</h3>
-          {D.LEAD_STATUS.map(s => <div className="fun" key={s}><span style={{ width: 150 }}><Chip v={s} /></span><div><i style={{ width: leads.length ? leads.filter(l => l.status === s).length / leads.length * 100 + '%' : 0 }} /></div><b>{leads.filter(l => l.status === s).length}</b></div>)}</div>
+          {statuses.map(s => { const n = leads.filter(l => resolveStatus(l.status, statuses).id === s.id).length; return <div className="fun" key={s.id}><span style={{ width: 150 }}><Chip v={s.label} color={s.color} /></span><div><i style={{ width: leads.length ? n / leads.length * 100 + '%' : 0 }} /></div><b>{n}</b></div> })}</div>
         <div className="panel"><h3>My target vs achieved</h3>
           <div className="big">{pct}%</div>
           <div className="bar wide"><i style={{ width: Math.min(pct, 100) + '%', background: pct >= 100 ? '#2f9e5b' : '#1E3A5F' }} /></div>
@@ -117,10 +121,10 @@ export function CollectionsOverview({ store, onOpenCollections }: { store: Store
 export function PartnerPortal({ store, role, onSubmitLead }: { store: Store; role: Role; onSubmitLead: () => void }) {
   const partner = D.DEMO_PARTNER
   const mine = store.leads.filter(l => l.partner === partner.firm)
-  const commission = mine.filter(l => l.status === 'Booked').reduce((s, l) => s + l.budget * partner.commission / 100, 0)
+  const commission = mine.filter(l => isBookedValue(l.status)).reduce((s, l) => s + l.budget * partner.commission / 100, 0)
   const available = scopeRows(role, 'inventory', store.inventory)
   const byProject = D.PROJECTS.map(p => ({ p, n: available.filter(u => u.project === p).length })).filter(x => x.n)
-  const cards = [['Leads submitted', mine.length, 'via this portal'], ['Bookings', mine.filter(l => l.status === 'Booked').length, 'converted leads'], ['Commission earned', inrShort(commission), `at ${partner.commission}% of booking value`], ['Available units', available.length, 'open for sale']]
+  const cards = [['Leads submitted', mine.length, 'via this portal'], ['Bookings', mine.filter(l => isBookedValue(l.status)).length, 'converted leads'], ['Commission earned', inrShort(commission), `at ${partner.commission}% of booking value`], ['Available units', available.length, 'open for sale']]
   return (<>
     <TopBar title="Partner Portal" icon={<Briefcase size={16} />}><button className="btn pri" onClick={onSubmitLead}><Plus size={14} />Submit lead</button></TopBar>
     <div className="pad">
@@ -129,7 +133,7 @@ export function PartnerPortal({ store, role, onSubmitLead }: { store: Store; rol
       <div className="grid2">
         <div className="panel"><h3>My submitted leads</h3>
           <table className="tbl small"><thead><tr><th>Name</th><th>Project</th><th>Status</th></tr></thead>
-            <tbody>{mine.map(l => <tr key={l.id}><td>{l.name}</td><td>{l.project}</td><td><Chip v={l.status} /></td></tr>)}</tbody></table></div>
+            <tbody>{mine.map(l => <tr key={l.id}><td>{l.name}</td><td>{l.project}</td><td><StatusChip value={l.status} /></td></tr>)}</tbody></table></div>
         <div className="panel"><h3>Available inventory</h3>
           {byProject.map(x => <div className="mem" key={x.p}><div><b>{x.p}</b></div><span className="num">{x.n} units</span></div>)}</div>
       </div>

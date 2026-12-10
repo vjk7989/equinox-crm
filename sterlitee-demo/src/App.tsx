@@ -140,7 +140,8 @@ export default function App() {
     logEvent('forced_logout', { email: sessionEmail, name: known.name, role: known.role, detail: reason })
     writeSession(null); setSessionEmail(null); go('login')
   }, [sessionEmail, user, accessData, directory, syncStatus.shared, syncStatus.lastSynced])
-  useEffect(() => { if (!role && hash !== 'login') go('login') }, [role, hash])
+  const awaitingFirstSync = Boolean(sessionEmail) && syncStatus.shared && syncStatus.lastSynced === null
+  useEffect(() => { if (!role && hash !== 'login' && !awaitingFirstSync) go('login') }, [role, hash, awaitingFirstSync])
   if (!user || !role || hash === 'login') return <><Login directory={directory} onSignIn={signIn} onReset={resetAll} /><SyncNotice status={syncStatus} toast={toast} /></>
   const page = hash || role.home
   const cfg = [...CFGS, DEALS].find(c => c.id === page.split('/')[0])

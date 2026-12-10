@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { MODULES, PAGE_LABELS, PASSWORD, type PageId, type Role } from '../auth/roles'
-import { levelOf, roleFromForm, suggestEmail, validateRole, validateUser, type AccessLevel, type AccountStatus, type RoleForm, type StoredRole, type User } from '../auth/directory'
+import { MAX_EMAIL_LENGTH, MAX_NAME_LENGTH, levelOf, roleFromForm, suggestEmail, validateRole, validateUser, type AccessLevel, type AccountStatus, type RoleForm, type StoredRole, type User } from '../auth/directory'
 
 const LEVELS: { id: AccessLevel; label: string }[] = [{ id: 'none', label: 'None' }, { id: 'view', label: 'View' }, { id: 'edit', label: 'Edit' }]
 
@@ -29,8 +29,8 @@ export function RoleModal({ roles, editing, onClose, onSave }: { roles: Role[]; 
       <div className="modal wide" onMouseDown={e => e.stopPropagation()}>
         <div className="mo-h">{editing ? 'Edit role' : 'New role'}<button className="ico" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b one">
-          <label className="in"><span>Role name</span><input value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} autoFocus />{errors.label && <em className="err">{errors.label}</em>}</label>
-          <label className="in"><span>Description</span><input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
+          <label className="in"><span>Role name</span><input value={form.label} maxLength={MAX_NAME_LENGTH} onChange={e => setForm({ ...form, label: e.target.value })} autoFocus />{errors.label && <em className="err">{errors.label}</em>}</label>
+          <label className="in"><span>Description</span><input value={form.description} maxLength={200} onChange={e => setForm({ ...form, description: e.target.value })} /></label>
           <label className="in"><span>Landing page</span>
             <select value={home} onChange={e => setForm({ ...form, home: e.target.value as PageId })} disabled={!viewable.length}>{viewable.map(page => <option key={page} value={page}>{PAGE_LABELS[page]}</option>)}</select>
             {errors.home && <em className="err">{errors.home}</em>}</label>
@@ -64,8 +64,8 @@ export function UserModal({ roles, users, onClose, onSave }: { roles: Role[]; us
       <div className="modal" onMouseDown={e => e.stopPropagation()}>
         <div className="mo-h">Invite user<button className="ico" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b one">
-          <label className="in"><span>Full name</span><input value={name} autoFocus onChange={e => { setName(e.target.value); if (!emailEdited) setEmail(suggestEmail(e.target.value)) }} />{errors.name && <em className="err">{errors.name}</em>}</label>
-          <label className="in"><span>Email</span><input value={email} onChange={e => { setEmail(e.target.value); setEmailEdited(true) }} placeholder="firstname.lastname@sterlitee.in" />{errors.email && <em className="err">{errors.email}</em>}</label>
+          <label className="in"><span>Full name</span><input value={name} maxLength={MAX_NAME_LENGTH} autoFocus onChange={e => { setName(e.target.value); if (!emailEdited) setEmail(suggestEmail(e.target.value)) }} />{errors.name && <em className="err">{errors.name}</em>}</label>
+          <label className="in"><span>Email</span><input value={email} maxLength={MAX_EMAIL_LENGTH} onChange={e => { setEmail(e.target.value); setEmailEdited(true) }} placeholder="firstname.lastname@sterlitee.in" />{errors.email && <em className="err">{errors.email}</em>}</label>
           <label className="in"><span>Role</span><select value={roleId} onChange={e => setRoleId(e.target.value)}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select></label>
           <label className="in"><span>Status</span><select value={status} onChange={e => setStatus(e.target.value as AccountStatus)}><option>Active</option><option>Invited</option></select></label>
           <div className="in"><span>Password</span><div className="ro">{PASSWORD}</div><small className="muted">Demo password, the same for every account.</small></div>

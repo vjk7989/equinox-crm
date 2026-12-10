@@ -5,7 +5,9 @@ import { inr, inrShort, fmtDate, fmtDT } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
 import { Login } from './auth/Login'
 import { PAGE_LABELS, ROLES, canCreate, canView, isPageId, scopeRows, type PageId, type Role } from './auth/roles'
-import { buildDirectory, clearAccessData, EMPTY_DATA, isAccessDataKey, loadAccessData, readSession, roleForUser, saveAccessData, writeSession, type AccessData, type User } from './auth/directory'
+import { buildDirectory, readSession, roleForUser, writeSession, type User } from './auth/directory'
+import { useSharedAccess } from './auth/useSharedAccess'
+import { SyncNotice } from './auth/SyncNotice'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
 
 type Row = Record<string, any>
@@ -79,7 +81,7 @@ const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App() {
   const hash = useHash()
-  const [accessData, setAccessData] = useState<AccessData>(loadAccessData)
+  const { data: accessData, update: updateAccess, reset: resetAccess, status: syncStatus, toast } = useSharedAccess()
   const [sessionEmail, setSessionEmail] = useState<string | null>(readSession)
   const [menu, setMenu] = useState(false)
   const [newOn, setNewOn] = useState<string | null>(null)
@@ -88,18 +90,11 @@ export default function App() {
   const directory = useMemo(() => buildDirectory(accessData), [accessData])
   const user = directory.users.find(u => u.email === sessionEmail && u.status !== 'Deactivated') ?? null
   const role = user ? roleForUser(directory, user) : null
-  const updateAccess = (update: (data: AccessData) => AccessData) => setAccessData(prev => { const next = update(prev); saveAccessData(next); return next })
-  const resetAccess = () => { clearAccessData(); setAccessData(EMPTY_DATA) }
   const signIn = (next: User) => { writeSession(next.email); setSessionEmail(next.email); setMenu(false); go(roleForUser(directory, next).home) }
   const signOut = () => { writeSession(null); setSessionEmail(null); setMenu(false); go('login') }
   useEffect(() => { if (sessionEmail && !user) { writeSession(null); setSessionEmail(null); go('login') } }, [sessionEmail, user])
   useEffect(() => { if (!role && hash !== 'login') go('login') }, [role, hash])
-  useEffect(() => {
-    const sync = (e: StorageEvent) => { if (isAccessDataKey(e.key)) setAccessData(loadAccessData()) }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
-  if (!user || !role || hash === 'login') return <Login directory={directory} onSignIn={signIn} onReset={resetAccess} />
+  if (!user || !role || hash === 'login') return <><Login directory={directory} onSignIn={signIn} onReset={resetAccess} /><SyncNotice status={syncStatus} toast={toast} /></>
   const page = hash || role.home
   const cfg = [...CFGS, DEALS].find(c => c.id === page)
   const known = isPageId(page)
@@ -113,7 +108,7 @@ export default function App() {
   const demoEmails = ROLES.map(r => r.email)
   const switchable = directory.users.filter(u => u.status !== 'Deactivated' && (!u.builtIn || demoEmails.includes(u.email)))
   const tasksScoped = scopeRows(role, 'tasks', tasks)
-  return (
+  return (<>
     <div className="app">
       <aside className="side">
         <div className="ws"><Logo /><span>Sterlitee Realty</span><ChevronDown size={14} /></div>
@@ -141,7 +136,7 @@ export default function App() {
       <main className="main">
         {!known && <div className="pad">Not found</div>}
         {known && !allowed && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
-        {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} />}
+        {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} sync={syncStatus} />}
         {allowed && page === 'my-day' && <MyDay store={{ ...store, tasks }} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'partner-portal' && <PartnerPortal store={store} role={role} onSubmitLead={() => { setNewOn('leads'); go('leads') }} />}
@@ -152,7 +147,8 @@ export default function App() {
         {allowed && page === 'settings' && <Settings />}
       </main>
     </div>
-  )
+    <SyncNotice status={syncStatus} toast={toast} />
+  </>)
 }
 
 function ObjectView({ cfg, role, rows, setRows, startOpen, onModalClosed }: { cfg: Cfg; role: Role; rows: Row[]; setRows: (f: (r: Row[]) => Row[]) => void; startOpen: boolean; onModalClosed: () => void }) {

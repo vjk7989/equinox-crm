@@ -24,6 +24,8 @@ jobs:
           node-version: 20
       - run: npm ci || npm install
       - run: npm run build
+        env:
+          VITE_SHARED_STORE_URL: ${{ vars.SHARED_STORE_URL }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true

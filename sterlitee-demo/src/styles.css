@@ -88,3 +88,6 @@ button,input,select{font:inherit;color:inherit}
 .demo-sub{margin:20px 0 10px;font-size:14px}
 .login-err{color:#b32d2d;margin:0 0 8px;font-size:12px}
 .acts .ico{margin-left:0}
+.sync-pill{position:fixed;left:12px;bottom:12px;z-index:60;background:#faf0c8;color:#8a6a00;border-radius:999px;padding:5px 12px;font-size:12px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.sync-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:#2b2b2b;color:#fff;border-radius:8px;padding:10px 16px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.sync-line{margin:0 0 12px;font-size:12px;color:var(--mut)}

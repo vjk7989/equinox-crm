@@ -1,12 +1,17 @@
 import { useState } from 'react'
 import { Logo } from '../ui'
 import { PASSWORD, ROLES } from './roles'
+import { isSharedStoreConfigured } from './sharedStore'
 import { findUser, roleForUser, type Directory, type User } from './directory'
 
 export function Login({ directory, onSignIn, onReset }: { directory: Directory; onSignIn: (user: User) => void; onReset: () => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const reset = () => {
+    if (isSharedStoreConfigured && !confirm('This resets roles and users for everyone. Continue?')) return
+    onReset()
+  }
   const created = directory.users.filter(user => !user.builtIn && user.status !== 'Deactivated')
   const submit = () => {
     const user = findUser(directory, email)
@@ -63,7 +68,7 @@ export function Login({ directory, onSignIn, onReset }: { directory: Directory; 
             })}
           </div>
         </>}
-        <p className="login-reset"><button type="button" onClick={onReset}>Reset demo data</button></p>
+        <p className="login-reset"><button type="button" onClick={reset}>Reset demo data</button></p>
       </div>
     </div>
   )

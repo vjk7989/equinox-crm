@@ -14,6 +14,12 @@ export const ADMIN_EMAIL = 'admin@sterlitee.in'
 export const EMAIL_DOMAIN = 'sterlitee.in'
 export const EMPTY_DATA: AccessData = { roles: [], users: [], overrides: {}, removed: [] }
 
+export const MAX_CUSTOM_ROLES = 50
+export const MAX_CUSTOM_USERS = 200
+export const MAX_NAME_LENGTH = 60
+export const MAX_EMAIL_LENGTH = 100
+const MAX_DESCRIPTION_LENGTH = 200
+
 const DATA_KEY = 'sterlitee.access'
 const SESSION_KEY = 'sterlitee.session'
 const STATUSES: AccountStatus[] = ['Active', 'Invited', 'Deactivated']
@@ -23,34 +29,37 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const pages = (value: unknown): PageId[] => (Array.isArray(value) ? value.filter((page): page is PageId => typeof page === 'string' && isPageId(page) && MODULES.includes(page)) : [])
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
 
-function sanitize(raw: unknown): AccessData {
+export function sanitizeAccessData(raw: unknown): AccessData {
   if (!isRecord(raw)) return EMPTY_DATA
   const roles: StoredRole[] = []
   for (const item of list(raw.roles)) {
     if (!isRecord(item) || !isText(item.id) || !isText(item.label) || !isText(item.home) || !isPageId(item.home)) continue
     const view = pages(item.view)
     if (!view.includes(item.home)) continue
-    roles.push({ id: item.id, label: item.label, description: typeof item.description === 'string' ? item.description : '', home: item.home, view, create: pages(item.create).filter(page => view.includes(page)), ownOnly: item.ownOnly === true })
+    if (roles.length >= MAX_CUSTOM_ROLES) break
+    roles.push({ id: item.id.slice(0, MAX_NAME_LENGTH), label: item.label.trim().slice(0, MAX_NAME_LENGTH), description: typeof item.description === 'string' ? item.description.trim().slice(0, MAX_DESCRIPTION_LENGTH) : '', home: item.home, view, create: pages(item.create).filter(page => view.includes(page)), ownOnly: item.ownOnly === true })
   }
   const users: StoredUser[] = []
   for (const item of list(raw.users)) {
     if (!isRecord(item) || !isText(item.name) || !isText(item.email) || !isText(item.roleId) || !isStatus(item.status)) continue
-    users.push({ name: item.name, email: item.email.trim().toLowerCase(), roleId: item.roleId, status: item.status })
+    if (users.length >= MAX_CUSTOM_USERS) break
+    users.push({ name: item.name.trim().slice(0, MAX_NAME_LENGTH), email: item.email.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH), roleId: item.roleId, status: item.status })
   }
   const overrides: Record<string, Override> = {}
   if (isRecord(raw.overrides)) {
     for (const [email, value] of Object.entries(raw.overrides)) {
       if (!isRecord(value)) continue
-      overrides[email] = { ...(isText(value.roleId) ? { roleId: value.roleId } : {}), ...(isStatus(value.status) ? { status: value.status } : {}) }
+      if (Object.keys(overrides).length >= MAX_CUSTOM_USERS + 100) break
+      overrides[email.slice(0, MAX_EMAIL_LENGTH)] = { ...(isText(value.roleId) ? { roleId: value.roleId } : {}), ...(isStatus(value.status) ? { status: value.status } : {}) }
     }
   }
-  return { roles, users, overrides, removed: list(raw.removed).filter(isText) }
+  return { roles, users, overrides, removed: list(raw.removed).filter(isText).slice(0, MAX_CUSTOM_USERS + 100) }
 }
 
 export function loadAccessData(): AccessData {
   try {
     const text = localStorage.getItem(DATA_KEY)
-    return text ? sanitize(JSON.parse(text)) : EMPTY_DATA
+    return text ? sanitizeAccessData(JSON.parse(text)) : EMPTY_DATA
   } catch {
     return EMPTY_DATA
   }
@@ -132,7 +141,9 @@ export function validateRole(form: RoleForm, roles: Role[], editingId: string | 
   const errors: Record<string, string> = {}
   const name = form.label.trim()
   if (!name) errors.label = 'Role name is required'
+  else if (name.length > MAX_NAME_LENGTH) errors.label = `Role name must be at most ${MAX_NAME_LENGTH} characters`
   else if (roles.some(role => role.id !== editingId && role.label.toLowerCase() === name.toLowerCase())) errors.label = 'A role with this name already exists'
+  else if (!editingId && roles.filter(role => !role.builtIn).length >= MAX_CUSTOM_ROLES) errors.label = `Limit reached: at most ${MAX_CUSTOM_ROLES} custom roles`
   const viewable = MODULES.filter(page => form.levels[page] === 'view' || form.levels[page] === 'edit')
   if (!viewable.length) errors.levels = 'Give the role View or Edit access to at least one module'
   else if (!viewable.includes(form.home)) errors.home = 'Landing page must be a module this role can view'
@@ -141,7 +152,7 @@ export function validateRole(form: RoleForm, roles: Role[], editingId: string | 
 
 export function roleFromForm(form: RoleForm, id: string): StoredRole {
   const view = MODULES.filter(page => form.levels[page] === 'view' || form.levels[page] === 'edit')
-  return { id, label: form.label.trim(), description: form.description.trim(), home: form.home, view, create: view.filter(page => form.levels[page] === 'edit'), ownOnly: form.ownOnly }
+  return { id, label: form.label.trim().slice(0, MAX_NAME_LENGTH), description: form.description.trim().slice(0, MAX_DESCRIPTION_LENGTH), home: form.home, view, create: view.filter(page => form.levels[page] === 'edit'), ownOnly: form.ownOnly }
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -150,15 +161,18 @@ export function validateUser(form: { name: string; email: string }, users: User[
   const errors: Record<string, string> = {}
   const email = form.email.trim().toLowerCase()
   if (!form.name.trim()) errors.name = 'Full name is required'
+  else if (form.name.trim().length > MAX_NAME_LENGTH) errors.name = `Name must be at most ${MAX_NAME_LENGTH} characters`
   if (!email) errors.email = 'Email is required'
+  else if (email.length > MAX_EMAIL_LENGTH) errors.email = `Email must be at most ${MAX_EMAIL_LENGTH} characters`
   else if (!EMAIL_PATTERN.test(email)) errors.email = 'Enter a valid email address'
   else if (users.some(user => user.email === email)) errors.email = 'A user with this email already exists'
+  else if (users.filter(user => !user.builtIn).length >= MAX_CUSTOM_USERS) errors.email = `Limit reached: at most ${MAX_CUSTOM_USERS} created users`
   return errors
 }
 
 export const saveRole = (data: AccessData, role: StoredRole): AccessData => ({ ...data, roles: data.roles.some(item => item.id === role.id) ? data.roles.map(item => (item.id === role.id ? role : item)) : [...data.roles, role] })
 export const deleteRole = (data: AccessData, roleId: string): AccessData => ({ ...data, roles: data.roles.filter(role => role.id !== roleId) })
-export const addUser = (data: AccessData, user: StoredUser): AccessData => ({ ...data, users: [...data.users, { ...user, email: user.email.trim().toLowerCase(), name: user.name.trim() }] })
+export const addUser = (data: AccessData, user: StoredUser): AccessData => ({ ...data, users: [...data.users, { ...user, email: user.email.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH), name: user.name.trim().slice(0, MAX_NAME_LENGTH) }] })
 
 function patchUser(data: AccessData, user: User, patch: Override): AccessData {
   if (user.builtIn) return { ...data, overrides: { ...data.overrides, [user.email]: { ...data.overrides[user.email], ...patch } } }

@@ -4,6 +4,8 @@ import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
 import { ADMIN_EMAIL, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
+import { OFFLINE_TEXT, formatTime } from '../auth/SyncNotice'
+import type { SyncStatus } from '../auth/useSharedAccess'
 import { RoleModal, UserModal } from './AccessModals'
 import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 
@@ -22,7 +24,7 @@ const AUDIT = [
   ['Farah Sheikh', 'Created task: Collect KYC documents', '2026-11-20T12:02:00'],
 ]
 
-export function AdminConsole({ store, directory, currentEmail, onChange }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void }) {
+export function AdminConsole({ store, directory, currentEmail, onChange, sync }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void; sync: SyncStatus }) {
   const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
   const [userModal, setUserModal] = useState(false)
   const [notice, setNotice] = useState('')
@@ -45,6 +47,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange }: { sto
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
     <div className="pad">
       <div className="kpis">{stats.map(s => <div className="kpi" key={s[0]}><small>{s[0]}</small><b>{s[1]}</b><span>workspace total</span></div>)}</div>
+      {sync.shared && <p className="sync-line">{sync.offline ? OFFLINE_TEXT : `Shared with all visitors · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>}
       {notice && <div className="note">{notice}<button className="ico" onClick={() => setNotice('')}><X size={14} /></button></div>}
       <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
         <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>

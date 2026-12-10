@@ -80,16 +80,16 @@ const originalWorkspaceMembers: WorkspaceMemberDataSeed[] = [
   },
 ];
 
-// Rohan only belongs to the Sterlitee Realty workspace (he has no Sterlitee Partners
+// Rajesh only belongs to the Sterlitee Realty workspace (he has no Sterlitee Partners
 // user-workspace), so he must never leak into other workspaces' member seeds.
 const realtyOnlyWorkspaceMembers: WorkspaceMemberDataSeed[] = [
   {
     id: WORKSPACE_MEMBER_DATA_SEED_IDS.SCOTT,
-    nameFirstName: 'Rohan',
-    nameLastName: 'Kulkarni',
+    nameFirstName: 'Rajesh',
+    nameLastName: 'Naidu',
     locale: 'en',
     colorScheme: 'Light',
-    userEmail: 'rohan.kulkarni@sterlitee.in',
+    userEmail: 'rajesh.naidu@sterlitee.in',
     userId: USER_DATA_SEED_IDS.SCOTT,
   },
 ];
@@ -103,7 +103,7 @@ export const getWorkspaceMemberDataSeeds = (
   workspaceId: string,
 ): WorkspaceMemberDataSeed[] => {
   // In test environment, only return original members to avoid conflicts
-  // (Rohan is appended for Sterlitee Realty to back the impersonation escalation test).
+  // (Rajesh is appended for Sterlitee Realty to back the impersonation escalation test).
   if (process.env.NODE_ENV === 'test') {
     return workspaceId === SEED_APPLE_WORKSPACE_ID
       ? [...originalWorkspaceMembers, ...realtyOnlyWorkspaceMembers]
@@ -111,7 +111,7 @@ export const getWorkspaceMemberDataSeeds = (
   }
 
   if (workspaceId === SEED_APPLE_WORKSPACE_ID) {
-    // Sterlitee Realty workspace gets all workspace members (original + random + Rohan)
+    // Sterlitee Realty workspace gets all workspace members (original + random + Rajesh)
     return [...WORKSPACE_MEMBER_DATA_SEEDS, ...realtyOnlyWorkspaceMembers];
   } else if (workspaceId === SEED_YCOMBINATOR_WORKSPACE_ID) {
     // Partners workspace gets all 4 original workspace members

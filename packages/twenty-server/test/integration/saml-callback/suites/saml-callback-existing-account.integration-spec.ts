@@ -43,7 +43,7 @@ const YCOMBINATOR_INVITE_HASH = 'sterlitee-partners.dev-invite-hash';
 
 // Phil is a member of both Apple and YCombinator; Scott is a member of Apple only.
 const YC_MEMBER_EMAIL = 'shruti.phadke@sterlitee.in';
-const NON_YC_MEMBER_EMAIL = 'rohan.kulkarni@sterlitee.in';
+const NON_YC_MEMBER_EMAIL = 'rajesh.naidu@sterlitee.in';
 const YC_ADMIN_EMAIL = 'admin@sterlitee.in';
 const UNVERIFIED_ACCOUNT_PASSWORD = 'Password123!';
 

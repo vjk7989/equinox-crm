@@ -69,9 +69,9 @@ export const seedUsers = async ({ queryRunner, schemaName }: SeedUsersArgs) => {
     },
     {
       id: USER_DATA_SEED_IDS.SCOTT,
-      firstName: 'Rohan',
-      lastName: 'Kulkarni',
-      email: 'rohan.kulkarni@sterlitee.in',
+      firstName: 'Rajesh',
+      lastName: 'Naidu',
+      email: 'rajesh.naidu@sterlitee.in',
       passwordHash:
         '$2b$10$O0QPkikAjzRcvpPA/h8wceY6RkGjMGmVnF7zlHgd6uLF6ll0TtTc2', // Sterlitee@123
       canImpersonate: false,

@@ -67,9 +67,9 @@ function StatusRow({ status, index, size, count, canEdit, groupNames, total, onC
       </div>
       <div className="st-opts">
         <span className="swatches" role="group" aria-label="Color">{STATUS_COLORS.map(color => <button key={color} type="button" className={'swatch c-' + color + (status.color === color ? ' on' : '')} title={color} aria-pressed={status.color === color} disabled={!canEdit} onClick={() => change({ color })} />)}</span>
-        <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(status.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
-        <label className="chk-inline"><input type="checkbox" disabled={!canEdit || !whatsapp.length} checked={Boolean(status.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
-        {status.autoTemplateId && <select className="mini" aria-label="Auto-send template" disabled={!canEdit} value={status.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{!whatsapp.some(template => template.id === status.autoTemplateId) && <option value={status.autoTemplateId}>Missing template</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
+        <label className="chk-inline"><input type="checkbox" aria-label={`Requires call recording for ${status.label} (${status.group})`} disabled={!canEdit} checked={Boolean(status.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
+        <label className="chk-inline"><input type="checkbox" aria-label={`Auto-send template for ${status.label} (${status.group})`} disabled={!canEdit || !whatsapp.length} checked={Boolean(status.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
+        {status.autoTemplateId && <select className="mini" aria-label={`Template to send for ${status.label} (${status.group})`} disabled={!canEdit} value={status.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{!whatsapp.some(template => template.id === status.autoTemplateId) && <option value={status.autoTemplateId}>Missing template</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
         <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(status.isFinal)} onChange={event => change({ isFinal: event.target.checked })} />Final status</label>
       </div>
     </div>
@@ -86,9 +86,9 @@ function StageRow({ stage, canEdit, onChange }: { stage: string; canEdit: boolea
     <div className="st-row">
       <div className="st-main"><Chip v={stage} /></div>
       <div className="st-opts">
-        <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(rule.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
-        <label className="chk-inline"><input type="checkbox" disabled={!canEdit || (!whatsapp.length && !rule.autoTemplateId)} checked={Boolean(rule.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
-        {rule.autoTemplateId && <select className="mini" aria-label={`Auto-send template for ${stage}`} disabled={!canEdit} value={rule.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{missingTemplate && <option value={rule.autoTemplateId}>Template missing</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
+        <label className="chk-inline"><input type="checkbox" aria-label={`Requires call recording for ${stage}`} disabled={!canEdit} checked={Boolean(rule.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
+        <label className="chk-inline"><input type="checkbox" aria-label={`Auto-send template for ${stage}`} disabled={!canEdit || (!whatsapp.length && !rule.autoTemplateId)} checked={Boolean(rule.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
+        {rule.autoTemplateId && <select className="mini" aria-label={`Template to send for ${stage}`} disabled={!canEdit} value={rule.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{missingTemplate && <option value={rule.autoTemplateId}>Template missing</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
       </div>
     </div>
   )

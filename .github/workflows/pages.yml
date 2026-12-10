@@ -25,7 +25,8 @@ jobs:
       - run: npm ci || npm install
       - run: npm run build
         env:
-          VITE_SHARED_STORE_URL: ${{ vars.SHARED_STORE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true

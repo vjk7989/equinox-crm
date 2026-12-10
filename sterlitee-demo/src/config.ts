@@ -1,3 +1,5 @@
-const FALLBACK_SHARED_STORE_URL = 'https://jsonblob.com/api/jsonBlob/01a25eb5-42f4-7a87-b565-901de0f0321a'
+const env = import.meta.env
 
-export const SHARED_STORE_URL: string = (import.meta.env.VITE_SHARED_STORE_URL as string | undefined)?.trim() || FALLBACK_SHARED_STORE_URL
+export const SUPABASE_URL: string = (env.VITE_SUPABASE_URL as string | undefined)?.trim() || 'https://mzqfsvlaavbroxuntmiz.supabase.co'
+export const SUPABASE_PUBLISHABLE_KEY: string = (env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() || 'sb_publishable_73lN2jJIxpjtodFir_q6BA_EhNb3I-z'
+export const SHARED_DOCUMENT_ID = 'access'

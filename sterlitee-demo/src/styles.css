@@ -76,7 +76,7 @@ button,input,select{font:inherit;color:inherit}
 .modal.wide{width:620px}.mo-b.one{grid-template-columns:1fr}.mo-b .in{margin-bottom:0}
 .err{color:#b32d2d;font-size:12px;font-style:normal}
 .perm td,.perm th{text-align:center;height:30px}.perm td:first-child,.perm th:first-child{text-align:left}
-.chk{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.chk small{flex-basis:100%;color:var(--mut)}
+.chk-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.chk-row small{flex-basis:100%;color:var(--mut)}
 .ro{height:30px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:#f6f6f4;display:flex;align-items:center}
 .ph{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.ph h3{margin:0}
 .acts{display:flex;align-items:center;gap:6px}.acts .btn{height:26px}

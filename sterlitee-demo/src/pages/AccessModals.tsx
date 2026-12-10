@@ -39,7 +39,7 @@ export function RoleModal({ roles, editing, onClose, onSave }: { roles: Role[]; 
               <tbody>{MODULES.map(page => <tr key={page}><td>{PAGE_LABELS[page]}</td>{LEVELS.map(level => <td key={level.id}><input type="radio" name={'perm-' + page} aria-label={`${PAGE_LABELS[page]} ${level.label}`} checked={form.levels[page] === level.id} onChange={() => setForm({ ...form, levels: { ...form.levels, [page]: level.id } })} /></td>)}</tr>)}</tbody></table>
             <small className="muted">Edit includes creating records.</small>
             {errors.levels && <em className="err">{errors.levels}</em>}</div>
-          <label className="chk"><input type="checkbox" checked={form.ownOnly} onChange={e => setForm({ ...form, ownOnly: e.target.checked })} />Only own records<small>Leads, Deals, Site Visits and Tasks are limited to records assigned to the user.</small></label>
+          <label className="chk-row"><input type="checkbox" checked={form.ownOnly} onChange={e => setForm({ ...form, ownOnly: e.target.checked })} />Only own records<small>Leads, Deals, Site Visits and Tasks are limited to records assigned to the user.</small></label>
         </div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={submit}>{editing ? 'Save role' : 'Create role'}</button></div>
       </div>

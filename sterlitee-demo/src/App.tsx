@@ -85,7 +85,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'team', label: 'Sales Team', icon: UserCog },
   { id: 'templates', label: 'Templates', icon: FileText },
-  { id: 'lead-statuses', label: 'Lead statuses', icon: Tags },
+  { id: 'lead-statuses', label: 'Statuses & stages', icon: Tags },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ]
 
@@ -172,10 +172,11 @@ export default function App() {
   const author = { email: user.email, name: user.name }
   const changeLeadStatus = (lead: Row, nextId: string) => applyStatusChange({ lead, nextId, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
   const patchDeal = (id: string, changes: Row) => updateDocument('deals', doc => RECORD_STORES.deals.patch(doc, id, changes))
-  const changeDealStage = (deal: Row, nextStage: string) => applyStageChange({ deal, nextStage, author, patchDeal, notify })
+  const changeDealStage = (deal: Row, nextStage: string) => applyStageChange({ deal, nextStage, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
   const crm: CrmValue = {
     statuses: orderedStatuses,
     groups: buildGroups(leadsDocument),
+    dealStageRules: leadsDocument.dealStageRules,
     templates: documents.templates.templates,
     visits: store.visits,
     user: author,

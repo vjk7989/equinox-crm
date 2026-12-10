@@ -1,6 +1,7 @@
 import * as D from '../data'
 import { validEmail, validPhone } from '../data/util'
-import { useCrm } from './context'
+import { useCrm, type CrmValue } from './context'
+import { resolveStatus } from './leadStatuses'
 import { dealContext, leadContext, type TemplateContext } from './templates'
 
 type Row = Record<string, any>
@@ -23,6 +24,7 @@ export type RecordConfig = {
   statusLabel: string
   subtitle: (record: Row) => string
   templateContext: (record: Row, visits: Row[]) => TemplateContext
+  recordingLabel: (record: Row, crm: Pick<CrmValue, 'statuses' | 'dealStageRules'>) => string | null
   details: DetailField[]
 }
 
@@ -38,6 +40,10 @@ export const LEAD_CONFIG: RecordConfig = {
   statusLabel: 'Status',
   subtitle: record => `Lead · ${record.id}`,
   templateContext: leadContext,
+  recordingLabel: (record, crm) => {
+    const { status } = resolveStatus(record.status, crm.statuses)
+    return status?.requiresRecording ? status.label : null
+  },
   details: [
     { kind: 'text', key: 'name', label: 'Name', maxLength: 120, required: true },
     { kind: 'text', key: 'phone', label: 'Phone' },
@@ -60,6 +66,7 @@ export const DEAL_CONFIG: RecordConfig = {
   statusLabel: 'Stage',
   subtitle: record => `Deal · ${record.id} · ${record.unit}`,
   templateContext: dealContext,
+  recordingLabel: (record, crm) => (crm.dealStageRules[String(record.stage)]?.requiresRecording ? String(record.stage) : null),
   details: [
     { kind: 'text', key: 'customer', label: 'Customer', maxLength: 120, required: true },
     { kind: 'text', key: 'unit', label: 'Unit', maxLength: 120, required: true },

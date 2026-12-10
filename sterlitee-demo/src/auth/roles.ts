@@ -8,7 +8,7 @@ export const PASSWORD = 'Sterlitee@123'
 
 export const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard', leads: 'Leads', deals: 'Deals', inventory: 'Inventory', visits: 'Site Visits', partners: 'Channel Partners', payments: 'Collections', tasks: 'Tasks', team: 'Sales Team', settings: 'Settings',
-  'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', 'partner-portal': 'Partner Portal', templates: 'Templates', 'lead-statuses': 'Lead Statuses',
+  'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', 'partner-portal': 'Partner Portal', templates: 'Templates', 'lead-statuses': 'Statuses & Stages',
 }
 
 export const MODULES: PageId[] = ['dashboard', 'leads', 'deals', 'inventory', 'visits', 'partners', 'payments', 'tasks', 'team', 'settings', 'templates', 'lead-statuses']

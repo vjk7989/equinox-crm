@@ -1,12 +1,17 @@
+import { DEAL_STAGES } from '../data'
 import { createSpec, isRecord } from './spec'
 
 export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean }
-export type LeadSettingsDoc = { statuses: LeadStatus[]; groups: string[] }
+export type StageRule = { requiresRecording?: boolean; autoTemplateId?: string }
+export type DealStageRules = Record<string, StageRule>
+export type LeadSettingsDoc = { statuses: LeadStatus[]; groups: string[]; dealStageRules: DealStageRules }
 export type StatusGroup = { name: string; statuses: LeadStatus[] }
 
 export const STATUS_COLORS = ['blue', 'purple', 'orange', 'turquoise', 'yellow', 'green', 'red', 'pink', 'gray'] as const
 export const MAX_STATUS_LABEL = 40
 export const DEFAULT_PROJECT_INFO_TEMPLATE_ID = 'tpl-wa-project-info'
+export const SITE_VISIT_TEMPLATE_ID = 'tpl-wa-site-visit'
+export const PAYMENT_REMINDER_TEMPLATE_ID = 'tpl-wa-payment-reminder'
 export const PRE_SALES = 'Pre-sales'
 export const SALES_MANAGER = 'Sales manager LJ'
 export const UNKNOWN_STATUS_LABEL = 'Unknown status'
@@ -38,6 +43,12 @@ export const DEFAULT_STATUSES: LeadStatus[] = [
   make('sm-lost', 'Lost', SALES_MANAGER, 'red', 10, { isFinal: true }),
 ]
 
+export const DEFAULT_DEAL_STAGE_RULES: DealStageRules = {
+  'Site Visit': { autoTemplateId: SITE_VISIT_TEMPLATE_ID },
+  Negotiation: { requiresRecording: true },
+  'Token Paid': { autoTemplateId: PAYMENT_REMINDER_TEMPLATE_ID },
+}
+
 const LEGACY_STATUS_IDS: Record<string, string> = {
   New: 'pre-fresh',
   Contacted: 'pre-callback',
@@ -52,7 +63,7 @@ export const DEFAULT_STATUS_ID = DEFAULT_STATUSES[0].id
 export const BOOKED_STATUS_ID = 'sm-booked'
 export const isBookedValue = (value: unknown) => value === 'Booked' || value === BOOKED_STATUS_ID
 
-const EMPTY: LeadSettingsDoc = { statuses: DEFAULT_STATUSES, groups: [PRE_SALES, SALES_MANAGER] }
+const EMPTY: LeadSettingsDoc = { statuses: DEFAULT_STATUSES, groups: [PRE_SALES, SALES_MANAGER], dealStageRules: DEFAULT_DEAL_STAGE_RULES }
 
 const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
@@ -82,7 +93,25 @@ function normalize(doc: LeadSettingsDoc): LeadSettingsDoc {
   for (const group of groups) {
     orderStatuses(doc.statuses.filter(status => status.group === group), groups).forEach((status, index) => statuses.push({ ...status, order: index }))
   }
-  return { statuses, groups }
+  return { statuses, groups, dealStageRules: doc.dealStageRules }
+}
+
+function cleanStageRule(raw: unknown): StageRule {
+  const rule: StageRule = {}
+  if (!isRecord(raw)) return rule
+  if (raw.requiresRecording === true) rule.requiresRecording = true
+  if (typeof raw.autoTemplateId === 'string' && raw.autoTemplateId) rule.autoTemplateId = raw.autoTemplateId.slice(0, 60)
+  return rule
+}
+
+function cleanStageRules(raw: unknown): DealStageRules {
+  if (!isRecord(raw)) return DEFAULT_DEAL_STAGE_RULES
+  const rules: DealStageRules = {}
+  for (const stage of DEAL_STAGES) {
+    const rule = cleanStageRule(raw[stage])
+    if (rule.requiresRecording || rule.autoTemplateId) rules[stage] = rule
+  }
+  return rules
 }
 
 function fromRemote(raw: unknown): LeadSettingsDoc {
@@ -104,14 +133,14 @@ function fromRemote(raw: unknown): LeadSettingsDoc {
   }
   if (!statuses.length) return EMPTY
   const groups = Array.isArray(raw.groups) ? [...new Set(raw.groups.map(group => clip(group, MAX_STATUS_LABEL)).filter(Boolean))].slice(0, MAX_GROUPS) : []
-  return normalize({ statuses, groups })
+  return normalize({ statuses, groups, dealStageRules: cleanStageRules(raw.dealStageRules) })
 }
 
 export const LEAD_SETTINGS_SPEC = createSpec<LeadSettingsDoc>({
   storageKey: 'sterlitee.leadSettings',
   empty: EMPTY,
   fromRemote,
-  toRemote: doc => ({ version: 1, updatedAt: Date.now(), statuses: doc.statuses, groups: doc.groups }),
+  toRemote: doc => ({ version: 1, updatedAt: Date.now(), statuses: doc.statuses, groups: doc.groups, dealStageRules: doc.dealStageRules }),
 })
 
 export type ResolvedStatus = { id: string; status: LeadStatus | null }
@@ -191,7 +220,14 @@ export const addGroup = (doc: LeadSettingsDoc, name: string): LeadSettingsDoc =>
 export const renameGroup = (doc: LeadSettingsDoc, from: string, to: string): LeadSettingsDoc => {
   if (validateGroupName(to, groupNames(doc), from)) return doc
   const name = to.trim()
-  return normalize({ groups: groupNames(doc).map(group => (group === from ? name : group)), statuses: doc.statuses.map(status => (status.group === from ? { ...status, group: name } : status)) })
+  return normalize({ dealStageRules: doc.dealStageRules, groups: groupNames(doc).map(group => (group === from ? name : group)), statuses: doc.statuses.map(status => (status.group === from ? { ...status, group: name } : status)) })
 }
 
 export const removeGroup = (doc: LeadSettingsDoc, name: string): LeadSettingsDoc => (doc.statuses.some(status => status.group === name) ? doc : { ...doc, groups: groupNames(doc).filter(group => group !== name) })
+
+export const updateStageRule = (doc: LeadSettingsDoc, stage: string, changes: StageRule): LeadSettingsDoc => {
+  if (!(DEAL_STAGES as readonly string[]).includes(stage)) return doc
+  const rule = cleanStageRule({ ...doc.dealStageRules[stage], ...changes })
+  const { [stage]: _removed, ...rest } = doc.dealStageRules
+  return { ...doc, dealStageRules: rule.requiresRecording || rule.autoTemplateId ? { ...rest, [stage]: rule } : rest }
+}

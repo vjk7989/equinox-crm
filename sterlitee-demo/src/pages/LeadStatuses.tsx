@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Plus, Tags, Trash2, X } from 'lucide-react'
+import * as D from '../data'
 import { TopBar, Chip } from '../ui'
 import { useCrm } from '../crm/context'
 import { StatusSelect } from '../crm/StatusSelect'
-import { addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
+import { addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStageRule, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
 
 type Row = Record<string, any>
 type LeadStatusesProps = { leads: Row[]; onChange: (mutation: (doc: LeadSettingsDoc) => LeadSettingsDoc) => void; onReassign: (fromId: string, toId: string) => void }
@@ -75,6 +76,24 @@ function StatusRow({ status, index, size, count, canEdit, groupNames, total, onC
   )
 }
 
+function StageRow({ stage, canEdit, onChange }: { stage: string; canEdit: boolean; onChange: LeadStatusesProps['onChange'] }) {
+  const { templates, dealStageRules } = useCrm()
+  const whatsapp = templates.filter(template => template.channel === 'whatsapp')
+  const rule = dealStageRules[stage] ?? {}
+  const change = (changes: { requiresRecording?: boolean; autoTemplateId?: string }) => onChange(doc => updateStageRule(doc, stage, changes))
+  const missingTemplate = Boolean(rule.autoTemplateId) && !whatsapp.some(template => template.id === rule.autoTemplateId)
+  return (
+    <div className="st-row">
+      <div className="st-main"><Chip v={stage} /></div>
+      <div className="st-opts">
+        <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(rule.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
+        <label className="chk-inline"><input type="checkbox" disabled={!canEdit || (!whatsapp.length && !rule.autoTemplateId)} checked={Boolean(rule.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
+        {rule.autoTemplateId && <select className="mini" aria-label={`Auto-send template for ${stage}`} disabled={!canEdit} value={rule.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{missingTemplate && <option value={rule.autoTemplateId}>Template missing</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
+      </div>
+    </div>
+  )
+}
+
 function AddStatus({ group, onChange }: { group: string; onChange: LeadStatusesProps['onChange'] }) {
   const { statuses } = useCrm()
   const [label, setLabel] = useState('')
@@ -124,10 +143,10 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
   }
   return (
     <>
-      <TopBar title="Lead statuses" icon={<Tags size={16} />}><span className="count">{statuses.length}</span></TopBar>
+      <TopBar title="Statuses & stages" icon={<Tags size={16} />}><span className="count">{statuses.length}</span></TopBar>
       <div className="pad">
         {missing.includes('lead_settings') && <div className="note">Shared lead status settings are not available yet. Changes are saved on this device only.</div>}
-        {!canEdit && <p className="muted">You can view the lead statuses but not change them.</p>}
+        {!canEdit && <p className="muted">You can view the lead statuses and deal stages but not change them.</p>}
         {canEdit && <div className="add-row group-add">
           <input placeholder="New group name" aria-label="New group name" maxLength={MAX_STATUS_LABEL} value={newGroup} onChange={event => setNewGroup(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') createGroup() }} />
           <button className="btn" onClick={createGroup}><Plus size={14} />Add group</button>
@@ -144,6 +163,10 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
             {canEdit && <AddStatus group={group.name} onChange={onChange} />}
           </div>
         ))}
+        <div className="panel">
+          <div className="ph"><span>Deal stages</span><span className="acts"><span className="count">{D.DEAL_STAGES.length}</span></span></div>
+          {D.DEAL_STAGES.map(stage => <StageRow key={stage} stage={stage} canEdit={canEdit} onChange={onChange} />)}
+        </div>
       </div>
       {deleting && <DeleteModal status={deleting} count={counts.get(deleting.id) ?? 0} onClose={() => setDeleting(null)} onConfirm={targetId => { onReassign(deleting.id, targetId); onChange(doc => removeStatus(doc, deleting.id)); setDeleting(null) }} />}
     </>

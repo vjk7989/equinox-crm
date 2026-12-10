@@ -5,7 +5,6 @@ import { fmtDT, toInputDateTime } from '../data/util'
 import { createActivity, listActivities, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
 import { useCrm } from './context'
 import { labelOf } from './StatusSelect'
-import { resolveStatus } from './leadStatuses'
 import { AUDIO_ACCEPT, audioTypeOf, MAX_RECORDING_BYTES, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
 import { useRecordControls, type RecordConfig } from './recordConfig'
 import { renderTemplate, type TemplateChannel } from './templates'
@@ -182,13 +181,13 @@ export function ComposeModal({ record, ctl }: { record: Row; ctl: RecordActivity
 }
 
 export function RecordingPrompt({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
-  const { statuses } = useCrm()
-  const { status } = resolveStatus(record.status, statuses)
-  if (ctl.config.module !== 'leads' || !status?.requiresRecording || !ctl.canWrite || ctl.state !== 'ready') return null
+  const crm = useCrm()
+  const label = ctl.config.recordingLabel(record, crm)
+  if (!label || !ctl.canWrite || ctl.state !== 'ready') return null
   const lastChange = ctl.items.find(item => item.kind === 'status')
   if (ctl.items.some(item => item.kind === 'recording' && (!lastChange || item.at >= lastChange.at))) return null
   return (
-    <div className="note"><span>{status.label} needs a call recording.</span><button className="btn" onClick={() => ctl.setTab('recording')}><Mic size={14} />Attach call recording</button></div>
+    <div className="note"><span>{label} needs a call recording.</span><button className="btn" onClick={() => ctl.setTab('recording')}><Mic size={14} />Attach call recording</button></div>
   )
 }
 

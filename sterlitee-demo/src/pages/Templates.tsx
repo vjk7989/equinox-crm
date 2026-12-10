@@ -68,7 +68,8 @@ export function Templates({ onChange }: TemplatesProps) {
     let name = `${template.name} (copy)`.slice(0, MAX_TEMPLATE_NAME)
     for (let index = 2; names.has(name.toLowerCase()); index += 1) name = `${template.name} (copy ${index})`.slice(0, MAX_TEMPLATE_NAME)
     const input: TemplateInput = { name, channel: template.channel, subject: template.subject ?? '', body: template.body }
-    onChange(doc => upsertTemplate(doc, newTemplateId(), input, user.name))
+    const id = newTemplateId()
+    onChange(doc => upsertTemplate(doc, id, input, user.name))
   }
   const remove = (template: Template) => {
     const using = statuses.filter(status => status.autoTemplateId === template.id)

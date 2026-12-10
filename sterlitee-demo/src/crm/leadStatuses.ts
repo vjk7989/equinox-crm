@@ -147,12 +147,12 @@ export function validateGroupName(name: string, groups: string[], ignore?: strin
   return ''
 }
 
-const newStatusId = () => 'st-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+export const newStatusId = () => 'st-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
-export const addStatus = (doc: LeadSettingsDoc, label: string, group: string): LeadSettingsDoc => {
+export const addStatus = (doc: LeadSettingsDoc, label: string, group: string, id: string): LeadSettingsDoc => {
   if (doc.statuses.length >= MAX_STATUSES || validateStatusLabel(label, group, doc.statuses)) return doc
   const order = Math.max(-1, ...doc.statuses.filter(status => status.group === group).map(status => status.order)) + 1
-  return normalize({ ...doc, groups: groupNames(doc).includes(group) ? doc.groups : [...doc.groups, group], statuses: [...doc.statuses, { id: newStatusId(), label: label.trim(), group, color: 'gray', order }] })
+  return normalize({ ...doc, groups: groupNames(doc).includes(group) ? doc.groups : [...doc.groups, group], statuses: [...doc.statuses.filter(item => item.id !== id), { id, label: label.trim(), group, color: 'gray', order }] })
 }
 
 export const updateStatus = (doc: LeadSettingsDoc, id: string, changes: Partial<Omit<LeadStatus, 'id'>>): LeadSettingsDoc => {

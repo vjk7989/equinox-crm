@@ -13,6 +13,7 @@ export type UploadResult = { ok: true; url: string; path: string } | { ok: false
 export function audioTypeOf(file: File): string {
   const declared = file.type.split(';')[0].trim().toLowerCase()
   if (AUDIO_TYPES.includes(declared)) return declared
+  if (declared && declared !== 'application/octet-stream') return ''
   const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
   return EXTENSION_TYPES[extension] ?? ''
 }

@@ -57,7 +57,7 @@ export async function listActivities(leadId: string): Promise<ActivityResult<Lea
 
 export async function createActivity(input: ActivityInput): Promise<ActivityResult<LeadActivity>> {
   try {
-    const meta = input.meta && JSON.stringify(input.meta).length <= MAX_META_BYTES ? input.meta : null
+    const meta = input.meta && JSON.stringify(input.meta).length <= MAX_META_BYTES ? input.meta : {}
     const payload = { lead_id: clip(input.leadId, 60), kind: input.kind, author_email: clip(input.authorEmail.toLowerCase(), 100), author_name: clip(input.authorName, 60), body: input.body.trim().slice(0, MAX_ACTIVITY_BODY), meta }
     const response = await call(TABLE_URL, { method: 'POST', body: JSON.stringify(payload), headers: { Prefer: 'return=representation' } })
     if (!response.ok) return httpFailure(response)

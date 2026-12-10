@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Tags, Trash2, X } from 'lucide-react'
 import { TopBar, Chip } from '../ui'
 import { useCrm } from '../crm/context'
 import { StatusSelect } from '../crm/StatusSelect'
-import { addGroup, addStatus, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
+import { addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
 
 type Row = Record<string, any>
 type LeadStatusesProps = { leads: Row[]; onChange: (mutation: (doc: LeadSettingsDoc) => LeadSettingsDoc) => void; onReassign: (fromId: string, toId: string) => void }
@@ -83,7 +83,8 @@ function AddStatus({ group, onChange }: { group: string; onChange: LeadStatusesP
     const problem = validateStatusLabel(label, group, statuses)
     setError(problem)
     if (problem) return
-    onChange(doc => addStatus(doc, label, group))
+    const id = newStatusId()
+    onChange(doc => addStatus(doc, label, group, id))
     setLabel('')
   }
   return (

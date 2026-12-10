@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DOCUMENT_IDS, type DocumentId } from '../config'
 import { blankRemote, DOCUMENT_SPECS, type Documents } from './documents'
-import { isSharedStoreConfigured, loadAll, saveDocument, type RemoteDocument } from './sharedStore'
+import { isSharedStoreConfigured, loadAll, saveDocument, type RemoteDocument, type SaveResult } from './sharedStore'
 
 export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K]
 type Pending = { [K in DocumentId]: Mutation<K>[] }
@@ -10,6 +10,7 @@ type Target = { [K in DocumentId]: { id: K; mutation: Mutation<K> } }[DocumentId
 export type SyncStatus = { shared: boolean; offline: boolean; lastSynced: number | null }
 
 const POLL_MS = 15000
+const MAX_CONFLICT_RETRIES = 4
 const TOAST_MS = 5000
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
@@ -42,33 +43,33 @@ export function useSharedDocuments() {
     queue.current = queue.current.then(job).catch(() => undefined)
   }, [])
 
-  const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<boolean> => {
+  const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<SaveResult> => {
     if (!remote.ok) {
       if (mutation) {
         pending.current[id].push(mutation)
         notify(SAVE_FAILED)
       }
-      return false
+      return 'failed'
     }
     const spec = DOCUMENT_SPECS[id]
     const base = spec.fromRemote(remote.doc)
     const mutations = mutation ? [...pending.current[id], mutation] : [...pending.current[id]]
     if (!mutations.length) {
       show(id, base)
-      return true
+      return 'saved'
     }
     const merged = mutations.reduce((current, item) => item(current), base)
-    const saved = await saveDocument(id, spec.toRemote(merged))
-    if (!alive.current) return saved
+    const result = await saveDocument(id, spec.toRemote(merged), remote.version)
+    if (!alive.current) return result
     const held = pending.current[id]
     held.length = 0
-    if (!saved) held.push(...mutations)
-    if (!saved && mutation) notify(SAVE_FAILED)
+    if (result !== 'saved') held.push(...mutations)
+    if (result === 'failed' && mutation) notify(SAVE_FAILED)
     show(id, merged)
-    return saved
+    return result
   }, [notify, show])
 
-  const sync = useCallback(async (target: Target | null) => {
+  const sync = useCallback(async (target: Target | null, attempt = 0): Promise<void> => {
     const remote = await loadAll()
     if (!alive.current) return
     const docs = remote.ok ? remote.docs : { access: UNAVAILABLE, leads: UNAVAILABLE, deals: UNAVAILABLE }
@@ -78,7 +79,11 @@ export function useSharedDocuments() {
       settle('deals', docs.deals, target?.id === 'deals' ? target.mutation : null),
     ])
     if (!alive.current) return
-    const healthy = results.every(Boolean)
+    if (results.includes('conflict') && attempt < MAX_CONFLICT_RETRIES) {
+      await new Promise(resolve => setTimeout(resolve, 150 + Math.random() * 350))
+      return sync(null, attempt + 1)
+    }
+    const healthy = results.every(result => result === 'saved')
     setOffline(!healthy)
     if (healthy) setLastSynced(Date.now())
   }, [settle])
@@ -103,7 +108,7 @@ export function useSharedDocuments() {
     if (!isSharedStoreConfigured) return
     const results = await Promise.all(DOCUMENT_IDS.map(id => saveDocument(id, blankRemote(id))))
     if (!alive.current) return
-    if (results.every(Boolean)) {
+    if (results.every(result => result === 'saved')) {
       setOffline(false)
       setLastSynced(Date.now())
     } else {

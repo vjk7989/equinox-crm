@@ -13,13 +13,14 @@ function fail(operation: string, detail: string) {
 
 const describe = (error: unknown) => (error instanceof DOMException && error.name === 'AbortError' ? 'timed out' : 'blocked (network or CORS)')
 
-export type RemoteDocument = { ok: true; doc: unknown } | { ok: false }
+export type RemoteDocument = { ok: true; doc: unknown; version: string } | { ok: false }
+export type SaveResult = 'saved' | 'conflict' | 'failed'
 export type LoadResult = { ok: true; docs: Record<DocumentId, RemoteDocument> } | { ok: false }
 
 export const isSharedStoreConfigured = SUPABASE_URL !== '' && SUPABASE_PUBLISHABLE_KEY !== ''
 
 const TABLE_URL = `${SUPABASE_URL}/rest/v1/shared_documents`
-const LOAD_URL = `${TABLE_URL}?id=in.(${DOCUMENT_IDS.join(',')})&select=id,doc`
+const LOAD_URL = `${TABLE_URL}?id=in.(${DOCUMENT_IDS.join(',')})&select=id,doc,updated_at`
 
 async function request(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController()
@@ -59,7 +60,7 @@ export async function loadAll(): Promise<LoadResult> {
         problems.push(`${id} document too large`)
         docs[id] = { ok: false }
       } else {
-        docs[id] = { ok: true, doc: row.doc }
+        docs[id] = { ok: true, doc: row.doc, version: String(row.updated_at ?? '') }
       }
     }
     lastError = problems.join(', ')
@@ -71,26 +72,27 @@ export async function loadAll(): Promise<LoadResult> {
   }
 }
 
-export async function saveDocument(id: DocumentId, doc: object): Promise<boolean> {
+// expectedVersion makes the write conditional, so concurrent edits are retried instead of overwritten.
+export async function saveDocument(id: DocumentId, doc: object, expectedVersion?: string): Promise<SaveResult> {
   try {
     const body = JSON.stringify({ doc, updated_at: new Date().toISOString() })
     if (body.length > MAX_DOCUMENT_CHARS) {
       fail(`save ${id}`, 'document too large')
-      return false
+      return 'failed'
     }
-    const response = await request(`${TABLE_URL}?id=eq.${id}`, { method: 'PATCH', body })
+    const condition = expectedVersion === undefined ? '' : `&updated_at=eq.${encodeURIComponent(expectedVersion)}`
+    const response = await request(`${TABLE_URL}?id=eq.${id}${condition}`, { method: 'PATCH', body })
     if (!response.ok) {
       fail(`save ${id}`, `HTTP ${response.status}`)
-      return false
+      return 'failed'
     }
     const rows: unknown = await response.json()
-    if (!Array.isArray(rows) || rows.length !== 1) {
-      fail(`save ${id}`, 'not permitted (row not updated)')
-      return false
-    }
-    return true
+    if (Array.isArray(rows) && rows.length === 1) return 'saved'
+    if (expectedVersion !== undefined) return 'conflict'
+    fail(`save ${id}`, 'not permitted (row not updated)')
+    return 'failed'
   } catch (error) {
     fail(`save ${id}`, describe(error))
-    return false
+    return 'failed'
   }
 }

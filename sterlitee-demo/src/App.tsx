@@ -4,7 +4,8 @@ import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
 import { Login } from './auth/Login'
-import { ROLES, PAGE_LABELS, canCreate, canView, isPageId, readStoredRole, scopeRows, storeRole, type PageId, type Role, type RoleId } from './auth/roles'
+import { PAGE_LABELS, ROLES, canCreate, canView, isPageId, scopeRows, type PageId, type Role } from './auth/roles'
+import { buildDirectory, clearAccessData, EMPTY_DATA, isAccessDataKey, loadAccessData, readSession, roleForUser, saveAccessData, writeSession, type AccessData, type User } from './auth/directory'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
 
 type Row = Record<string, any>
@@ -78,16 +79,27 @@ const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App() {
   const hash = useHash()
-  const [roleId, setRoleId] = useState<RoleId | null>(readStoredRole)
+  const [accessData, setAccessData] = useState<AccessData>(loadAccessData)
+  const [sessionEmail, setSessionEmail] = useState<string | null>(readSession)
   const [menu, setMenu] = useState(false)
   const [newOn, setNewOn] = useState<string | null>(null)
   const [store, setStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
   const [tasks, setTasks] = useState<Row[]>(D.tasks)
-  const role = ROLES.find(r => r.id === roleId) ?? null
-  const signIn = (next: Role) => { storeRole(next.id); setRoleId(next.id); setMenu(false); go(next.home) }
-  const signOut = () => { storeRole(null); setRoleId(null); setMenu(false); go('login') }
+  const directory = useMemo(() => buildDirectory(accessData), [accessData])
+  const user = directory.users.find(u => u.email === sessionEmail && u.status !== 'Deactivated') ?? null
+  const role = user ? roleForUser(directory, user) : null
+  const updateAccess = (update: (data: AccessData) => AccessData) => setAccessData(prev => { const next = update(prev); saveAccessData(next); return next })
+  const resetAccess = () => { clearAccessData(); setAccessData(EMPTY_DATA) }
+  const signIn = (next: User) => { writeSession(next.email); setSessionEmail(next.email); setMenu(false); go(roleForUser(directory, next).home) }
+  const signOut = () => { writeSession(null); setSessionEmail(null); setMenu(false); go('login') }
+  useEffect(() => { if (sessionEmail && !user) { writeSession(null); setSessionEmail(null); go('login') } }, [sessionEmail, user])
   useEffect(() => { if (!role && hash !== 'login') go('login') }, [role, hash])
-  if (!role || hash === 'login') return <Login onSignIn={signIn} />
+  useEffect(() => {
+    const sync = (e: StorageEvent) => { if (isAccessDataKey(e.key)) setAccessData(loadAccessData()) }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+  if (!user || !role || hash === 'login') return <Login directory={directory} onSignIn={signIn} onReset={resetAccess} />
   const page = hash || role.home
   const cfg = [...CFGS, DEALS].find(c => c.id === page)
   const known = isPageId(page)
@@ -98,6 +110,8 @@ export default function App() {
   const admin = navItems(['settings'])
   const homeNav = NAV.find(n => n.id === role.home)!
   const link = (n: typeof NAV[number]) => <a key={n.id} href={'#/' + n.id} className={'nav' + (page === n.id ? ' on' : '')}><n.icon size={16} />{n.label}</a>
+  const demoEmails = ROLES.map(r => r.email)
+  const switchable = directory.users.filter(u => u.status !== 'Deactivated' && (!u.builtIn || demoEmails.includes(u.email)))
   const tasksScoped = scopeRows(role, 'tasks', tasks)
   return (
     <div className="app">
@@ -114,7 +128,7 @@ export default function App() {
         <div className="me-wrap">
           {menu && <div className="menu">
             <div className="nav-h">Switch role</div>
-            {ROLES.map(r => <button key={r.id} className={'menu-i' + (r.id === role.id ? ' on' : '')} onClick={() => signIn(r)}><span>{r.label}</span><small>{r.person}</small></button>)}
+            {switchable.map(u => <button key={u.email} className={'menu-i' + (u.email === user.email ? ' on' : '')} onClick={() => signIn(u)}><span>{roleForUser(directory, u).label}</span><small>{u.name}</small></button>)}
           </div>}
           <div className="me">
             <span className="av">{initials(role.person)}</span>
@@ -127,7 +141,7 @@ export default function App() {
       <main className="main">
         {!known && <div className="pad">Not found</div>}
         {known && !allowed && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
-        {allowed && page === 'admin-console' && <AdminConsole store={store} />}
+        {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} />}
         {allowed && page === 'my-day' && <MyDay store={{ ...store, tasks }} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'partner-portal' && <PartnerPortal store={store} role={role} onSubmitLead={() => { setNewOn('leads'); go('leads') }} />}
@@ -157,7 +171,7 @@ function ObjectView({ cfg, role, rows, setRows, startOpen, onModalClosed }: { cf
     return out
   }, [rows, q, status, sort, cfg])
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
-  const forcedValues: Row = role.id === 'partner' && cfg.id === 'leads' ? { source: 'Channel Partner', partner: D.DEMO_PARTNER.firm } : role.id === 'executive' && ['leads', 'visits'].includes(cfg.id) ? { exec: role.person } : {}
+  const forcedValues: Row = role.id === 'partner' && cfg.id === 'leads' ? { source: 'Channel Partner', partner: D.DEMO_PARTNER.firm } : role.ownOnly && ['leads', 'visits'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues).filter(k => k !== 'partner')
   const move = (id: string, stage: string) => setRows(rs => rs.map(r => r.id === id ? { ...r, stage } : r))
   return (

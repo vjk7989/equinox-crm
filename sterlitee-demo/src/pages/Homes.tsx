@@ -1,8 +1,11 @@
-import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert } from 'lucide-react'
+import { useState } from 'react'
+import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2 } from 'lucide-react'
 import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
-import { MODULES, PAGE_LABELS, ROLES, canCreate, canView, scopeRows, type Role } from '../auth/roles'
+import { ADMIN_EMAIL, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
+import { RoleModal, UserModal } from './AccessModals'
+import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 
 type Row = Record<string, any>
 type Store = Record<string, Row[]>
@@ -19,21 +22,53 @@ const AUDIT = [
   ['Farah Sheikh', 'Created task: Collect KYC documents', '2026-11-20T12:02:00'],
 ]
 
-export function AdminConsole({ store }: { store: Store }) {
-  const stats = [['Users', D.members.length], ['Roles', ROLES.length], ['Leads', store.leads.length], ['Deals', store.deals.length], ['Units', store.inventory.length], ['Channel partners', store.partners.length]]
+export function AdminConsole({ store, directory, currentEmail, onChange }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void }) {
+  const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
+  const [userModal, setUserModal] = useState(false)
+  const [notice, setNotice] = useState('')
+  const { roles, users } = directory
+  const stats = [['Users', users.length], ['Roles', roles.length], ['Leads', store.leads.length], ['Deals', store.deals.length], ['Units', store.inventory.length], ['Channel partners', store.partners.length]]
+  const roleLabel = (id: string) => roles.find(role => role.id === id)?.label ?? id
+  const removeRole = (role: Role) => {
+    const count = users.filter(user => user.roleId === role.id).length
+    if (count) return setNotice(`Cannot delete "${role.label}": ${count} ${count === 1 ? 'user has' : 'users have'} this role. Reassign them first.`)
+    if (!confirm(`Delete role "${role.label}"?`)) return
+    setNotice('')
+    onChange(data => deleteRole(data, role.id))
+  }
+  const removeUserRow = (user: User) => {
+    if (!confirm(`Delete ${user.name}?`)) return
+    setNotice('')
+    onChange(data => removeUser(data, user))
+  }
   return (<>
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
     <div className="pad">
       <div className="kpis">{stats.map(s => <div className="kpi" key={s[0]}><small>{s[0]}</small><b>{s[1]}</b><span>workspace total</span></div>)}</div>
-      <div className="panel"><h3>Users and roles</h3>
-        <table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th></tr></thead>
-          <tbody>{D.members.map(m => <tr key={m.email}><td><span className="av sm">{initials(m.name)}</span> {m.name}</td><td>{m.email}</td><td><Chip v={m.role} /></td><td><Chip v="Completed" /></td></tr>)}</tbody></table></div>
-      <div className="panel"><h3>Permission matrix</h3>
-        <div className="scroll"><table className="tbl small matrix"><thead><tr><th>Role</th>{MODULES.map(m => <th key={m}>{PAGE_LABELS[m]}</th>)}</tr></thead>
-          <tbody>{ROLES.map(role => <tr key={role.id}><td><Chip v={role.label} /></td>{MODULES.map(m => <td key={m} className="mx">{canView(role, m) ? <><Check size={15} className="yes" /><small>{canCreate(role, m) ? 'Edit' : 'View'}</small></> : <X size={15} className="no" />}</td>)}</tr>)}</tbody></table></div></div>
+      {notice && <div className="note">{notice}<button className="ico" onClick={() => setNotice('')}><X size={14} /></button></div>}
+      <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
+        <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>{users.map(user => {
+            const protectedUser = user.email === ADMIN_EMAIL
+            const self = user.email === currentEmail
+            return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td>
+              <td><div className="acts">
+                <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => onChange(data => setUserRole(data, user, e.target.value))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
+                <button className="btn" disabled={protectedUser} onClick={() => onChange(data => setUserStatus(data, user, user.status === 'Deactivated' ? 'Active' : 'Deactivated'))}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
+                <button className="ico" aria-label={`Delete ${user.name}`} title={protectedUser ? 'The primary admin cannot be deleted' : self ? 'You cannot delete your own account' : 'Delete user'} disabled={protectedUser || self} onClick={() => removeUserRow(user)}><Trash2 size={14} /></button>
+              </div></td></tr>
+          })}</tbody></table></div></div>
+      <div className="panel"><div className="ph"><h3>Permission matrix</h3><button className="btn pri" onClick={() => setRoleModal({ editing: null })}><Plus size={14} />New role</button></div>
+        <div className="scroll"><table className="tbl small matrix"><thead><tr><th>Role</th>{MODULES.map(m => <th key={m}>{PAGE_LABELS[m]}</th>)}<th>Actions</th></tr></thead>
+          <tbody>{roles.map(role => <tr key={role.id}><td><Chip v={role.label} />{role.ownOnly && <small className="own">Own records only</small>}</td>{MODULES.map(m => <td key={m} className="mx">{canView(role, m) ? <><Check size={15} className="yes" /><small>{canCreate(role, m) ? 'Edit' : 'View'}</small></> : <X size={15} className="no" />}</td>)}
+            <td className="mx">{role.builtIn
+              ? <span title={role.id === 'admin' ? 'Admin cannot be edited or deleted' : 'Built-in role is read-only'}><Lock size={14} className="lock" /></span>
+              : <div className="acts"><button className="ico" aria-label={`Edit ${role.label}`} title="Edit role" onClick={() => setRoleModal({ editing: role })}><Pencil size={14} /></button><button className="ico" aria-label={`Delete ${role.label}`} title="Delete role" onClick={() => removeRole(role)}><Trash2 size={14} /></button></div>}</td></tr>)}</tbody></table></div></div>
       <div className="panel"><h3>Audit log</h3>
         <ul className="tl">{AUDIT.map((a, i) => <li key={i}><i /><div><b>{a[0]}</b> {a[1]}<small>{fmtDT(a[2])}</small></div></li>)}</ul></div>
     </div>
+    {roleModal && <RoleModal roles={roles} editing={roleModal.editing} onClose={() => setRoleModal(null)} onSave={role => { onChange(data => saveRole(data, role)); setRoleModal(null) }} />}
+    {userModal && <UserModal roles={roles} users={users} onClose={() => setUserModal(false)} onSave={user => { onChange(data => addUser(data, user)); setUserModal(false) }} />}
   </>)
 }
 

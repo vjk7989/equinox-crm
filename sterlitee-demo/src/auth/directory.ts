@@ -1,0 +1,175 @@
+import { members } from '../data'
+import { MODULES, ROLES, isPageId, type PageId, type Role } from './roles'
+
+export type AccountStatus = 'Active' | 'Invited' | 'Deactivated'
+export type User = { name: string; email: string; roleId: string; status: AccountStatus; builtIn: boolean }
+export type AccessLevel = 'none' | 'view' | 'edit'
+export type StoredRole = { id: string; label: string; description: string; home: PageId; view: PageId[]; create: PageId[]; ownOnly: boolean }
+type StoredUser = { name: string; email: string; roleId: string; status: AccountStatus }
+type Override = { roleId?: string; status?: AccountStatus }
+export type AccessData = { roles: StoredRole[]; users: StoredUser[]; overrides: Record<string, Override>; removed: string[] }
+export type Directory = { roles: Role[]; users: User[] }
+
+export const ADMIN_EMAIL = 'admin@sterlitee.in'
+export const EMAIL_DOMAIN = 'sterlitee.in'
+export const EMPTY_DATA: AccessData = { roles: [], users: [], overrides: {}, removed: [] }
+
+const DATA_KEY = 'sterlitee.access'
+const SESSION_KEY = 'sterlitee.session'
+const STATUSES: AccountStatus[] = ['Active', 'Invited', 'Deactivated']
+const isStatus = (value: unknown): value is AccountStatus => STATUSES.includes(value as AccountStatus)
+const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const pages = (value: unknown): PageId[] => (Array.isArray(value) ? value.filter((page): page is PageId => typeof page === 'string' && isPageId(page) && MODULES.includes(page)) : [])
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+
+function sanitize(raw: unknown): AccessData {
+  if (!isRecord(raw)) return EMPTY_DATA
+  const roles: StoredRole[] = []
+  for (const item of list(raw.roles)) {
+    if (!isRecord(item) || !isText(item.id) || !isText(item.label) || !isText(item.home) || !isPageId(item.home)) continue
+    const view = pages(item.view)
+    if (!view.includes(item.home)) continue
+    roles.push({ id: item.id, label: item.label, description: typeof item.description === 'string' ? item.description : '', home: item.home, view, create: pages(item.create).filter(page => view.includes(page)), ownOnly: item.ownOnly === true })
+  }
+  const users: StoredUser[] = []
+  for (const item of list(raw.users)) {
+    if (!isRecord(item) || !isText(item.name) || !isText(item.email) || !isText(item.roleId) || !isStatus(item.status)) continue
+    users.push({ name: item.name, email: item.email.trim().toLowerCase(), roleId: item.roleId, status: item.status })
+  }
+  const overrides: Record<string, Override> = {}
+  if (isRecord(raw.overrides)) {
+    for (const [email, value] of Object.entries(raw.overrides)) {
+      if (!isRecord(value)) continue
+      overrides[email] = { ...(isText(value.roleId) ? { roleId: value.roleId } : {}), ...(isStatus(value.status) ? { status: value.status } : {}) }
+    }
+  }
+  return { roles, users, overrides, removed: list(raw.removed).filter(isText) }
+}
+
+export function loadAccessData(): AccessData {
+  try {
+    const text = localStorage.getItem(DATA_KEY)
+    return text ? sanitize(JSON.parse(text)) : EMPTY_DATA
+  } catch {
+    return EMPTY_DATA
+  }
+}
+
+export function saveAccessData(data: AccessData) {
+  try {
+    localStorage.setItem(DATA_KEY, JSON.stringify(data))
+  } catch {
+    return
+  }
+}
+
+export function clearAccessData() {
+  try {
+    localStorage.removeItem(DATA_KEY)
+  } catch {
+    return
+  }
+}
+
+export const isAccessDataKey = (key: string | null) => key === null || key === DATA_KEY
+
+export function readSession(): string | null {
+  try {
+    return localStorage.getItem(SESSION_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function writeSession(email: string | null) {
+  try {
+    if (email) localStorage.setItem(SESSION_KEY, email)
+    else localStorage.removeItem(SESSION_KEY)
+  } catch {
+    return
+  }
+}
+
+export function buildDirectory(data: AccessData): Directory {
+  const custom: Role[] = data.roles.map(role => ({ ...role, person: '', email: '', builtIn: false }))
+  const roles = [...ROLES, ...custom]
+  const builtInUsers: User[] = members
+    .filter(member => !data.removed.includes(member.email))
+    .map(member => {
+      const override = data.overrides[member.email]
+      return { name: member.name, email: member.email, roleId: override?.roleId ?? ROLES.find(role => role.label === member.role)?.id ?? '', status: override?.status ?? 'Active', builtIn: true }
+    })
+  const createdUsers: User[] = data.users.map(user => ({ ...user, builtIn: false }))
+  const users = [...builtInUsers, ...createdUsers].filter(user => roles.some(role => role.id === user.roleId))
+  return { roles, users }
+}
+
+export function roleForUser(directory: Directory, user: User): Role {
+  const base = directory.roles.find(role => role.id === user.roleId) ?? ROLES[0]
+  return { ...base, person: user.name, email: user.email }
+}
+
+export const findUser = (directory: Directory, email: string) => directory.users.find(user => user.email === email.trim().toLowerCase())
+
+export function suggestEmail(name: string) {
+  const words = name.toLowerCase().split(/\s+/).map(word => word.replace(/[^a-z0-9]/g, '')).filter(Boolean)
+  if (!words.length) return ''
+  const local = words.length > 1 ? `${words[0]}.${words[words.length - 1]}` : words[0]
+  return `${local}@${EMAIL_DOMAIN}`
+}
+
+export function levelOf(role: Pick<Role, 'view' | 'create'>, page: PageId): AccessLevel {
+  if (role.create.includes(page)) return 'edit'
+  return role.view.includes(page) ? 'view' : 'none'
+}
+
+export const isRoleEditable = (role: Role) => !role.builtIn
+
+export type RoleForm = { label: string; description: string; home: PageId; levels: Record<string, AccessLevel>; ownOnly: boolean }
+
+export function validateRole(form: RoleForm, roles: Role[], editingId: string | null): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const name = form.label.trim()
+  if (!name) errors.label = 'Role name is required'
+  else if (roles.some(role => role.id !== editingId && role.label.toLowerCase() === name.toLowerCase())) errors.label = 'A role with this name already exists'
+  const viewable = MODULES.filter(page => form.levels[page] === 'view' || form.levels[page] === 'edit')
+  if (!viewable.length) errors.levels = 'Give the role View or Edit access to at least one module'
+  else if (!viewable.includes(form.home)) errors.home = 'Landing page must be a module this role can view'
+  return errors
+}
+
+export function roleFromForm(form: RoleForm, id: string): StoredRole {
+  const view = MODULES.filter(page => form.levels[page] === 'view' || form.levels[page] === 'edit')
+  return { id, label: form.label.trim(), description: form.description.trim(), home: form.home, view, create: view.filter(page => form.levels[page] === 'edit'), ownOnly: form.ownOnly }
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export function validateUser(form: { name: string; email: string }, users: User[]): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const email = form.email.trim().toLowerCase()
+  if (!form.name.trim()) errors.name = 'Full name is required'
+  if (!email) errors.email = 'Email is required'
+  else if (!EMAIL_PATTERN.test(email)) errors.email = 'Enter a valid email address'
+  else if (users.some(user => user.email === email)) errors.email = 'A user with this email already exists'
+  return errors
+}
+
+export const saveRole = (data: AccessData, role: StoredRole): AccessData => ({ ...data, roles: data.roles.some(item => item.id === role.id) ? data.roles.map(item => (item.id === role.id ? role : item)) : [...data.roles, role] })
+export const deleteRole = (data: AccessData, roleId: string): AccessData => ({ ...data, roles: data.roles.filter(role => role.id !== roleId) })
+export const addUser = (data: AccessData, user: StoredUser): AccessData => ({ ...data, users: [...data.users, { ...user, email: user.email.trim().toLowerCase(), name: user.name.trim() }] })
+
+function patchUser(data: AccessData, user: User, patch: Override): AccessData {
+  if (user.builtIn) return { ...data, overrides: { ...data.overrides, [user.email]: { ...data.overrides[user.email], ...patch } } }
+  return { ...data, users: data.users.map(item => (item.email === user.email ? { ...item, ...patch } : item)) }
+}
+
+export const setUserRole = (data: AccessData, user: User, roleId: string) => patchUser(data, user, { roleId })
+export const setUserStatus = (data: AccessData, user: User, status: AccountStatus) => patchUser(data, user, { status })
+
+export function removeUser(data: AccessData, user: User): AccessData {
+  if (!user.builtIn) return { ...data, users: data.users.filter(item => item.email !== user.email) }
+  const { [user.email]: _dropped, ...overrides } = data.overrides
+  return { ...data, overrides, removed: [...data.removed, user.email] }
+}

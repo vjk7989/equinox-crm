@@ -1,17 +1,29 @@
 import { useState } from 'react'
 import { Logo } from '../ui'
-import { PASSWORD, ROLES, roleForEmail, type Role } from './roles'
+import { PASSWORD, ROLES } from './roles'
+import { findUser, roleForUser, type Directory, type User } from './directory'
 
-export function Login({ onSignIn }: { onSignIn: (role: Role) => void }) {
+export function Login({ directory, onSignIn, onReset }: { directory: Directory; onSignIn: (user: User) => void; onReset: () => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const created = directory.users.filter(user => !user.builtIn && user.status !== 'Deactivated')
+  const submit = () => {
+    const user = findUser(directory, email)
+    if (!user) return setError('No account found for this email')
+    if (user.status === 'Deactivated') return setError('This account has been deactivated')
+    if (password !== PASSWORD) return setError('Incorrect password')
+    setError('')
+    onSignIn(user)
+  }
   return (
     <div className="login">
       <div className="login-box">
         <div className="login-brand"><Logo size={44} /><h1>Sterlitee Sales CRM</h1><p>Sign in to your workspace</p></div>
-        <form onSubmit={e => { e.preventDefault(); onSignIn(roleForEmail(email)) }}>
+        <form onSubmit={e => { e.preventDefault(); submit() }}>
           <label className="in"><span>Email</span><input type="text" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@sterlitee.in" /></label>
           <label className="in"><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" /></label>
+          {error && <p className="login-err">{error}</p>}
           <button className="btn pri wide" type="submit">Sign in</button>
         </form>
       </div>
@@ -19,16 +31,39 @@ export function Login({ onSignIn }: { onSignIn: (role: Role) => void }) {
         <h2>Demo credentials</h2>
         <p className="muted">Pick a role to sign in instantly. Password for all accounts: <b>{PASSWORD}</b></p>
         <div className="demo-grid">
-          {ROLES.map(role => (
-            <div className="demo-card" key={role.id}>
-              <div className="demo-role">{role.label}</div>
-              <div className="demo-person">{role.person}</div>
-              <dl><dt>Email</dt><dd>{role.email}</dd><dt>Password</dt><dd>{PASSWORD}</dd></dl>
-              <p>{role.description}</p>
-              <button className="btn pri wide" onClick={() => onSignIn(role)}>Sign in as {role.label}</button>
-            </div>
-          ))}
+          {ROLES.map(template => {
+            const user = findUser(directory, template.email)
+            const role = user ? roleForUser(directory, user) : template
+            const disabled = !user || user.status === 'Deactivated'
+            return (
+              <div className="demo-card" key={template.id}>
+                <div className="demo-role">{role.label}</div>
+                <div className="demo-person">{template.person}</div>
+                <dl><dt>Email</dt><dd>{template.email}</dd><dt>Password</dt><dd>{PASSWORD}</dd></dl>
+                <p>{role.description}</p>
+                <button className="btn pri wide" disabled={disabled} onClick={() => user && onSignIn(user)}>{!user ? 'Account removed' : disabled ? 'Account deactivated' : `Sign in as ${role.label}`}</button>
+              </div>
+            )
+          })}
         </div>
+        {created.length > 0 && <>
+          <h2 className="demo-sub">Users created by admin</h2>
+          <div className="demo-grid">
+            {created.map(user => {
+              const role = roleForUser(directory, user)
+              return (
+                <div className="demo-card" key={user.email}>
+                  <div className="demo-role">{role.label}</div>
+                  <div className="demo-person">{user.name}</div>
+                  <dl><dt>Email</dt><dd>{user.email}</dd><dt>Password</dt><dd>{PASSWORD}</dd><dt>Status</dt><dd>{user.status}</dd></dl>
+                  <p>{role.description}</p>
+                  <button className="btn pri wide" onClick={() => onSignIn(user)}>Sign in as {user.name}</button>
+                </div>
+              )
+            })}
+          </div>
+        </>}
+        <p className="login-reset"><button type="button" onClick={onReset}>Reset demo data</button></p>
       </div>
     </div>
   )

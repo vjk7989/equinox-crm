@@ -90,13 +90,13 @@ export const tasks: Task[] = Array.from({ length: 24 }, (_, i) => ({ id: 'T-' + 
 
 export const members = [
   { name: 'Sales Admin', email: 'admin@sterlitee.in', role: 'Admin' },
-  { name: 'Aditya Rane', email: 'aditya@sterlitee.in', role: 'Sales Manager' },
-  { name: 'Shruti Phadke', email: 'shruti@sterlitee.in', role: 'Sales Executive' },
-  { name: 'Rajesh Naidu', email: 'rajesh@sterlitee.in', role: 'Sales Executive' },
-  { name: 'Kunal Bhatt', email: 'kunal@sterlitee.in', role: 'Sales Executive' },
-  { name: 'Farah Sheikh', email: 'farah@sterlitee.in', role: 'Sales Executive' },
-  { name: 'Meghna Salvi', email: 'meghna@sterlitee.in', role: 'Accounts' },
-  { name: 'Rakesh Joshi', email: 'partner@sterlitee.in', role: 'Channel Partner' },
+  { name: 'Aditya Rane', email: 'aditya.rane@sterlitee.in', role: 'Sales Manager' },
+  { name: 'Shruti Phadke', email: 'shruti.phadke@sterlitee.in', role: 'Sales Executive' },
+  { name: 'Rajesh Naidu', email: 'rajesh.naidu@sterlitee.in', role: 'Sales Executive' },
+  { name: 'Kunal Bhatt', email: 'kunal.bhatt@sterlitee.in', role: 'Sales Executive' },
+  { name: 'Farah Sheikh', email: 'farah.sheikh@sterlitee.in', role: 'Sales Executive' },
+  { name: 'Meghna Salvi', email: 'meghna.salvi@sterlitee.in', role: 'Accounts' },
+  { name: 'Rakesh Joshi', email: 'rakesh.joshi@sterlitee.in', role: 'Channel Partner' },
 ]
 
 export const DEMO_EXEC = 'Shruti Phadke'

@@ -1,5 +1,5 @@
 import { getLastSyncError } from './sharedStore'
-import type { SyncStatus } from './useSharedAccess'
+import type { SyncStatus } from './useSharedDocuments'
 
 export const OFFLINE_TEXT = 'Offline: changes are saved on this device only'
 

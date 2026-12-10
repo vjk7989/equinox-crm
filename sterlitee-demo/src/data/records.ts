@@ -1,0 +1,149 @@
+import * as D from './index'
+
+type Row = Record<string, string | number>
+export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean } | { type: 'number' } | { type: 'date' }
+type Schema = Record<string, FieldSpec>
+
+const MAX_TEXT = 120
+const MAX_ADDED = 1000
+const MAX_TOUCHED = 5000
+const MAX_NUMBER = 1e12
+const EPOCH = new Date(0).toISOString()
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const text = (options?: readonly string[], optional?: boolean): FieldSpec => ({ type: 'text', options, optional })
+const NUMBER: FieldSpec = { type: 'number' }
+const DATE: FieldSpec = { type: 'date' }
+
+const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS), project: text(D.PROJECTS), status: text(D.LEAD_STATUS), exec: text(), city: text(), created: DATE, partner: text(undefined, true) }
+const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), value: NUMBER, exec: text(), stage: text(D.DEAL_STAGES), project: text(D.PROJECTS), created: DATE }
+
+function readField(spec: FieldSpec, value: unknown): string | number | undefined {
+  if (spec.type === 'number') return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_NUMBER) : undefined
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().slice(0, MAX_TEXT).trim()
+  if (spec.type === 'date') return Number.isNaN(Date.parse(trimmed)) ? undefined : trimmed
+  return spec.options && !spec.options.includes(trimmed) ? undefined : trimmed
+}
+
+function fallback(spec: FieldSpec): string | number {
+  if (spec.type === 'number') return 0
+  if (spec.type === 'date') return EPOCH
+  return spec.options ? spec.options[0] : ''
+}
+
+function createRecordsStore<TRecord extends { id: string }>(config: { storageKey: string; schema: Schema; required: string[]; seed: TRecord[] }) {
+  const { storageKey, schema, required, seed } = config
+  const seedIds = new Set(seed.map(record => record.id))
+  const empty: RecordsDoc = { added: [], updated: {}, removed: [] }
+
+  function sanitizeRecord(raw: unknown): Row | null {
+    if (!isRecord(raw)) return null
+    const id = readField(text(), raw.id)
+    if (!id) return null
+    const row: Row = { id }
+    for (const [key, spec] of Object.entries(schema)) {
+      const value = readField(spec, raw[key])
+      if (value !== undefined) row[key] = value
+      else if (!(spec.type === 'text' && spec.optional)) row[key] = fallback(spec)
+    }
+    return required.every(key => row[key] !== '') ? row : null
+  }
+
+  function sanitizePatch(raw: unknown): Row | null {
+    if (!isRecord(raw)) return null
+    const patch: Row = {}
+    for (const [key, spec] of Object.entries(schema)) {
+      const value = readField(spec, raw[key])
+      if (value === undefined || (required.includes(key) && value === '')) continue
+      patch[key] = value
+    }
+    return Object.keys(patch).length ? patch : null
+  }
+
+  function fromRemote(raw: unknown): RecordsDoc {
+    if (!isRecord(raw)) return empty
+    const seen = new Set<string>()
+    const added: Row[] = []
+    if (Array.isArray(raw.added)) {
+      for (const item of raw.added) {
+        if (added.length >= MAX_ADDED) break
+        const row = sanitizeRecord(item)
+        if (!row || seen.has(String(row.id)) || seedIds.has(String(row.id))) continue
+        seen.add(String(row.id))
+        added.push(row)
+      }
+    }
+    const updated: Record<string, Row> = {}
+    if (isRecord(raw.updated)) {
+      for (const [id, value] of Object.entries(raw.updated)) {
+        if (Object.keys(updated).length >= MAX_TOUCHED) break
+        const patch = id.length <= MAX_TEXT ? sanitizePatch(value) : null
+        if (patch) updated[id] = patch
+      }
+    }
+    const removed = Array.isArray(raw.removed) ? [...new Set(raw.removed.filter((id): id is string => typeof id === 'string' && id !== '' && id.length <= MAX_TEXT))].slice(0, MAX_TOUCHED) : []
+    return { added, updated, removed }
+  }
+
+  const toRemote = (doc: RecordsDoc) => ({ version: 1, updatedAt: Date.now(), added: doc.added, updated: doc.updated, removed: doc.removed })
+
+  const merge = (doc: RecordsDoc): TRecord[] => {
+    const removed = new Set(doc.removed)
+    const base = seed.filter(record => !removed.has(record.id)).map(record => (doc.updated[record.id] ? { ...record, ...doc.updated[record.id] } : record))
+    const added = doc.added.filter(row => !removed.has(String(row.id))) as unknown as TRecord[]
+    return [...added, ...base]
+  }
+
+  const add = (doc: RecordsDoc, row: Record<string, unknown>): RecordsDoc => {
+    const clean = sanitizeRecord(row)
+    if (!clean || doc.added.length >= MAX_ADDED || doc.added.some(item => item.id === clean.id)) return doc
+    return { ...doc, added: [clean, ...doc.added] }
+  }
+
+  const patch = (doc: RecordsDoc, id: string, changes: Record<string, unknown>): RecordsDoc => {
+    const clean = sanitizePatch(changes)
+    if (!clean) return doc
+    if (doc.added.some(item => item.id === id)) return { ...doc, added: doc.added.map(item => (item.id === id ? { ...item, ...clean } : item)) }
+    return { ...doc, updated: { ...doc.updated, [id]: { ...doc.updated[id], ...clean } } }
+  }
+
+  const remove = (doc: RecordsDoc, id: string): RecordsDoc => {
+    if (doc.added.some(item => item.id === id)) return { ...doc, added: doc.added.filter(item => item.id !== id) }
+    const { [id]: _dropped, ...updated } = doc.updated
+    return { ...doc, updated, removed: doc.removed.includes(id) ? doc.removed : [...doc.removed, id] }
+  }
+
+  function readLocal(): RecordsDoc {
+    try {
+      const value = localStorage.getItem(storageKey)
+      return value ? fromRemote(JSON.parse(value)) : empty
+    } catch {
+      return empty
+    }
+  }
+
+  function writeLocal(doc: RecordsDoc) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(doc))
+    } catch {
+      return
+    }
+  }
+
+  function clearLocal() {
+    try {
+      localStorage.removeItem(storageKey)
+    } catch {
+      return
+    }
+  }
+
+  const isLocalKey = (key: string | null) => key === null || key === storageKey
+
+  return { empty, fromRemote, toRemote, merge, add, patch, remove, readLocal, writeLocal, clearLocal, isLocalKey }
+}
+
+export const LEADS_STORE = createRecordsStore<D.Lead>({ storageKey: 'sterlitee.leads', schema: LEAD_SCHEMA, required: ['name'], seed: D.leads })
+export const DEALS_STORE = createRecordsStore<D.Deal>({ storageKey: 'sterlitee.deals', schema: DEAL_SCHEMA, required: ['customer'], seed: D.deals })

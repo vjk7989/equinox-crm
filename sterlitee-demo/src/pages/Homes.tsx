@@ -5,7 +5,7 @@ import { inr, inrShort, fmtDate, fmtDT } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
 import { ADMIN_EMAIL, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
 import { offlineText, formatTime } from '../auth/SyncNotice'
-import type { SyncStatus } from '../auth/useSharedAccess'
+import type { SyncStatus } from '../auth/useSharedDocuments'
 import { RoleModal, UserModal } from './AccessModals'
 import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 

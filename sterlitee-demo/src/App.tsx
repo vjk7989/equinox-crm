@@ -1,16 +1,18 @@
 import { useMemo, useState, useEffect } from 'react'
-import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun } from 'lucide-react'
+import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2 } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
 import { Login } from './auth/Login'
-import { PAGE_LABELS, ROLES, canCreate, canView, isPageId, scopeRows, type PageId, type Role } from './auth/roles'
+import { PAGE_LABELS, ROLES, canCreate, canView, isPageId, scopeRows, seesAllRecords, type PageId, type Role } from './auth/roles'
 import { buildDirectory, readSession, roleForUser, writeSession, type User } from './auth/directory'
-import { useSharedAccess } from './auth/useSharedAccess'
+import { useSharedDocuments } from './auth/useSharedDocuments'
+import { DEALS_STORE, LEADS_STORE } from './data/records'
 import { SyncNotice } from './auth/SyncNotice'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
 
 type Row = Record<string, any>
+type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void }
 type Col = { key: string; label: string; w?: number; kind?: 'chip' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
 type Field = { key: string; label: string; type?: 'text' | 'number' | 'select'; options?: readonly string[]; def?: any }
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; fields: Field[]; titleKey: string; prefix: string; seed: Row[] }
@@ -19,6 +21,8 @@ const sel = (key: string, label: string, options: readonly string[]): Field => (
 const txt = (key: string, label: string): Field => ({ key, label })
 const num = (key: string, label: string): Field => ({ key, label, type: 'number' })
 const EN = D.EXECS.map(e => e.name)
+const PERSISTED = ['leads', 'deals']
+const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID().replace(/-/g, '').slice(0, 12) : Date.now().toString(36) + Math.random().toString(36).slice(2, 8))
 
 const CFGS: Cfg[] = [
   { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: D.leads, statusKey: 'status', statusOpts: D.LEAD_STATUS,
@@ -81,12 +85,15 @@ const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App() {
   const hash = useHash()
-  const { data: accessData, update: updateAccess, reset: resetAccess, status: syncStatus, toast } = useSharedAccess()
+  const { data: documents, update: updateDocument, reset: resetDocuments, status: syncStatus, toast } = useSharedDocuments()
+  const accessData = documents.access
   const [sessionEmail, setSessionEmail] = useState<string | null>(readSession)
   const [menu, setMenu] = useState(false)
   const [newOn, setNewOn] = useState<string | null>(null)
-  const [store, setStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
+  const [localStore, setLocalStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
+  const store = useMemo<Record<string, Row[]>>(() => ({ ...localStore, leads: LEADS_STORE.merge(documents.leads), deals: DEALS_STORE.merge(documents.deals) }), [localStore, documents.leads, documents.deals])
   const [tasks, setTasks] = useState<Row[]>(D.tasks)
+  const updateAccess = useMemo(() => (change: (data: typeof accessData) => typeof accessData) => updateDocument('access', change), [updateDocument])
   const directory = useMemo(() => buildDirectory(accessData), [accessData])
   const user = directory.users.find(u => u.email === sessionEmail && u.status !== 'Deactivated') ?? null
   const role = user ? roleForUser(directory, user) : null
@@ -94,7 +101,7 @@ export default function App() {
   const signOut = () => { writeSession(null); setSessionEmail(null); setMenu(false); go('login') }
   useEffect(() => { if (sessionEmail && !user) { writeSession(null); setSessionEmail(null); go('login') } }, [sessionEmail, user])
   useEffect(() => { if (!role && hash !== 'login') go('login') }, [role, hash])
-  if (!user || !role || hash === 'login') return <><Login directory={directory} onSignIn={signIn} onReset={resetAccess} /><SyncNotice status={syncStatus} toast={toast} /></>
+  if (!user || !role || hash === 'login') return <><Login directory={directory} onSignIn={signIn} onReset={resetDocuments} /><SyncNotice status={syncStatus} toast={toast} /></>
   const page = hash || role.home
   const cfg = [...CFGS, DEALS].find(c => c.id === page)
   const known = isPageId(page)
@@ -107,6 +114,12 @@ export default function App() {
   const link = (n: typeof NAV[number]) => <a key={n.id} href={'#/' + n.id} className={'nav' + (page === n.id ? ' on' : '')}><n.icon size={16} />{n.label}</a>
   const demoEmails = ROLES.map(r => r.email)
   const switchable = directory.users.filter(u => u.status !== 'Deactivated' && (!u.builtIn || demoEmails.includes(u.email)))
+  const actionsFor = (id: string): RowActions => {
+    if (id === 'leads') return { add: row => updateDocument('leads', doc => LEADS_STORE.add(doc, row)), patch: (rowId, changes) => updateDocument('leads', doc => LEADS_STORE.patch(doc, rowId, changes)), remove: rowId => updateDocument('leads', doc => LEADS_STORE.remove(doc, rowId)) }
+    if (id === 'deals') return { add: row => updateDocument('deals', doc => DEALS_STORE.add(doc, row)), patch: (rowId, changes) => updateDocument('deals', doc => DEALS_STORE.patch(doc, rowId, changes)), remove: rowId => updateDocument('deals', doc => DEALS_STORE.remove(doc, rowId)) }
+    const update = (f: (rows: Row[]) => Row[]) => setLocalStore(s => ({ ...s, [id]: f(s[id]) }))
+    return { add: row => update(rows => [row, ...rows]), patch: (rowId, changes) => update(rows => rows.map(r => r.id === rowId ? { ...r, ...changes } : r)), remove: rowId => update(rows => rows.filter(r => r.id !== rowId)) }
+  }
   const tasksScoped = scopeRows(role, 'tasks', tasks)
   return (<>
     <div className="app">
@@ -141,7 +154,7 @@ export default function App() {
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'partner-portal' && <PartnerPortal store={store} role={role} onSubmitLead={() => { setNewOn('leads'); go('leads') }} />}
         {allowed && page === 'dashboard' && <Dashboard store={store} />}
-        {allowed && cfg && <ObjectView key={cfg.id} cfg={cfg} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} setRows={(f) => setStore(s => ({ ...s, [cfg.id]: f(s[cfg.id]) }))} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
+        {allowed && cfg && <ObjectView key={cfg.id} cfg={cfg} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks tasks={tasksScoped} allTasks={tasks} setTasks={setTasks} role={role} />}
         {allowed && page === 'team' && <Team />}
         {allowed && page === 'settings' && <Settings />}
@@ -151,7 +164,7 @@ export default function App() {
   </>)
 }
 
-function ObjectView({ cfg, role, rows, setRows, startOpen, onModalClosed }: { cfg: Cfg; role: Role; rows: Row[]; setRows: (f: (r: Row[]) => Row[]) => void; startOpen: boolean; onModalClosed: () => void }) {
+function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cfg: Cfg; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
@@ -167,9 +180,9 @@ function ObjectView({ cfg, role, rows, setRows, startOpen, onModalClosed }: { cf
     return out
   }, [rows, q, status, sort, cfg])
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
-  const forcedValues: Row = role.id === 'partner' && cfg.id === 'leads' ? { source: 'Channel Partner', partner: D.DEMO_PARTNER.firm } : role.ownOnly && ['leads', 'visits'].includes(cfg.id) ? { exec: role.person } : {}
+  const forcedValues: Row = role.id === 'partner' && cfg.id === 'leads' ? { source: 'Channel Partner', partner: D.DEMO_PARTNER.firm } : role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues).filter(k => k !== 'partner')
-  const move = (id: string, stage: string) => setRows(rs => rs.map(r => r.id === id ? { ...r, stage } : r))
+  const move = (id: string, stage: string) => { if (rows.some(r => r.id === id && r.stage !== stage)) actions.patch(id, { stage }) }
   return (
     <>
       <TopBar title={cfg.label} icon={<Icon size={16} />}>
@@ -207,18 +220,30 @@ function ObjectView({ cfg, role, rows, setRows, startOpen, onModalClosed }: { cf
           {!list.length && <div className="empty">No records match.</div>}
         </div>
       )}
-      {open && <Drawer cfg={cfg} row={rows.find(r => r.id === open.id) ?? open} onClose={() => setOpen(null)} />}
-      {modal && editable && <NewModal cfg={cfg} hidden={forced} onClose={closeModal} onSave={row => { setRows(rs => [{ ...row, ...forcedValues, id: cfg.prefix + Date.now().toString().slice(-6) }, ...rs]); closeModal() }} />}
+      {open && <Drawer cfg={cfg} row={rows.find(r => r.id === open.id) ?? open} manage={PERSISTED.includes(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId)} actions={actions} onClose={() => setOpen(null)} />}
+      {modal && editable && <NewModal cfg={cfg} hidden={forced} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
 }
 
-function Drawer({ cfg, row, onClose }: { cfg: Cfg; row: Row; onClose: () => void }) {
+function Drawer({ cfg, row, manage, canAssign, actions, onClose }: { cfg: Cfg; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
   const acts = D.activities(cfg.kind, row)
+  const execOptions = EN.includes(row.exec) ? EN : [row.exec, ...EN]
+  const remove = () => {
+    if (!confirm(`Delete ${cfg.singular.toLowerCase()} "${row[cfg.titleKey]}"? This cannot be undone.`)) return
+    actions.remove(row.id)
+    onClose()
+  }
   return (
     <div className="drawer">
       <div className="dr-h"><span className="av lg">{initials(String(row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{String(row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" onClick={onClose}><X size={16} /></button></div>
       <div className="dr-b">
+        {manage && <>
+          <div className="sec">Manage</div>
+          <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} onChange={e => actions.patch(row.id, { [cfg.statusKey!]: e.target.value })}>{cfg.statusOpts!.map(o => <option key={o}>{o}</option>)}</select></label>
+          {canAssign && <label className="in"><span>Assigned to</span><select value={row.exec} onChange={e => actions.patch(row.id, { exec: e.target.value })}>{execOptions.map(o => <option key={o}>{o}</option>)}</select></label>}
+          <button className="btn" onClick={remove}><Trash2 size={14} />Delete {cfg.singular.toLowerCase()}</button>
+        </>}
         <div className="sec">Fields</div>
         {cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, row)}</div></div>)}
         <div className="sec">Timeline</div>
@@ -228,10 +253,24 @@ function Drawer({ cfg, row, onClose }: { cfg: Cfg; row: Row; onClose: () => void
   )
 }
 
+function validate(cfg: Cfg, v: Row) {
+  const filled = (key: string) => String(v[key] ?? '').trim() !== ''
+  if (cfg.id === 'leads') return !filled('name') ? 'Name is required' : !filled('phone') && !filled('email') ? 'Enter a phone number or an email' : ''
+  if (cfg.id === 'deals') return !filled('unit') ? 'Unit is required' : !filled('customer') ? 'Customer is required' : !(Number(v.value) > 0) ? 'Value must be greater than 0' : ''
+  return ''
+}
+
 function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]; onClose: () => void; onSave: (r: Row) => void }) {
   const fields = cfg.fields.filter(f => !hidden.includes(f.key))
   const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'select' ? f.options![0] : f.type === 'number' ? 0 : ''])))
+  const [error, setError] = useState('')
   const save = () => {
+    const problem = validate(cfg, v)
+    if (problem) return setError(problem)
+    if (PERSISTED.includes(cfg.id)) {
+      const clean = Object.fromEntries(cfg.fields.map(f => [f.key, typeof v[f.key] === 'string' ? v[f.key].trim() : v[f.key]]))
+      return onSave({ ...clean, ...(cfg.id === 'deals' ? { unitId: '' } : {}), created: new Date().toISOString() })
+    }
     const row: Row = { ...v, created: new Date().toISOString(), when: new Date().toISOString(), due: new Date().toISOString(), paid: 0, leads: 0, bookings: 0, sba: v.sba ?? 0 }
     if (cfg.id === 'inventory') { row.rate = row.sba ? Math.round(row.price / row.sba) : 0 }
     onSave(row)
@@ -243,8 +282,8 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
         <div className="mo-b">{fields.map(f => (
           <label key={f.key} className="in"><span>{f.label}</span>
             {f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.options!.map(o => <option key={o}>{o}</option>)}</select>
-              : <input type={f.type === 'number' ? 'number' : 'text'} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value })} />}
-          </label>))}</div>
+              : <input type={f.type === 'number' ? 'number' : 'text'} maxLength={f.type === 'number' ? undefined : 120} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value })} />}
+          </label>))}{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>
       </div>
     </div>

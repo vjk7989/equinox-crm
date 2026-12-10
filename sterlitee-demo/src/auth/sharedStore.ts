@@ -1,5 +1,4 @@
-import { SHARED_DOCUMENT_ID, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config'
-import { EMPTY_DATA, sanitizeAccessData, type AccessData } from './directory'
+import { DOCUMENT_IDS, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, type DocumentId } from '../config'
 
 const TIMEOUT_MS = 8000
 const MAX_DOCUMENT_CHARS = 200 * 1024
@@ -14,11 +13,13 @@ function fail(operation: string, detail: string) {
 
 const describe = (error: unknown) => (error instanceof DOMException && error.name === 'AbortError' ? 'timed out' : 'blocked (network or CORS)')
 
-export type LoadResult = { ok: true; data: AccessData } | { ok: false }
+export type RemoteDocument = { ok: true; doc: unknown } | { ok: false }
+export type LoadResult = { ok: true; docs: Record<DocumentId, RemoteDocument> } | { ok: false }
 
 export const isSharedStoreConfigured = SUPABASE_URL !== '' && SUPABASE_PUBLISHABLE_KEY !== ''
 
-const DOCUMENT_URL = `${SUPABASE_URL}/rest/v1/shared_documents?id=eq.${SHARED_DOCUMENT_ID}`
+const TABLE_URL = `${SUPABASE_URL}/rest/v1/shared_documents`
+const LOAD_URL = `${TABLE_URL}?id=in.(${DOCUMENT_IDS.join(',')})&select=id,doc`
 
 async function request(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController()
@@ -30,59 +31,66 @@ async function request(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-export async function load(): Promise<LoadResult> {
+export async function loadAll(): Promise<LoadResult> {
   try {
-    const response = await request(`${DOCUMENT_URL}&select=doc`, { method: 'GET' })
+    const response = await request(LOAD_URL, { method: 'GET' })
     if (!response.ok) {
       fail('read', `HTTP ${response.status}`)
       return { ok: false }
     }
     const text = await response.text()
-    if (text.length > MAX_DOCUMENT_CHARS) {
-      fail('read', 'document too large')
+    if (text.length > MAX_DOCUMENT_CHARS * DOCUMENT_IDS.length) {
+      fail('read', 'response too large')
       return { ok: false }
     }
     const rows: unknown = JSON.parse(text)
-    if (!Array.isArray(rows) || rows.length !== 1) {
-      fail('read', 'shared row missing')
+    if (!Array.isArray(rows)) {
+      fail('read', 'unexpected response')
       return { ok: false }
     }
-    let data: AccessData
-    try {
-      data = sanitizeAccessData((rows[0] as { doc?: unknown }).doc)
-    } catch {
-      data = EMPTY_DATA
+    const problems: string[] = []
+    const docs = {} as Record<DocumentId, RemoteDocument>
+    for (const id of DOCUMENT_IDS) {
+      const row = rows.find(item => item && typeof item === 'object' && item.id === id)
+      if (!row) {
+        problems.push(`${id} row missing`)
+        docs[id] = { ok: false }
+      } else if (JSON.stringify(row.doc ?? null).length > MAX_DOCUMENT_CHARS) {
+        problems.push(`${id} document too large`)
+        docs[id] = { ok: false }
+      } else {
+        docs[id] = { ok: true, doc: row.doc }
+      }
     }
-    lastError = ''
-    return { ok: true, data }
+    lastError = problems.join(', ')
+    if (problems.length) console.warn(`Shared store ${lastError}`)
+    return { ok: true, docs }
   } catch (error) {
     fail('read', describe(error))
     return { ok: false }
   }
 }
 
-export async function save(next: AccessData): Promise<boolean> {
+export async function saveDocument(id: DocumentId, doc: object): Promise<boolean> {
   try {
-    const doc = { version: 1, updatedAt: Date.now(), roles: next.roles, users: next.users, overrides: next.overrides, removed: next.removed }
     const body = JSON.stringify({ doc, updated_at: new Date().toISOString() })
     if (body.length > MAX_DOCUMENT_CHARS) {
-      fail('save', 'document too large')
+      fail(`save ${id}`, 'document too large')
       return false
     }
-    const response = await request(DOCUMENT_URL, { method: 'PATCH', body })
+    const response = await request(`${TABLE_URL}?id=eq.${id}`, { method: 'PATCH', body })
     if (!response.ok) {
-      fail('save', `HTTP ${response.status}`)
+      fail(`save ${id}`, `HTTP ${response.status}`)
       return false
     }
     const rows: unknown = await response.json()
     if (!Array.isArray(rows) || rows.length !== 1) {
-      fail('save', 'not permitted (row not updated)')
+      fail(`save ${id}`, 'not permitted (row not updated)')
       return false
     }
-    lastError = ''
     return true
   } catch (error) {
-    fail('save', describe(error))
+    fail(`save ${id}`, describe(error))
     return false
   }
 }

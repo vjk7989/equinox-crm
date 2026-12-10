@@ -9,7 +9,7 @@ export function Login({ directory, onSignIn, onReset }: { directory: Directory; 
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const reset = () => {
-    if (isSharedStoreConfigured && !confirm('This resets roles and users for everyone. Continue?')) return
+    if (isSharedStoreConfigured && !confirm('This resets roles, users, leads and deals for everyone. Continue?')) return
     onReset()
   }
   const created = directory.users.filter(user => !user.builtIn && user.status !== 'Deactivated')

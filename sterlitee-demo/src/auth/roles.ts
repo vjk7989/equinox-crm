@@ -33,3 +33,5 @@ export function scopeRows(role: Role, page: PageId, rows: Rows): Rows {
   if (role.id === 'partner' && page === 'inventory') return rows.filter(row => row.status === 'Available')
   return rows
 }
+
+export const seesAllRecords = (role: Role, page: PageId) => !(role.ownOnly && ['leads', 'deals', 'visits', 'tasks'].includes(page)) && !(role.id === 'partner' && page === 'leads')

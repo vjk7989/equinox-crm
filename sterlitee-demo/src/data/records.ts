@@ -1,9 +1,10 @@
 import * as D from './index'
 import type { DocumentId } from '../config'
+import { validEmail, validPhone } from './util'
 
 type Row = Record<string, string | number>
 export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
-type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean } | { type: 'number' } | { type: 'date'; optional?: boolean }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; valid?: (value: string) => boolean } | { type: 'number' } | { type: 'date'; optional?: boolean }
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
@@ -17,17 +18,19 @@ const text = (options?: readonly string[], optional?: boolean): FieldSpec => ({ 
 const NUMBER: FieldSpec = { type: 'number' }
 const DATE: FieldSpec = { type: 'date' }
 const optionalText = text(undefined, true)
+const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text', optional: true, valid })
 
 const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS), project: text(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true) }
 const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: text(D.PROJECTS), exec: text(), status: text(D.VISIT_STATUS), feedback: optionalText }
 const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: text(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: text(D.PAYMENT_MODES), paidOn: optionalText }
-const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), value: NUMBER, exec: text(), stage: text(D.DEAL_STAGES), project: text(D.PROJECTS), created: DATE }
+const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: text(D.DEAL_STAGES), project: text(D.PROJECTS), created: DATE }
 
 function readField(spec: FieldSpec, value: unknown): string | number | undefined {
   if (spec.type === 'number') return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_NUMBER) : undefined
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim().slice(0, MAX_TEXT).trim()
   if (spec.type === 'date') return Number.isNaN(Date.parse(trimmed)) ? undefined : trimmed
+  if (spec.valid && trimmed !== '' && !spec.valid(trimmed)) return undefined
   return spec.options && !spec.options.includes(trimmed) ? undefined : trimmed
 }
 

@@ -29,6 +29,11 @@ export const inrShort = (n: number) => {
   if (n >= 1e5) return '₹' + (n / 1e5).toFixed(n % 1e5 === 0 ? 0 : 1).replace(/\.0$/, '') + ' L'
   return '₹' + grp(n)
 }
+export const validPhone = (value: string) => {
+  const digits = value.replace(/\D/g, '').length
+  return /^[+\d\s]+$/.test(value) && digits >= 8 && digits <= 16
+}
+export const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 export const fmtDate = (iso: string) => {
   const d = new Date(iso)
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })

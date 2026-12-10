@@ -7,14 +7,15 @@ import { useCrm } from './context'
 import { labelOf } from './StatusSelect'
 import { resolveStatus } from './leadStatuses'
 import { AUDIO_ACCEPT, audioTypeOf, MAX_RECORDING_BYTES, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
-import { leadContext, renderTemplate, type TemplateChannel } from './templates'
+import { useRecordControls, type RecordConfig } from './recordConfig'
+import { renderTemplate, type TemplateChannel } from './templates'
 
 type Row = Record<string, any>
 type Tab = 'note' | 'call' | 'meeting' | 'recording'
 type LoadState = 'loading' | 'ready' | 'unavailable' | 'error'
 type Entry = { id: string; at: string; kind: ActivityKind; authorName: string; authorEmail: string; body: string; meta: ActivityMeta | null; editedAt: string | null; seed: boolean }
 
-export type LeadActivityController = ReturnType<typeof useLeadActivity>
+export type RecordActivityController = ReturnType<typeof useRecordActivity>
 
 const POLL_MS = 10000
 const CALL_OUTCOMES = ['Connected', 'RNR', 'Busy', 'Switched off', 'Wrong number']
@@ -33,10 +34,11 @@ export function telNumber(phone: string): string {
 
 const whatsappNumber = (phone: string) => telNumber(phone).replace(/\D/g, '')
 
-export function useLeadActivity(lead: Row) {
+export function useRecordActivity(record: Row, config: RecordConfig) {
   const crm = useCrm()
+  const { canWrite } = useRecordControls(config)
   const { notify } = crm
-  const leadId = String(lead.id)
+  const leadId = String(record.id)
   const [items, setItems] = useState<LeadActivity[]>([])
   const [state, setState] = useState<LoadState>('loading')
   const [error, setError] = useState('')
@@ -105,18 +107,18 @@ export function useLeadActivity(lead: Row) {
     composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }
 
-  return { items, state, error, tab, setTab: openTab, compose, setCompose, composerRef, reload, log, edit, remove }
+  return { config, canWrite, items, state, error, tab, setTab: openTab, compose, setCompose, composerRef, reload, log, edit, remove }
 }
 
-export function CommButtons({ lead, ctl }: { lead: Row; ctl: LeadActivityController }) {
-  const { canWriteLeads } = useCrm()
-  const phone = String(lead.phone ?? '').trim()
-  const email = String(lead.email ?? '').trim()
+export function CommButtons({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
+  const noun = ctl.config.singular.toLowerCase()
+  const phone = String(record.phone ?? '').trim()
+  const email = String(record.email ?? '').trim()
   const tel = telNumber(phone)
-  const blocked = !canWriteLeads ? 'You have view-only access to leads' : ''
-  const callReason = blocked || (tel ? '' : 'No phone number on this lead')
-  const whatsappReason = blocked || (whatsappNumber(phone) ? '' : 'No phone number on this lead')
-  const emailReason = blocked || (email ? '' : 'No email address on this lead')
+  const blocked = !ctl.canWrite ? `You have view-only access to ${ctl.config.plural.toLowerCase()}` : ''
+  const callReason = blocked || (tel ? '' : `No phone number on this ${noun}`)
+  const whatsappReason = blocked || (whatsappNumber(phone) ? '' : `No phone number on this ${noun}`)
+  const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
   const startCall = () => {
     void ctl.log('call', 'Call started', { phone: tel, event: 'started' })
     ctl.setTab('call')
@@ -130,10 +132,10 @@ export function CommButtons({ lead, ctl }: { lead: Row; ctl: LeadActivityControl
   )
 }
 
-export function ComposeModal({ lead, ctl }: { lead: Row; ctl: LeadActivityController }) {
+export function ComposeModal({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   const { templates, visits } = useCrm()
   const channel = ctl.compose
-  const context = useMemo(() => leadContext(lead, visits), [lead, visits])
+  const context = useMemo(() => ctl.config.templateContext(record, visits), [ctl.config, record, visits])
   const options = templates.filter(template => template.channel === channel)
   const first = options[0]
   const [templateId, setTemplateId] = useState(first?.id ?? '')
@@ -154,18 +156,18 @@ export function ComposeModal({ lead, ctl }: { lead: Row; ctl: LeadActivityContro
     if (!text.trim()) return setError('Message is empty')
     if (channel === 'email' && !subject.trim()) return setError('Subject is required')
     if (channel === 'whatsapp') {
-      window.open(`https://wa.me/${whatsappNumber(String(lead.phone ?? ''))}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
+      window.open(`https://wa.me/${whatsappNumber(String(record.phone ?? ''))}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
       void ctl.log('whatsapp', text, { template: template?.name, via: 'wa.me' })
     } else {
       void ctl.log('email', `Subject: ${subject.trim()}\n\n${text}`, { subject: subject.trim(), template: template?.name })
-      window.location.href = `mailto:${String(lead.email).trim()}?subject=${encodeURIComponent(subject.trim())}&body=${encodeURIComponent(text)}`
+      window.location.href = `mailto:${String(record.email).trim()}?subject=${encodeURIComponent(subject.trim())}&body=${encodeURIComponent(text)}`
     }
     close()
   }
   return (
     <div className="ov" onMouseDown={close}>
       <div className="modal wide" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">{channel === 'whatsapp' ? 'WhatsApp' : 'Email'} to {String(lead.name)}<button className="ico" onClick={close}><X size={16} /></button></div>
+        <div className="mo-h">{channel === 'whatsapp' ? 'WhatsApp' : 'Email'} to {String(record[ctl.config.titleKey])}<button className="ico" onClick={close}><X size={16} /></button></div>
         <div className="mo-b one">
           <label className="in"><span>Template</span>
             <select value={templateId} onChange={event => choose(event.target.value)}><option value="">No template</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
@@ -179,10 +181,10 @@ export function ComposeModal({ lead, ctl }: { lead: Row; ctl: LeadActivityContro
   )
 }
 
-export function RecordingPrompt({ lead, ctl }: { lead: Row; ctl: LeadActivityController }) {
-  const { statuses, canWriteLeads } = useCrm()
-  const { status } = resolveStatus(lead.status, statuses)
-  if (!status?.requiresRecording || !canWriteLeads || ctl.state !== 'ready') return null
+export function RecordingPrompt({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
+  const { statuses } = useCrm()
+  const { status } = resolveStatus(record.status, statuses)
+  if (ctl.config.module !== 'leads' || !status?.requiresRecording || !ctl.canWrite || ctl.state !== 'ready') return null
   const lastChange = ctl.items.find(item => item.kind === 'status')
   if (ctl.items.some(item => item.kind === 'recording' && (!lastChange || item.at >= lastChange.at))) return null
   return (
@@ -190,7 +192,7 @@ export function RecordingPrompt({ lead, ctl }: { lead: Row; ctl: LeadActivityCon
   )
 }
 
-function NoteForm({ ctl }: { ctl: LeadActivityController }) {
+function NoteForm({ ctl }: { ctl: RecordActivityController }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const save = async () => {
@@ -207,7 +209,7 @@ function NoteForm({ ctl }: { ctl: LeadActivityController }) {
   )
 }
 
-function CallForm({ ctl }: { ctl: LeadActivityController }) {
+function CallForm({ ctl }: { ctl: RecordActivityController }) {
   const [outcome, setOutcome] = useState(CALL_OUTCOMES[0])
   const [minutes, setMinutes] = useState('')
   const [notes, setNotes] = useState('')
@@ -234,7 +236,7 @@ function CallForm({ ctl }: { ctl: LeadActivityController }) {
   )
 }
 
-function MeetingForm({ ctl }: { ctl: LeadActivityController }) {
+function MeetingForm({ ctl }: { ctl: RecordActivityController }) {
   const [type, setType] = useState(MEETING_TYPES[0])
   const [when, setWhen] = useState(() => toInputDateTime(new Date().toISOString()))
   const [minutes, setMinutes] = useState('')
@@ -270,7 +272,7 @@ type Clip = { blob: Blob; url: string; seconds: number; type: string }
 const formatElapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')
 
-function RecordingForm({ lead, ctl }: { lead: Row; ctl: LeadActivityController }) {
+function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
@@ -293,7 +295,7 @@ function RecordingForm({ lead, ctl }: { lead: Row; ctl: LeadActivityController }
     setBusy(true)
     setProgress(0)
     setError('')
-    const result = await uploadRecording(recordingPath(String(lead.id), fileName), blob, contentType, setProgress)
+    const result = await uploadRecording(recordingPath(String(record.id), fileName), blob, contentType, setProgress)
     if (!result.ok) {
       setBusy(false)
       setError(result.error)
@@ -368,9 +370,8 @@ function RecordingForm({ lead, ctl }: { lead: Row; ctl: LeadActivityController }
   )
 }
 
-export function LeadComposer({ lead, ctl }: { lead: Row; ctl: LeadActivityController }) {
-  const { canWriteLeads } = useCrm()
-  if (!canWriteLeads) return <p className="muted">You have view-only access, so notes and calls cannot be added.</p>
+export function RecordComposer({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
+  if (!ctl.canWrite) return <p className="muted">You have view-only access, so notes and calls cannot be added.</p>
   return (
     <div className="composer" ref={ctl.composerRef}>
       <div className="seg">{TABS.map(item => <button key={item.id} className={ctl.tab === item.id ? 'on' : ''} onClick={() => ctl.setTab(item.id)}>{item.label}</button>)}</div>
@@ -378,7 +379,7 @@ export function LeadComposer({ lead, ctl }: { lead: Row; ctl: LeadActivityContro
         {ctl.tab === 'note' && <NoteForm ctl={ctl} />}
         {ctl.tab === 'call' && <CallForm ctl={ctl} />}
         {ctl.tab === 'meeting' && <MeetingForm ctl={ctl} />}
-        {ctl.tab === 'recording' && <RecordingForm lead={lead} ctl={ctl} />}
+        {ctl.tab === 'recording' && <RecordingForm record={record} ctl={ctl} />}
       </div>
     </div>
   )
@@ -388,12 +389,12 @@ function formatBytes(size: number) {
   return size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB'
 }
 
-function TimelineItem({ entry, ctl }: { entry: Entry; ctl: LeadActivityController }) {
-  const { user, isAdmin, canWriteLeads } = useCrm()
+function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityController }) {
+  const { user, isAdmin } = useCrm()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(entry.body)
   const Icon = KIND_ICONS[entry.kind]
-  const mine = entry.kind === 'note' && !entry.seed && canWriteLeads && (isAdmin || entry.authorEmail === user.email)
+  const mine = entry.kind === 'note' && !entry.seed && ctl.canWrite && (isAdmin || entry.authorEmail === user.email)
   const meta = entry.meta ?? {}
   const url = entry.kind === 'recording' && typeof meta.url === 'string' ? meta.url : ''
   const save = async () => {
@@ -416,13 +417,13 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: LeadActivityControlle
   )
 }
 
-export function LeadTimeline({ lead, ctl }: { lead: Row; ctl: LeadActivityController }) {
+export function RecordTimeline({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   const { statuses } = useCrm()
   const entries = useMemo<Entry[]>(() => {
-    const generated = D.activities('lead', { ...lead, status: labelOf(lead.status, statuses) }).map((item, index): Entry => ({ id: 'seed-' + index, at: item.when, kind: 'system', authorName: '', authorEmail: '', body: item.text, meta: null, editedAt: null, seed: true }))
+    const generated = (ctl.config.module === 'leads' ? D.activities('lead', { ...record, status: labelOf(record.status, statuses) }) : D.activities('deal', record)).map((item, index): Entry => ({ id: 'seed-' + index, at: item.when, kind: 'system', authorName: '', authorEmail: '', body: item.text, meta: null, editedAt: null, seed: true }))
     const stored = ctl.items.map((item): Entry => ({ id: item.id, at: item.at, kind: item.kind, authorName: item.author_name, authorEmail: item.author_email, body: item.body, meta: item.meta, editedAt: item.edited_at, seed: false }))
     return [...stored, ...generated].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-  }, [lead, statuses, ctl.items])
+  }, [record, statuses, ctl.items, ctl.config])
   return (
     <>
       {ctl.state === 'unavailable' && <p className="muted inline-note">Live timeline is not available yet. Showing generated history only.</p>}

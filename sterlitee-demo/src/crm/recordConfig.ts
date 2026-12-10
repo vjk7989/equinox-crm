@@ -1,0 +1,86 @@
+import * as D from '../data'
+import { validEmail, validPhone } from '../data/util'
+import { useCrm } from './context'
+import { dealContext, leadContext, type TemplateContext } from './templates'
+
+type Row = Record<string, any>
+
+export type RecordModule = 'leads' | 'deals'
+
+export type DetailField =
+  | { kind: 'text'; key: string; label: string; maxLength?: number; required?: boolean; validate?: (value: string) => string }
+  | { kind: 'number'; key: string; label: string }
+  | { kind: 'select'; key: string; label: string; options: readonly string[] }
+  | { kind: 'status' }
+  | { kind: 'assignee' }
+
+export type RecordConfig = {
+  module: RecordModule
+  singular: string
+  plural: string
+  titleKey: string
+  statusKey: string
+  statusLabel: string
+  subtitle: (record: Row) => string
+  templateContext: (record: Row, visits: Row[]) => TemplateContext
+  details: DetailField[]
+}
+
+const optionalPhone = (value: string) => (value && !validPhone(value) ? 'Enter a valid phone number (8 to 16 digits)' : '')
+const optionalEmail = (value: string) => (value && !validEmail(value) ? 'Enter a valid email address' : '')
+
+export const LEAD_CONFIG: RecordConfig = {
+  module: 'leads',
+  singular: 'Lead',
+  plural: 'Leads',
+  titleKey: 'name',
+  statusKey: 'status',
+  statusLabel: 'Status',
+  subtitle: record => `Lead · ${record.id}`,
+  templateContext: leadContext,
+  details: [
+    { kind: 'text', key: 'name', label: 'Name', maxLength: 120, required: true },
+    { kind: 'text', key: 'phone', label: 'Phone' },
+    { kind: 'text', key: 'email', label: 'Email' },
+    { kind: 'number', key: 'budget', label: 'Budget (₹)' },
+    { kind: 'select', key: 'config', label: 'Config', options: D.CONFIGS },
+    { kind: 'select', key: 'project', label: 'Project', options: D.PROJECTS },
+    { kind: 'text', key: 'city', label: 'City' },
+    { kind: 'select', key: 'source', label: 'Source', options: D.SOURCES },
+    { kind: 'assignee' },
+  ],
+}
+
+export const DEAL_CONFIG: RecordConfig = {
+  module: 'deals',
+  singular: 'Deal',
+  plural: 'Deals',
+  titleKey: 'customer',
+  statusKey: 'stage',
+  statusLabel: 'Stage',
+  subtitle: record => `Deal · ${record.id} · ${record.unit}`,
+  templateContext: dealContext,
+  details: [
+    { kind: 'text', key: 'customer', label: 'Customer', maxLength: 120, required: true },
+    { kind: 'text', key: 'unit', label: 'Unit', maxLength: 120, required: true },
+    { kind: 'select', key: 'project', label: 'Project', options: D.PROJECTS },
+    { kind: 'number', key: 'value', label: 'Value (₹)' },
+    { kind: 'text', key: 'phone', label: 'Phone', validate: optionalPhone },
+    { kind: 'text', key: 'email', label: 'Email', validate: optionalEmail },
+    { kind: 'status' },
+    { kind: 'assignee' },
+  ],
+}
+
+export const RECORD_CONFIGS: Record<RecordModule, RecordConfig> = { leads: LEAD_CONFIG, deals: DEAL_CONFIG }
+
+export const isRecordModule = (value: string): value is RecordModule => value in RECORD_CONFIGS
+
+export const recordHash = (module: RecordModule, id: string) => `#/${module}/${encodeURIComponent(id)}`
+
+export function useRecordControls(config: RecordConfig) {
+  const crm = useCrm()
+  return config.module === 'leads'
+    ? { canWrite: crm.canWriteLeads, patch: crm.patchLead, changeStatus: crm.changeLeadStatus }
+    : { canWrite: crm.canWriteDeals, patch: crm.patchDeal, changeStatus: crm.changeDealStage }
+}

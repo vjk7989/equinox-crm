@@ -1,3 +1,4 @@
+import { DEAL_STAGES } from '../data'
 import { createActivity } from '../auth/leadActivities'
 import { resolveStatus, statusName, type LeadStatus } from './leadStatuses'
 import { leadContext, renderTemplate, type Template } from './templates'
@@ -39,4 +40,28 @@ export async function applyStatusChange(input: StatusChangeInput): Promise<void>
   const text = renderTemplate(template.body, leadContext(lead, visits))
   const sent = await createActivity({ leadId: lead.id, kind: 'whatsapp', body: text, authorEmail: author.email, authorName: author.name, meta: { template: template.name, via: 'API (demo)' } })
   notify(sent.ok ? 'WhatsApp info sent via API (demo)' : `Couldn't log the WhatsApp message: ${sent.error}`)
+}
+
+export type StageChangeInput = {
+  deal: Row
+  nextStage: string
+  author: { email: string; name: string }
+  patchDeal: (id: string, changes: Row) => void
+  notify: (message: string) => void
+}
+
+export async function applyStageChange(input: StageChangeInput): Promise<void> {
+  const { deal, nextStage, author, patchDeal, notify } = input
+  const before = String(deal.stage)
+  if (before === nextStage || !(DEAL_STAGES as readonly string[]).includes(nextStage)) return
+  patchDeal(deal.id, { stage: nextStage })
+  const logged = await createActivity({
+    leadId: deal.id,
+    kind: 'status',
+    body: `Stage changed from ${before} to ${nextStage}`,
+    authorEmail: author.email,
+    authorName: author.name,
+    meta: { from: before, to: nextStage },
+  })
+  if (!logged.ok) notify(`Stage saved, but the timeline entry failed: ${logged.error}`)
 }

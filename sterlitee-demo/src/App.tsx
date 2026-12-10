@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
 import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags } from 'lucide-react'
 import * as D from './data'
-import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime } from './data/util'
+import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
 import { Login } from './auth/Login'
 import { PAGE_LABELS, ROLES, canCreate, canView, isPageId, scopeRows, seesAllRecords, type PageId, type Role } from './auth/roles'
@@ -13,10 +13,11 @@ import { SyncNotice } from './auth/SyncNotice'
 import { CrmContext, useCrm, type CrmValue } from './crm/context'
 import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
-import { LeadDrawer } from './crm/LeadDrawer'
-import { applyStatusChange } from './crm/statusFlow'
+import { RecordDrawer } from './crm/RecordDrawer'
+import { RECORD_CONFIGS, isRecordModule } from './crm/recordConfig'
+import { applyStageChange, applyStatusChange } from './crm/statusFlow'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
-import { LeadPage } from './pages/LeadPage'
+import { RecordPage } from './pages/RecordPage'
 import { LeadStatuses } from './pages/LeadStatuses'
 import { Templates } from './pages/Templates'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
@@ -52,8 +53,8 @@ const CFGS: Cfg[] = [
     fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), sel('milestone', 'Milestone', D.MILESTONES), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
 ]
 const DEALS: Cfg = { id: 'deals', label: 'Deals', singular: 'Deal', kind: 'deal', prefix: 'D-', titleKey: 'customer', seed: D.deals, statusKey: 'stage', statusOpts: D.DEAL_STAGES,
-  cols: [{ key: 'id', label: 'Deal', w: 80 }, { key: 'customer', label: 'Customer', w: 170 }, { key: 'unit', label: 'Unit', w: 210 }, { key: 'project', label: 'Project', w: 170 }, { key: 'value', label: 'Value', w: 130, kind: 'money', fmt: v => inrShort(v) }, { key: 'stage', label: 'Stage', w: 130, kind: 'chip' }, { key: 'exec', label: 'Exec', w: 130 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
-  fields: [txt('customer', 'Customer'), txt('unit', 'Unit'), sel('project', 'Project', D.PROJECTS), num('value', 'Value (₹)'), sel('stage', 'Stage', D.DEAL_STAGES), sel('exec', 'Exec', EN)] }
+  cols: [{ key: 'id', label: 'Deal', w: 80 }, { key: 'customer', label: 'Customer', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'unit', label: 'Unit', w: 210 }, { key: 'project', label: 'Project', w: 170 }, { key: 'value', label: 'Value', w: 130, kind: 'money', fmt: v => inrShort(v) }, { key: 'stage', label: 'Stage', w: 130, kind: 'chip' }, { key: 'exec', label: 'Exec', w: 130 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+  fields: [txt('customer', 'Customer'), txt('phone', 'Phone (optional)'), txt('email', 'Email (optional)'), txt('unit', 'Unit'), sel('project', 'Project', D.PROJECTS), num('value', 'Value (₹)'), sel('stage', 'Stage', D.DEAL_STAGES), sel('exec', 'Exec', EN)] }
 
 function show(c: Col, row: Row) {
   const v = row[c.key]
@@ -165,12 +166,13 @@ export default function App() {
   }
   const tasksScoped = scopeRows(role, 'tasks', tasks)
   const [pageBase, pageParam] = page.split('/')
-  const leadRows = scopeRows(role, 'leads', store.leads)
   const leadsDocument = documents.lead_settings
   const orderedStatuses = orderStatuses(leadsDocument.statuses, groupNames(leadsDocument))
   const patchLead = (id: string, changes: Row) => updateDocument('leads', doc => RECORD_STORES.leads.patch(doc, id, changes))
   const author = { email: user.email, name: user.name }
   const changeLeadStatus = (lead: Row, nextId: string) => applyStatusChange({ lead, nextId, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
+  const patchDeal = (id: string, changes: Row) => updateDocument('deals', doc => RECORD_STORES.deals.patch(doc, id, changes))
+  const changeDealStage = (deal: Row, nextStage: string) => applyStageChange({ deal, nextStage, author, patchDeal, notify })
   const crm: CrmValue = {
     statuses: orderedStatuses,
     groups: buildGroups(leadsDocument),
@@ -179,14 +181,18 @@ export default function App() {
     user: author,
     role,
     canWriteLeads: canCreate(role, 'leads'),
+    canWriteDeals: canCreate(role, 'deals'),
     isAdmin: role.id === 'admin',
     missing: syncStatus.missing,
     notify,
     patchLead,
     changeLeadStatus,
+    patchDeal,
+    changeDealStage,
   }
   const reassignLeads = (fromId: string, toId: string) => updateDocument('leads', doc => RECORD_STORES.leads.merge(doc).filter(lead => resolveStatus((lead as Row).status, orderedStatuses).id === fromId).reduce((next, lead) => RECORD_STORES.leads.patch(next, (lead as Row).id, { status: toId }), doc))
-  const openLead = pageBase === 'leads' && pageParam ? leadRows.find(row => row.id === decodeURIComponent(pageParam)) : undefined
+  const recordConfig = isRecordModule(pageBase) ? RECORD_CONFIGS[pageBase] : undefined
+  const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, store[recordConfig.module]).find(row => row.id === decodeURIComponent(pageParam)) : undefined
   return (<CrmContext.Provider value={crm}>
     <div className="app">
       <aside className="side">
@@ -220,8 +226,8 @@ export default function App() {
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'partner-portal' && <PartnerPortal store={store} role={role} onSubmitLead={() => { setNewOn('leads'); go('leads') }} />}
         {allowed && page === 'dashboard' && <Dashboard store={store} />}
-        {allowed && pageBase === 'leads' && pageParam && !openLead && (store.leads.some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
-        {allowed && openLead && <LeadPage key={openLead.id} lead={openLead} canAssign={seesAllRecords(role, 'leads') && canCreate(role, 'leads')} execOptions={EN.includes(openLead.exec) ? EN : [openLead.exec, ...EN]} onBack={() => go('leads')} />}
+        {allowed && recordConfig && pageParam && !openRecord && (store[recordConfig.module].some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
+        {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} execOptions={EN.includes(openRecord.exec) ? EN : [openRecord.exec, ...EN]} onBack={() => go(recordConfig.module)} />}
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks tasks={tasksScoped} allTasks={tasks} setTasks={setTasks} role={role} />}
         {allowed && page === 'team' && <Team />}
@@ -239,7 +245,7 @@ function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cf
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
   const [open, setOpen] = useState<Row | null>(null)
-  const { statuses } = useCrm()
+  const { statuses, changeDealStage } = useCrm()
   const [modal, setModal] = useState(startOpen)
   const editable = canCreate(role, cfg.id as PageId)
   const closeModal = () => { setModal(false); onModalClosed() }
@@ -253,7 +259,7 @@ function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cf
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
   const forcedValues: Row = role.id === 'partner' && cfg.id === 'leads' ? { source: 'Channel Partner', partner: D.DEMO_PARTNER.firm } : role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues).filter(k => k !== 'partner')
-  const move = (id: string, stage: string) => { if (rows.some(r => r.id === id && r.stage !== stage)) actions.patch(id, { stage }) }
+  const move = (id: string, stage: string) => { const deal = rows.find(r => r.id === id); if (deal) void changeDealStage(deal, stage) }
   return (
     <>
       <TopBar title={cfg.label} icon={<Icon size={16} />}>
@@ -292,8 +298,8 @@ function ObjectView({ cfg, role, rows, actions, startOpen, onModalClosed }: { cf
           {!list.length && <div className="empty">No records match.</div>}
         </div>
       )}
-      {open && cfg.id === 'leads' && <LeadDrawer key={open.id} lead={rows.find(r => r.id === open.id) ?? open} manage={editable} canAssign={seesAllRecords(role, 'leads') && editable} execOptions={EN.includes(open.exec) ? EN : [open.exec, ...EN]} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={() => { if (confirm(`Delete lead "${open.name}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
-      {open && cfg.id !== 'leads' && <Drawer key={open.id} cfg={cfg} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
+      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} execOptions={EN.includes(open.exec) ? EN : [open.exec, ...EN]} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={() => { if (confirm(`Delete ${cfg.singular.toLowerCase()} "${open[cfg.titleKey]}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
+      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} cfg={cfg} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {modal && editable && <NewModal cfg={cfg} hidden={forced} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
@@ -349,7 +355,7 @@ function Drawer({ cfg, row, manage, canAssign, actions, onClose }: { cfg: Cfg; r
 function validate(cfg: Cfg, v: Row) {
   const filled = (key: string) => String(v[key] ?? '').trim() !== ''
   if (cfg.id === 'leads') return !filled('name') ? 'Name is required' : !filled('phone') && !filled('email') ? 'Enter a phone number or an email' : ''
-  if (cfg.id === 'deals') return !filled('unit') ? 'Unit is required' : !filled('customer') ? 'Customer is required' : !(Number(v.value) > 0) ? 'Value must be greater than 0' : ''
+  if (cfg.id === 'deals') return !filled('unit') ? 'Unit is required' : !filled('customer') ? 'Customer is required' : !(Number(v.value) > 0) ? 'Value must be greater than 0' : filled('phone') && !validPhone(String(v.phone).trim()) ? 'Enter a valid phone number (8 to 16 digits)' : filled('email') && !validEmail(String(v.email).trim()) ? 'Enter a valid email address' : ''
   if (cfg.id === 'visits') return !filled('lead') ? 'Lead name is required' : !filled('project') ? 'Project is required' : !fromInput(String(v.when ?? '')) ? 'Date and time are required' : ''
   if (cfg.id === 'payments') return !filled('booking') ? 'Booking is required' : !filled('customer') ? 'Customer is required' : !filled('milestone') ? 'Milestone is required' : !fromInput(String(v.due ?? '')) ? 'Due date is required' : !(Number(v.amount) > 0) ? 'Amount must be greater than 0' : ''
   return ''

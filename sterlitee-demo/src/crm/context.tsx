@@ -14,11 +14,14 @@ export type CrmValue = {
   user: { email: string; name: string }
   role: Role
   canWriteLeads: boolean
+  canWriteDeals: boolean
   isAdmin: boolean
   missing: DocumentId[]
   notify: (message: string) => void
   patchLead: (id: string, changes: Row) => void
   changeLeadStatus: (lead: Row, statusId: string) => Promise<void>
+  patchDeal: (id: string, changes: Row) => void
+  changeDealStage: (deal: Row, stage: string) => Promise<void>
 }
 
 export const CrmContext = createContext<CrmValue | null>(null)

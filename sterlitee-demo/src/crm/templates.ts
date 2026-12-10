@@ -11,7 +11,7 @@ export const CHANNEL_LABELS: Record<TemplateChannel, string> = { whatsapp: 'What
 export const MAX_TEMPLATE_NAME = 60
 export const MAX_TEMPLATE_BODY = 1500
 export const MAX_TEMPLATE_SUBJECT = 150
-export const PLACEHOLDERS = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date'] as const
+export const PLACEHOLDERS = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date', 'unit', 'value'] as const
 
 const MAX_TEMPLATES = 200
 
@@ -79,12 +79,14 @@ export function upsertTemplate(doc: TemplatesDoc, id: string, input: TemplateInp
 
 export const removeTemplate = (doc: TemplatesDoc, id: string): TemplatesDoc => ({ templates: doc.templates.filter(item => item.id !== id) })
 
-export type TemplateContext = { name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string }
+export type TemplateContext = { name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
 
 export function leadContext(lead: Record<string, any>, visits: Record<string, any>[]): TemplateContext {
   const upcoming = visits.filter(visit => visit.lead === lead.name && (visit.status === 'Scheduled' || visit.status === 'Rescheduled')).sort((a, b) => String(a.when).localeCompare(String(b.when)))[0]
-  return { name: String(lead.name ?? ''), phone: String(lead.phone ?? ''), project: String(lead.project ?? ''), config: String(lead.config ?? ''), budget: Number(lead.budget) || 0, exec: String(lead.exec ?? ''), city: String(lead.city ?? ''), siteVisitDate: upcoming ? formatVisit(String(upcoming.when)) : '' }
+  return { name: String(lead.name ?? ''), phone: String(lead.phone ?? ''), project: String(lead.project ?? ''), config: String(lead.config ?? ''), budget: Number(lead.budget) || 0, exec: String(lead.exec ?? ''), city: String(lead.city ?? ''), siteVisitDate: upcoming ? formatVisit(String(upcoming.when)) : '', unit: '', value: 0 }
 }
+
+export const dealContext = (deal: Record<string, any>): TemplateContext => ({ name: String(deal.customer ?? ''), phone: String(deal.phone ?? ''), project: String(deal.project ?? ''), config: '', budget: 0, exec: String(deal.exec ?? ''), city: '', siteVisitDate: '', unit: String(deal.unit ?? ''), value: Number(deal.value) || 0 })
 
 const formatVisit = (iso: string) => {
   const date = new Date(iso)
@@ -102,8 +104,10 @@ export function renderTemplate(text: string, context: TemplateContext): string {
     phone: context.phone,
     city: context.city,
     site_visit_date: context.siteVisitDate,
+    unit: context.unit,
+    value: context.value ? inrShort(context.value) : '',
   }
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) => (key in values ? values[key] : match))
 }
 
-export const SAMPLE_CONTEXT: TemplateContext = { name: 'Rohan Mehta', phone: '+91 98765 43210', project: 'Sterlitee Regal Park', config: '2BHK', budget: 8500000, exec: 'Shruti Phadke', city: 'Pune', siteVisitDate: '28 Nov 2026, 11:00 AM' }
+export const SAMPLE_CONTEXT: TemplateContext = { name: 'Rohan Mehta', phone: '+91 98765 43210', project: 'Sterlitee Regal Park', config: '2BHK', budget: 8500000, exec: 'Shruti Phadke', city: 'Pune', siteVisitDate: '28 Nov 2026, 11:00 AM', unit: 'Tower A · 1204 · 3BHK', value: 12500000 }

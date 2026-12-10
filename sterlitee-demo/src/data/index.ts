@@ -1,4 +1,4 @@
-import { r, ri, pick, wpick, dateAgo, inrShort } from './util'
+import { r, ri, pick, wpick, dateAgo, inrShort, mulberry } from './util'
 
 export const FIRST = ['Aarav','Rohan','Priya','Sneha','Amit','Neha','Vikram','Anjali','Rahul','Pooja','Sanjay','Kavita','Nikhil','Divya','Manish','Swati','Ajay','Meera','Siddharth','Ritu','Karan','Shweta','Prasad','Omkar','Sayali','Tejas','Madhuri','Yash','Isha','Gaurav','Deepak','Nandini','Suresh','Rashmi','Abhishek','Pallavi','Harsh','Komal','Varun','Aditi']
 export const LAST = ['Sharma','Patil','Deshmukh','Kulkarni','Joshi','Mehta','Shah','Iyer','Nair','Reddy','Gupta','Agarwal','Jadhav','Pawar','More','Kale','Bhosale','Chavan','Desai','Singh','Verma','Kapoor','Malhotra','Menon','Rao','Shinde','Gokhale','Bansal','Thakur','Naik']
@@ -51,11 +51,20 @@ for (let f = 1; f <= 8; f++) for (let u = 1; u <= 3; u++) { mk('Sterlitee Busine
 units.forEach((u, i) => { u.id = 'U-' + (2001 + i) })
 
 export const DEAL_STAGES = ['Enquiry','Site Visit','Negotiation','Token Paid','Agreement','Registration','Possession'] as const
-export interface Deal { id: string; unit: string; unitId: string; customer: string; value: number; exec: string; stage: string; project: string; created: string }
+export interface Deal { id: string; unit: string; unitId: string; customer: string; phone?: string; email?: string; value: number; exec: string; stage: string; project: string; created: string }
 const dealUnits = units.filter(u => u.project !== 'Sterlitee Greens' || r() < 0.5)
+const nameSeed = (text: string) => [...text].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 7)
+function dealContact(customer: string): { phone: string; email: string } {
+  const lead = leads.find(item => item.name === customer)
+  if (lead) return { phone: lead.phone, email: lead.email }
+  const rand = mulberry(nameSeed(customer))
+  const phone = '+91 ' + ['98', '99', '97', '88', '70', '91', '80'][Math.floor(rand() * 7)] + (100 + Math.floor(rand() * 900)) + ' ' + (10000 + Math.floor(rand() * 90000))
+  return { phone, email: customer.toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).join('.') + '@gmail.com' }
+}
 export const deals: Deal[] = Array.from({ length: 60 }, (_, i) => {
   const u = dealUnits[(i * 7) % dealUnits.length]
-  return { id: 'D-' + (3001 + i), unit: u.project === 'Sterlitee Greens' ? `${u.tower} · ${u.unitNo} · Plot` : `${u.tower} · ${u.unitNo} · ${u.config}`, unitId: u.id, customer: name(), value: u.price, exec: pick(EN), stage: wpick(DEAL_STAGES, [14, 14, 16, 14, 12, 16, 14]), project: u.project, created: dateAgo(ri(1, 240)) }
+  const customer = name()
+  return { id: 'D-' + (3001 + i), unit: u.project === 'Sterlitee Greens' ? `${u.tower} · ${u.unitNo} · Plot` : `${u.tower} · ${u.unitNo} · ${u.config}`, unitId: u.id, customer, ...dealContact(customer), value: u.price, exec: pick(EN), stage: wpick(DEAL_STAGES, [14, 14, 16, 14, 12, 16, 14]), project: u.project, created: dateAgo(ri(1, 240)) }
 })
 
 export const VISIT_STATUS = ['Scheduled','Completed','No-show','Rescheduled'] as const
@@ -131,6 +140,7 @@ export function activities(kind: string, rec: Record<string, any>): Activity[] {
   ]
   if (kind === 'deal') return [
     { when: d(0), text: `Deal created for ${rec.unit}` },
+    { when: d(0), text: `Assigned to ${who}` },
     { when: d(5), text: `${who} shared cost sheet with ${rec.customer}` },
     { when: d(12), text: `Stage moved to ${rec.stage}` },
   ]

@@ -43,3 +43,22 @@ export const dateAgo = (days: number, hour = 11) => {
   return d.toISOString()
 }
 export const TODAY_ISO = TODAY.toISOString()
+const pad = (n: number) => String(n).padStart(2, '0')
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export const fmtStamp = (iso: string) => {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+export const toInputDate = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+export const toInputDateTime = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : `${toInputDate(iso)}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+export const fromInput = (value: string) => {
+  const d = new Date(value.length === 10 ? `${value}T00:00:00` : value)
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString()
+}

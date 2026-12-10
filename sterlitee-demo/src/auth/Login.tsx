@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Logo } from '../ui'
 import { PASSWORD, ROLES } from './roles'
 import { isSharedStoreConfigured } from './sharedStore'
+import { logEvent } from './activityLog'
 import { findUser, roleForUser, type Directory, type User } from './directory'
 
-export function Login({ directory, onSignIn, onReset }: { directory: Directory; onSignIn: (user: User) => void; onReset: () => void }) {
+export function Login({ directory, onSignIn, onReset }: { directory: Directory; onSignIn: (user: User, via: 'demo card' | 'login form') => void; onReset: () => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -15,11 +16,15 @@ export function Login({ directory, onSignIn, onReset }: { directory: Directory; 
   const created = directory.users.filter(user => !user.builtIn && user.status !== 'Deactivated')
   const submit = () => {
     const user = findUser(directory, email)
-    if (!user) return setError('No account found for this email')
-    if (user.status === 'Deactivated') return setError('This account has been deactivated')
-    if (password !== PASSWORD) return setError('Incorrect password')
+    const failed = (message: string, detail: string) => {
+      logEvent('login_failed', { email: email.trim() || '(blank)', name: user?.name, detail })
+      setError(message)
+    }
+    if (!user) return failed('No account found for this email', 'unknown email')
+    if (user.status === 'Deactivated') return failed('This account has been deactivated', 'deactivated')
+    if (password !== PASSWORD) return failed('Incorrect password', 'wrong password')
     setError('')
-    onSignIn(user)
+    onSignIn(user, 'login form')
   }
   return (
     <div className="login">
@@ -46,7 +51,7 @@ export function Login({ directory, onSignIn, onReset }: { directory: Directory; 
                 <div className="demo-person">{template.person}</div>
                 <dl><dt>Email</dt><dd>{template.email}</dd><dt>Password</dt><dd>{PASSWORD}</dd></dl>
                 <p>{role.description}</p>
-                <button className="btn pri wide" disabled={disabled} onClick={() => user && onSignIn(user)}>{!user ? 'Account removed' : disabled ? 'Account deactivated' : `Sign in as ${role.label}`}</button>
+                <button className="btn pri wide" disabled={disabled} onClick={() => user && onSignIn(user, 'demo card')}>{!user ? 'Account removed' : disabled ? 'Account deactivated' : `Sign in as ${role.label}`}</button>
               </div>
             )
           })}
@@ -62,7 +67,7 @@ export function Login({ directory, onSignIn, onReset }: { directory: Directory; 
                   <div className="demo-person">{user.name}</div>
                   <dl><dt>Email</dt><dd>{user.email}</dd><dt>Password</dt><dd>{PASSWORD}</dd><dt>Status</dt><dd>{user.status}</dd></dl>
                   <p>{role.description}</p>
-                  <button className="btn pri wide" onClick={() => onSignIn(user)}>Sign in as {user.name}</button>
+                  <button className="btn pri wide" onClick={() => onSignIn(user, 'demo card')}>Sign in as {user.name}</button>
                 </div>
               )
             })}

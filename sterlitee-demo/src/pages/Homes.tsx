@@ -1,34 +1,25 @@
 import { useState } from 'react'
 import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2 } from 'lucide-react'
 import * as D from '../data'
-import { inr, inrShort, fmtDate, fmtDT } from '../data/util'
+import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
 import { ADMIN_EMAIL, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
 import { offlineText, formatTime } from '../auth/SyncNotice'
 import type { SyncStatus } from '../auth/useSharedDocuments'
 import { RoleModal, UserModal } from './AccessModals'
+import { SignInActivity, useSignInSummary } from './SignInActivity'
 import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 
 type Row = Record<string, any>
 type Store = Record<string, Row[]>
 const TODAY = '2026-11-22'
 
-const AUDIT = [
-  ['Aditya Rane', 'Moved deal D-3004 to Agreement', '2026-11-22T09:42:00'],
-  ['Meghna Salvi', 'Recorded NEFT receipt for PM-6012', '2026-11-22T09:15:00'],
-  ['Shruti Phadke', 'Logged site visit feedback for Sterlitee Regal Park', '2026-11-21T18:20:00'],
-  ['Sales Admin', 'Changed role of Kunal Bhatt to Sales Executive', '2026-11-21T16:05:00'],
-  ['Rakesh Joshi', 'Submitted lead via partner portal', '2026-11-21T14:48:00'],
-  ['Aditya Rane', 'Reassigned 6 leads to Rajesh Naidu', '2026-11-21T11:30:00'],
-  ['Sales Admin', 'Updated workspace website', '2026-11-20T17:12:00'],
-  ['Farah Sheikh', 'Created task: Collect KYC documents', '2026-11-20T12:02:00'],
-]
-
 export function AdminConsole({ store, directory, currentEmail, onChange, sync }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void; sync: SyncStatus }) {
   const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
   const [userModal, setUserModal] = useState(false)
   const [notice, setNotice] = useState('')
   const { roles, users } = directory
+  const { summary, reload } = useSignInSummary()
   const stats = [['Users', users.length], ['Roles', roles.length], ['Leads', store.leads.length], ['Deals', store.deals.length], ['Units', store.inventory.length], ['Channel partners', store.partners.length]]
   const roleLabel = (id: string) => roles.find(role => role.id === id)?.label ?? id
   const removeRole = (role: Role) => {
@@ -50,11 +41,11 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
       {sync.shared && <p className="sync-line">{sync.offline ? offlineText() : `Shared with all visitors · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>}
       {notice && <div className="note">{notice}<button className="ico" onClick={() => setNotice('')}><X size={14} /></button></div>}
       <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
-        <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
+        <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
           <tbody>{users.map(user => {
             const protectedUser = user.email === ADMIN_EMAIL
             const self = user.email === currentEmail
-            return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td>
+            return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td><td>{summary?.lastLogin[user.email] ? fmtStamp(summary.lastLogin[user.email]) : '—'}</td>
               <td><div className="acts">
                 <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => onChange(data => setUserRole(data, user, e.target.value))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
                 <button className="btn" disabled={protectedUser} onClick={() => onChange(data => setUserStatus(data, user, user.status === 'Deactivated' ? 'Active' : 'Deactivated'))}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
@@ -67,8 +58,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
             <td className="mx">{role.builtIn
               ? <span title={role.id === 'admin' ? 'Admin cannot be edited or deleted' : 'Built-in role is read-only'}><Lock size={14} className="lock" /></span>
               : <div className="acts"><button className="ico" aria-label={`Edit ${role.label}`} title="Edit role" onClick={() => setRoleModal({ editing: role })}><Pencil size={14} /></button><button className="ico" aria-label={`Delete ${role.label}`} title="Delete role" onClick={() => removeRole(role)}><Trash2 size={14} /></button></div>}</td></tr>)}</tbody></table></div></div>
-      <div className="panel"><h3>Audit log</h3>
-        <ul className="tl">{AUDIT.map((a, i) => <li key={i}><i /><div><b>{a[0]}</b> {a[1]}<small>{fmtDT(a[2])}</small></div></li>)}</ul></div>
+      <SignInActivity summary={summary} reloadSummary={reload} />
     </div>
     {roleModal && <RoleModal roles={roles} editing={roleModal.editing} onClose={() => setRoleModal(null)} onSave={role => { onChange(data => saveRole(data, role)); setRoleModal(null) }} />}
     {userModal && <UserModal roles={roles} users={users} onClose={() => setUserModal(false)} onSave={user => { onChange(data => addUser(data, user)); setUserModal(false) }} />}

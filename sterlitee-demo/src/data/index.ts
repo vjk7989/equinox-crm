@@ -74,6 +74,8 @@ export const partners: Partner[] = Array.from({ length: 30 }, (_, i) => {
   return { id: 'CP-' + (5001 + i), firm: FIRMS[i % FIRMS.length] + ' ' + pick(FSUF), contact: name(), rera: 'A' + (51700000000 + ri(10000000, 99999999)), city: pick(['Pune','Pune','Mumbai','Thane','Navi Mumbai']), leads: l, bookings: Math.max(0, Math.round(l * (0.03 + r() * 0.12))), commission: pick([1.5, 1.5, 2, 2, 2.5, 3]) }
 })
 
+export const PAYMENT_STATUS = ['Paid','Due','Overdue'] as const
+export const PAYMENT_MODES = ['NEFT','RTGS','Cheque','UPI'] as const
 export const MILESTONES = ['Booking amount','On agreement','Plinth','Slab 1','Slab 2','Slab 3','Slab 4','Possession']
 export interface Payment { id: string; booking: string; customer: string; milestone: string; due: string; amount: number; paid: number; status: string; mode: string }
 const pays: Payment[] = Array.from({ length: 120 }, (_, i) => {

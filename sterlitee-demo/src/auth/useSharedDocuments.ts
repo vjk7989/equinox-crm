@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DOCUMENT_IDS, type DocumentId } from '../config'
 import { blankRemote, DOCUMENT_SPECS, type Documents } from './documents'
+import { flushQueuedEvents } from './activityLog'
 import { isSharedStoreConfigured, loadAll, saveDocument, type RemoteDocument, type SaveResult } from './sharedStore'
 
 export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K]
@@ -15,8 +16,9 @@ const TOAST_MS = 5000
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
 
-const emptyPending = (): Pending => ({ access: [], leads: [], deals: [] })
-const readAll = (): Documents => ({ access: DOCUMENT_SPECS.access.readLocal(), leads: DOCUMENT_SPECS.leads.readLocal(), deals: DOCUMENT_SPECS.deals.readLocal() })
+const mapIds = <TValue,>(build: (id: DocumentId) => TValue) => Object.fromEntries(DOCUMENT_IDS.map(id => [id, build(id)]))
+const emptyPending = () => mapIds(() => []) as unknown as Pending
+const readAll = () => mapIds(id => DOCUMENT_SPECS[id].readLocal()) as Documents
 
 export function useSharedDocuments() {
   const [data, setData] = useState<Documents>(readAll)
@@ -72,12 +74,8 @@ export function useSharedDocuments() {
   const sync = useCallback(async (target: Target | null, attempt = 0): Promise<void> => {
     const remote = await loadAll()
     if (!alive.current) return
-    const docs = remote.ok ? remote.docs : { access: UNAVAILABLE, leads: UNAVAILABLE, deals: UNAVAILABLE }
-    const results = await Promise.all([
-      settle('access', docs.access, target?.id === 'access' ? target.mutation : null),
-      settle('leads', docs.leads, target?.id === 'leads' ? target.mutation : null),
-      settle('deals', docs.deals, target?.id === 'deals' ? target.mutation : null),
-    ])
+    if (remote.ok) void flushQueuedEvents()
+    const results = await Promise.all(DOCUMENT_IDS.map(id => settle(id, remote.ok ? remote.docs[id] : UNAVAILABLE, target?.id === id ? (target.mutation as Mutation<typeof id>) : null)))
     if (!alive.current) return
     if (results.includes('conflict') && attempt < MAX_CONFLICT_RETRIES) {
       await new Promise(resolve => setTimeout(resolve, 150 + Math.random() * 350))
@@ -104,7 +102,7 @@ export function useSharedDocuments() {
   const reset = useCallback(async () => {
     pending.current = emptyPending()
     for (const id of DOCUMENT_IDS) DOCUMENT_SPECS[id].clearLocal()
-    setData({ access: DOCUMENT_SPECS.access.empty, leads: DOCUMENT_SPECS.leads.empty, deals: DOCUMENT_SPECS.deals.empty })
+    setData(mapIds(id => DOCUMENT_SPECS[id].empty) as Documents)
     if (!isSharedStoreConfigured) return
     const results = await Promise.all(DOCUMENT_IDS.map(id => saveDocument(id, blankRemote(id))))
     if (!alive.current) return

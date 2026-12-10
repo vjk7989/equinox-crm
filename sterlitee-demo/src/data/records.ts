@@ -1,8 +1,9 @@
 import * as D from './index'
+import type { DocumentId } from '../config'
 
 type Row = Record<string, string | number>
 export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
-type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean } | { type: 'number' } | { type: 'date' }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean } | { type: 'number' } | { type: 'date'; optional?: boolean }
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
@@ -15,8 +16,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const text = (options?: readonly string[], optional?: boolean): FieldSpec => ({ type: 'text', options, optional })
 const NUMBER: FieldSpec = { type: 'number' }
 const DATE: FieldSpec = { type: 'date' }
+const optionalText = text(undefined, true)
 
 const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS), project: text(D.PROJECTS), status: text(D.LEAD_STATUS), exec: text(), city: text(), created: DATE, partner: text(undefined, true) }
+const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: text(D.PROJECTS), exec: text(), status: text(D.VISIT_STATUS), feedback: optionalText }
+const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: text(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: text(D.PAYMENT_MODES), paidOn: optionalText }
 const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), value: NUMBER, exec: text(), stage: text(D.DEAL_STAGES), project: text(D.PROJECTS), created: DATE }
 
 function readField(spec: FieldSpec, value: unknown): string | number | undefined {
@@ -46,7 +50,7 @@ function createRecordsStore<TRecord extends { id: string }>(config: { storageKey
     for (const [key, spec] of Object.entries(schema)) {
       const value = readField(spec, raw[key])
       if (value !== undefined) row[key] = value
-      else if (!(spec.type === 'text' && spec.optional)) row[key] = fallback(spec)
+      else if (!('optional' in spec && spec.optional)) row[key] = fallback(spec)
     }
     return required.every(key => row[key] !== '') ? row : null
   }
@@ -147,3 +151,11 @@ function createRecordsStore<TRecord extends { id: string }>(config: { storageKey
 
 export const LEADS_STORE = createRecordsStore<D.Lead>({ storageKey: 'sterlitee.leads', schema: LEAD_SCHEMA, required: ['name'], seed: D.leads })
 export const DEALS_STORE = createRecordsStore<D.Deal>({ storageKey: 'sterlitee.deals', schema: DEAL_SCHEMA, required: ['customer'], seed: D.deals })
+export const VISITS_STORE = createRecordsStore<D.Visit>({ storageKey: 'sterlitee.visits', schema: VISIT_SCHEMA, required: ['lead'], seed: D.visits })
+export const PAYMENTS_STORE = createRecordsStore<D.Payment>({ storageKey: 'sterlitee.payments', schema: PAYMENT_SCHEMA, required: ['customer'], seed: D.payments })
+
+export type RecordId = Exclude<DocumentId, 'access'>
+type RecordsStore = ReturnType<typeof createRecordsStore<{ id: string }>>
+export const RECORD_STORES: Record<RecordId, RecordsStore> = { leads: LEADS_STORE, deals: DEALS_STORE, visits: VISITS_STORE, payments: PAYMENTS_STORE }
+export const RECORD_IDS = Object.keys(RECORD_STORES) as RecordId[]
+export const isRecordId = (value: string): value is RecordId => value in RECORD_STORES

@@ -3,6 +3,17 @@ import { EMPTY_DATA, sanitizeAccessData, type AccessData } from './directory'
 
 const TIMEOUT_MS = 8000
 const MAX_DOCUMENT_CHARS = 200 * 1024
+// jsonblob deletes a blob 3 days after its last write, so visits refresh it early.
+const KEEP_ALIVE_THRESHOLD_MS = 48 * 60 * 60 * 1000
+let keepAliveSent = false
+
+function refreshIfExpiringSoon(response: Response, data: AccessData) {
+  if (keepAliveSent) return
+  const expiresAt = Date.parse(response.headers.get('X-jsonblob-expires-at') ?? '')
+  if (Number.isNaN(expiresAt) || expiresAt - Date.now() > KEEP_ALIVE_THRESHOLD_MS) return
+  keepAliveSent = true
+  void save(data)
+}
 
 export type LoadResult = { ok: true; data: AccessData } | { ok: false }
 
@@ -25,11 +36,14 @@ export async function load(): Promise<LoadResult> {
     const text = await response.text()
     if (text.length > MAX_DOCUMENT_CHARS) return { ok: false }
     if (!text.trim()) return { ok: true, data: EMPTY_DATA }
+    let data: AccessData
     try {
-      return { ok: true, data: sanitizeAccessData(JSON.parse(text)) }
+      data = sanitizeAccessData(JSON.parse(text))
     } catch {
-      return { ok: true, data: EMPTY_DATA }
+      data = EMPTY_DATA
     }
+    refreshIfExpiringSoon(response, data)
+    return { ok: true, data }
   } catch {
     return { ok: false }
   }

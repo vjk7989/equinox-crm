@@ -117,6 +117,8 @@ export const DEMO_PARTNER = partners[0]
   const cp = leads.filter(l => l.source === 'Channel Partner')
   cp.forEach((l, i) => { l.partner = i < 12 ? DEMO_PARTNER.firm : partners[1 + (i % (partners.length - 1))].firm })
   cp.slice(0, 3).forEach(l => { l.status = 'Booked' })
+  leads.filter(l => l.status === 'New').forEach((l, i) => { if (i % 2 === 0) l.status = 'pre-rnr' })
+  leads.filter(l => l.status === 'Contacted').forEach((l, i) => { if (i % 2 === 0) l.status = 'pre-interested' })
   leads.forEach((l, i) => { if (i % 6 === 1) l.exec = DEMO_EXEC })
   deals.forEach((d, i) => { if (i % 6 === 2) d.exec = DEMO_EXEC })
   tasks.forEach((t, i) => { if (i % 4 === 1) t.exec = DEMO_EXEC })

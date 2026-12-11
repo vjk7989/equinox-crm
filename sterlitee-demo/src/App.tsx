@@ -430,7 +430,7 @@ function Dashboard({ store }: { store: Record<string, Row[]> }) {
         <div className="kpis">{kpis.map(k => <div className="kpi" key={k[0]}><small>{k[0]}</small><b>{k[1]}</b><span>{k[2]}</span></div>)}</div>
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>
-            <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} fill={i === mv.length - 1 ? '#C9A227' : '#1E3A5F'} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" fill="#333">{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" fill="#888">{months[i]}</text></g> })}</svg></div>
+            <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} fill={i === mv.length - 1 ? '#C39647' : '#181545'} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" fill="#333">{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" fill="#888">{months[i]}</text></g> })}</svg></div>
           <div className="panel"><h3>Pipeline funnel</h3>{stageCounts.map(x => <div className="fun" key={x.s}><span>{x.s}</span><div><i style={{ width: x.n / smax * 100 + '%' }} /></div><b>{x.n}</b></div>)}</div>
         </div>
         <div className="panel"><h3>Top channel partners</h3>
@@ -454,7 +454,7 @@ function Team() {
   return (<>
     <TopBar title="Sales Team" icon={<UserCog size={16} />} />
     <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Executive</th><th>Leads</th><th>Site visits</th><th>Target (bookings)</th><th>Achieved</th><th style={{ minWidth: 200 }}>Progress</th></tr></thead>
-      <tbody>{D.EXECS.map(e => { const p = Math.round(e.achieved / e.target * 100); return <tr key={e.name}><td><span className="av sm">{initials(e.name)}</span> {e.name}</td><td className="num">{e.leads}</td><td className="num">{e.visits}</td><td className="num">{e.target}</td><td className="num">{e.achieved}</td><td><div className="bar"><i style={{ width: Math.min(p, 100) + '%', background: p >= 100 ? '#2f9e5b' : '#1E3A5F' }} /></div><small>{p}%</small></td></tr> })}</tbody></table></div>
+      <tbody>{D.EXECS.map(e => { const p = Math.round(e.achieved / e.target * 100); return <tr key={e.name}><td><span className="av sm">{initials(e.name)}</span> {e.name}</td><td className="num">{e.leads}</td><td className="num">{e.visits}</td><td className="num">{e.target}</td><td className="num">{e.achieved}</td><td><div className="bar"><i style={{ width: Math.min(p, 100) + '%', background: p >= 100 ? '#2f9e5b' : '#181545' }} /></div><small>{p}%</small></td></tr> })}</tbody></table></div>
   </>)
 }
 

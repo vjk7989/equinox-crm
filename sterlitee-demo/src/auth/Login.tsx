@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Logo } from '../ui'
+import { RegalParkLogo, Wordmark } from '../ui'
 import { PASSWORD, ROLES } from './roles'
 import { isSharedStoreConfigured } from './sharedStore'
 import { logEvent } from './activityLog'
@@ -28,8 +28,13 @@ export function Login({ directory, onSignIn, onReset }: { directory: Directory; 
   }
   return (
     <div className="login">
+      <div className="login-hero">
+        <Wordmark height={52} />
+        <p>Sales CRM</p>
+        <div className="login-project"><small>Now booking</small><RegalParkLogo height={58} /></div>
+      </div>
       <div className="login-box">
-        <div className="login-brand"><Logo size={44} /><h1>Sterlitee Sales CRM</h1><p>Sign in to your workspace</p></div>
+        <div className="login-brand"><h1>Sign in</h1><p>Use your Sterlitee work email</p></div>
         <form onSubmit={e => { e.preventDefault(); submit() }}>
           <label className="in"><span>Email</span><input type="text" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@sterlitee.in" /></label>
           <label className="in"><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password" /></label>

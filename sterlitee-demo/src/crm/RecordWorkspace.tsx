@@ -23,7 +23,7 @@ const CALL_OUTCOMES = ['Connected', 'RNR', 'Busy', 'Switched off', 'Wrong number
 const MEETING_TYPES = ['Google Meet', 'On-site meeting', 'Site visit', 'Office meeting', 'Other']
 const TABS: { id: Tab; label: string }[] = [{ id: 'note', label: 'Note' }, { id: 'call', label: 'Call log' }, { id: 'meeting', label: 'Meeting' }, { id: 'recording', label: 'Recording' }]
 const KIND_ICONS: Record<ActivityKind, typeof Info> = { note: StickyNote, call: Phone, whatsapp: MessageCircle, email: Mail, status: RefreshCw, recording: Mic, meeting: Video, system: Info }
-const AVATAR_COLORS = ['#1E3A5F', '#8a6a00', '#23773f', '#7a3e8e', '#b5523b', '#1f6f78', '#5b4bb7', '#a23b5c']
+const AVATAR_COLORS = ['#181545', '#8a6a00', '#23773f', '#7a3e8e', '#b5523b', '#1f6f78', '#5b4bb7', '#a23b5c']
 const KIND_LABELS: Record<ActivityKind, string> = { note: 'Note', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', status: 'Status', recording: 'Recording', meeting: 'Meeting', system: 'System' }
 
 export function telNumber(phone: string): string {
@@ -366,7 +366,7 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
           : <button className="btn" disabled={busy} onClick={start}><Mic size={14} />{clip ? 'Record again' : 'Start recording'}</button>) : <small className="muted">Recording in the browser is not supported here. Upload a file instead.</small>}
       </div>
       {clip && !recording && <div className="rec-clip"><audio controls src={clip.url} /><button className="btn pri" disabled={busy} onClick={uploadClip}>Upload recording</button></div>}
-      {busy && <div className="progress" role="status"><div className="bar wide"><i style={{ width: progress + '%', background: '#1E3A5F' }} /></div><small className="muted">Uploading {progress}%</small></div>}
+      {busy && <div className="progress" role="status"><div className="bar wide"><i style={{ width: progress + '%', background: '#181545' }} /></div><small className="muted">Uploading {progress}%</small></div>}
       {error && <em className="err">{error}</em>}
     </>
   )

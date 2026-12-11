@@ -366,7 +366,7 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
           : <button className="btn" disabled={busy} onClick={start}><Mic size={14} />{clip ? 'Record again' : 'Start recording'}</button>) : <small className="muted">Recording in the browser is not supported here. Upload a file instead.</small>}
       </div>
       {clip && !recording && <div className="rec-clip"><audio controls src={clip.url} /><button className="btn pri" disabled={busy} onClick={uploadClip}>Upload recording</button></div>}
-      {busy && <div className="progress" role="status"><div className="bar wide"><i style={{ width: progress + '%', background: '#181545' }} /></div><small className="muted">Uploading {progress}%</small></div>}
+      {busy && <div className="progress" role="status"><div className="bar wide"><i style={{ width: progress + '%', background: 'var(--chart)' }} /></div><small className="muted">Uploading {progress}%</small></div>}
       {error && <em className="err">{error}</em>}
     </>
   )

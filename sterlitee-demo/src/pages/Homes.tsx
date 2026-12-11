@@ -95,7 +95,7 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
           {statuses.map(s => { const n = leads.filter(l => resolveStatus(l.status, statuses).id === s.id).length; return <div className="fun" key={s.id}><span style={{ width: 150 }}><Chip v={s.label} color={s.color} /></span><div><i style={{ width: leads.length ? n / leads.length * 100 + '%' : 0 }} /></div><b>{n}</b></div> })}</div>
         <div className="panel"><h3>My target vs achieved</h3>
           <div className="big">{pct}%</div>
-          <div className="bar wide"><i style={{ width: Math.min(pct, 100) + '%', background: pct >= 100 ? '#2f9e5b' : '#181545' }} /></div>
+          <div className="bar wide"><i style={{ width: Math.min(pct, 100) + '%', background: pct >= 100 ? '#2f9e5b' : 'var(--chart)' }} /></div>
           <p className="muted">{me?.achieved} of {me?.target} bookings achieved</p></div>
       </div>
     </div>

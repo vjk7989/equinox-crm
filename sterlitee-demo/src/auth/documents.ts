@@ -2,9 +2,10 @@ import type { DocumentId } from '../config'
 import { RECORD_STORES, type RecordId, type RecordsDoc } from '../data/records'
 import { TEMPLATES_SPEC, type TemplatesDoc } from '../crm/templates'
 import { LEAD_SETTINGS_SPEC, type LeadSettingsDoc } from '../crm/leadStatuses'
+import { APPEARANCE_SPEC, type AppearanceDoc } from '../theme'
 import { clearAccessData, isAccessDataKey, loadAccessData, sanitizeAccessData, saveAccessData, EMPTY_DATA, type AccessData } from './directory'
 
-export type Documents = { access: AccessData; templates: TemplatesDoc; lead_settings: LeadSettingsDoc } & Record<RecordId, RecordsDoc>
+export type Documents = { access: AccessData; templates: TemplatesDoc; lead_settings: LeadSettingsDoc; appearance: AppearanceDoc } & Record<RecordId, RecordsDoc>
 
 export type DocumentSpec<TData> = {
   empty: TData
@@ -26,6 +27,6 @@ const accessSpec: DocumentSpec<AccessData> = {
   isLocalKey: isAccessDataKey,
 }
 
-export const DOCUMENT_SPECS: { [K in DocumentId]: DocumentSpec<Documents[K]> } = { access: accessSpec, templates: TEMPLATES_SPEC, lead_settings: LEAD_SETTINGS_SPEC, ...RECORD_STORES }
+export const DOCUMENT_SPECS: { [K in DocumentId]: DocumentSpec<Documents[K]> } = { access: accessSpec, templates: TEMPLATES_SPEC, lead_settings: LEAD_SETTINGS_SPEC, appearance: APPEARANCE_SPEC, ...RECORD_STORES }
 
 export const blankRemote = <K extends DocumentId>(id: K): object => DOCUMENT_SPECS[id].toRemote(DOCUMENT_SPECS[id].empty)

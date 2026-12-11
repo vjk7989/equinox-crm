@@ -21,6 +21,8 @@ import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_I
 import { RecordPage } from './pages/RecordPage'
 import { LeadStatuses } from './pages/LeadStatuses'
 import { Templates } from './pages/Templates'
+import { AppearanceSettings, ModeSwitch } from './pages/Appearance'
+import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } from './theme'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
 
 type Row = Record<string, any>
@@ -110,6 +112,8 @@ export default function App() {
   const [localStore, setLocalStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
   const store = useMemo<Record<string, Row[]>>(() => ({ ...localStore, ...Object.fromEntries(RECORD_IDS.map(id => [id, RECORD_STORES[id].merge(documents[id])])) }), [localStore, documents])
   const [tasks, setTasks] = useState<Row[]>(D.tasks)
+  const { mode: colorMode, setMode: setColorMode } = useColorMode()
+  useEffect(() => { applyAppearance(documents.appearance) }, [documents.appearance])
   const updateAccess = useMemo(() => (change: (data: typeof accessData) => typeof accessData) => updateDocument('access', change), [updateDocument])
   const directory = useMemo(() => buildDirectory(accessData), [accessData])
   const user = directory.users.find(u => u.email === sessionEmail && u.status !== 'Deactivated') ?? null
@@ -223,6 +227,8 @@ export default function App() {
         </nav>
         <div className="me-wrap">
           {menu && <div className="menu">
+            <div className="nav-h">Theme</div>
+            <div className="menu-mode"><ModeSwitch mode={colorMode} onModeChange={setColorMode} /></div>
             <div className="nav-h">Switch role</div>
             {switchable.map(u => <button key={u.email} className={'menu-i' + (u.email === user.email ? ' on' : '')} onClick={() => switchRole(u)}><span>{roleForUser(directory, u).label}</span><small>{u.name}</small></button>)}
           </div>}
@@ -249,7 +255,7 @@ export default function App() {
         {allowed && page === 'team' && <Team />}
         {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} />}
         {allowed && page === 'lead-statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
-        {allowed && page === 'settings' && <Settings />}
+        {allowed && page === 'settings' && <Settings appearance={documents.appearance} onAppearanceChange={next => updateDocument('appearance', () => next)} mode={colorMode} onModeChange={setColorMode} />}
       </main>
     </div>
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
@@ -430,7 +436,7 @@ function Dashboard({ store }: { store: Record<string, Row[]> }) {
         <div className="kpis">{kpis.map(k => <div className="kpi" key={k[0]}><small>{k[0]}</small><b>{k[1]}</b><span>{k[2]}</span></div>)}</div>
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>
-            <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} fill={i === mv.length - 1 ? '#C39647' : '#181545'} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" fill="#333">{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" fill="#888">{months[i]}</text></g> })}</svg></div>
+            <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} style={{ fill: i === mv.length - 1 ? 'var(--accent)' : 'var(--chart)' }} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" style={{ fill: 'var(--tx-2)' }}>{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" style={{ fill: 'var(--mut)' }}>{months[i]}</text></g> })}</svg></div>
           <div className="panel"><h3>Pipeline funnel</h3>{stageCounts.map(x => <div className="fun" key={x.s}><span>{x.s}</span><div><i style={{ width: x.n / smax * 100 + '%' }} /></div><b>{x.n}</b></div>)}</div>
         </div>
         <div className="panel"><h3>Top channel partners</h3>
@@ -454,17 +460,19 @@ function Team() {
   return (<>
     <TopBar title="Sales Team" icon={<UserCog size={16} />} />
     <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Executive</th><th>Leads</th><th>Site visits</th><th>Target (bookings)</th><th>Achieved</th><th style={{ minWidth: 200 }}>Progress</th></tr></thead>
-      <tbody>{D.EXECS.map(e => { const p = Math.round(e.achieved / e.target * 100); return <tr key={e.name}><td><span className="av sm">{initials(e.name)}</span> {e.name}</td><td className="num">{e.leads}</td><td className="num">{e.visits}</td><td className="num">{e.target}</td><td className="num">{e.achieved}</td><td><div className="bar"><i style={{ width: Math.min(p, 100) + '%', background: p >= 100 ? '#2f9e5b' : '#181545' }} /></div><small>{p}%</small></td></tr> })}</tbody></table></div>
+      <tbody>{D.EXECS.map(e => { const p = Math.round(e.achieved / e.target * 100); return <tr key={e.name}><td><span className="av sm">{initials(e.name)}</span> {e.name}</td><td className="num">{e.leads}</td><td className="num">{e.visits}</td><td className="num">{e.target}</td><td className="num">{e.achieved}</td><td><div className="bar"><i style={{ width: Math.min(p, 100) + '%', background: p >= 100 ? '#2f9e5b' : 'var(--chart)' }} /></div><small>{p}%</small></td></tr> })}</tbody></table></div>
   </>)
 }
 
-function Settings() {
+type SettingsProps = { appearance: AppearanceDoc; onAppearanceChange: (next: AppearanceDoc) => void; mode: ColorMode; onModeChange: (mode: ColorMode) => void }
+
+function Settings({ appearance, onAppearanceChange, mode, onModeChange }: SettingsProps) {
   return (<>
     <TopBar title="Settings" icon={<SettingsIcon size={16} />} />
     <div className="pad narrow">
+      <AppearanceSettings appearance={appearance} onChange={onAppearanceChange} mode={mode} onModeChange={onModeChange} />
       <div className="panel"><h3>Workspace</h3><label className="in"><span>Workspace name</span><input defaultValue="Sterlitee Realty" /></label><label className="in"><span>Website</span><input defaultValue="https://sterliteeregalpark.in/" /></label></div>
       <div className="panel"><h3>Members</h3>{D.members.map(m => <div className="mem" key={m.email}><span className="av">{initials(m.name)}</span><div><b>{m.name}</b><small>{m.email}</small></div><Chip v={m.role} /></div>)}</div>
-      <div className="panel"><h3>Appearance</h3><div className="themes"><div className="theme on"><div className="sw light" />Light</div></div><small className="muted">Light is the only theme available in this workspace.</small></div>
     </div>
   </>)
 }

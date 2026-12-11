@@ -115,7 +115,7 @@ button,input,select{font:inherit;color:inherit}
 .tl-ico{width:23px;height:23px;border-radius:50%;background:#ecebf6;color:var(--navy);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .k-recording .tl-ico,.k-call .tl-ico{background:#fdf3d0;color:#8a6a00}.k-whatsapp .tl-ico{background:#dcf3e3;color:#23773f}.k-system .tl-ico{background:#f1f1ef;color:var(--mut)}
 .tl-main{flex:1;min-width:0}.tl-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tl-head small{color:var(--mut)}.tl-kind{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 5px}
-.tl-role{font-size:11px;color:var(--mut)}.tl-move{display:flex;align-items:center;gap:6px;margin-top:4px;color:var(--mut)}.mo-b .tl-move{margin-top:0}.composer.top{border-color:var(--navy);box-shadow:0 1px 6px rgba(30,58,95,.12);padding:12px;margin-bottom:14px}
+.tl-role{font-size:11px;color:var(--mut)}.tl-move{display:flex;align-items:center;gap:6px;margin-top:4px;color:var(--mut)}.mo-b .tl-move{margin-top:0}.composer-main{border-color:var(--navy);box-shadow:0 1px 6px rgba(24,21,69,.12);padding:12px;margin-bottom:14px}
 .tl-acts{margin-left:auto;display:flex}.tl-acts .ico{margin-left:0}
 .tl-body{margin:3px 0 0;white-space:pre-wrap;word-break:break-word}.tl-audio{margin-top:6px}
 .inline-note{margin:0 0 10px}

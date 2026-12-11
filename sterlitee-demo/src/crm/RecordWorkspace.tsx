@@ -375,7 +375,7 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
 export function RecordComposer({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   if (!ctl.canWrite) return <p className="muted">You have view-only access, so notes and calls cannot be added.</p>
   return (
-    <div className="composer top" ref={ctl.composerRef}>
+    <div className="composer composer-main" ref={ctl.composerRef}>
       <div className="seg">{TABS.map(item => <button key={item.id} className={ctl.tab === item.id ? 'on' : ''} onClick={() => ctl.setTab(item.id)}>{item.label}</button>)}</div>
       <div className="composer-body">
         {ctl.tab === 'note' && <NoteForm ctl={ctl} />}

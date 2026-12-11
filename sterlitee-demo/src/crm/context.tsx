@@ -17,6 +17,7 @@ export type CrmValue = {
   canWriteLeads: boolean
   canWriteDeals: boolean
   isAdmin: boolean
+  roleOf: (email: string, name: string) => string
   missing: DocumentId[]
   notify: (message: string) => void
   patchLead: (id: string, changes: Row) => void

@@ -1,6 +1,6 @@
 import { DEAL_STAGES } from '../data'
 import { createActivity } from '../auth/leadActivities'
-import { resolveStatus, statusName, type DealStageRules, type LeadStatus } from './leadStatuses'
+import { resolveStatus, type DealStageRules, type LeadStatus } from './leadStatuses'
 import { dealContext, leadContext, renderTemplate, type Template, type TemplateContext } from './templates'
 
 type Row = Record<string, any>
@@ -8,6 +8,7 @@ type Row = Record<string, any>
 export type StatusChangeInput = {
   lead: Row
   nextId: string
+  note: string
   statuses: LeadStatus[]
   templates: Template[]
   visits: Row[]
@@ -45,7 +46,7 @@ async function sendAutoTemplate(input: AutoTemplateInput): Promise<void> {
 }
 
 export async function applyStatusChange(input: StatusChangeInput): Promise<void> {
-  const { lead, nextId, statuses, templates, visits, author, patchLead, notify } = input
+  const { lead, nextId, note, statuses, templates, visits, author, patchLead, notify } = input
   const before = resolveStatus(lead.status, statuses)
   const next = statuses.find(status => status.id === nextId)
   if (!next || before.id === next.id) return
@@ -53,7 +54,7 @@ export async function applyStatusChange(input: StatusChangeInput): Promise<void>
   const logged = await createActivity({
     leadId: lead.id,
     kind: 'status',
-    body: `Status changed from ${statusName(before.status, statuses)} to ${statusName(next, statuses)}`,
+    body: note.trim(),
     authorEmail: author.email,
     authorName: author.name,
     meta: { from: before.id, to: next.id },
@@ -65,6 +66,7 @@ export async function applyStatusChange(input: StatusChangeInput): Promise<void>
 export type StageChangeInput = {
   deal: Row
   nextStage: string
+  note: string
   rules: DealStageRules
   templates: Template[]
   author: { email: string; name: string }
@@ -73,14 +75,14 @@ export type StageChangeInput = {
 }
 
 export async function applyStageChange(input: StageChangeInput): Promise<void> {
-  const { deal, nextStage, rules, templates, author, patchDeal, notify } = input
+  const { deal, nextStage, note, rules, templates, author, patchDeal, notify } = input
   const before = String(deal.stage)
   if (before === nextStage || !(DEAL_STAGES as readonly string[]).includes(nextStage)) return
   patchDeal(deal.id, { stage: nextStage })
   const logged = await createActivity({
     leadId: deal.id,
     kind: 'status',
-    body: `Stage changed from ${before} to ${nextStage}`,
+    body: note.trim() || `Moved from ${before} to ${nextStage}`,
     authorEmail: author.email,
     authorName: author.name,
     meta: { from: before, to: nextStage },

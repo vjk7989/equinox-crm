@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Info, Mail, MessageCircle, Mic, Pencil, Phone, RefreshCw, Square, StickyNote, Trash2, Video, X } from 'lucide-react'
-import * as D from '../data'
-import { fmtDT, toInputDateTime } from '../data/util'
+import { fmtDT, fmtRelative, toInputDateTime } from '../data/util'
+import { initials } from '../ui'
 import { createActivity, listActivities, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
 import { useCrm } from './context'
-import { labelOf } from './StatusSelect'
+import { resolveStatus } from './leadStatuses'
+import { RecordStatusChip } from './RecordStatus'
+import { dealSeedTimeline, leadSeedTimeline } from './seedTimeline'
 import { AUDIO_ACCEPT, audioTypeOf, MAX_RECORDING_BYTES, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
 import { useRecordControls, type RecordConfig } from './recordConfig'
 import { renderTemplate, type TemplateChannel } from './templates'
@@ -21,6 +23,7 @@ const CALL_OUTCOMES = ['Connected', 'RNR', 'Busy', 'Switched off', 'Wrong number
 const MEETING_TYPES = ['Google Meet', 'On-site meeting', 'Site visit', 'Office meeting', 'Other']
 const TABS: { id: Tab; label: string }[] = [{ id: 'note', label: 'Note' }, { id: 'call', label: 'Call log' }, { id: 'meeting', label: 'Meeting' }, { id: 'recording', label: 'Recording' }]
 const KIND_ICONS: Record<ActivityKind, typeof Info> = { note: StickyNote, call: Phone, whatsapp: MessageCircle, email: Mail, status: RefreshCw, recording: Mic, meeting: Video, system: Info }
+const AVATAR_COLORS = ['#1E3A5F', '#8a6a00', '#23773f', '#7a3e8e', '#b5523b', '#1f6f78', '#5b4bb7', '#a23b5c']
 const KIND_LABELS: Record<ActivityKind, string> = { note: 'Note', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', status: 'Status', recording: 'Recording', meeting: 'Meeting', system: 'System' }
 
 export function telNumber(phone: string): string {
@@ -202,7 +205,7 @@ function NoteForm({ ctl }: { ctl: RecordActivityController }) {
   }
   return (
     <>
-      <label className="in"><span>Note</span><textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={text} onChange={event => setText(event.target.value)} placeholder="Write a note" /></label>
+      <label className="in"><textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={text} onChange={event => setText(event.target.value)} placeholder="Write an update… e.g. Onboarding done, client wants 3BHK east-facing" /></label>
       <div className="form-actions"><button className="btn pri" disabled={busy || !text.trim()} onClick={save}>Add note</button></div>
     </>
   )
@@ -372,7 +375,7 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
 export function RecordComposer({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   if (!ctl.canWrite) return <p className="muted">You have view-only access, so notes and calls cannot be added.</p>
   return (
-    <div className="composer" ref={ctl.composerRef}>
+    <div className="composer top" ref={ctl.composerRef}>
       <div className="seg">{TABS.map(item => <button key={item.id} className={ctl.tab === item.id ? 'on' : ''} onClick={() => ctl.setTab(item.id)}>{item.label}</button>)}</div>
       <div className="composer-body">
         {ctl.tab === 'note' && <NoteForm ctl={ctl} />}
@@ -389,7 +392,7 @@ function formatBytes(size: number) {
 }
 
 function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityController }) {
-  const { user, isAdmin } = useCrm()
+  const { user, isAdmin, roleOf } = useCrm()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(entry.body)
   const Icon = KIND_ICONS[entry.kind]
@@ -400,12 +403,17 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
     if (draft.trim() && (await ctl.edit(entry.id, draft))) setEditing(false)
   }
   const remove = () => { if (confirm('Delete this note?')) void ctl.remove(entry.id) }
+  const role = entry.authorName ? roleOf(entry.authorEmail, entry.authorName) : ''
+  const via = entry.kind === 'whatsapp' && meta.via === 'API (demo)'
+  const move = entry.kind === 'status' && typeof meta.from === 'string' && typeof meta.to === 'string' ? { from: meta.from, to: meta.to } : null
+  const color = AVATAR_COLORS[[...entry.authorName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COLORS.length]
   return (
     <li className={'tl-item k-' + entry.kind}>
-      <span className="tl-ico"><Icon size={13} /></span>
+      {entry.authorName ? <span className="av" style={{ background: color }}>{initials(entry.authorName)}</span> : <span className="tl-ico"><Icon size={13} /></span>}
       <div className="tl-main">
-        <div className="tl-head"><b>{entry.authorName || KIND_LABELS[entry.kind]}</b><span className="tl-kind">{KIND_LABELS[entry.kind]}</span><small>{fmtDT(entry.at)}{entry.editedAt && ' · edited'}</small>
+        <div className="tl-head"><b>{entry.authorName || KIND_LABELS[entry.kind]}</b>{role && <span className="tl-role">{role}</span>}<span className="tl-kind">{KIND_LABELS[entry.kind]}</span>{via && <span className="tl-kind">via API (demo)</span>}<small>{fmtRelative(entry.at)} · {fmtDT(entry.at)}{entry.editedAt && ' · edited'}</small>
           {mine && !editing && <span className="tl-acts"><button className="ico" title="Edit note" onClick={() => { setDraft(entry.body); setEditing(true) }}><Pencil size={13} /></button><button className="ico" title="Delete note" onClick={remove}><Trash2 size={13} /></button></span>}</div>
+        {move && <div className="tl-move"><RecordStatusChip config={ctl.config} value={move.from} /><span>→</span><RecordStatusChip config={ctl.config} value={move.to} /></div>}
         {editing ? <>
           <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={draft} onChange={event => setDraft(event.target.value)} />
           <div className="form-actions"><button className="btn" onClick={() => setEditing(false)}>Cancel</button><button className="btn pri" disabled={!draft.trim()} onClick={save}>Save</button></div>
@@ -419,7 +427,8 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
 export function RecordTimeline({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   const { statuses } = useCrm()
   const entries = useMemo<Entry[]>(() => {
-    const generated = (ctl.config.module === 'leads' ? D.activities('lead', { ...record, status: labelOf(record.status, statuses) }) : D.activities('deal', record)).map((item, index): Entry => ({ id: 'seed-' + index, at: item.when, kind: 'system', authorName: '', authorEmail: '', body: item.text, meta: null, editedAt: null, seed: true }))
+    const seeded = ctl.config.module === 'leads' ? leadSeedTimeline(record, resolveStatus(record.status, statuses).id) : dealSeedTimeline(record)
+    const generated = seeded.map((item, index): Entry => ({ id: 'seed-' + index, at: item.at, kind: item.kind, authorName: item.authorName, authorEmail: item.authorEmail, body: item.body, meta: null, editedAt: null, seed: true }))
     const stored = ctl.items.map((item): Entry => ({ id: item.id, at: item.at, kind: item.kind, authorName: item.author_name, authorEmail: item.author_email, body: item.body, meta: item.meta, editedAt: item.edited_at, seed: false }))
     return [...stored, ...generated].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   }, [record, statuses, ctl.items, ctl.config])

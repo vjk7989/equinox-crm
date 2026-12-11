@@ -5,7 +5,7 @@ import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime,
 import { Chip, TopBar, Logo, initials } from './ui'
 import { Login } from './auth/Login'
 import { PAGE_LABELS, ROLES, canCreate, canView, isPageId, scopeRows, seesAllRecords, type PageId, type Role } from './auth/roles'
-import { buildDirectory, readSession, roleForUser, writeSession, type User } from './auth/directory'
+import { buildDirectory, findUser, readSession, roleForUser, writeSession, type User } from './auth/directory'
 import { logEvent } from './auth/activityLog'
 import { useSharedDocuments } from './auth/useSharedDocuments'
 import { RECORD_IDS, RECORD_STORES, isRecordId } from './data/records'
@@ -14,6 +14,7 @@ import { CrmContext, useCrm, type CrmValue } from './crm/context'
 import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
 import { RecordDrawer } from './crm/RecordDrawer'
+import { StatusChangeModal } from './crm/StatusChangeModal'
 import { RECORD_CONFIGS, isRecordModule } from './crm/recordConfig'
 import { applyStageChange, applyStatusChange } from './crm/statusFlow'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
@@ -105,6 +106,7 @@ export default function App() {
   const [sessionEmail, setSessionEmail] = useState<string | null>(readSession)
   const [menu, setMenu] = useState(false)
   const [newOn, setNewOn] = useState<string | null>(null)
+  const [pending, setPending] = useState<{ kind: 'lead' | 'deal'; record: Row; to: string; done: () => void } | null>(null)
   const [localStore, setLocalStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
   const store = useMemo<Record<string, Row[]>>(() => ({ ...localStore, ...Object.fromEntries(RECORD_IDS.map(id => [id, RECORD_STORES[id].merge(documents[id])])) }), [localStore, documents])
   const [tasks, setTasks] = useState<Row[]>(D.tasks)
@@ -170,9 +172,21 @@ export default function App() {
   const orderedStatuses = orderStatuses(leadsDocument.statuses, groupNames(leadsDocument))
   const patchLead = (id: string, changes: Row) => updateDocument('leads', doc => RECORD_STORES.leads.patch(doc, id, changes))
   const author = { email: user.email, name: user.name }
-  const changeLeadStatus = (lead: Row, nextId: string) => applyStatusChange({ lead, nextId, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
+  const askChange = (kind: 'lead' | 'deal', record: Row, to: string) => new Promise<void>(done => setPending({ kind, record, to, done }))
+  const changeLeadStatus = (lead: Row, nextId: string) => resolveStatus(lead.status, orderedStatuses).id === nextId || !orderedStatuses.some(status => status.id === nextId) ? Promise.resolve() : askChange('lead', lead, nextId)
   const patchDeal = (id: string, changes: Row) => updateDocument('deals', doc => RECORD_STORES.deals.patch(doc, id, changes))
-  const changeDealStage = (deal: Row, nextStage: string) => applyStageChange({ deal, nextStage, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
+  const changeDealStage = (deal: Row, nextStage: string) => deal.stage === nextStage || !(D.DEAL_STAGES as readonly string[]).includes(nextStage) ? Promise.resolve() : askChange('deal', deal, nextStage)
+  const closePending = () => { pending?.done(); setPending(null) }
+  const savePending = async (note: string) => {
+    if (!pending) return
+    if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
+    else await applyStageChange({ deal: pending.record, nextStage: pending.to, note, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
+    closePending()
+  }
+  const roleOf = (email: string, name: string) => {
+    const person = (email ? findUser(directory, email) : undefined) ?? directory.users.find(item => item.name === name)
+    return person ? roleForUser(directory, person).label : ''
+  }
   const crm: CrmValue = {
     statuses: orderedStatuses,
     groups: buildGroups(leadsDocument),
@@ -184,6 +198,7 @@ export default function App() {
     canWriteLeads: canCreate(role, 'leads'),
     canWriteDeals: canCreate(role, 'deals'),
     isAdmin: role.id === 'admin',
+    roleOf,
     missing: syncStatus.missing,
     notify,
     patchLead,
@@ -237,6 +252,7 @@ export default function App() {
         {allowed && page === 'settings' && <Settings />}
       </main>
     </div>
+    {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
     <SyncNotice status={syncStatus} toast={toast} />
   </CrmContext.Provider>)
 }

@@ -29,9 +29,8 @@ export function RecordDrawer({ record, config, manage, canAssign, execOptions, f
         </>}
         <div className="sec">Fields</div>
         {fields}
-        <div className="sec">Activity</div>
-        <RecordComposer record={record} ctl={ctl} />
         <div className="sec">Timeline</div>
+        <RecordComposer record={record} ctl={ctl} />
         <RecordTimeline record={record} ctl={ctl} />
       </div>
       {ctl.compose && <ComposeModal key={ctl.compose} record={record} ctl={ctl} />}

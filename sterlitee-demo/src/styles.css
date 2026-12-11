@@ -108,10 +108,11 @@ button,input,select{font:inherit;color:inherit}
 .rec{display:flex;align-items:center;gap:10px;margin:4px 0 8px}.rec-time{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;color:#b32d2d}.rec-time i{width:8px;height:8px;border-radius:50%;background:#b32d2d}
 .rec-clip{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}.rec-clip audio,.tl-audio audio{width:100%;height:36px}
 .progress{margin:6px 0}.progress .bar{width:100%;display:block;margin:0 0 4px}
-.tl-list{list-style:none;margin:0;padding:0}.tl-item{display:flex;gap:10px;padding-bottom:14px;position:relative}.tl-item:not(:last-child):before{content:'';position:absolute;left:11px;top:24px;bottom:0;width:1px;background:var(--line)}
+.tl-list{list-style:none;margin:0;padding:0}.tl-item{display:flex;gap:10px;padding-bottom:14px;position:relative}.tl-item:not(:last-child):before{content:'';position:absolute;left:12px;top:30px;bottom:0;width:1px;background:var(--line)}
 .tl-ico{width:23px;height:23px;border-radius:50%;background:#e8ebf0;color:var(--navy);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .k-recording .tl-ico,.k-call .tl-ico{background:#fdf3d0;color:#8a6a00}.k-whatsapp .tl-ico{background:#dcf3e3;color:#23773f}.k-system .tl-ico{background:#f1f1ef;color:var(--mut)}
 .tl-main{flex:1;min-width:0}.tl-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tl-head small{color:var(--mut)}.tl-kind{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.tl-role{font-size:11px;color:var(--mut)}.tl-move{display:flex;align-items:center;gap:6px;margin-top:4px;color:var(--mut)}.mo-b .tl-move{margin-top:0}.composer.top{border-color:var(--navy);box-shadow:0 1px 6px rgba(30,58,95,.12);padding:12px;margin-bottom:14px}
 .tl-acts{margin-left:auto;display:flex}.tl-acts .ico{margin-left:0}
 .tl-body{margin:3px 0 0;white-space:pre-wrap;word-break:break-word}.tl-audio{margin-top:6px}
 .inline-note{margin:0 0 10px}

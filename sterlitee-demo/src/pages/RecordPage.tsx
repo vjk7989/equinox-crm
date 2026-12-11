@@ -63,8 +63,7 @@ export function RecordPage({ record, config, canAssign, execOptions, onBack }: R
         </div>
         <div className="lead-col">
           <RecordingPrompt record={record} ctl={ctl} />
-          <div className="panel"><h3>Add activity</h3><RecordComposer record={record} ctl={ctl} /></div>
-          <div className="panel"><h3>Timeline</h3><RecordTimeline record={record} ctl={ctl} /></div>
+          <div className="panel"><h3>Timeline</h3><RecordComposer record={record} ctl={ctl} /><RecordTimeline record={record} ctl={ctl} /></div>
         </div>
       </div>
       {ctl.compose && <ComposeModal key={ctl.compose} record={record} ctl={ctl} />}

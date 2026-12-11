@@ -10,7 +10,7 @@ export const LEAD_STATUS = ['New','Contacted','Site Visit Scheduled','Site Visit
 export const PROJECTS = ['Sterlitee Regal Park','Sterlitee Heights','Sterlitee Greens','Sterlitee Business Bay'] as const
 export const CITIES = ['Pune','Mumbai','Thane','Navi Mumbai']
 export const LOCALITIES = ['Hinjewadi','Wakad','Baner','Kharadi','Thane','Powai','Balewadi','Hadapsar','Kalyani Nagar','Andheri East']
-const PROJ_INFO: Record<string, { city: string; loc: string; rera: string }> = {
+export const PROJ_INFO: Record<string, { city: string; loc: string; rera: string }> = {
   'Sterlitee Regal Park': { city: 'Pune', loc: 'Hinjewadi', rera: 'P52100048211' },
   'Sterlitee Heights': { city: 'Mumbai', loc: 'Powai', rera: 'P51800052764' },
   'Sterlitee Greens': { city: 'Pune', loc: 'Wakad', rera: 'P52100061093' },
@@ -132,17 +132,5 @@ export function activities(kind: string, rec: Record<string, any>): Activity[] {
   const base = rec.created ?? rec.when ?? rec.due ?? dateAgo(10)
   const d = (n: number) => { const x = new Date(base); x.setDate(x.getDate() + n); return x.toISOString() }
   const who = rec.exec ?? 'Sales Admin'
-  if (kind === 'lead') return [
-    { when: d(0), text: `Lead created from ${rec.source}` },
-    { when: d(0), text: `Assigned to ${who}` },
-    { when: d(1), text: `Call logged: interested in ${rec.config} at ${rec.project}, budget ${inrShort(rec.budget)}` },
-    { when: d(3), text: `Status moved to ${rec.status}` },
-  ]
-  if (kind === 'deal') return [
-    { when: d(0), text: `Deal created for ${rec.unit}` },
-    { when: d(0), text: `Assigned to ${who}` },
-    { when: d(5), text: `${who} shared cost sheet with ${rec.customer}` },
-    { when: d(12), text: `Stage moved to ${rec.stage}` },
-  ]
   return [{ when: d(0), text: 'Record created' }, { when: d(1), text: `Updated by ${who}` }]
 }

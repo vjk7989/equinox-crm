@@ -30,7 +30,7 @@ export const isPageId = (value: string): value is PageId => value in PAGE_LABELS
 
 export function scopeRows(role: Role, page: PageId, rows: Rows): Rows {
   if (role.ownOnly && ['leads', 'deals', 'visits', 'tasks'].includes(page)) return rows.filter(row => row.exec === role.person)
-  if (role.id === 'partner' && page === 'leads') return rows.filter(row => row.source === 'Channel Partner')
+  if (role.id === 'partner' && page === 'leads') return rows.filter(row => row.source === 'Channel Partner' && row.partner === DEMO_PARTNER.firm)
   if (role.id === 'partner' && CHANNEL_PAGES.includes(page)) return rows.filter(row => row.partnerId === DEMO_PARTNER.id || row.firm === DEMO_PARTNER.firm)
   if (role.id === 'partner' && page === 'inventory') return rows.filter(row => row.status === 'Available')
   return rows

@@ -21,7 +21,7 @@ import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_I
 import { RecordPage } from './pages/RecordPage'
 import { LeadStatuses } from './pages/LeadStatuses'
 import { Templates } from './pages/Templates'
-import { AppearanceSettings, ModeSwitch } from './pages/Appearance'
+import { AppearanceSettings, ModeSwitch, WorkspaceSettings } from './pages/Appearance'
 import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } from './theme'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
 
@@ -216,7 +216,7 @@ export default function App() {
   return (<CrmContext.Provider value={crm}>
     <div className="app">
       <aside className="side">
-        <div className="ws"><Logo /><span>Sterlitee Realty</span><ChevronDown size={14} /></div>
+        <div className="ws"><Logo /><span>{documents.appearance.workspaceName}</span><ChevronDown size={14} /></div>
         <nav>
           <div className="nav-h">Home</div>
           {link(homeNav)}
@@ -255,7 +255,7 @@ export default function App() {
         {allowed && page === 'team' && <Team />}
         {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} />}
         {allowed && page === 'lead-statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
-        {allowed && page === 'settings' && <Settings appearance={documents.appearance} onAppearanceChange={next => updateDocument('appearance', () => next)} mode={colorMode} onModeChange={setColorMode} />}
+        {allowed && page === 'settings' && <Settings appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
       </main>
     </div>
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
@@ -464,14 +464,14 @@ function Team() {
   </>)
 }
 
-type SettingsProps = { appearance: AppearanceDoc; onAppearanceChange: (next: AppearanceDoc) => void; mode: ColorMode; onModeChange: (mode: ColorMode) => void }
+type SettingsProps = { appearance: AppearanceDoc; onAppearanceChange: (changes: Partial<AppearanceDoc>) => void; mode: ColorMode; onModeChange: (mode: ColorMode) => void }
 
 function Settings({ appearance, onAppearanceChange, mode, onModeChange }: SettingsProps) {
   return (<>
     <TopBar title="Settings" icon={<SettingsIcon size={16} />} />
     <div className="pad narrow">
       <AppearanceSettings appearance={appearance} onChange={onAppearanceChange} mode={mode} onModeChange={onModeChange} />
-      <div className="panel"><h3>Workspace</h3><label className="in"><span>Workspace name</span><input defaultValue="Sterlitee Realty" /></label><label className="in"><span>Website</span><input defaultValue="https://sterliteeregalpark.in/" /></label></div>
+      <WorkspaceSettings appearance={appearance} onChange={onAppearanceChange} />
       <div className="panel"><h3>Members</h3>{D.members.map(m => <div className="mem" key={m.email}><span className="av">{initials(m.name)}</span><div><b>{m.name}</b><small>{m.email}</small></div><Chip v={m.role} /></div>)}</div>
     </div>
   </>)

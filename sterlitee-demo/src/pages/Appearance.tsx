@@ -1,10 +1,10 @@
 import { useState, type CSSProperties } from 'react'
 import { Check, Monitor, Moon, RotateCcw, Sun } from 'lucide-react'
-import { CUSTOM_PRESET_ID, DEFAULT_APPEARANCE, THEME_PRESETS, contrastRatio, isHexColor, readableOn, type AppearanceDoc, type ColorMode } from '../theme'
+import { CUSTOM_PRESET_ID, DEFAULT_APPEARANCE, MAX_WORKSPACE_NAME, isValidWebsite, THEME_PRESETS, contrastRatio, isHexColor, readableOn, type AppearanceDoc, type ColorMode } from '../theme'
 
 type AppearanceSettingsProps = {
   appearance: AppearanceDoc
-  onChange: (next: AppearanceDoc) => void
+  onChange: (changes: Partial<AppearanceDoc>) => void
   mode: ColorMode
   onModeChange: (mode: ColorMode) => void
 }
@@ -61,9 +61,9 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
 
 export function AppearanceSettings({ appearance, onChange, mode, onModeChange }: AppearanceSettingsProps) {
   const [draft, setDraft] = useState({ primary: appearance.primary, accent: appearance.accent })
-  const [synced, setSynced] = useState(appearance)
-  if (synced !== appearance) {
-    setSynced(appearance)
+  const [synced, setSynced] = useState({ primary: appearance.primary, accent: appearance.accent })
+  if (synced.primary !== appearance.primary || synced.accent !== appearance.accent) {
+    setSynced({ primary: appearance.primary, accent: appearance.accent })
     setDraft({ primary: appearance.primary, accent: appearance.accent })
   }
   const dirty = draft.primary !== appearance.primary || draft.accent !== appearance.accent
@@ -80,7 +80,7 @@ export function AppearanceSettings({ appearance, onChange, mode, onModeChange }:
 
       <div className="panel">
         <div className="ph"><h3>Colour scheme</h3>
-          <button className="btn" disabled={isDefault} onClick={() => onChange(DEFAULT_APPEARANCE)}><RotateCcw size={14} />Reset to Sterlitee</button></div>
+          <button className="btn" disabled={isDefault} onClick={() => onChange({ presetId: DEFAULT_APPEARANCE.presetId, primary: DEFAULT_APPEARANCE.primary, accent: DEFAULT_APPEARANCE.accent })}><RotateCcw size={14} />Reset to Sterlitee</button></div>
         <p className="muted sm-gap">Applies to everyone in the workspace, including the sign-in page.</p>
         <div className="scheme-grid" role="radiogroup" aria-label="Colour scheme">
           {THEME_PRESETS.map(preset => {
@@ -116,5 +116,41 @@ export function AppearanceSettings({ appearance, onChange, mode, onModeChange }:
         </div>
       </div>
     </>
+  )
+}
+
+type WorkspaceSettingsProps = { appearance: AppearanceDoc; onChange: (changes: Partial<AppearanceDoc>) => void }
+
+export function WorkspaceSettings({ appearance, onChange }: WorkspaceSettingsProps) {
+  const [name, setName] = useState(appearance.workspaceName)
+  const [website, setWebsite] = useState(appearance.website)
+  const [synced, setSynced] = useState({ name: appearance.workspaceName, website: appearance.website })
+  const [saved, setSaved] = useState(false)
+  if (synced.name !== appearance.workspaceName || synced.website !== appearance.website) {
+    setSynced({ name: appearance.workspaceName, website: appearance.website })
+    setName(appearance.workspaceName)
+    setWebsite(appearance.website)
+  }
+  const trimmedName = name.trim()
+  const trimmedWebsite = website.trim()
+  const nameError = !trimmedName ? 'Workspace name is required' : trimmedName.length > MAX_WORKSPACE_NAME ? `At most ${MAX_WORKSPACE_NAME} characters` : ''
+  const websiteError = isValidWebsite(trimmedWebsite) ? '' : 'Enter a full link starting with https://'
+  const dirty = trimmedName !== appearance.workspaceName || trimmedWebsite !== appearance.website
+  const save = () => {
+    if (nameError || websiteError || !dirty) return
+    onChange({ workspaceName: trimmedName, website: trimmedWebsite })
+    setSaved(true)
+  }
+  return (
+    <form className="panel" onSubmit={event => { event.preventDefault(); save() }}>
+      <h3>Workspace</h3>
+      <label className="in"><span>Workspace name</span><input value={name} maxLength={MAX_WORKSPACE_NAME + 10} onChange={event => { setName(event.target.value); setSaved(false) }} />{nameError && <em className="err">{nameError}</em>}</label>
+      <label className="in"><span>Website</span><input value={website} placeholder="https://" onChange={event => { setWebsite(event.target.value); setSaved(false) }} />{websiteError && <em className="err">{websiteError}</em>}</label>
+      <div className="form-actions">
+        {saved && !dirty && <span className="muted" role="status">Saved for everyone</span>}
+        <button type="button" className="btn" disabled={!dirty} onClick={() => { setName(appearance.workspaceName); setWebsite(appearance.website) }}>Discard</button>
+        <button type="submit" className="btn pri" disabled={!dirty || Boolean(nameError || websiteError)}>Save</button>
+      </div>
+    </form>
   )
 }

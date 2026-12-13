@@ -34,7 +34,7 @@ export type SeededWorkspacesIds =
 export const SEEDER_CREATE_WORKSPACE_INPUT = {
   [SEED_APPLE_WORKSPACE_ID]: {
     id: SEED_APPLE_WORKSPACE_ID,
-    displayName: 'Sterlitee Realty',
+    displayName: 'Sterlitee',
     subdomain: 'sterlitee',
     inviteHash: 'sterlitee.dev-invite-hash',
     activationStatus: WorkspaceActivationStatus.PENDING_CREATION, // will be set to active after default role creation

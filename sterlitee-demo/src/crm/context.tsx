@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { DocumentId } from '../config'
 import type { Role } from '../auth/roles'
 import type { DealStageRules, LeadStatus, StatusGroup } from './leadStatuses'
-import type { Template } from './templates'
+import type { Template, WhatsAppConfig } from './templates'
 
 type Row = Record<string, any>
 
@@ -11,6 +11,7 @@ export type CrmValue = {
   groups: StatusGroup[]
   dealStageRules: DealStageRules
   templates: Template[]
+  whatsappConfig: WhatsAppConfig
   visits: Row[]
   user: { email: string; name: string }
   role: Role

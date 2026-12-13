@@ -55,6 +55,19 @@ export async function listActivities(leadId: string): Promise<ActivityResult<Lea
   }
 }
 
+// The trigger log is not a table of its own: it is every automatic WhatsApp entry on any timeline.
+export async function listAutomaticSends(limit: number): Promise<ActivityResult<LeadActivity[]>> {
+  try {
+    const response = await call(`${TABLE_URL}?kind=eq.whatsapp&meta->>automatic=eq.true&select=*&order=at.desc&limit=${limit}`, { method: 'GET' })
+    if (!response.ok) return httpFailure(response)
+    const rows: unknown = await response.json()
+    if (!Array.isArray(rows)) return failure('Unexpected response')
+    return { ok: true, data: rows.map(parse).filter((row): row is LeadActivity => row !== null) }
+  } catch (error) {
+    return networkFailure(error)
+  }
+}
+
 export async function createActivity(input: ActivityInput): Promise<ActivityResult<LeadActivity>> {
   try {
     const meta = input.meta && JSON.stringify(input.meta).length <= MAX_META_BYTES ? input.meta : {}

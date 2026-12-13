@@ -1,21 +1,56 @@
+import { SOURCES } from '../data'
 import { inrShort } from '../data/util'
-import { DEFAULT_PROJECT_INFO_TEMPLATE_ID } from './leadStatuses'
+import { DEFAULT_PROJECT_INFO_TEMPLATE_ID, PAYMENT_REMINDER_TEMPLATE_ID, SITE_VISIT_TEMPLATE_ID } from './leadStatuses'
 import { createSpec, isRecord } from './spec'
 
 export type TemplateChannel = 'whatsapp' | 'email'
-export type Template = { id: string; name: string; channel: TemplateChannel; subject?: string; body: string; updatedBy: string; updatedAt: number }
-export type TemplatesDoc = { templates: Template[] }
-export type TemplateInput = { name: string; channel: TemplateChannel; subject: string; body: string }
+export type ApiLanguage = 'en' | 'hi' | 'mr'
+export type ApiCategory = 'Marketing' | 'Utility'
+export type TemplateApi = { enabled: boolean; name: string; language: ApiLanguage; category: ApiCategory }
+// Lead status and deal stage triggers are not stored here: lead_settings owns them (autoTemplateId, dealStageRules).
+export type TemplateTrigger =
+  | { id: string; kind: 'new_lead'; source: string }
+  | { id: string; kind: 'site_visit'; onScheduled: boolean; reminderHours: number | null }
+  | { id: string; kind: 'payment_due'; daysBefore: number | null; onOverdue: boolean }
+  | { id: string; kind: 'cp_registration' }
+export type Template = { id: string; name: string; channel: TemplateChannel; subject?: string; body: string; updatedBy: string; updatedAt: number; api?: TemplateApi; triggers?: TemplateTrigger[] }
+export type WhatsAppProvider = 'meta' | 'gupshup' | 'interakt' | 'wati'
+export type WhatsAppConfig = { provider: WhatsAppProvider; senderPhone: string }
+export type TemplatesDoc = { templates: Template[]; whatsapp: WhatsAppConfig }
+export type TemplateInput = { name: string; channel: TemplateChannel; subject: string; body: string; api: TemplateApi; triggers: TemplateTrigger[] }
 
 export const CHANNEL_LABELS: Record<TemplateChannel, string> = { whatsapp: 'WhatsApp', email: 'Email' }
 export const MAX_TEMPLATE_NAME = 60
 export const MAX_TEMPLATE_BODY = 1500
 export const MAX_TEMPLATE_SUBJECT = 150
+export const MAX_API_NAME = 60
+export const MAX_TRIGGERS_PER_TEMPLATE = 20
+export const MIN_REMINDER_HOURS = 1
+export const MAX_REMINDER_HOURS = 72
+export const MIN_PAYMENT_DAYS = 0
+export const MAX_PAYMENT_DAYS = 30
+export const API_LANGUAGE_LABELS: Record<ApiLanguage, string> = { en: 'English (en)', hi: 'Hindi (hi)', mr: 'Marathi (mr)' }
+export const API_CATEGORIES: ApiCategory[] = ['Marketing', 'Utility']
+export const PROVIDER_LABELS: Record<WhatsAppProvider, string> = { meta: 'Meta Cloud API', gupshup: 'Gupshup', interakt: 'Interakt', wati: 'WATI' }
+export const DEFAULT_WHATSAPP_CONFIG: WhatsAppConfig = { provider: 'meta', senderPhone: '' }
+export const BLANK_API: TemplateApi = { enabled: false, name: '', language: 'en', category: 'Utility' }
+const API_NAME_PATTERN = /^[a-z][a-z0-9_]*$/
 export const PLACEHOLDERS = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date', 'unit', 'value'] as const
 
 const MAX_TEMPLATES = 200
 
-const preset = (id: string, name: string, channel: TemplateChannel, body: string, subject?: string): Template => ({ id, name, channel, body, ...(subject ? { subject } : {}), updatedBy: 'System', updatedAt: 0 })
+const DEFAULT_APIS: Record<string, TemplateApi> = {
+  [DEFAULT_PROJECT_INFO_TEMPLATE_ID]: { enabled: true, name: 'sterlitee_project_info', language: 'en', category: 'Marketing' },
+  [SITE_VISIT_TEMPLATE_ID]: { enabled: true, name: 'sterlitee_site_visit_confirmation', language: 'en', category: 'Utility' },
+  'tpl-wa-follow-up': { enabled: true, name: 'sterlitee_follow_up', language: 'en', category: 'Marketing' },
+  [PAYMENT_REMINDER_TEMPLATE_ID]: { enabled: true, name: 'sterlitee_payment_reminder', language: 'en', category: 'Utility' },
+}
+
+const DEFAULT_TRIGGERS: Record<string, TemplateTrigger[]> = {
+  [SITE_VISIT_TEMPLATE_ID]: [{ id: 'trg-seed-site-visit', kind: 'site_visit', onScheduled: true, reminderHours: null }],
+}
+
+const preset = (id: string, name: string, channel: TemplateChannel, body: string, subject?: string): Template => ({ id, name, channel, body, ...(subject ? { subject } : {}), updatedBy: 'System', updatedAt: 0, ...(channel === 'whatsapp' ? { api: DEFAULT_APIS[id] ?? BLANK_API, triggers: DEFAULT_TRIGGERS[id] ?? [] } : {}) })
 
 export const DEFAULT_TEMPLATES: Template[] = [
   preset(DEFAULT_PROJECT_INFO_TEMPLATE_ID, 'Project info', 'whatsapp', 'Hi {{first_name}}, thank you for your interest in {{project}}. We have {{config}} homes that fit a budget of {{budget}}. I am {{executive}} from Sterlitee and will share the brochure, pricing and floor plans here. Would you like to visit the site?'),
@@ -27,7 +62,87 @@ export const DEFAULT_TEMPLATES: Template[] = [
   preset('tpl-em-cost-sheet', 'Cost sheet', 'email', 'Dear {{name}},\n\nAs discussed, here is the cost sheet for a {{config}} home at {{project}}, in line with your budget of {{budget}}. It includes the base price, charges and payment schedule.\n\nPlease call me on your convenience to go through it.\n\nRegards,\n{{executive}}\nSterlitee', 'Cost sheet for {{project}}'),
 ]
 
-const EMPTY: TemplatesDoc = { templates: DEFAULT_TEMPLATES }
+const EMPTY: TemplatesDoc = { templates: DEFAULT_TEMPLATES, whatsapp: DEFAULT_WHATSAPP_CONFIG }
+
+const clipText = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+
+function clampInteger(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+export const isValidApiName = (name: string) => name.length <= MAX_API_NAME && API_NAME_PATTERN.test(name)
+
+const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+
+// Templates saved before the API fields existed keep sending: they get a derived name and stay enabled.
+function legacyApi(id: string, name: string): TemplateApi {
+  const preset = DEFAULT_APIS[id]
+  if (preset) return preset
+  const slug = slugify(name)
+  const derived = ('sterlitee_' + slug).slice(0, MAX_API_NAME).replace(/_+$/, '')
+  return { enabled: Boolean(slug), name: slug ? derived : '', language: 'en', category: 'Utility' }
+}
+
+function cleanApi(raw: unknown, id: string, name: string): TemplateApi {
+  if (!isRecord(raw)) return legacyApi(id, name)
+  const apiName = clipText(raw.name, MAX_API_NAME).toLowerCase()
+  const valid = isValidApiName(apiName)
+  return {
+    enabled: raw.enabled === true && valid,
+    name: valid ? apiName : '',
+    language: raw.language === 'hi' || raw.language === 'mr' ? raw.language : 'en',
+    category: raw.category === 'Marketing' ? 'Marketing' : 'Utility',
+  }
+}
+
+function cleanTrigger(raw: unknown): TemplateTrigger | null {
+  if (!isRecord(raw)) return null
+  const id = clipText(raw.id, 60)
+  if (!id) return null
+  if (raw.kind === 'new_lead') return { id, kind: 'new_lead', source: (SOURCES as readonly string[]).includes(raw.source as string) ? (raw.source as string) : '' }
+  if (raw.kind === 'cp_registration') return { id, kind: 'cp_registration' }
+  if (raw.kind === 'site_visit') {
+    const reminderHours = clampInteger(raw.reminderHours, MIN_REMINDER_HOURS, MAX_REMINDER_HOURS)
+    return raw.onScheduled === true || reminderHours !== null ? { id, kind: 'site_visit', onScheduled: raw.onScheduled === true, reminderHours } : null
+  }
+  if (raw.kind === 'payment_due') {
+    const daysBefore = clampInteger(raw.daysBefore, MIN_PAYMENT_DAYS, MAX_PAYMENT_DAYS)
+    return daysBefore !== null || raw.onOverdue === true ? { id, kind: 'payment_due', daysBefore, onOverdue: raw.onOverdue === true } : null
+  }
+  return null
+}
+
+function cleanTriggers(raw: unknown, id: string): TemplateTrigger[] {
+  if (!Array.isArray(raw)) return DEFAULT_TRIGGERS[id] ?? []
+  const seen = new Set<string>()
+  const triggers: TemplateTrigger[] = []
+  for (const item of raw) {
+    const trigger = cleanTrigger(item)
+    if (!trigger || seen.has(trigger.id) || triggers.length >= MAX_TRIGGERS_PER_TEMPLATE) continue
+    seen.add(trigger.id)
+    triggers.push(trigger)
+  }
+  return triggers
+}
+
+const PHONE_DIGITS = 10
+
+export function normalizeIndianPhone(value: string): string {
+  const digits = value.replace(/\D/g, '')
+  const national = digits.length > PHONE_DIGITS && digits.startsWith('91') ? digits.slice(2) : digits.length > PHONE_DIGITS && digits.startsWith('0') ? digits.slice(1) : digits
+  return national.slice(0, PHONE_DIGITS)
+}
+
+export const isValidIndianPhone = (value: string) => /^[6-9]\d{9}$/.test(value)
+export const formatIndianPhone = (value: string) => (value.length === PHONE_DIGITS ? `+91 ${value.slice(0, 5)} ${value.slice(5)}` : value)
+
+function cleanWhatsAppConfig(raw: unknown): WhatsAppConfig {
+  if (!isRecord(raw)) return DEFAULT_WHATSAPP_CONFIG
+  const provider = (Object.keys(PROVIDER_LABELS) as WhatsAppProvider[]).find(key => key === raw.provider) ?? DEFAULT_WHATSAPP_CONFIG.provider
+  const phone = normalizeIndianPhone(typeof raw.senderPhone === 'string' ? raw.senderPhone : '')
+  return { provider, senderPhone: isValidIndianPhone(phone) ? phone : '' }
+}
 
 function fromRemote(raw: unknown): TemplatesDoc {
   if (!isRecord(raw) || !Array.isArray(raw.templates)) return EMPTY
@@ -41,16 +156,17 @@ function fromRemote(raw: unknown): TemplatesDoc {
     if (!id || !name || !body || seen.has(id) || (item.channel !== 'whatsapp' && item.channel !== 'email')) continue
     seen.add(id)
     const subject = typeof item.subject === 'string' ? item.subject.trim().slice(0, MAX_TEMPLATE_SUBJECT) : ''
-    templates.push({ id, name, channel: item.channel, body, ...(item.channel === 'email' && subject ? { subject } : {}), updatedBy: typeof item.updatedBy === 'string' ? item.updatedBy.slice(0, 100) : '', updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : 0 })
+    const whatsappFields = item.channel === 'whatsapp' ? { api: cleanApi(item.api, id, name), triggers: cleanTriggers(item.triggers, id) } : {}
+    templates.push({ id, name, channel: item.channel, body, ...(item.channel === 'email' && subject ? { subject } : {}), updatedBy: typeof item.updatedBy === 'string' ? item.updatedBy.slice(0, 100) : '', updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : 0, ...whatsappFields })
   }
-  return { templates }
+  return { templates, whatsapp: cleanWhatsAppConfig(raw.whatsapp) }
 }
 
 export const TEMPLATES_SPEC = createSpec<TemplatesDoc>({
   storageKey: 'sterlitee.templates',
   empty: EMPTY,
   fromRemote,
-  toRemote: doc => ({ version: 1, updatedAt: Date.now(), templates: doc.templates }),
+  toRemote: doc => ({ version: 2, updatedAt: Date.now(), templates: doc.templates, whatsapp: doc.whatsapp }),
 })
 
 export function validateTemplate(input: TemplateInput, templates: Template[], ignoreId?: string): Record<string, string> {
@@ -65,19 +181,69 @@ export function validateTemplate(input: TemplateInput, templates: Template[], ig
     if (!input.subject.trim()) errors.subject = 'Subject is required for email templates'
     else if (input.subject.trim().length > MAX_TEMPLATE_SUBJECT) errors.subject = `Subject must be at most ${MAX_TEMPLATE_SUBJECT} characters`
   }
+  if (input.channel === 'whatsapp') Object.assign(errors, validateApi(input, templates, ignoreId))
   return errors
+}
+
+function validateApi(input: TemplateInput, templates: Template[], ignoreId?: string): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const { api } = input
+  if (api.enabled && !api.name) errors.apiName = 'The provider-approved template name is required to enable API sending'
+  else if (api.name && !isValidApiName(api.name)) errors.apiName = 'Use lowercase letters, numbers and underscores, starting with a letter'
+  else if (api.name && templates.some(item => item.id !== ignoreId && item.channel === 'whatsapp' && item.api?.name === api.name && item.api.language === api.language)) errors.apiName = 'Another template already uses this API name and language'
+  const problem = input.triggers.map(triggerProblem).find(Boolean)
+  if (problem) errors.triggers = problem
+  return errors
+}
+
+export function triggerProblem(trigger: TemplateTrigger): string {
+  if (trigger.kind === 'site_visit') {
+    if (!trigger.onScheduled && trigger.reminderHours === null) return 'A site visit trigger needs "on scheduling" or a reminder'
+    if (trigger.reminderHours !== null && (!Number.isInteger(trigger.reminderHours) || trigger.reminderHours < MIN_REMINDER_HOURS || trigger.reminderHours > MAX_REMINDER_HOURS)) return `Reminder hours must be a whole number from ${MIN_REMINDER_HOURS} to ${MAX_REMINDER_HOURS}`
+  }
+  if (trigger.kind === 'payment_due') {
+    if (trigger.daysBefore === null && !trigger.onOverdue) return 'A payment trigger needs days before the due date or "on overdue"'
+    if (trigger.daysBefore !== null && (!Number.isInteger(trigger.daysBefore) || trigger.daysBefore < MIN_PAYMENT_DAYS || trigger.daysBefore > MAX_PAYMENT_DAYS)) return `Days before due must be a whole number from ${MIN_PAYMENT_DAYS} to ${MAX_PAYMENT_DAYS}`
+  }
+  return ''
 }
 
 export const newTemplateId = () => 'tpl-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
 export function upsertTemplate(doc: TemplatesDoc, id: string, input: TemplateInput, updatedBy: string): TemplatesDoc {
   if (Object.keys(validateTemplate(input, doc.templates, id)).length) return doc
-  const entry: Template = { id, name: input.name.trim(), channel: input.channel, body: input.body, ...(input.channel === 'email' ? { subject: input.subject.trim() } : {}), updatedBy: updatedBy.slice(0, 100), updatedAt: Date.now() }
-  if (doc.templates.some(item => item.id === id)) return { templates: doc.templates.map(item => (item.id === id ? entry : item)) }
-  return doc.templates.length >= MAX_TEMPLATES ? doc : { templates: [...doc.templates, entry] }
+  const channelFields = input.channel === 'email' ? { subject: input.subject.trim() } : { api: { ...input.api, name: input.api.name.trim() }, triggers: input.triggers.slice(0, MAX_TRIGGERS_PER_TEMPLATE) }
+  const entry: Template = { id, name: input.name.trim(), channel: input.channel, body: input.body, ...channelFields, updatedBy: updatedBy.slice(0, 100), updatedAt: Date.now() }
+  if (doc.templates.some(item => item.id === id)) return { ...doc, templates: doc.templates.map(item => (item.id === id ? entry : item)) }
+  return doc.templates.length >= MAX_TEMPLATES ? doc : { ...doc, templates: [...doc.templates, entry] }
 }
 
-export const removeTemplate = (doc: TemplatesDoc, id: string): TemplatesDoc => ({ templates: doc.templates.filter(item => item.id !== id) })
+// Triggers live on the template, so removing it removes them. Status and stage mappings are cleared in lead_settings.
+export const removeTemplate = (doc: TemplatesDoc, id: string): TemplatesDoc => ({ ...doc, templates: doc.templates.filter(item => item.id !== id) })
+
+export const updateWhatsAppConfig = (doc: TemplatesDoc, changes: Partial<WhatsAppConfig>): TemplatesDoc => ({ ...doc, whatsapp: { ...doc.whatsapp, ...changes } })
+
+export type ApiVariable = { index: number; placeholder: string }
+
+const KNOWN_PLACEHOLDERS: readonly string[] = PLACEHOLDERS
+const PLACEHOLDER_PATTERN = /\{\{\s*(\w+)\s*\}\}/g
+
+// Providers number variables by first appearance, and a repeated placeholder reuses its number.
+export function apiVariables(body: string): ApiVariable[] {
+  const order: string[] = []
+  for (const match of body.matchAll(PLACEHOLDER_PATTERN)) if (KNOWN_PLACEHOLDERS.includes(match[1]) && !order.includes(match[1])) order.push(match[1])
+  return order.map((placeholder, position) => ({ index: position + 1, placeholder }))
+}
+
+export function apiBody(body: string): string {
+  const variables = apiVariables(body)
+  return body.replace(PLACEHOLDER_PATTERN, (match, key: string) => {
+    const found = variables.find(variable => variable.placeholder === key)
+    return found ? `{{${found.index}}}` : match
+  })
+}
+
+export const apiVariableValues = (body: string, context: TemplateContext): string[] => apiVariables(body).map(variable => renderTemplate(`{{${variable.placeholder}}}`, context))
 
 export type TemplateContext = { name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
 
@@ -86,9 +252,11 @@ export function leadContext(lead: Record<string, any>, visits: Record<string, an
   return { name: String(lead.name ?? ''), phone: String(lead.phone ?? ''), project: String(lead.project ?? ''), config: String(lead.config ?? ''), budget: Number(lead.budget) || 0, exec: String(lead.exec ?? ''), city: String(lead.city ?? ''), siteVisitDate: upcoming ? formatVisit(String(upcoming.when)) : '', unit: '', value: 0 }
 }
 
+export const blankContext = (overrides: Partial<TemplateContext>): TemplateContext => ({ name: '', phone: '', project: '', config: '', budget: 0, exec: '', city: '', siteVisitDate: '', unit: '', value: 0, ...overrides })
+
 export const dealContext = (deal: Record<string, any>): TemplateContext => ({ name: String(deal.customer ?? ''), phone: String(deal.phone ?? ''), project: String(deal.project ?? ''), config: '', budget: 0, exec: String(deal.exec ?? ''), city: '', siteVisitDate: '', unit: String(deal.unit ?? ''), value: Number(deal.value) || 0 })
 
-const formatVisit = (iso: string) => {
+export const formatVisit = (iso: string) => {
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })
 }

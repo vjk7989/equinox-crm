@@ -17,7 +17,7 @@ export type RemoteDocument = { ok: true; doc: unknown; version: string } | { ok:
 export type SaveResult = 'saved' | 'conflict' | 'failed'
 export type LoadResult = { ok: true; docs: Record<DocumentId, RemoteDocument> } | { ok: false }
 
-const OPTIONAL_IDS: readonly DocumentId[] = ['templates', 'lead_settings']
+const OPTIONAL_IDS: readonly DocumentId[] = ['templates', 'lead_settings', 'cp_empanelments', 'cp_registrations']
 
 export const isSharedStoreConfigured = SUPABASE_URL !== '' && SUPABASE_PUBLISHABLE_KEY !== ''
 

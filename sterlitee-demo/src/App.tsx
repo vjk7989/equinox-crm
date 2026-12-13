@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags } from 'lucide-react'
+import { LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
@@ -17,6 +17,8 @@ import { RecordDrawer } from './crm/RecordDrawer'
 import { StatusChangeModal } from './crm/StatusChangeModal'
 import { RECORD_CONFIGS, isRecordModule } from './crm/recordConfig'
 import { applyStageChange, applyStatusChange } from './crm/statusFlow'
+import { announceRecordAdded } from './crm/whatsappTriggers'
+import { useWhatsAppReminders } from './crm/useWhatsAppReminders'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
 import { RecordPage } from './pages/RecordPage'
 import { LeadStatuses } from './pages/LeadStatuses'
@@ -24,6 +26,12 @@ import { Templates } from './pages/Templates'
 import { AppearanceSettings, ModeSwitch, WorkspaceSettings } from './pages/Appearance'
 import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } from './theme'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay, PartnerPortal } from './pages/Homes'
+import { CpEmpanelment } from './pages/CpEmpanelment'
+import { LeadRegistrations } from './pages/LeadRegistrations'
+import { PartnerLinks } from './pages/PartnerChannelPanels'
+import { ChannelPartnersContext } from './crm/channelPartnerContext'
+import { buildChannelPartnersValue } from './crm/channelPartnerActions'
+import { EMPANELMENTS_STORE, partnersWithEmpanelled } from './crm/channelPartners'
 
 type Row = Record<string, any>
 type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void }
@@ -84,6 +92,8 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'inventory', label: 'Inventory', icon: Building2 },
   { id: 'visits', label: 'Site Visits', icon: CalendarCheck },
   { id: 'partners', label: 'Channel Partners', icon: Briefcase },
+  { id: 'cp-empanelment', label: 'CP Empanelment', icon: BadgeCheck },
+  { id: 'lead-registrations', label: 'Lead Registrations', icon: ClipboardCheck },
   { id: 'payments', label: 'Collections', icon: Wallet },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'team', label: 'Sales Team', icon: UserCog },
@@ -110,7 +120,10 @@ export default function App() {
   const [newOn, setNewOn] = useState<string | null>(null)
   const [pending, setPending] = useState<{ kind: 'lead' | 'deal'; record: Row; to: string; done: () => void } | null>(null)
   const [localStore, setLocalStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
-  const store = useMemo<Record<string, Row[]>>(() => ({ ...localStore, ...Object.fromEntries(RECORD_IDS.map(id => [id, RECORD_STORES[id].merge(documents[id])])) }), [localStore, documents])
+  const store = useMemo<Record<string, Row[]>>(() => {
+    const merged = { ...localStore, ...Object.fromEntries(RECORD_IDS.map(id => [id, RECORD_STORES[id].merge(documents[id])])) }
+    return { ...merged, partners: partnersWithEmpanelled(merged.partners, EMPANELMENTS_STORE.merge(documents.cp_empanelments)) }
+  }, [localStore, documents])
   const [tasks, setTasks] = useState<Row[]>(D.tasks)
   const { mode: colorMode, setMode: setColorMode } = useColorMode()
   useEffect(() => { applyAppearance(documents.appearance) }, [documents.appearance])
@@ -120,6 +133,7 @@ export default function App() {
   const role = user ? roleForUser(directory, user) : null
   const lastKnown = useRef({ email: '', name: '', role: '' })
   if (user && role) lastKnown.current = { email: user.email, name: user.name, role: role.label }
+  useWhatsAppReminders({ enabled: Boolean(user && role && canView(role, 'payments')) && !(syncStatus.shared && syncStatus.lastSynced === null), templates: documents.templates.templates, leads: store.leads, deals: store.deals, visits: store.visits, payments: store.payments, authorEmail: user?.email ?? '', authorName: user?.name ?? '', notify })
   const begin = (next: User) => { writeSession(next.email); setSessionEmail(next.email); setMenu(false); go(roleForUser(directory, next).home) }
   const signIn = (next: User, via: 'demo card' | 'login form') => {
     logEvent('login', { email: next.email, name: next.name, role: roleForUser(directory, next).label, detail: via })
@@ -156,7 +170,8 @@ export default function App() {
   const allowed = known && canView(role, page.split('/')[0] as PageId)
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'partners', 'payments', 'tasks', 'team', 'templates'])
+  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team', 'templates'])
+  const channel = navItems(['partners', 'cp-empanelment', 'lead-registrations'])
   const admin = navItems(['lead-statuses', 'settings'])
   const homeNav = NAV.find(n => n.id === role.home)!
   const link = (n: typeof NAV[number]) => <a key={n.id} href={'#/' + n.id} className={'nav' + (pageBase === n.id ? ' on' : '')}><n.icon size={16} />{n.label}</a>
@@ -165,7 +180,7 @@ export default function App() {
   const actionsFor = (id: string): RowActions => {
     if (isRecordId(id)) {
       const recordStore = RECORD_STORES[id]
-      return { add: row => updateDocument(id, doc => recordStore.add(doc, row)), patch: (rowId, changes) => updateDocument(id, doc => recordStore.patch(doc, rowId, changes)), remove: rowId => updateDocument(id, doc => recordStore.remove(doc, rowId)) }
+      return { add: row => { updateDocument(id, doc => recordStore.add(doc, row)); void announceRecordAdded(id, row, { templates: documents.templates.templates, leads: store.leads, visits: store.visits, author: { email: user.email, name: user.name }, notify }) }, patch: (rowId, changes) => updateDocument(id, doc => recordStore.patch(doc, rowId, changes)), remove: rowId => updateDocument(id, doc => recordStore.remove(doc, rowId)) }
     }
     const update = (f: (rows: Row[]) => Row[]) => setLocalStore(s => ({ ...s, [id]: f(s[id]) }))
     return { add: row => update(rows => [row, ...rows]), patch: (rowId, changes) => update(rows => rows.map(r => r.id === rowId ? { ...r, ...changes } : r)), remove: rowId => update(rows => rows.filter(r => r.id !== rowId)) }
@@ -196,6 +211,7 @@ export default function App() {
     groups: buildGroups(leadsDocument),
     dealStageRules: leadsDocument.dealStageRules,
     templates: documents.templates.templates,
+    whatsappConfig: documents.templates.whatsapp,
     visits: store.visits,
     user: author,
     role,
@@ -210,6 +226,7 @@ export default function App() {
     patchDeal,
     changeDealStage,
   }
+  const channelPartners = buildChannelPartnersValue({ documents, updateDocument, store, role, user: author, addPartner: actionsFor('partners').add, notify })
   const reassignLeads = (fromId: string, toId: string) => updateDocument('leads', doc => RECORD_STORES.leads.merge(doc).filter(lead => resolveStatus((lead as Row).status, orderedStatuses).id === fromId).reduce((next, lead) => RECORD_STORES.leads.patch(next, (lead as Row).id, { status: toId }), doc))
   const recordConfig = isRecordModule(pageBase) ? RECORD_CONFIGS[pageBase] : undefined
   const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, store[recordConfig.module]).find(row => row.id === decodeURIComponent(pageParam)) : undefined
@@ -222,6 +239,8 @@ export default function App() {
           {link(homeNav)}
           <div className="nav-h">Workspace</div>
           {workspace.map(link)}
+          {channel.length > 0 && <div className="nav-h">Channel partners</div>}
+          {channel.map(link)}
           {admin.length > 0 && <div className="nav-h">Admin</div>}
           {admin.map(link)}
         </nav>
@@ -240,7 +259,7 @@ export default function App() {
           <button className="btn wide" onClick={signOut}><LogOut size={14} />Switch role</button>
         </div>
       </aside>
-      <main className="main">
+      <main className="main"><ChannelPartnersContext.Provider value={channelPartners}>
         {!known && <div className="pad">Not found</div>}
         {known && !allowed && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
         {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} sync={syncStatus} />}
@@ -253,10 +272,12 @@ export default function App() {
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks tasks={tasksScoped} allTasks={tasks} setTasks={setTasks} role={role} />}
         {allowed && page === 'team' && <Team />}
-        {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} />}
+        {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} onSettingsChange={mutation => updateDocument('lead_settings', mutation)} />}
+        {allowed && page === 'cp-empanelment' && <CpEmpanelment />}
+        {allowed && page === 'lead-registrations' && <LeadRegistrations />}
         {allowed && page === 'lead-statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
         {allowed && page === 'settings' && <Settings appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
-      </main>
+      </ChannelPartnersContext.Provider></main>
     </div>
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
     <SyncNotice status={syncStatus} toast={toast} />
@@ -368,6 +389,7 @@ function Drawer({ cfg, row, manage, canAssign, actions, onClose }: { cfg: Cfg; r
         </>}
         <div className="sec">Fields</div>
         {cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, row)}</div></div>)}
+        {cfg.id === 'partners' && <PartnerLinks partner={row} />}
         <div className="sec">Timeline</div>
         <ul className="tl">{acts.map((a, i) => <li key={i}><i /><div>{a.text}<small>{fmtDT(a.when)}</small></div></li>)}</ul>
       </div>

@@ -1,7 +1,8 @@
 import { DEAL_STAGES } from '../data'
 import { createActivity } from '../auth/leadActivities'
-import { resolveStatus, type DealStageRules, type LeadStatus } from './leadStatuses'
-import { dealContext, leadContext, renderTemplate, type Template, type TemplateContext } from './templates'
+import { resolveStatus, statusName, type DealStageRules, type LeadStatus } from './leadStatuses'
+import { dealContext, leadContext, type Template, type TemplateContext } from './templates'
+import { sendWhatsAppTemplate } from './whatsappTriggers'
 
 type Row = Record<string, any>
 
@@ -25,24 +26,20 @@ type AutoTemplateInput = {
   author: { email: string; name: string }
   notify: (message: string) => void
   missingMessage?: string
-  phone?: string
+  event: 'lead_status' | 'deal_stage'
+  triggerLabel: string
 }
 
 async function sendAutoTemplate(input: AutoTemplateInput): Promise<void> {
-  const { recordId, templateId, context, templates, author, notify, missingMessage, phone } = input
+  const { recordId, templateId, context, templates, author, notify, missingMessage, event, triggerLabel } = input
   if (!templateId) return
   const template = templates.find(item => item.id === templateId && item.channel === 'whatsapp')
   if (!template) {
     if (missingMessage) notify(missingMessage)
     return
   }
-  if (phone !== undefined && !phone.trim()) {
-    notify('No phone number, WhatsApp not sent')
-    return
-  }
-  const text = renderTemplate(template.body, context)
-  const sent = await createActivity({ leadId: recordId, kind: 'whatsapp', body: text, authorEmail: author.email, authorName: author.name, meta: { template: template.name, via: 'API (demo)' } })
-  notify(sent.ok ? 'WhatsApp info sent via API (demo)' : `Couldn't log the WhatsApp message: ${sent.error}`)
+  const sent = await sendWhatsAppTemplate({ template, recordId, context, event, triggerLabel, author })
+  notify(sent.ok ? `WhatsApp "${template.name}" sent via API (demo)` : sent.message)
 }
 
 export async function applyStatusChange(input: StatusChangeInput): Promise<void> {
@@ -60,7 +57,7 @@ export async function applyStatusChange(input: StatusChangeInput): Promise<void>
     meta: { from: before.id, to: next.id },
   })
   if (!logged.ok) notify(`Status saved, but the timeline entry failed: ${logged.error}`)
-  await sendAutoTemplate({ recordId: lead.id, templateId: next.autoTemplateId, context: leadContext(lead, visits), templates, author, notify, missingMessage: 'Auto-send template was not found, nothing was sent' })
+  await sendAutoTemplate({ recordId: lead.id, templateId: next.autoTemplateId, context: leadContext(lead, visits), templates, author, notify, missingMessage: 'Auto-send template was not found, nothing was sent', event: 'lead_status', triggerLabel: `Lead status: ${statusName(next, statuses)}` })
 }
 
 export type StageChangeInput = {
@@ -88,5 +85,5 @@ export async function applyStageChange(input: StageChangeInput): Promise<void> {
     meta: { from: before, to: nextStage },
   })
   if (!logged.ok) notify(`Stage saved, but the timeline entry failed: ${logged.error}`)
-  await sendAutoTemplate({ recordId: deal.id, templateId: rules[nextStage]?.autoTemplateId, context: dealContext(deal), templates, author, notify, phone: String(deal.phone ?? '') })
+  await sendAutoTemplate({ recordId: deal.id, templateId: rules[nextStage]?.autoTemplateId, context: dealContext(deal), templates, author, notify, event: 'deal_stage', triggerLabel: `Deal stage: ${nextStage}` })
 }

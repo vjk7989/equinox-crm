@@ -405,6 +405,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const remove = () => { if (confirm('Delete this note?')) void ctl.remove(entry.id) }
   const role = entry.authorName ? roleOf(entry.authorEmail, entry.authorName) : ''
   const via = entry.kind === 'whatsapp' && meta.via === 'API (demo)'
+  const apiSummary = entry.kind === 'whatsapp' && typeof meta.apiTemplate === 'string' ? [`API template ${meta.apiTemplate}`, typeof meta.language === 'string' ? meta.language : '', typeof meta.trigger === 'string' ? `Trigger: ${meta.trigger}` : '', typeof meta.status === 'string' ? meta.status : ''].filter(Boolean).join(' · ') : ''
   const move = entry.kind === 'status' && typeof meta.from === 'string' && typeof meta.to === 'string' ? { from: meta.from, to: meta.to } : null
   const color = AVATAR_COLORS[[...entry.authorName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COLORS.length]
   return (
@@ -418,6 +419,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
           <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={draft} onChange={event => setDraft(event.target.value)} />
           <div className="form-actions"><button className="btn" onClick={() => setEditing(false)}>Cancel</button><button className="btn pri" disabled={!draft.trim()} onClick={save}>Save</button></div>
         </> : <p className="tl-body">{entry.body}</p>}
+        {apiSummary && <small className="tl-api muted">{apiSummary}</small>}
         {url && <div className="tl-audio"><audio controls preload="none" src={url} /><small className="muted">{[typeof meta.fileName === 'string' ? meta.fileName : '', typeof meta.size === 'number' ? formatBytes(meta.size) : '', typeof meta.duration === 'number' ? formatElapsed(meta.duration) : ''].filter(Boolean).join(' · ')}</small></div>}
       </div>
     </li>

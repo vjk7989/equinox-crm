@@ -11,6 +11,8 @@ import { SignInActivity, useSignInSummary } from './SignInActivity'
 import { useCrm } from '../crm/context'
 import { StatusChip } from '../crm/StatusSelect'
 import { isBookedValue, resolveStatus } from '../crm/leadStatuses'
+import { PartnerPortalChannel } from './PartnerChannelPanels'
+import { RegisterClientButton } from './LeadRegistrations'
 import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 
 type Row = Record<string, any>
@@ -126,10 +128,11 @@ export function PartnerPortal({ store, role, onSubmitLead }: { store: Store; rol
   const byProject = D.PROJECTS.map(p => ({ p, n: available.filter(u => u.project === p).length })).filter(x => x.n)
   const cards = [['Leads submitted', mine.length, 'via this portal'], ['Bookings', mine.filter(l => isBookedValue(l.status)).length, 'converted leads'], ['Commission earned', inrShort(commission), `at ${partner.commission}% of booking value`], ['Available units', available.length, 'open for sale']]
   return (<>
-    <TopBar title="Partner Portal" icon={<Briefcase size={16} />}><button className="btn pri" onClick={onSubmitLead}><Plus size={14} />Submit lead</button></TopBar>
+    <TopBar title="Partner Portal" icon={<Briefcase size={16} />}><RegisterClientButton /><button className="btn pri" onClick={onSubmitLead}><Plus size={14} />Submit lead</button></TopBar>
     <div className="pad">
       <div className="muted pb">{partner.firm} · RERA {partner.rera}</div>
       <div className="kpis">{cards.map(c => <div className="kpi" key={c[0]}><small>{c[0]}</small><b>{c[1]}</b><span>{c[2]}</span></div>)}</div>
+      <PartnerPortalChannel />
       <div className="grid2">
         <div className="panel"><h3>My submitted leads</h3>
           <table className="tbl small"><thead><tr><th>Name</th><th>Project</th><th>Status</th></tr></thead>

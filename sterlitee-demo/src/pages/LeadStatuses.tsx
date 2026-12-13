@@ -4,6 +4,7 @@ import * as D from '../data'
 import { TopBar, Chip } from '../ui'
 import { useCrm } from '../crm/context'
 import { StatusSelect } from '../crm/StatusSelect'
+import type { Template } from '../crm/templates'
 import { addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStageRule, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
 
 type Row = Record<string, any>
@@ -25,6 +26,16 @@ function InlineText({ value, label, disabled, validate, onCommit }: { value: str
       {error && <em className="err">{error}</em>}
     </span>
   )
+}
+
+const templateOptionLabel = (template: Template) => (template.api?.enabled ? template.name : `${template.name} (API off)`)
+
+// Status and stage triggers are the same data the template editor shows under API & triggers.
+function TemplateApiHint({ templateId }: { templateId: string }) {
+  const { templates } = useCrm()
+  const template = templates.find(item => item.id === templateId)
+  if (!template) return null
+  return <small className="muted api-hint">{template.api?.enabled ? <>API template <span className="mono">{template.api.name}</span> · {template.api.language}</> : 'API is off for this template, nothing will be sent'} · <a href="#/templates">Edit in Templates</a></small>
 }
 
 function DeleteModal({ status, count, onClose, onConfirm }: { status: LeadStatus; count: number; onClose: () => void; onConfirm: (targetId: string) => void }) {
@@ -69,7 +80,8 @@ function StatusRow({ status, index, size, count, canEdit, groupNames, total, onC
         <span className="swatches" role="group" aria-label="Color">{STATUS_COLORS.map(color => <button key={color} type="button" className={'swatch c-' + color + (status.color === color ? ' on' : '')} title={color} aria-pressed={status.color === color} disabled={!canEdit} onClick={() => change({ color })} />)}</span>
         <label className="chk-inline"><input type="checkbox" aria-label={`Requires call recording for ${status.label} (${status.group})`} disabled={!canEdit} checked={Boolean(status.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
         <label className="chk-inline"><input type="checkbox" aria-label={`Auto-send template for ${status.label} (${status.group})`} disabled={!canEdit || !whatsapp.length} checked={Boolean(status.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
-        {status.autoTemplateId && <select className="mini" aria-label={`Template to send for ${status.label} (${status.group})`} disabled={!canEdit} value={status.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{!whatsapp.some(template => template.id === status.autoTemplateId) && <option value={status.autoTemplateId}>Missing template</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
+        {status.autoTemplateId && <select className="mini" aria-label={`Template to send for ${status.label} (${status.group})`} disabled={!canEdit} value={status.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{!whatsapp.some(template => template.id === status.autoTemplateId) && <option value={status.autoTemplateId}>Missing template</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{templateOptionLabel(template)}</option>)}</select>}
+        {status.autoTemplateId && <TemplateApiHint templateId={status.autoTemplateId} />}
         <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(status.isFinal)} onChange={event => change({ isFinal: event.target.checked })} />Final status</label>
       </div>
     </div>
@@ -88,7 +100,8 @@ function StageRow({ stage, canEdit, onChange }: { stage: string; canEdit: boolea
       <div className="st-opts">
         <label className="chk-inline"><input type="checkbox" aria-label={`Requires call recording for ${stage}`} disabled={!canEdit} checked={Boolean(rule.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
         <label className="chk-inline"><input type="checkbox" aria-label={`Auto-send template for ${stage}`} disabled={!canEdit || (!whatsapp.length && !rule.autoTemplateId)} checked={Boolean(rule.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
-        {rule.autoTemplateId && <select className="mini" aria-label={`Template to send for ${stage}`} disabled={!canEdit} value={rule.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{missingTemplate && <option value={rule.autoTemplateId}>Template missing</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}</select>}
+        {rule.autoTemplateId && <select className="mini" aria-label={`Template to send for ${stage}`} disabled={!canEdit} value={rule.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{missingTemplate && <option value={rule.autoTemplateId}>Template missing</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{templateOptionLabel(template)}</option>)}</select>}
+        {rule.autoTemplateId && <TemplateApiHint templateId={rule.autoTemplateId} />}
       </div>
     </div>
   )

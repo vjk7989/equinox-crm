@@ -231,3 +231,25 @@ export const updateStageRule = (doc: LeadSettingsDoc, stage: string, changes: St
   const { [stage]: _removed, ...rest } = doc.dealStageRules
   return { ...doc, dealStageRules: rule.requiresRecording || rule.autoTemplateId ? { ...rest, [stage]: rule } : rest }
 }
+
+// A status or stage sends at most one template, so a template only claims entries that are free or already its own.
+export function assignTemplateTriggers(doc: LeadSettingsDoc, templateId: string, statusIds: string[], stages: string[]): LeadSettingsDoc {
+  const wantedStatuses = new Set(statusIds)
+  const statuses = doc.statuses.map(status => {
+    if (wantedStatuses.has(status.id) && (!status.autoTemplateId || status.autoTemplateId === templateId)) return { ...status, autoTemplateId: templateId }
+    if (status.autoTemplateId === templateId && !wantedStatuses.has(status.id)) {
+      const { autoTemplateId: _removed, ...rest } = status
+      return rest
+    }
+    return status
+  })
+  let next: LeadSettingsDoc = { ...doc, statuses }
+  for (const stage of DEAL_STAGES) {
+    const current = next.dealStageRules[stage]?.autoTemplateId
+    if (stages.includes(stage) && (!current || current === templateId)) next = updateStageRule(next, stage, { autoTemplateId: templateId })
+    else if (current === templateId && !stages.includes(stage)) next = updateStageRule(next, stage, { autoTemplateId: undefined })
+  }
+  return next
+}
+
+export const clearTemplateTriggers = (doc: LeadSettingsDoc, templateId: string): LeadSettingsDoc => assignTemplateTriggers(doc, templateId, [], [])

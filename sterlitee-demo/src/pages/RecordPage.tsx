@@ -28,6 +28,7 @@ export function RecordPage({ record, config, canAssign, execOptions, onBack }: R
     if (field.kind === 'status') return <label key="status" className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} disabled={!edit} onChange={changeStatus} /></label>
     if (field.kind === 'assignee') return canAssign ? <SelectField key="exec" label="Assigned to" value={String(record.exec)} options={execOptions} disabled={!edit} onChange={value => patch({ exec: value })} /> : null
     const value = record[field.key]
+    if (field.kind === 'readonly') return value ? <label key={field.key} className="in"><span>{field.label}</span><div className="ro">{String(value)}</div></label> : null
     if (field.kind === 'select') return <SelectField key={field.key} label={field.label} value={String(value)} options={field.options} disabled={!edit} onChange={next => patch({ [field.key]: next })} />
     if (field.kind === 'number') return <CommitInput key={field.key + value} label={field.label} type="number" disabled={!edit} value={String(value ?? 0)} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
     return <CommitInput key={field.key + value} label={field.label} maxLength={field.maxLength ?? 120} disabled={!edit} value={String(value ?? '')} onCommit={next => {

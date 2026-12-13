@@ -12,6 +12,7 @@ export type DetailField =
   | { kind: 'text'; key: string; label: string; maxLength?: number; required?: boolean; validate?: (value: string) => string }
   | { kind: 'number'; key: string; label: string }
   | { kind: 'select'; key: string; label: string; options: readonly string[] }
+  | { kind: 'readonly'; key: string; label: string }
   | { kind: 'status' }
   | { kind: 'assignee' }
 
@@ -53,6 +54,7 @@ export const LEAD_CONFIG: RecordConfig = {
     { kind: 'select', key: 'project', label: 'Project', options: D.PROJECTS },
     { kind: 'text', key: 'city', label: 'City' },
     { kind: 'select', key: 'source', label: 'Source', options: D.SOURCES },
+    { kind: 'readonly', key: 'partner', label: 'Channel partner' },
     { kind: 'assignee' },
   ],
 }

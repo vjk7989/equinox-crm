@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -94,8 +94,37 @@ describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
       expect(ids, id).toContain(id)
       expect(ids.indexOf(id), id).toBeLessThan(deploy)
     }
-    expect(body('test-app')).toMatch(/'vitest',\s*'run',\s*'src'/)
     expect(body('test-functions')).toMatch(/'vitest',\s*'run',\s*'functions\/src'/)
+    expect(body('test-scripts')).toMatch(/'vitest',\s*'run',\s*'scripts'/)
+  })
+
+  // vitest positional filters are substring matches, so a bare 'src' filter also ran functions/src tests twice.
+  const vitestArgs = (id: string) => {
+    const args = /args:\s*\[([^\]]*)\]/.exec(body(id))?.[1] ?? ''
+    const list = [...args.matchAll(/'([^']*)'/g)].map(match => match[1])
+    return list.slice(list.indexOf('run') + 1)
+  }
+  const testFiles = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }) : [])
+    .map(file => file.replace(/\\/g, '/'))
+    .filter(file => /\.test\.(ts|mjs)$/.test(file) && !file.includes('node_modules/'))
+  const ALL_TESTS = [...testFiles(join(APP, 'src')).map(file => `src/${file}`), ...testFiles(join(APP, 'functions', 'src')).map(file => `functions/src/${file}`), ...testFiles(join(APP, 'scripts')).map(file => `scripts/${file}`)]
+
+  it('test-app excludes functions, scripts and rules tests and has no positional substring filter', () => {
+    const args = vitestArgs('test-app')
+    const excludes = args.flatMap((arg, index) => (args[index - 1] === '--exclude' ? [arg] : []))
+    expect(excludes).toEqual(expect.arrayContaining(['functions/**', 'scripts/**', 'tests/**']))
+    const positional = args.filter((arg, index) => !arg.startsWith('-') && args[index - 1] !== '--exclude' && args[index - 1] !== '--dir')
+    expect(positional).toEqual([])
+    expect(body('test-app')).not.toMatch(/'run',\s*'src'\s*\]/)
+  })
+
+  // Replays the three steps' selection over the real test files: nothing missed, nothing run by two steps.
+  it('the app, functions and scripts steps cover every test file exactly once', () => {
+    const app = (file: string) => !/^(functions|scripts|tests)\//.test(file)
+    const byFilter = (id: string) => (file: string) => vitestArgs(id).filter(arg => !arg.startsWith('-')).some(filter => file.includes(filter))
+    const steps = [app, byFilter('test-functions'), byFilter('test-scripts')]
+    expect(ALL_TESTS.length).toBeGreaterThan(20)
+    for (const file of ALL_TESTS) expect(steps.filter(select => select(file)).length, file).toBe(1)
   })
 
   it('deploys with a computed --only to regal-park-crm non-interactively', () => {

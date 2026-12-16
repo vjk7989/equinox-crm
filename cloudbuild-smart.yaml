@@ -79,7 +79,8 @@ steps:
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
-    args: ['../ci/run.sh', 'PLAN_TEST_APP', 'npx', 'vitest', 'run', 'src']
+    # a plain 'src' filter also matches functions/src; CLI --exclude replaces the config's exclude list
+    args: ['../ci/run.sh', 'PLAN_TEST_APP', 'npx', 'vitest', 'run', '--exclude', 'functions/**', '--exclude', 'scripts/**', '--exclude', 'tests/**', '--exclude', '**/node_modules/**', '--exclude', 'dist/**']
   - id: test-functions
     name: node:22
     dir: sterlitee-demo

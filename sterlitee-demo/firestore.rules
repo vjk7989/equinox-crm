@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function email() { return request.auth.token.email.lower(); }
+    function owner() { return verified() && email() == 'info@sterlitee.com'; }
+    function allowed() { return exists(/databases/$(database)/documents/allowlist/$(email())); }
+    function listed() { return owner() || (verified() && allowed()); }
+    function admin() {
+      return owner() || (verified() && allowed()
+        && get(/databases/$(database)/documents/allowlist/$(email())).data.role == 'admin');
+    }
+
+    match /shared_documents/{id} {
+      allow read: if listed();
+      allow write: if listed() && (!(id in ['access', 'rates']) || admin());
+    }
+
+    match /lead_activities/{id} {
+      allow read, create: if listed();
+      allow update, delete: if listed()
+        && (resource.data.author_email == email() || admin());
+    }
+
+    match /activity_log/{id} {
+      allow create: if verified() && request.resource.data.email == email();
+      allow read: if admin();
+    }
+
+    // Server-only: usernames resolve to emails inside Cloud Functions so clients cannot enumerate accounts.
+    match /usernames/{name} {
+      allow read, write: if false;
+    }
+
+    // Server-only: calendar sync links and cursors belong to the calendarSync function.
+    match /calendar_sync/{id} {
+      allow read, write: if false;
+    }
+
+    match /allowlist/{mail} {
+      allow read: if admin() || (verified() && mail == email());
+      allow write: if admin();
+    }
+  }
+}

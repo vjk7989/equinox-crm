@@ -1,0 +1,130 @@
+import { useMemo, useState } from 'react'
+import { CalendarCheck, CheckCircle2, Hourglass, Layers, LayoutGrid, List } from 'lucide-react'
+import type { Unit } from '../data'
+import { inr } from '../data/util'
+import { priceVilla, type PricingInput, type Rates } from '../crm/pricing'
+import '../inventory.css'
+
+export const unitPricingInput = (unit: Unit): PricingInput => ({
+  plotArea: unit.plotArea,
+  facing: unit.facing,
+  dimension: unit.dimension,
+  buaOverride: unit.buaOverride,
+  plc: unit.plc,
+  plot1: unit.plot1,
+})
+
+export const StatusPill = ({ status }: { status: string }) => (
+  <span className={'inv-pill s-' + status.toLowerCase().replace(/\s+/g, '')}><i />{status}</span>
+)
+
+type SortKey = 'plot-asc' | 'plot-desc' | 'cost-asc' | 'cost-desc'
+type View = 'grid' | 'table'
+type InventoryProps = { units: Unit[]; rates: Rates | null; bookingFor?: { name: string } | null; onOpen: (id: string) => void }
+
+const firstPlot = (unit: Unit) => parseInt(unit.unitNo, 10) || 0
+const unique = <TValue extends string | number>(values: TValue[]) => [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+
+export function Inventory({ units, rates, bookingFor, onOpen }: InventoryProps) {
+  const [view, setView] = useState<View>('grid')
+  const [availability, setAvailability] = useState('')
+  const [facing, setFacing] = useState('')
+  const [area, setArea] = useState('')
+  const [sort, setSort] = useState<SortKey>('plot-asc')
+  const [selected, setSelected] = useState('')
+
+  const sheets = useMemo(() => new Map(units.map(unit => [unit.id, rates ? priceVilla(unitPricingInput(unit), rates) : null])), [units, rates])
+  const cost = (unit: Unit) => sheets.get(unit.id)?.totalVillaCost ?? Infinity
+  const count = (status: string) => units.filter(unit => unit.status === status).length
+
+  const shown = useMemo(() => {
+    const rows = units.filter(unit => (!availability || unit.status === availability) && (!facing || unit.facing === facing) && (!area || String(unit.plotArea) === area))
+    const order: Record<SortKey, (a: Unit, b: Unit) => number> = {
+      'plot-asc': (a, b) => firstPlot(a) - firstPlot(b),
+      'plot-desc': (a, b) => firstPlot(b) - firstPlot(a),
+      'cost-asc': (a, b) => cost(a) - cost(b),
+      'cost-desc': (a, b) => (cost(b) === Infinity ? -1 : cost(a) === Infinity ? 1 : cost(b) - cost(a)),
+    }
+    return [...rows].sort(order[sort])
+  }, [units, availability, facing, area, sort, sheets])
+
+  const open = (id: string) => {
+    setSelected(id)
+    onOpen(id)
+  }
+
+  const kpis = [
+    { cls: 't-total', icon: <Layers size={26} />, value: units.length, label: 'Total Plots' },
+    { cls: 't-avail', icon: <CheckCircle2 size={26} />, value: count('Available'), label: 'Available' },
+    { cls: 't-hold', icon: <Hourglass size={26} />, value: count('Hold'), label: 'On Hold' },
+    { cls: 't-book', icon: <CalendarCheck size={26} />, value: count('Booked'), label: 'Booked' },
+    { cls: 't-sold', icon: <CheckCircle2 size={26} />, value: count('Sold'), label: 'Sold' },
+  ]
+
+  return (
+    <div className="inv">
+      <div className="inv-kpis">
+        {kpis.map(kpi => (
+          <div className={'inv-kpi ' + kpi.cls} key={kpi.label}>{kpi.icon}<div><b>{kpi.value}</b><span>{kpi.label}</span></div></div>
+        ))}
+      </div>
+      {bookingFor && <div className="inv-banner">Booking for <b>{bookingFor.name}</b>. Choose an Available villa to continue.</div>}
+      {!rates && <div className="inv-banner warn">Rates not set. Costs are hidden until an admin sets the rates.</div>}
+      <div className="inv-head">
+        <div><h2>Plot Inventory</h2><p>Sterlitee Regal Park</p></div>
+        <div className="inv-toggle">
+          <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')}><LayoutGrid size={16} />Grid</button>
+          <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><List size={16} />Table</button>
+        </div>
+      </div>
+      <div className="inv-filters">
+        <select aria-label="Availability" value={availability} onChange={event => setAvailability(event.target.value)}>
+          <option value="">Availability: All</option>
+          {unique(units.map(unit => unit.status)).map(status => <option key={status} value={status}>{status}</option>)}
+        </select>
+        <select aria-label="Facing" value={facing} onChange={event => setFacing(event.target.value)}>
+          <option value="">Facing: All</option>
+          {unique(units.map(unit => unit.facing)).map(item => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <select aria-label="Plot area" value={area} onChange={event => setArea(event.target.value)}>
+          <option value="">Plot Area: All</option>
+          {unique(units.map(unit => unit.plotArea)).map(item => <option key={item} value={String(item)}>{item} sq ft</option>)}
+        </select>
+        <select aria-label="Sort" value={sort} onChange={event => setSort(event.target.value as SortKey)}>
+          <option value="plot-asc">Sort: Plot No. (low to high)</option>
+          <option value="plot-desc">Sort: Plot No. (high to low)</option>
+          <option value="cost-asc">Sort: Total cost (low to high)</option>
+          <option value="cost-desc">Sort: Total cost (high to low)</option>
+        </select>
+      </div>
+      {!shown.length ? <p className="inv-empty">No plots match these filters.</p> : view === 'grid' ? (
+        <div className="inv-grid">
+          {shown.map(unit => (
+            <button className={'inv-tile' + (selected === unit.id ? ' sel' : '')} key={unit.id} onClick={() => open(unit.id)}>
+              <small>Plot</small><b>{unit.unitNo.replace(/\s*&\s*/, '/')}</b><StatusPill status={unit.status} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="inv-tbl-wrap">
+          <table className="tbl">
+            <thead><tr><th>Villa</th><th>Dimension</th><th>Facing</th><th className="num">Plot area</th><th className="num">BUA</th><th>Basis</th><th>PLC</th><th>Status</th><th className="num">Base sale price</th><th className="num">Total villa cost</th></tr></thead>
+            <tbody>
+              {shown.map(unit => {
+                const sheet = sheets.get(unit.id)
+                return (
+                  <tr key={unit.id} onClick={() => open(unit.id)}>
+                    <td>{unit.unitNo}</td><td>{sheet?.dimension ?? unit.dimension ?? '—'}</td><td>{unit.facing}</td>
+                    <td className="num">{unit.plotArea}</td><td className="num">{sheet ? sheet.bua : '—'}</td><td>{sheet?.basis ?? '—'}</td><td>{unit.plc || '—'}</td>
+                    <td><StatusPill status={unit.status} /></td>
+                    <td className="num">{sheet ? inr(sheet.baseSalePrice) : '—'}</td><td className="num">{sheet ? inr(sheet.totalVillaCost) : '—'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}

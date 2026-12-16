@@ -1,12 +1,13 @@
-import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config'
+import { addDoc, collection, getDocs, limit, orderBy, query, where, type QueryConstraint } from 'firebase/firestore'
+import { db } from '../firebase'
+import { withTimeout } from './sharedStore'
 
-export type LogEvent = 'login' | 'logout' | 'switch_role' | 'login_failed' | 'forced_logout' | 'reset_data'
-export type LogEntry = { id: number; at: string; event: string; email: string; name: string; role: string; detail: string }
+export type LogEvent = 'login' | 'logout'
+export type LogEntry = { id: string; at: string; event: string; email: string; name: string; role: string; detail: string }
 type LogInput = { email: string; name?: string; role?: string; detail?: string }
 type Payload = { event: LogEvent; email: string; name: string; role: string; detail: string; at?: string }
 export type FetchLogResult = { ok: true; rows: LogEntry[] } | { ok: false }
 
-const LOG_URL = `${SUPABASE_URL}/rest/v1/activity_log`
 const QUEUE_KEY = 'sterlitee.activityQueue'
 const TIMEOUT_MS = 8000
 const MAX_QUEUED = 50
@@ -15,20 +16,10 @@ let flushing = false
 
 const clip = (value: string | undefined, max: number) => (value ?? '').trim().slice(0, max)
 
-async function timedFetch(url: string, init: RequestInit): Promise<Response> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
-  try {
-    return await fetch(url, { ...init, cache: 'no-store', signal: controller.signal, headers: { apikey: SUPABASE_PUBLISHABLE_KEY, 'Content-Type': 'application/json', ...init.headers } })
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 async function post(payload: Payload): Promise<boolean> {
   try {
-    const response = await timedFetch(LOG_URL, { method: 'POST', body: JSON.stringify(payload), headers: { Prefer: 'return=minimal' } })
-    return response.ok
+    await withTimeout(addDoc(collection(db, 'activity_log'), { ...payload, at: payload.at ?? new Date().toISOString() }))
+    return true
   } catch {
     return false
   }
@@ -54,9 +45,9 @@ function writeQueue(items: Payload[]) {
 
 export function logEvent(event: LogEvent, input: LogInput): void {
   try {
-    const payload: Payload = { event, email: clip(input.email.toLowerCase(), LIMITS.email), name: clip(input.name, LIMITS.name), role: clip(input.role, LIMITS.role), detail: clip(input.detail, LIMITS.detail) }
+    const payload: Payload = { at: new Date().toISOString(), event, email: clip(input.email.toLowerCase(), LIMITS.email), name: clip(input.name, LIMITS.name), role: clip(input.role, LIMITS.role), detail: clip(input.detail, LIMITS.detail) }
     void post(payload).then(ok => {
-      if (!ok) writeQueue([...readQueue(), { ...payload, at: new Date().toISOString() }])
+      if (!ok) writeQueue([...readQueue(), payload])
     }).catch(() => undefined)
   } catch {
     return
@@ -79,16 +70,20 @@ export async function flushQueuedEvents(): Promise<void> {
 
 export async function fetchLog(options: { limit: number; event?: string; email?: string; before?: string; since?: string }): Promise<FetchLogResult> {
   try {
-    const params = [`select=*`, `order=at.desc`, `limit=${options.limit}`]
-    if (options.event) params.push(`event=eq.${encodeURIComponent(options.event)}`)
-    if (options.email) params.push(`email=eq.${encodeURIComponent(options.email)}`)
-    if (options.before) params.push(`at=lt.${encodeURIComponent(options.before)}`)
-    if (options.since) params.push(`at=gte.${encodeURIComponent(options.since)}`)
-    const response = await timedFetch(`${LOG_URL}?${params.join('&')}`, { method: 'GET', headers: { Accept: 'application/json' } })
-    if (!response.ok) return { ok: false }
-    const rows: unknown = await response.json()
-    if (!Array.isArray(rows)) return { ok: false }
-    return { ok: true, rows: rows.filter((row): row is LogEntry => typeof row === 'object' && row !== null && typeof (row as LogEntry).at === 'string').map(row => ({ id: Number(row.id), at: row.at, event: String(row.event ?? ''), email: String(row.email ?? ''), name: String(row.name ?? ''), role: String(row.role ?? ''), detail: String(row.detail ?? '') })) }
+    const constraints: QueryConstraint[] = []
+    if (options.event) constraints.push(where('event', '==', options.event))
+    const email = options.email?.trim().toLowerCase()
+    if (email) constraints.push(where('email', '==', email))
+    if (options.before) constraints.push(where('at', '<', options.before))
+    if (options.since) constraints.push(where('at', '>=', options.since))
+    const snapshot = await withTimeout(getDocs(query(collection(db, 'activity_log'), ...constraints, orderBy('at', 'desc'), limit(options.limit))))
+    const rows = snapshot.docs
+      .filter(row => typeof row.data().at === 'string')
+      .map((row): LogEntry => {
+        const data = row.data()
+        return { id: row.id, at: data.at, event: String(data.event ?? ''), email: String(data.email ?? ''), name: String(data.name ?? ''), role: String(data.role ?? ''), detail: String(data.detail ?? '') }
+      })
+    return { ok: true, rows }
   } catch {
     return { ok: false }
   }

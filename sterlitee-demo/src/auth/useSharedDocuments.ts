@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { DOCUMENT_IDS, type DocumentId } from '../config'
-import { blankRemote, DOCUMENT_SPECS, type Documents } from './documents'
+import { DOCUMENT_SPECS, type Documents } from './documents'
 import { flushQueuedEvents } from './activityLog'
-import { isSharedStoreConfigured, loadAll, saveDocument, type RemoteDocument, type SaveResult } from './sharedStore'
+import { loadAll, saveDocument, type RemoteDocument, type SaveResult } from './sharedStore'
 
 export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K]
 type Pending = { [K in DocumentId]: Mutation<K>[] }
 type Target = { [K in DocumentId]: { id: K; mutation: Mutation<K> } }[DocumentId]
 
-export type SyncStatus = { shared: boolean; offline: boolean; lastSynced: number | null; missing: DocumentId[] }
+export type SyncStatus = { offline: boolean; lastSynced: number | null }
 
 const POLL_MS = 15000
 const MAX_CONFLICT_RETRIES = 4
 const TOAST_MS = 5000
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
-const NOT_AVAILABLE = 'Not available on the shared server, saved on this device only'
 
 const mapIds = <TValue,>(build: (id: DocumentId) => TValue) => Object.fromEntries(DOCUMENT_IDS.map(id => [id, build(id)]))
 const emptyPending = () => mapIds(() => []) as unknown as Pending
@@ -25,10 +24,8 @@ export function useSharedDocuments() {
   const [data, setData] = useState<Documents>(readAll)
   const [offline, setOffline] = useState(false)
   const [lastSynced, setLastSynced] = useState<number | null>(null)
-  const [missing, setMissing] = useState<DocumentId[]>([])
   const [toast, setToast] = useState('')
   const pending = useRef<Pending>(emptyPending())
-  const missingIds = useRef(new Set<DocumentId>())
   const queue = useRef<Promise<void>>(Promise.resolve())
   const alive = useRef(true)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>()
@@ -49,12 +46,6 @@ export function useSharedDocuments() {
   }, [])
 
   const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<SaveResult> => {
-    if (!remote.ok && remote.missing) {
-      missingIds.current.add(id)
-      if (mutation) notify(NOT_AVAILABLE)
-      return 'saved'
-    }
-    missingIds.current.delete(id)
     if (!remote.ok) {
       if (mutation) {
         pending.current[id].push(mutation)
@@ -91,14 +82,12 @@ export function useSharedDocuments() {
       return sync(null, attempt + 1)
     }
     const healthy = results.every(result => result === 'saved')
-    const missingNow = DOCUMENT_IDS.filter(id => missingIds.current.has(id))
-    setMissing(previous => (previous.join() === missingNow.join() ? previous : missingNow))
     setOffline(!healthy)
     if (healthy) setLastSynced(Date.now())
   }, [settle])
 
   const refresh = useCallback(() => {
-    if (isSharedStoreConfigured) enqueue(() => sync(null))
+    enqueue(() => sync(null))
   }, [enqueue, sync])
 
   const update = useCallback(<K extends DocumentId>(id: K, mutation: Mutation<K>) => {
@@ -107,24 +96,8 @@ export function useSharedDocuments() {
       DOCUMENT_SPECS[id].writeLocal(next)
       return { ...previous, [id]: next }
     })
-    if (isSharedStoreConfigured) enqueue(() => sync({ id, mutation } as unknown as Target))
+    enqueue(() => sync({ id, mutation } as unknown as Target))
   }, [enqueue, sync])
-
-  const reset = useCallback(async () => {
-    pending.current = emptyPending()
-    for (const id of DOCUMENT_IDS) DOCUMENT_SPECS[id].clearLocal()
-    setData(mapIds(id => DOCUMENT_SPECS[id].empty) as Documents)
-    if (!isSharedStoreConfigured) return
-    const results = await Promise.all(DOCUMENT_IDS.map(async id => (missingIds.current.has(id) ? 'saved' : saveDocument(id, blankRemote(id)))))
-    if (!alive.current) return
-    if (results.every(result => result === 'saved')) {
-      setOffline(false)
-      setLastSynced(Date.now())
-    } else {
-      setOffline(true)
-      notify("Couldn't reset shared data")
-    }
-  }, [notify])
 
   useEffect(() => {
     alive.current = true
@@ -148,6 +121,6 @@ export function useSharedDocuments() {
     }
   }, [refresh])
 
-  const status: SyncStatus = { shared: isSharedStoreConfigured, offline, lastSynced, missing }
-  return { data, update, reset, status, toast, notify }
+  const status: SyncStatus = { offline, lastSynced }
+  return { data, update, status, toast, notify }
 }

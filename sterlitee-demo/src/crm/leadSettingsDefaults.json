@@ -1,0 +1,24 @@
+{
+  "groups": ["Pre-sales", "Sales"],
+  "statuses": [
+    { "id": "pre-fresh", "label": "Fresh", "group": "Pre-sales", "color": "blue", "order": 0 },
+    { "id": "pre-rnr", "label": "RNR", "group": "Pre-sales", "color": "orange", "order": 1 },
+    { "id": "pre-not-reachable", "label": "Not reachable", "group": "Pre-sales", "color": "pink", "order": 2 },
+    { "id": "pre-callback", "label": "Callback", "group": "Pre-sales", "color": "purple", "order": 3 },
+    { "id": "pre-interested", "label": "Interested", "group": "Pre-sales", "color": "green", "order": 4, "requiresRecording": true, "autoTemplateId": "tpl-wa-project-info" },
+    { "id": "pre-false-enquiry", "label": "False enquiry", "group": "Pre-sales", "color": "gray", "order": 5, "isFinal": true },
+    { "id": "pre-not-interested", "label": "Not interested", "group": "Pre-sales", "color": "red", "order": 6, "isFinal": true },
+    { "id": "sm-sv-scheduled", "label": "Site visit scheduled", "group": "Sales", "color": "yellow", "order": 0 },
+    { "id": "sm-fresh-visit-done", "label": "Fresh visit done", "group": "Sales", "color": "blue", "order": 1 },
+    { "id": "sm-revisit-scheduled", "label": "Revisit scheduled", "group": "Sales", "color": "turquoise", "order": 2 },
+    { "id": "sm-revisit-done", "label": "Revisit done", "group": "Sales", "color": "purple", "order": 3 },
+    { "id": "sm-negotiation", "label": "Negotiation", "group": "Sales", "color": "orange", "order": 4 },
+    { "id": "sm-sold", "label": "Sold", "group": "Sales", "color": "green", "order": 5, "isFinal": true },
+    { "id": "sm-lost", "label": "Lost", "group": "Sales", "color": "red", "order": 6, "isFinal": true }
+  ],
+  "dealStageRules": {
+    "Site Visit": { "autoTemplateId": "tpl-wa-site-visit" },
+    "Negotiation": { "requiresRecording": true },
+    "Token Paid": { "autoTemplateId": "tpl-wa-payment-reminder" }
+  }
+}

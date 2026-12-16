@@ -1,0 +1,19 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function email() { return request.auth.token.email.lower(); }
+    function listed() {
+      return verified() && (email() == 'info@sterlitee.com'
+        || firestore.exists(/databases/(default)/documents/allowlist/$(email())));
+    }
+
+    match /call-recordings/{leadId}/{file} {
+      allow read: if listed();
+      allow create: if listed()
+        && request.resource.size <= 20 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+      allow delete: if listed();
+    }
+  }
+}

@@ -4,17 +4,15 @@ import { fmtDT, fmtRelative, toInputDateTime } from '../data/util'
 import { initials } from '../ui'
 import { createActivity, listActivities, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
 import { useCrm } from './context'
-import { resolveStatus } from './leadStatuses'
 import { RecordStatusChip } from './RecordStatus'
-import { dealSeedTimeline, leadSeedTimeline } from './seedTimeline'
-import { AUDIO_ACCEPT, audioTypeOf, MAX_RECORDING_BYTES, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
+import { AUDIO_ACCEPT, audioTypeOf, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
 import { useRecordControls, type RecordConfig } from './recordConfig'
 import { renderTemplate, type TemplateChannel } from './templates'
 
 type Row = Record<string, any>
 type Tab = 'note' | 'call' | 'meeting' | 'recording'
 type LoadState = 'loading' | 'ready' | 'unavailable' | 'error'
-type Entry = { id: string; at: string; kind: ActivityKind; authorName: string; authorEmail: string; body: string; meta: ActivityMeta | null; editedAt: string | null; seed: boolean }
+type Entry = { id: string; at: string; kind: ActivityKind; authorName: string; authorEmail: string; body: string; meta: ActivityMeta | null; editedAt: string | null }
 
 export type RecordActivityController = ReturnType<typeof useRecordActivity>
 
@@ -128,8 +126,8 @@ export function CommButtons({ record, ctl }: { record: Row; ctl: RecordActivityC
   return (
     <div className="comm">
       {callReason ? <button className="btn" disabled title={callReason}><Phone size={14} />Call</button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
-      <button className="btn" disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')}><MessageCircle size={14} />WhatsApp</button>
-      <button className="btn" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')}><Mail size={14} />Email</button>
+      <button className="btn" disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')}><MessageCircle size={14} /><span>WhatsApp</span></button>
+      <button className="btn" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')}><Mail size={14} /><span>Email</span></button>
     </div>
   )
 }
@@ -230,7 +228,7 @@ function CallForm({ ctl }: { ctl: RecordActivityController }) {
     <>
       <div className="two">
         <label className="in"><span>Outcome</span><select value={outcome} onChange={event => setOutcome(event.target.value)}>{CALL_OUTCOMES.map(item => <option key={item}>{item}</option>)}</select></label>
-        <label className="in"><span>Duration (minutes)</span><input type="number" min={0} max={600} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
+        <label className="in"><span>Duration (minutes)</span><input type="number" inputMode="numeric" min={0} max={600} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
       </div>
       <label className="in"><span>Notes</span><textarea rows={3} maxLength={3000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
       <div className="form-actions"><button className="btn pri" disabled={busy} onClick={save}>Log call</button></div>
@@ -352,9 +350,11 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
 
   const uploadClip = async () => {
     if (!clip) return
-    if (clip.blob.size > MAX_RECORDING_BYTES) return setError('Recording is larger than 20 MB.')
     const extension = clip.type === 'audio/mp4' ? 'm4a' : 'webm'
-    if (await submit(clip.blob, `recording-${stamp()}.${extension}`, clip.type, clip.seconds)) setClip(null)
+    const fileName = `recording-${stamp()}.${extension}`
+    const problem = validateRecordingFile(new File([clip.blob], fileName, { type: clip.type }))
+    if (problem) return setError(problem)
+    if (await submit(clip.blob, fileName, clip.type, clip.seconds)) setClip(null)
   }
 
   return (
@@ -396,7 +396,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(entry.body)
   const Icon = KIND_ICONS[entry.kind]
-  const mine = entry.kind === 'note' && !entry.seed && ctl.canWrite && (isAdmin || entry.authorEmail === user.email)
+  const mine = entry.kind === 'note' && ctl.canWrite && (isAdmin || entry.authorEmail === user.email)
   const meta = entry.meta ?? {}
   const url = entry.kind === 'recording' && typeof meta.url === 'string' ? meta.url : ''
   const save = async () => {
@@ -427,16 +427,13 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
 }
 
 export function RecordTimeline({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
-  const { statuses } = useCrm()
-  const entries = useMemo<Entry[]>(() => {
-    const seeded = ctl.config.module === 'leads' ? leadSeedTimeline(record, resolveStatus(record.status, statuses).id) : dealSeedTimeline(record)
-    const generated = seeded.map((item, index): Entry => ({ id: 'seed-' + index, at: item.at, kind: item.kind, authorName: item.authorName, authorEmail: item.authorEmail, body: item.body, meta: null, editedAt: null, seed: true }))
-    const stored = ctl.items.map((item): Entry => ({ id: item.id, at: item.at, kind: item.kind, authorName: item.author_name, authorEmail: item.author_email, body: item.body, meta: item.meta, editedAt: item.edited_at, seed: false }))
-    return [...stored, ...generated].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-  }, [record, statuses, ctl.items, ctl.config])
+  const entries = useMemo<Entry[]>(
+    () => ctl.items.map((item): Entry => ({ id: item.id, at: item.at, kind: item.kind, authorName: item.author_name, authorEmail: item.author_email, body: item.body, meta: item.meta, editedAt: item.edited_at })).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    [ctl.items],
+  )
   return (
     <>
-      {ctl.state === 'unavailable' && <p className="muted inline-note">Live timeline is not available yet. Showing generated history only.</p>}
+      {ctl.state === 'unavailable' && <p className="muted inline-note">Timeline not available</p>}
       {ctl.state === 'error' && <p className="login-err">Couldn't load the latest timeline entries: {ctl.error}</p>}
       <ul className="tl-list">{entries.map(entry => <TimelineItem key={entry.id} entry={entry} ctl={ctl} />)}</ul>
     </>

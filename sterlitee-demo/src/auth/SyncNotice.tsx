@@ -13,7 +13,7 @@ export const formatTime = (timestamp: number) => new Date(timestamp).toLocaleTim
 export function SyncNotice({ status, toast }: { status: SyncStatus; toast: string }) {
   return (
     <>
-      {status.shared && status.offline && <div className="sync-pill" role="status">{offlineText()}</div>}
+      {status.offline && <div className="sync-pill" role="status">{offlineText()}</div>}
       {toast && <div className="sync-toast" role="alert">{toast}</div>}
     </>
   )

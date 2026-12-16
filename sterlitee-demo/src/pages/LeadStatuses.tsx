@@ -129,7 +129,7 @@ function AddStatus({ group, onChange }: { group: string; onChange: LeadStatusesP
 }
 
 export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps) {
-  const { groups, statuses, role, missing } = useCrm()
+  const { groups, statuses, role } = useCrm()
   const canEdit = role.create.includes('lead-statuses')
   const [newGroup, setNewGroup] = useState('')
   const [groupError, setGroupError] = useState('')
@@ -158,7 +158,6 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
     <>
       <TopBar title="Statuses & stages" icon={<Tags size={16} />}><span className="count">{statuses.length}</span></TopBar>
       <div className="pad">
-        {missing.includes('lead_settings') && <div className="note">Shared lead status settings are not available yet. Changes are saved on this device only.</div>}
         {!canEdit && <p className="muted">You can view the lead statuses and deal stages but not change them.</p>}
         {canEdit && <div className="add-row group-add">
           <input placeholder="New group name" aria-label="New group name" maxLength={MAX_STATUS_LABEL} value={newGroup} onChange={event => setNewGroup(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') createGroup() }} />

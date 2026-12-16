@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest'
+import defaults from './leadSettingsDefaults.json'
+import { BOOKED_STATUS_ID, DEFAULT_STATUSES, DEFAULT_STATUS_ID, LEAD_SETTINGS_SPEC, buildGroups, isBookedValue, resolveStatus } from './leadStatuses'
+import { DEFAULT_TEMPLATES } from './templates'
+
+const EXPECTED = [
+  ['pre-fresh', 'Fresh', 'Pre-sales'],
+  ['pre-rnr', 'RNR', 'Pre-sales'],
+  ['pre-not-reachable', 'Not reachable', 'Pre-sales'],
+  ['pre-callback', 'Callback', 'Pre-sales'],
+  ['pre-interested', 'Interested', 'Pre-sales'],
+  ['pre-false-enquiry', 'False enquiry', 'Pre-sales'],
+  ['pre-not-interested', 'Not interested', 'Pre-sales'],
+  ['sm-sv-scheduled', 'Site visit scheduled', 'Sales'],
+  ['sm-fresh-visit-done', 'Fresh visit done', 'Sales'],
+  ['sm-revisit-scheduled', 'Revisit scheduled', 'Sales'],
+  ['sm-revisit-done', 'Revisit done', 'Sales'],
+  ['sm-negotiation', 'Negotiation', 'Sales'],
+  ['sm-sold', 'Sold', 'Sales'],
+  ['sm-lost', 'Lost', 'Sales'],
+]
+
+const LEGACY: Array<[string, string]> = [
+  ['New', 'pre-fresh'],
+  ['Contacted', 'pre-callback'],
+  ['Site Visit Scheduled', 'sm-sv-scheduled'],
+  ['Site Visit Done', 'sm-fresh-visit-done'],
+  ['Negotiation', 'sm-negotiation'],
+  ['Booked', 'sm-sold'],
+  ['Lost', 'sm-lost'],
+  ['pre-lost', 'pre-not-interested'],
+  ['pre-junk', 'pre-false-enquiry'],
+  ['pre-gmeet-fixed', 'sm-sv-scheduled'],
+  ['pre-sv-scheduled', 'sm-sv-scheduled'],
+  ['sm-svdnb', 'sm-fresh-visit-done'],
+  ['sm-rvdnb', 'sm-revisit-done'],
+  ['sm-booking-fo', 'sm-negotiation'],
+  ['sm-booked', 'sm-sold'],
+]
+
+describe('default lead statuses (A5)', () => {
+  it('has exactly 14 statuses with the planned ids, labels and groups in order', () => {
+    expect(DEFAULT_STATUSES.map(status => [status.id, status.label, status.group])).toEqual(EXPECTED)
+  })
+
+  it('has exactly the two groups Pre-sales then Sales', () => {
+    expect(defaults.groups).toEqual(['Pre-sales', 'Sales'])
+    expect(buildGroups(LEAD_SETTINGS_SPEC.empty).map(group => [group.name, group.statuses.length])).toEqual([['Pre-sales', 7], ['Sales', 7]])
+  })
+
+  it('has unique status ids', () => {
+    const ids = DEFAULT_STATUSES.map(status => status.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('marks only False enquiry, Not interested, Sold and Lost as final', () => {
+    expect(DEFAULT_STATUSES.filter(status => status.isFinal).map(status => status.id)).toEqual(['pre-false-enquiry', 'pre-not-interested', 'sm-sold', 'sm-lost'])
+  })
+
+  it('keeps requiresRecording and autoTemplateId on Interested', () => {
+    const interested = DEFAULT_STATUSES.find(status => status.id === 'pre-interested')
+    expect(interested?.requiresRecording).toBe(true)
+    expect(interested?.autoTemplateId).toBeTruthy()
+  })
+
+  it('references only template ids that exist in templates.ts', () => {
+    const templateIds = new Set(DEFAULT_TEMPLATES.map(template => template.id))
+    const referenced = [
+      ...defaults.statuses.map(status => (status as { autoTemplateId?: string }).autoTemplateId),
+      ...Object.values(defaults.dealStageRules).map(rule => (rule as { autoTemplateId?: string }).autoTemplateId),
+    ].filter((id): id is string => Boolean(id))
+    expect(referenced.length).toBeGreaterThan(0)
+    for (const id of referenced) expect(templateIds.has(id), id).toBe(true)
+  })
+
+  it('uses pre-fresh as default and sm-sold as booked', () => {
+    expect(DEFAULT_STATUS_ID).toBe('pre-fresh')
+    expect(BOOKED_STATUS_ID).toBe('sm-sold')
+    expect(isBookedValue('Booked')).toBe(true)
+    expect(isBookedValue('sm-sold')).toBe(true)
+    expect(isBookedValue('sm-booked')).toBe(false)
+  })
+})
+
+describe('resolveStatus (A5)', () => {
+  it.each(LEGACY)('maps legacy %s to %s', (legacy, id) => {
+    const resolved = resolveStatus(legacy, DEFAULT_STATUSES)
+    expect(resolved.id).toBe(id)
+    expect(resolved.status?.id).toBe(id)
+  })
+
+  it('resolves every current id to itself', () => {
+    for (const status of DEFAULT_STATUSES) expect(resolveStatus(status.id, DEFAULT_STATUSES).status).toBe(status)
+  })
+
+  // Unknown values are kept as-is with no status, so the UI shows "Unknown status" rather than silently Fresh.
+  it('keeps unknown values unresolved instead of defaulting', () => {
+    expect(resolveStatus('Totally made up', DEFAULT_STATUSES)).toEqual({ id: 'Totally made up', status: null })
+    expect(resolveStatus('booked', DEFAULT_STATUSES)).toEqual({ id: 'booked', status: null })
+  })
+
+  it.each([[undefined], [null], [42], [''], [{}]])('treats non-string/empty %j as empty unresolved', value => {
+    expect(resolveStatus(value, DEFAULT_STATUSES)).toEqual({ id: '', status: null })
+  })
+
+  it('does not map a legacy value when its target status was deleted', () => {
+    const withoutSold = DEFAULT_STATUSES.filter(status => status.id !== 'sm-sold')
+    expect(resolveStatus('Booked', withoutSold)).toEqual({ id: 'Booked', status: null })
+  })
+
+  it('prefers a direct id match over the legacy table', () => {
+    const custom = [...DEFAULT_STATUSES, { id: 'Booked', label: 'Old booked', group: 'Sales', color: 'gray', order: 99 }]
+    expect(resolveStatus('Booked', custom).id).toBe('Booked')
+  })
+})
+
+describe('LEAD_SETTINGS_SPEC.fromRemote (A5)', () => {
+  it.each([[null], [undefined], ['x'], [{}], [{ statuses: 'nope' }], [{ statuses: [] }]])('falls back to defaults for %j', raw => {
+    expect(LEAD_SETTINGS_SPEC.fromRemote(raw).statuses).toEqual(DEFAULT_STATUSES)
+  })
+
+  it('round-trips the defaults unchanged', () => {
+    const doc = LEAD_SETTINGS_SPEC.fromRemote(LEAD_SETTINGS_SPEC.toRemote(LEAD_SETTINGS_SPEC.empty))
+    expect(doc.statuses).toEqual(DEFAULT_STATUSES)
+    expect(doc.groups).toEqual(['Pre-sales', 'Sales'])
+  })
+
+  it('drops duplicate ids and entries missing id/label/group', () => {
+    const doc = LEAD_SETTINGS_SPEC.fromRemote({
+      groups: ['Sales'],
+      statuses: [
+        { id: 'a', label: 'A', group: 'Sales' },
+        { id: 'a', label: 'A again', group: 'Sales' },
+        { id: '', label: 'No id', group: 'Sales' },
+        { id: 'b', label: '', group: 'Sales' },
+        { id: 'c', label: 'C', group: '  ' },
+      ],
+    })
+    expect(doc.statuses.map(status => status.id)).toEqual(['a'])
+  })
+})

@@ -8,7 +8,7 @@ type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
-const MAX_ADDED = 1000
+const MAX_ADDED = 2000
 const MAX_TOUCHED = 5000
 const MAX_NUMBER = 1e12
 const EPOCH = new Date(0).toISOString()
@@ -17,11 +17,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const text = (options?: readonly string[], optional?: boolean): FieldSpec => ({ type: 'text', options, optional })
 const NUMBER: FieldSpec = { type: 'number' }
 const DATE: FieldSpec = { type: 'date' }
+const OPTIONAL_DATE: FieldSpec = { type: 'date', optional: true }
 const optionalText = text(undefined, true)
 const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text', optional: true, valid })
 
-const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS), project: text(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true) }
-const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: text(D.PROJECTS), exec: text(), status: text(D.VISIT_STATUS), feedback: optionalText }
+const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: text(D.SOURCES), budget: NUMBER, config: text(D.CONFIGS, true), project: text(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: text(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText }
+const UNIT_SCHEMA: Schema = { project: text(D.PROJECTS), tower: text(), floor: NUMBER, unitNo: text(), config: text(), carpet: NUMBER, sba: NUMBER, facing: text(), price: NUMBER, rate: NUMBER, status: text(D.UNIT_STATUS), rera: optionalText, soldBy: optionalText, plotArea: NUMBER, buaOverride: NUMBER, dimension: optionalText, plc: optionalText, plot1: optionalText, plot2: optionalText, note: optionalText, leadId: optionalText, dealId: optionalText }
+const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: text(D.PROJECTS), exec: text(), status: text(D.VISIT_STATUS), feedback: optionalText, leadId: optionalText, end: OPTIONAL_DATE, calSync: optionalText }
+const TASK_SCHEMA: Schema = { title: text(), kind: text(D.TASK_KINDS), leadId: optionalText, lead: optionalText, exec: text(), start: DATE, end: OPTIONAL_DATE, status: text(D.TASK_STATUS), notes: optionalText, calSync: optionalText }
 const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: text(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: text(D.PAYMENT_MODES), paidOn: optionalText }
 const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: text(D.DEAL_STAGES), project: text(D.PROJECTS), created: DATE }
 
@@ -152,13 +155,16 @@ function createRecordsStore<TRecord extends { id: string }>(config: { storageKey
   return { empty, fromRemote, toRemote, merge, add, patch, remove, readLocal, writeLocal, clearLocal, isLocalKey }
 }
 
-export const LEADS_STORE = createRecordsStore<D.Lead>({ storageKey: 'sterlitee.leads', schema: LEAD_SCHEMA, required: ['name'], seed: D.leads })
-export const DEALS_STORE = createRecordsStore<D.Deal>({ storageKey: 'sterlitee.deals', schema: DEAL_SCHEMA, required: ['customer'], seed: D.deals })
-export const VISITS_STORE = createRecordsStore<D.Visit>({ storageKey: 'sterlitee.visits', schema: VISIT_SCHEMA, required: ['lead'], seed: D.visits })
-export const PAYMENTS_STORE = createRecordsStore<D.Payment>({ storageKey: 'sterlitee.payments', schema: PAYMENT_SCHEMA, required: ['customer'], seed: D.payments })
+export const LEADS_STORE = createRecordsStore<D.Lead>({ storageKey: 'sterlitee.leads', schema: LEAD_SCHEMA, required: ['name'], seed: [] })
+export const DEALS_STORE = createRecordsStore<D.Deal>({ storageKey: 'sterlitee.deals', schema: DEAL_SCHEMA, required: ['customer'], seed: [] })
+export const VISITS_STORE = createRecordsStore<D.Visit>({ storageKey: 'sterlitee.visits', schema: VISIT_SCHEMA, required: ['lead'], seed: [] })
+export const PAYMENTS_STORE = createRecordsStore<D.Payment>({ storageKey: 'sterlitee.payments', schema: PAYMENT_SCHEMA, required: ['customer'], seed: [] })
+export const UNITS_STORE = createRecordsStore<D.Unit>({ storageKey: 'sterlitee.inventory', schema: UNIT_SCHEMA, required: ['unitNo'], seed: [] })
 
-export type RecordId = Extract<DocumentId, 'leads' | 'deals' | 'visits' | 'payments'>
+export const TASKS_STORE = createRecordsStore<D.Task>({ storageKey: 'sterlitee.tasks', schema: TASK_SCHEMA, required: ['title'], seed: [] })
+
+export type RecordId = Extract<DocumentId, 'leads' | 'deals' | 'visits' | 'payments' | 'inventory' | 'tasks'>
 type RecordsStore = ReturnType<typeof createRecordsStore<{ id: string }>>
-export const RECORD_STORES: Record<RecordId, RecordsStore> = { leads: LEADS_STORE, deals: DEALS_STORE, visits: VISITS_STORE, payments: PAYMENTS_STORE }
+export const RECORD_STORES: Record<RecordId, RecordsStore> = { leads: LEADS_STORE, deals: DEALS_STORE, visits: VISITS_STORE, payments: PAYMENTS_STORE, inventory: UNITS_STORE, tasks: TASKS_STORE }
 export const RECORD_IDS = Object.keys(RECORD_STORES) as RecordId[]
 export const isRecordId = (value: string): value is RecordId => value in RECORD_STORES

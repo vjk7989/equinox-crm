@@ -1,0 +1,37 @@
+.fun .fun-w{width:150px}
+@media(max-width:900px){
+.scroll{-webkit-overflow-scrolling:touch}
+.scroll .tbl th:first-child,.scroll .tbl td:first-child{position:sticky;left:0;z-index:1;background:var(--surface)}
+.tpl-page .tbl-wrap{overflow-x:auto}
+}
+@media(max-width:600px){
+.login{gap:20px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.login-hero{padding:28px 16px 104px}
+.login-project img{width:84px}
+.login-box{padding:20px;width:100%}
+.login-box .in{margin-bottom:12px}
+.login-box .btn.wide{height:48px}
+
+.fun .fun-w{width:120px}
+.fun span{overflow:hidden}
+.mem{flex-wrap:wrap;gap:4px 10px;min-height:44px}
+.grid2{gap:10px;margin-bottom:10px}
+
+.ph{flex-wrap:wrap;gap:8px}
+.acts{flex-wrap:nowrap}
+.perm td,.perm th{height:44px}
+.perm input[type=radio]{width:20px;height:20px}
+.chk-row{min-height:44px}
+
+.two-col{grid-template-columns:1fr}
+.wa-api,.pad-x,.tpl-note{margin-left:12px;margin-right:12px}
+.st-acts{margin-left:0;flex-basis:100%}
+.inline-edit input,.add-row input{min-width:0;flex:1}
+.swatch{width:28px;height:28px}
+.log-bar .btn{flex:1}
+.trg-main{flex-wrap:wrap}
+
+.sync-pill{bottom:calc(var(--tabbar-h,56px) + 10px + env(safe-area-inset-bottom));max-width:calc(100vw - 150px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sync-toast{bottom:calc(var(--tabbar-h,56px) + 72px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);width:max-content}
+[data-mode=dark] .sync-toast{box-shadow:0 2px 10px rgba(0,0,0,.6)}
+}

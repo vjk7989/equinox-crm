@@ -1,5 +1,6 @@
 import { DEAL_STAGES } from '../data'
 import { createSpec, isRecord } from './spec'
+import defaultsJson from './leadSettingsDefaults.json'
 
 export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean }
 export type StageRule = { requiresRecording?: boolean; autoTemplateId?: string }
@@ -12,58 +13,40 @@ export const MAX_STATUS_LABEL = 40
 export const DEFAULT_PROJECT_INFO_TEMPLATE_ID = 'tpl-wa-project-info'
 export const SITE_VISIT_TEMPLATE_ID = 'tpl-wa-site-visit'
 export const PAYMENT_REMINDER_TEMPLATE_ID = 'tpl-wa-payment-reminder'
-export const PRE_SALES = 'Pre-sales'
-export const SALES_MANAGER = 'Sales manager LJ'
 export const UNKNOWN_STATUS_LABEL = 'Unknown status'
 
 const MAX_STATUSES = 100
 const MAX_GROUPS = 20
 
-const make = (id: string, label: string, group: string, color: string, order: number, extra: Partial<LeadStatus> = {}): LeadStatus => ({ id, label, group, color, order, ...extra })
+const defaults = defaultsJson as LeadSettingsDoc
 
-export const DEFAULT_STATUSES: LeadStatus[] = [
-  make('pre-fresh', 'Fresh', PRE_SALES, 'blue', 0),
-  make('pre-rnr', 'RNR', PRE_SALES, 'orange', 1),
-  make('pre-lost', 'Lost', PRE_SALES, 'red', 2, { isFinal: true }),
-  make('pre-junk', 'Junk', PRE_SALES, 'gray', 3, { isFinal: true }),
-  make('pre-callback', 'Callback', PRE_SALES, 'purple', 4),
-  make('pre-interested', 'Interested', PRE_SALES, 'green', 5, { requiresRecording: true, autoTemplateId: DEFAULT_PROJECT_INFO_TEMPLATE_ID }),
-  make('pre-gmeet-fixed', 'Gmeet fixed', PRE_SALES, 'turquoise', 6),
-  make('pre-sv-scheduled', 'SV Scheduled', PRE_SALES, 'yellow', 7),
-  make('sm-sv-scheduled', 'SV scheduled', SALES_MANAGER, 'yellow', 0),
-  make('sm-gmeet-scheduled', 'GMeet Scheduled', SALES_MANAGER, 'turquoise', 1),
-  make('sm-gmeet-done', 'Gmeet done', SALES_MANAGER, 'blue', 2),
-  make('sm-obm-scheduled', 'OBM Scheduled', SALES_MANAGER, 'orange', 3),
-  make('sm-obm-done', 'OBM done', SALES_MANAGER, 'purple', 4),
-  make('sm-svdnb', 'SVDNB', SALES_MANAGER, 'pink', 5),
-  make('sm-booking-fo', 'Booking FO', SALES_MANAGER, 'orange', 6),
-  make('sm-revisit-scheduled', 'Revisit scheduled', SALES_MANAGER, 'turquoise', 7),
-  make('sm-rvdnb', 'RVDNB', SALES_MANAGER, 'pink', 8),
-  make('sm-booked', 'Booked', SALES_MANAGER, 'green', 9, { isFinal: true }),
-  make('sm-lost', 'Lost', SALES_MANAGER, 'red', 10, { isFinal: true }),
-]
+export const DEFAULT_STATUSES: LeadStatus[] = defaults.statuses
+export const DEFAULT_DEAL_STAGE_RULES: DealStageRules = defaults.dealStageRules
 
-export const DEFAULT_DEAL_STAGE_RULES: DealStageRules = {
-  'Site Visit': { autoTemplateId: SITE_VISIT_TEMPLATE_ID },
-  Negotiation: { requiresRecording: true },
-  'Token Paid': { autoTemplateId: PAYMENT_REMINDER_TEMPLATE_ID },
-}
-
+// Old ids/labels stored on existing records map to the current statuses.
 const LEGACY_STATUS_IDS: Record<string, string> = {
   New: 'pre-fresh',
   Contacted: 'pre-callback',
-  'Site Visit Scheduled': 'pre-sv-scheduled',
-  'Site Visit Done': 'sm-svdnb',
-  Negotiation: 'sm-booking-fo',
-  Booked: 'sm-booked',
-  Lost: 'pre-lost',
+  'Site Visit Scheduled': 'sm-sv-scheduled',
+  'Site Visit Done': 'sm-fresh-visit-done',
+  Negotiation: 'sm-negotiation',
+  Booked: 'sm-sold',
+  Lost: 'sm-lost',
+  'pre-lost': 'pre-not-interested',
+  'pre-junk': 'pre-false-enquiry',
+  'pre-gmeet-fixed': 'sm-sv-scheduled',
+  'pre-sv-scheduled': 'sm-sv-scheduled',
+  'sm-svdnb': 'sm-fresh-visit-done',
+  'sm-rvdnb': 'sm-revisit-done',
+  'sm-booking-fo': 'sm-negotiation',
+  'sm-booked': 'sm-sold',
 }
 
 export const DEFAULT_STATUS_ID = DEFAULT_STATUSES[0].id
-export const BOOKED_STATUS_ID = 'sm-booked'
+export const BOOKED_STATUS_ID = 'sm-sold'
 export const isBookedValue = (value: unknown) => value === 'Booked' || value === BOOKED_STATUS_ID
 
-const EMPTY: LeadSettingsDoc = { statuses: DEFAULT_STATUSES, groups: [PRE_SALES, SALES_MANAGER], dealStageRules: DEFAULT_DEAL_STAGE_RULES }
+const EMPTY: LeadSettingsDoc = { statuses: DEFAULT_STATUSES, groups: defaults.groups, dealStageRules: DEFAULT_DEAL_STAGE_RULES }
 
 const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 

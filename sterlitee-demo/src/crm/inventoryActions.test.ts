@@ -1,0 +1,331 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Documents } from '../auth/documents'
+import { ROLES, type Role } from '../auth/roles'
+import type { Unit } from '../data'
+import { RECORD_STORES, type RecordsDoc } from '../data/records'
+import type { CostSheet, Rates } from './pricing'
+import { priceVilla } from './pricing'
+
+const activity = vi.hoisted(() => ({ createActivity: vi.fn() }))
+vi.mock('../auth/leadActivities', () => activity)
+
+import { buildInventoryValue, costSheetSummary, whatsappShareUrl } from './inventoryActions'
+
+// Made-up rates; the real price list never lives in the repo.
+const RATES: Rates = {
+  baseRate: 10000, constructionRate: 4000, clubhouse: 300000, infraRate: 400, bescomRate: 150,
+  gstConstruction: 0.05, gstAdditional: 0.18, legal: 50000, maintenanceRate: 4, maintenanceMonths: 24,
+  corpusRate: 40, gstMaintenance: 0.18, fallbackFactor: 2,
+  far: [{ dimension: '30 X 50', facing: 'East', bua: 3000 }],
+  sizes: [{ dimension: '30 X 50', plotArea: 1500 }],
+  plc: [],
+}
+const UNITS = RECORD_STORES.inventory
+const DEALS = RECORD_STORES.deals
+const unit = (unitNo: string, extra: Partial<Unit> = {}): Unit => ({
+  id: `U-RP-${unitNo}`, project: 'Sterlitee Regal Park', tower: '', floor: 0, unitNo, config: 'Villa', carpet: 0, sba: 0,
+  facing: 'East', price: 0, rate: 0, status: 'Available', rera: '', plotArea: 1500, buaOverride: 0, ...extra,
+})
+const LEAD = { id: 'L1', name: 'Asha Rao', phone: '9876543210', email: 'asha@example.com', exec: 'Ravi', status: 'sm-negotiation' }
+const role = (id: string) => ROLES.find(item => item.id === id) as Role
+
+type Harness = ReturnType<typeof setup>
+function setup(options: { role?: string; units?: Unit[]; rates?: Rates | null; server?: (docs: Record<string, unknown>) => void } = {}) {
+  const docs: Record<string, unknown> = {
+    inventory: UNITS.fromRemote({ added: options.units ?? [unit('51'), unit('52'), unit('9'), unit('10')] }),
+    deals: DEALS.empty,
+    rates: { rates: options.rates === undefined ? RATES : options.rates },
+  }
+  const snapshot = { ...docs } as unknown as Documents
+  // Lets a test change the stored state after the UI built its value, like another admin's concurrent edit.
+  options.server?.(docs)
+  const updateDocument = vi.fn((id: string, mutation: (doc: unknown) => unknown) => { docs[id] = mutation(docs[id]) })
+  const notify = vi.fn()
+  const changeLeadStatus = vi.fn(async () => undefined)
+  const value = buildInventoryValue({
+    documents: snapshot,
+    updateDocument: updateDocument as never,
+    store: { leads: [LEAD] },
+    role: role(options.role ?? 'admin'),
+    user: { email: 'boss@sterlitee.com', name: 'Boss' },
+    notify,
+    changeLeadStatus,
+  })
+  const units = () => UNITS.merge(docs.inventory as RecordsDoc) as unknown as Unit[]
+  const deals = () => DEALS.merge(docs.deals as RecordsDoc) as unknown as Array<Record<string, unknown>>
+  return { value, docs, updateDocument, notify, changeLeadStatus, units, deals }
+}
+const unitIn = (harness: Harness, id: string) => harness.units().find(item => item.id === id)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  activity.createActivity.mockResolvedValue({ ok: true, data: {} })
+})
+
+describe('costSheetSummary / whatsappShareUrl (INV-7)', () => {
+  const sheet = { bua: 3282.4, totalVillaCost: 42932480, perSqft: 13080, gstLegalTotal: 1165986, grandTotal: 44727374 } as CostSheet
+
+  it('formats amounts in Indian digit grouping with ₹', () => {
+    expect(costSheetSummary(unit('51 & 52', { plotArea: 2984 }), sheet).split('\n')).toEqual([
+      'Sterlitee Regal Park - Villa 51 & 52',
+      'Plot area: 2984 sq ft | Facing: East | Built-up: 3282.4 sq ft',
+      'Total villa cost: ₹4,29,32,480 (₹13,080 per sq ft)',
+      'GST and legal: ₹11,65,986',
+      'Grand total: ₹4,47,27,374',
+    ])
+  })
+
+  it('groups small and lakh amounts correctly', () => {
+    const lines = costSheetSummary(unit('1'), { ...sheet, totalVillaCost: 100000, perSqft: 999, gstLegalTotal: 1000, grandTotal: 10000000 }).split('\n')
+    expect(lines[2]).toBe('Total villa cost: ₹1,00,000 (₹999 per sq ft)')
+    expect(lines[3]).toBe('GST and legal: ₹1,000')
+    expect(lines[4]).toBe('Grand total: ₹1,00,00,000')
+  })
+
+  it('whatsappShareUrl encodes the whole text for wa.me', () => {
+    const text = 'Villa 51 & 52\nTotal: ₹4,29,32,480 #1 ?ok=yes'
+    const url = whatsappShareUrl(text)
+    expect(url.startsWith('https://wa.me/?text=')).toBe(true)
+    const query = url.slice('https://wa.me/?text='.length)
+    expect(query).not.toMatch(/[\s&#?=₹\n]/)
+    expect(decodeURIComponent(query)).toBe(text)
+  })
+
+  it('whatsappShareUrl handles empty text', () => {
+    expect(whatsappShareUrl('')).toBe('https://wa.me/?text=')
+  })
+})
+
+describe('bookUnit (INV-7)', () => {
+  it.each(['admin', 'manager'])('%s books an Available unit: unit Booked, Token Paid deal at total villa cost, lead Sold', roleId => {
+    const harness = setup({ role: roleId })
+    const sheet = priceVilla({ plotArea: 1500, facing: 'East' }, RATES)
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(unitIn(harness, 'U-RP-51')).toMatchObject({ status: 'Booked', leadId: 'L1', dealId: 'D-U-RP-51-L1' })
+    expect(harness.deals()).toEqual([expect.objectContaining({
+      id: 'D-U-RP-51-L1', unit: 'Villa 51', unitId: 'U-RP-51', customer: 'Asha Rao', phone: '9876543210', email: 'asha@example.com',
+      value: sheet?.totalVillaCost, exec: 'Ravi', stage: 'Token Paid', project: 'Sterlitee Regal Park',
+    })])
+    expect(harness.deals()[0].value).not.toBe(sheet?.grandTotal)
+    expect(harness.changeLeadStatus).toHaveBeenCalledWith(LEAD, 'sm-sold')
+    expect(activity.createActivity).toHaveBeenCalledWith(expect.objectContaining({ leadId: 'L1', kind: 'system', authorEmail: 'boss@sterlitee.com' }))
+  })
+
+  it('books a unit on Hold', () => {
+    const harness = setup({ units: [unit('51', { status: 'Hold' })] })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Booked')
+  })
+
+  it('uses a deterministic deal id per unit and lead', () => {
+    const first = setup()
+    const second = setup()
+    first.value.bookUnit('U-RP-51', 'L1')
+    second.value.bookUnit('U-RP-51', 'L1')
+    expect(first.deals()[0].id).toBe(second.deals()[0].id)
+  })
+
+  const refused = (harness: Harness) => {
+    expect(harness.updateDocument).not.toHaveBeenCalled()
+    expect(harness.changeLeadStatus).not.toHaveBeenCalled()
+    expect(activity.createActivity).not.toHaveBeenCalled()
+  }
+
+  it.each(['Booked', 'Sold', 'Not released'])('refuses a %s unit', status => {
+    const harness = setup({ units: [unit('51', { status })] })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    refused(harness)
+  })
+
+  it.each(['executive', 'accounts'])('refuses %s', roleId => {
+    const harness = setup({ role: roleId })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    refused(harness)
+  })
+
+  it('refuses when rates are not set', () => {
+    const harness = setup({ rates: null })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    refused(harness)
+  })
+
+  it('refuses when there is no cost sheet (no built-up area)', () => {
+    const harness = setup({ units: [unit('51', { plotArea: 0 })] })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    refused(harness)
+  })
+
+  it('refuses an unknown unit or lead', () => {
+    const harness = setup()
+    harness.value.bookUnit('U-RP-404', 'L1')
+    harness.value.bookUnit('U-RP-51', 'L404')
+    refused(harness)
+  })
+
+  // Two managers booking the same villa: the stored unit is re-checked inside the mutation, so the second
+  // booking must not leave a second deal or mark a second lead Sold.
+  it('a unit booked by someone else in the meantime creates no deal and leaves the lead alone', () => {
+    const harness = setup({
+      server: docs => { docs.inventory = UNITS.patch(docs.inventory as RecordsDoc, 'U-RP-51', { status: 'Booked', leadId: 'L-OTHER' }) },
+    })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(unitIn(harness, 'U-RP-51')).toMatchObject({ status: 'Booked', leadId: 'L-OTHER' })
+    expect(harness.deals()).toEqual([])
+    expect(harness.changeLeadStatus).not.toHaveBeenCalled()
+    expect(activity.createActivity).not.toHaveBeenCalled()
+    expect(harness.notify).toHaveBeenCalledWith('This villa was just booked by someone else')
+  })
+
+  it('reports a failed timeline note', async () => {
+    activity.createActivity.mockResolvedValue({ ok: false, error: 'x', unavailable: false })
+    const harness = setup()
+    harness.value.bookUnit('U-RP-51', 'L1')
+    await vi.waitFor(() => expect(harness.notify).toHaveBeenCalledWith("Couldn't add the booking note to the timeline"))
+  })
+})
+
+describe('clubPlots (INV-7)', () => {
+  it('merges two single plots into U-RP-a-b with summed area and removes the originals', () => {
+    const harness = setup({ units: [unit('51', { facing: 'East', plotArea: 1492 }), unit('52', { facing: 'West', plotArea: 1490 })] })
+    harness.value.clubPlots('U-RP-52', 'U-RP-51')
+    expect(harness.units()).toEqual([expect.objectContaining({
+      id: 'U-RP-51-52', unitNo: '51 & 52', config: 'Villa', plotArea: 2982, facing: 'East', plot1: '51', plot2: '52', status: 'Available', buaOverride: 0, price: 0, rate: 0,
+    })])
+    expect(harness.notify).toHaveBeenCalledWith('Clubbed plots 51 & 52')
+  })
+
+  it('orders plot numbers numerically', () => {
+    const harness = setup()
+    harness.value.clubPlots('U-RP-10', 'U-RP-9')
+    expect(unitIn(harness, 'U-RP-9-10')?.unitNo).toBe('9 & 10')
+  })
+
+  it('keeps Hold when either plot was on Hold', () => {
+    const one = setup({ units: [unit('51', { status: 'Hold' }), unit('52')] })
+    one.value.clubPlots('U-RP-51', 'U-RP-52')
+    expect(unitIn(one, 'U-RP-51-52')?.status).toBe('Hold')
+    const both = setup({ units: [unit('51', { status: 'Hold' }), unit('52', { status: 'Hold' })] })
+    both.value.clubPlots('U-RP-52', 'U-RP-51')
+    expect(unitIn(both, 'U-RP-51-52')?.status).toBe('Hold')
+  })
+
+  it('stays Available when neither plot was on Hold', () => {
+    const harness = setup()
+    harness.value.clubPlots('U-RP-51', 'U-RP-52')
+    expect(unitIn(harness, 'U-RP-51-52')?.status).toBe('Available')
+  })
+
+  it.each([
+    ['a manager', { role: 'manager' }, 'U-RP-51', 'U-RP-52'],
+    ['the same plot twice', {}, 'U-RP-51', 'U-RP-51'],
+    ['an unknown plot', {}, 'U-RP-51', 'U-RP-404'],
+    ['a booked plot', { units: [unit('51', { status: 'Booked' }), unit('52')] }, 'U-RP-51', 'U-RP-52'],
+    ['a sold plot', { units: [unit('51'), unit('52', { status: 'Sold' })] }, 'U-RP-51', 'U-RP-52'],
+    ['a not-released plot', { units: [unit('51', { status: 'Not released' }), unit('52')] }, 'U-RP-51', 'U-RP-52'],
+    ['an already clubbed unit', { units: [unit('51-52', { plot1: '51', plot2: '52' }), unit('53')] }, 'U-RP-51-52', 'U-RP-53'],
+  ])('refuses %s', (_label, options, first, second) => {
+    const harness = setup(options)
+    harness.value.clubPlots(first, second)
+    expect(harness.updateDocument).not.toHaveBeenCalled()
+  })
+
+  it('leaves the stored inventory alone when a plot was booked in the meantime', () => {
+    const harness = setup({ server: docs => { docs.inventory = UNITS.patch(docs.inventory as RecordsDoc, 'U-RP-52', { status: 'Booked' }) } })
+    harness.value.clubPlots('U-RP-51', 'U-RP-52')
+    expect(unitIn(harness, 'U-RP-51')).toBeDefined()
+    expect(unitIn(harness, 'U-RP-52')?.status).toBe('Booked')
+    expect(unitIn(harness, 'U-RP-51-52')).toBeUndefined()
+  })
+})
+
+describe('setStatus / patchPricing / saveRates (INV-7)', () => {
+  it.each(['admin', 'manager', 'executive'])('%s can set Hold, Sold and Not released', roleId => {
+    for (const status of ['Hold', 'Sold', 'Not released', 'Available']) {
+      const harness = setup({ role: roleId })
+      harness.value.setStatus('U-RP-51', status)
+      expect(unitIn(harness, 'U-RP-51')?.status).toBe(status)
+    }
+  })
+
+  it('refuses Booked (booking has its own flow) and unknown statuses', () => {
+    const harness = setup()
+    harness.value.setStatus('U-RP-51', 'Booked')
+    harness.value.setStatus('U-RP-51', 'Blocked')
+    harness.value.setStatus('U-RP-51', '')
+    expect(harness.updateDocument).not.toHaveBeenCalled()
+  })
+
+  it.each(['Booked', 'Sold'])('only an admin can move a %s villa to another status', from => {
+    for (const roleId of ['manager', 'executive']) {
+      const harness = setup({ role: roleId, units: [unit('51', { status: from, leadId: 'L1', dealId: 'D-1' })] })
+      harness.value.setStatus('U-RP-51', 'Available')
+      expect(harness.updateDocument).not.toHaveBeenCalled()
+      expect(unitIn(harness, 'U-RP-51')?.status).toBe(from)
+      expect(harness.notify).toHaveBeenCalledWith('Only an admin can release a booked or sold villa')
+    }
+    const admin = setup({ units: [unit('51', { status: from })] })
+    admin.value.setStatus('U-RP-51', 'Available')
+    expect(unitIn(admin, 'U-RP-51')?.status).toBe('Available')
+  })
+
+  it('a manager cannot move a Booked villa to Sold either (leaving Booked is admin-only)', () => {
+    const harness = setup({ role: 'manager', units: [unit('51', { status: 'Booked' })] })
+    harness.value.setStatus('U-RP-51', 'Sold')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Booked')
+  })
+
+  it('a non-admin re-selecting the current Sold status is not refused', () => {
+    const harness = setup({ role: 'executive', units: [unit('51', { status: 'Sold' })] })
+    harness.value.setStatus('U-RP-51', 'Sold')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Sold')
+    expect(harness.notify).not.toHaveBeenCalled()
+  })
+
+  // The UI's copy can be stale: a villa booked by someone else meanwhile must not be released by a non-admin.
+  it('a non-admin with a stale view cannot overwrite a villa that was booked in the meantime', () => {
+    const harness = setup({ role: 'executive', server: docs => { docs.inventory = UNITS.patch(docs.inventory as RecordsDoc, 'U-RP-51', { status: 'Booked', leadId: 'L-OTHER' }) } })
+    harness.value.setStatus('U-RP-51', 'Hold')
+    expect(unitIn(harness, 'U-RP-51')).toMatchObject({ status: 'Booked', leadId: 'L-OTHER' })
+  })
+
+  it('accounts cannot change status', () => {
+    const harness = setup({ role: 'accounts' })
+    harness.value.setStatus('U-RP-51', 'Hold')
+    expect(harness.updateDocument).not.toHaveBeenCalled()
+  })
+
+  it('only admin can patch pricing inputs', () => {
+    const manager = setup({ role: 'manager' })
+    manager.value.patchPricing('U-RP-51', { buaOverride: 3200 })
+    expect(manager.updateDocument).not.toHaveBeenCalled()
+    const admin = setup()
+    admin.value.patchPricing('U-RP-51', { buaOverride: 3200, plc: 'Corner Site' })
+    expect(unitIn(admin, 'U-RP-51')).toMatchObject({ buaOverride: 3200, plc: 'Corner Site' })
+  })
+
+  it('saveRates stores sanitised rates for an admin', () => {
+    const harness = setup({ rates: null })
+    expect(harness.value.saveRates(RATES)).toBe(true)
+    expect(harness.docs.rates).toEqual({ rates: RATES })
+  })
+
+  it('saveRates refuses invalid rates with a message', () => {
+    const harness = setup()
+    expect(harness.value.saveRates({ ...RATES, gstConstruction: 1 })).toBe(false)
+    expect(harness.updateDocument).not.toHaveBeenCalled()
+    expect(harness.notify).toHaveBeenCalledWith('Rates are invalid: check every figure')
+  })
+
+  it.each(['manager', 'executive', 'accounts'])('saveRates refuses %s', roleId => {
+    const harness = setup({ role: roleId })
+    expect(harness.value.saveRates(RATES)).toBe(false)
+    expect(harness.updateDocument).not.toHaveBeenCalled()
+    expect(harness.notify).toHaveBeenCalledWith('Only an admin can change rates')
+  })
+
+  it('exposes role flags', () => {
+    expect(setup({ role: 'executive' }).value).toMatchObject({ canChangeStatus: true, canEditPricing: false, canBook: false })
+    expect(setup({ role: 'manager' }).value).toMatchObject({ canChangeStatus: true, canEditPricing: false, canBook: true })
+    expect(setup().value).toMatchObject({ canChangeStatus: true, canEditPricing: true, canBook: true })
+  })
+})

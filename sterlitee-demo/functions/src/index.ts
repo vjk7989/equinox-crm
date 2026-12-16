@@ -1,0 +1,154 @@
+import { initializeApp } from 'firebase-admin/app'
+import { getAuth } from 'firebase-admin/auth'
+import { getFirestore } from 'firebase-admin/firestore'
+import { setGlobalOptions } from 'firebase-functions/v2'
+import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
+import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
+
+const SERVICE_ACCOUNT = 'crm-functions@regal-park-crm.iam.gserviceaccount.com'
+// invoker 'private' avoids deploy binding allUsers (org policy); cloudbuild opens each service with --no-invoker-iam-check.
+// Every function runs as the dedicated account; the explicit id lets createCustomToken sign via IAM.
+setGlobalOptions({ region: 'asia-south1', serviceAccount: SERVICE_ACCOUNT, invoker: 'private' })
+initializeApp({ serviceAccountId: SERVICE_ACCOUNT })
+const auth = getAuth()
+const db = getFirestore()
+// Public web key (same one shipped in the client bundle); identity toolkit needs it to verify passwords.
+const WEB_API_KEY = 'AIzaSyBg0fN2ORfCNfsi9AVa0fx90ZBQ2FAZ8Ag'
+const SIGN_IN_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${WEB_API_KEY}`
+
+async function assertAdmin(request: CallableRequest<unknown>): Promise<void> {
+  const token = request.auth?.token
+  const email = normaliseEmail(token?.email)
+  if (!token || token.email_verified !== true || !email) throw new HttpsError('permission-denied', 'Admins only')
+  if (isOwnerEmail(email)) return
+  const entry = await db.doc(`allowlist/${email}`).get()
+  if (!entry.exists || entry.data()?.role !== 'admin') throw new HttpsError('permission-denied', 'Admins only')
+}
+
+const requireEmail = (data: unknown): string => {
+  const email = normaliseEmail((data as { email?: unknown } | null)?.email)
+  if (!email) throw new HttpsError('invalid-argument', 'Email is required')
+  return email
+}
+
+const requirePassword = (value: unknown): string => {
+  const message = passwordError(value)
+  if (message) throw new HttpsError('invalid-argument', message)
+  return value as string
+}
+
+const findUser = async (email: string) => {
+  try {
+    return await auth.getUserByEmail(email)
+  } catch (error) {
+    if ((error as { code?: string }).code === 'auth/user-not-found') return null
+    throw error
+  }
+}
+
+export const adminCreateUser = onCall(async request => {
+  await assertAdmin(request)
+  const parsed = parseCreateUser(request.data)
+  if (!parsed.ok) throw new HttpsError('invalid-argument', parsed.error)
+  const { name, email, username, role, tempPassword } = parsed.value
+  const access = await db.doc('shared_documents/access').get()
+  if (![...BUILT_IN_ROLE_IDS, ...roleIdsFromAccessDoc(access.data())].includes(role)) throw new HttpsError('invalid-argument', 'Unknown role')
+  if (await findUser(email)) throw new HttpsError('already-exists', 'That email already has an account')
+  const usernameRef = db.doc(`usernames/${username}`)
+  // create() fails atomically when the username is taken, so two admins cannot claim it together.
+  try {
+    await usernameRef.create({ email })
+  } catch {
+    throw new HttpsError('already-exists', 'That username is taken')
+  }
+  let createdUid = ''
+  try {
+    const user = await auth.createUser({ email, password: tempPassword, displayName: name, emailVerified: true })
+    createdUid = user.uid
+    await auth.setCustomUserClaims(user.uid, { mustChangePassword: true })
+    await usernameRef.set({ email, uid: user.uid })
+    await db.doc(`allowlist/${email}`).set({ role, email, username })
+    return { uid: user.uid }
+  } catch (error) {
+    await usernameRef.delete().catch(() => undefined)
+    if (createdUid) await auth.deleteUser(createdUid).catch(() => undefined)
+    if ((error as { code?: string }).code === 'auth/email-already-exists') throw new HttpsError('already-exists', 'That email already has an account')
+    throw new HttpsError('internal', 'Could not create the account')
+  }
+})
+
+export const adminResetPassword = onCall(async request => {
+  await assertAdmin(request)
+  const email = requireEmail(request.data)
+  const password = requirePassword((request.data as { tempPassword?: unknown }).tempPassword)
+  const user = await findUser(email)
+  if (!user) throw new HttpsError('not-found', 'No account for that email')
+  await auth.updateUser(user.uid, { password })
+  await auth.setCustomUserClaims(user.uid, { ...user.customClaims, mustChangePassword: true })
+  await auth.revokeRefreshTokens(user.uid)
+  return { ok: true }
+})
+
+export const adminSetDisabled = onCall(async request => {
+  await assertAdmin(request)
+  const email = requireEmail(request.data)
+  if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deactivated')
+  const disabled = (request.data as { disabled?: unknown }).disabled === true
+  const user = await findUser(email)
+  // Google-only invitees have no Auth user yet; the client-side allowlist change covers them.
+  if (user) {
+    await auth.updateUser(user.uid, { disabled })
+    if (disabled) await auth.revokeRefreshTokens(user.uid)
+  }
+  return { ok: true }
+})
+
+export const adminDeleteUser = onCall(async request => {
+  await assertAdmin(request)
+  const email = requireEmail(request.data)
+  if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deleted')
+  const user = await findUser(email)
+  if (user) await auth.deleteUser(user.uid)
+  const usernames = await db.collection('usernames').where('email', '==', email).get()
+  await Promise.all(usernames.docs.map(item => item.ref.delete()))
+  await db.doc(`allowlist/${email}`).delete()
+  return { ok: true }
+})
+
+export const signInWithUsername = onCall(async request => {
+  const data = (request.data ?? {}) as { username?: unknown; password?: unknown }
+  const username = normaliseUsername(data.username)
+  const password = typeof data.password === 'string' ? data.password : ''
+  const fail = (failure: typeof WRONG_LOGIN): never => {
+    throw new HttpsError(failure.code, failure.message)
+  }
+  if (!username || !password) return fail(WRONG_LOGIN)
+  const entry = await db.doc(`usernames/${username}`).get()
+  const email = entry.data()?.email
+  if (typeof email !== 'string') return fail(WRONG_LOGIN)
+  const response = await fetch(SIGN_IN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, returnSecureToken: false }),
+  })
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null
+    return fail(mapSignInError(body?.error?.message))
+  }
+  // The verified localId, not the stored uid, decides who gets the token.
+  const verified = (await response.json().catch(() => null)) as { localId?: unknown } | null
+  if (typeof verified?.localId !== 'string' || !verified.localId) return fail(WRONG_LOGIN)
+  return { token: await auth.createCustomToken(verified.localId) }
+})
+
+export const changeOwnPassword = onCall(async request => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first')
+  const password = requirePassword((request.data as { newPassword?: unknown } | null)?.newPassword)
+  const user = await auth.getUser(request.auth.uid)
+  await auth.updateUser(user.uid, { password })
+  await auth.setCustomUserClaims(user.uid, { ...user.customClaims, mustChangePassword: false })
+  return { ok: true }
+})
+
+export { googleAdsLead } from './googleAdsLead'
+export { calendarSync } from './calendarSync'

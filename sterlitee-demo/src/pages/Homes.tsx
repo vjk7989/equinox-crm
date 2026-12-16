@@ -3,7 +3,9 @@ import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock,
 import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
-import { ADMIN_EMAIL, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
+import { removeAllowlistEntry, setAllowlistEntry } from '../auth/allowlist'
+import { createStaffUser, deleteStaffUser, resetStaffPassword, setStaffDisabled, type StaffResult } from '../auth/staffAccounts'
+import { ADMIN_EMAIL, MIN_PASSWORD, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
 import { offlineText, formatTime } from '../auth/SyncNotice'
 import type { SyncStatus } from '../auth/useSharedDocuments'
 import { RoleModal, UserModal } from './AccessModals'
@@ -11,13 +13,11 @@ import { SignInActivity, useSignInSummary } from './SignInActivity'
 import { useCrm } from '../crm/context'
 import { StatusChip } from '../crm/StatusSelect'
 import { isBookedValue, resolveStatus } from '../crm/leadStatuses'
-import { PartnerPortalChannel } from './PartnerChannelPanels'
-import { RegisterClientButton } from './LeadRegistrations'
 import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '../auth/roles'
 
 type Row = Record<string, any>
 type Store = Record<string, Row[]>
-const TODAY = '2026-11-22'
+const TODAY = new Date().toISOString().slice(0, 10)
 
 export function AdminConsole({ store, directory, currentEmail, onChange, sync }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void; sync: SyncStatus }) {
   const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
@@ -25,8 +25,24 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
   const [notice, setNotice] = useState('')
   const { roles, users } = directory
   const { summary, reload } = useSignInSummary()
-  const stats = [['Users', users.length], ['Roles', roles.length], ['Leads', store.leads.length], ['Deals', store.deals.length], ['Units', store.inventory.length], ['Channel partners', store.partners.length]]
+  const stats = [['Users', users.length], ['Roles', roles.length], ['Leads', store.leads.length], ['Deals', store.deals.length], ['Units', store.inventory.length]]
   const roleLabel = (id: string) => roles.find(role => role.id === id)?.label ?? id
+  // The invite list gates sign-in, so every step must succeed before the directory changes.
+  const run = async (steps: Array<() => Promise<boolean | StaffResult>>, apply: () => void) => {
+    setNotice('')
+    for (const step of steps) {
+      const result = await step()
+      const error = typeof result === 'boolean' ? (result ? '' : 'Could not update the invite list. Check you are an admin and try again.') : result.ok ? '' : result.error
+      if (error) return setNotice(error)
+    }
+    apply()
+  }
+  const resetPassword = (user: User) => {
+    const tempPassword = prompt(`Temporary password for ${user.name} (at least ${MIN_PASSWORD} characters)`)
+    if (tempPassword === null) return
+    if (tempPassword.length < MIN_PASSWORD) return setNotice(`Password must be at least ${MIN_PASSWORD} characters.`)
+    void run([() => resetStaffPassword(user.email, tempPassword)], () => setNotice(`Temporary password set for ${user.name}. They must change it at next sign-in.`))
+  }
   const removeRole = (role: Role) => {
     const count = users.filter(user => user.roleId === role.id).length
     if (count) return setNotice(`Cannot delete "${role.label}": ${count} ${count === 1 ? 'user has' : 'users have'} this role. Reassign them first.`)
@@ -36,14 +52,13 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
   }
   const removeUserRow = (user: User) => {
     if (!confirm(`Delete ${user.name}?`)) return
-    setNotice('')
-    onChange(data => removeUser(data, user))
+    void run([() => deleteStaffUser(user.email)], () => onChange(data => removeUser(data, user)))
   }
   return (<>
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
     <div className="pad">
       <div className="kpis">{stats.map(s => <div className="kpi" key={s[0]}><small>{s[0]}</small><b>{s[1]}</b><span>workspace total</span></div>)}</div>
-      {sync.shared && <p className="sync-line">{sync.offline ? offlineText() : `Shared with all visitors · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>}
+      <p className="sync-line">{sync.offline ? offlineText() : `Shared with all visitors · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>
       {notice && <div className="note">{notice}<button className="ico" onClick={() => setNotice('')}><X size={14} /></button></div>}
       <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
         <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
@@ -52,8 +67,9 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
             const self = user.email === currentEmail
             return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td><td>{summary?.lastLogin[user.email] ? fmtStamp(summary.lastLogin[user.email]) : '—'}</td>
               <td><div className="acts">
-                <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => onChange(data => setUserRole(data, user, e.target.value))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
-                <button className="btn" disabled={protectedUser} onClick={() => onChange(data => setUserStatus(data, user, user.status === 'Deactivated' ? 'Active' : 'Deactivated'))}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
+                <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => void run(user.status === 'Deactivated' ? [] : [() => setAllowlistEntry(user.email, e.target.value)], () => onChange(data => setUserRole(data, user, e.target.value)))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
+                <button className="btn" disabled={protectedUser} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
+                <button className="btn" disabled={protectedUser} onClick={() => resetPassword(user)}>Reset password</button>
                 <button className="ico" aria-label={`Delete ${user.name}`} title={protectedUser ? 'The primary admin cannot be deleted' : self ? 'You cannot delete your own account' : 'Delete user'} disabled={protectedUser || self} onClick={() => removeUserRow(user)}><Trash2 size={14} /></button>
               </div></td></tr>
           })}</tbody></table></div></div>
@@ -66,17 +82,15 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
       <SignInActivity summary={summary} reloadSummary={reload} />
     </div>
     {roleModal && <RoleModal roles={roles} editing={roleModal.editing} onClose={() => setRoleModal(null)} onSave={role => { onChange(data => saveRole(data, role)); setRoleModal(null) }} />}
-    {userModal && <UserModal roles={roles} users={users} onClose={() => setUserModal(false)} onSave={user => { onChange(data => addUser(data, user)); setUserModal(false) }} />}
+    {userModal && <UserModal roles={roles} users={users} onClose={() => setUserModal(false)} onSave={({ username, tempPassword, ...user }) => { setUserModal(false); void run([() => createStaffUser({ name: user.name, email: user.email, username, role: user.roleId, tempPassword })], () => onChange(data => addUser(data, user))) }} />}
   </>)
 }
 
 export function MyDay({ store, role }: { store: Store; role: Role }) {
   const { statuses } = useCrm()
-  const visits = store.visits.filter(v => v.exec === role.person && v.when.startsWith(TODAY))
-  const followUps = store.tasks.filter(t => t.exec === role.person && !t.done && t.due.slice(0, 10) <= TODAY)
+  const visits = store.visits.filter(v => v.exec === role.person && v.status !== 'Cancelled' && v.when.startsWith(TODAY))
+  const followUps = store.tasks.filter(t => t.exec === role.person && t.status === 'Open' && t.start.slice(0, 10) <= TODAY)
   const leads = store.leads.filter(l => l.exec === role.person)
-  const me = D.EXECS.find(e => e.name === role.person)
-  const pct = me ? Math.round(me.achieved / me.target * 100) : 0
   return (<>
     <TopBar title="My Day" icon={<Sun size={16} />}><span className="muted">{fmtDate(TODAY)}</span></TopBar>
     <div className="pad">
@@ -84,21 +98,16 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
         <div className="kpi"><small>Visits today</small><b>{visits.length}</b><span>scheduled</span></div>
         <div className="kpi"><small>Follow-ups due</small><b>{followUps.length}</b><span>today or overdue</span></div>
         <div className="kpi"><small>My leads</small><b>{leads.length}</b><span>assigned to you</span></div>
-        <div className="kpi"><small>Target vs achieved</small><b>{me?.achieved ?? 0} / {me?.target ?? 0}</b><span>bookings this month</span></div>
       </div>
       <div className="grid2">
         <div className="panel"><h3>Today's site visits</h3>
           {visits.length ? visits.map(v => <div className="mem" key={v.id}><div><b>{v.lead}</b><small>{v.project}</small></div><span className="muted">{fmtDT(v.when)}</span><Chip v={v.status} /></div>) : <div className="muted">No visits scheduled today.</div>}</div>
         <div className="panel"><h3>Follow-ups</h3>
-          {followUps.length ? followUps.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><Chip v={t.priority} /></div>) : <div className="muted">All caught up.</div>}</div>
+          {followUps.length ? followUps.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></div>) : <div className="muted">All caught up.</div>}</div>
       </div>
       <div className="grid2">
         <div className="panel"><h3>My leads pipeline</h3>
-          {statuses.map(s => { const n = leads.filter(l => resolveStatus(l.status, statuses).id === s.id).length; return <div className="fun" key={s.id}><span style={{ width: 150 }}><Chip v={s.label} color={s.color} /></span><div><i style={{ width: leads.length ? n / leads.length * 100 + '%' : 0 }} /></div><b>{n}</b></div> })}</div>
-        <div className="panel"><h3>My target vs achieved</h3>
-          <div className="big">{pct}%</div>
-          <div className="bar wide"><i style={{ width: Math.min(pct, 100) + '%', background: pct >= 100 ? '#2f9e5b' : 'var(--chart)' }} /></div>
-          <p className="muted">{me?.achieved} of {me?.target} bookings achieved</p></div>
+          {statuses.map(s => { const n = leads.filter(l => resolveStatus(l.status, statuses).id === s.id).length; return <div className="fun" key={s.id}><span className="fun-w"><Chip v={s.label} color={s.color} /></span><div><i style={{ width: leads.length ? n / leads.length * 100 + '%' : 0 }} /></div><b>{n}</b></div> })}</div>
       </div>
     </div>
   </>)
@@ -116,30 +125,6 @@ export function CollectionsOverview({ store, onOpenCollections }: { store: Store
         <table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
           <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table>
         {!overdue.length && <div className="empty">Nothing overdue.</div>}</div>
-    </div>
-  </>)
-}
-
-export function PartnerPortal({ store, role, onSubmitLead }: { store: Store; role: Role; onSubmitLead: () => void }) {
-  const partner = D.DEMO_PARTNER
-  const mine = store.leads.filter(l => l.partner === partner.firm)
-  const commission = mine.filter(l => isBookedValue(l.status)).reduce((s, l) => s + l.budget * partner.commission / 100, 0)
-  const available = scopeRows(role, 'inventory', store.inventory)
-  const byProject = D.PROJECTS.map(p => ({ p, n: available.filter(u => u.project === p).length })).filter(x => x.n)
-  const cards = [['Leads submitted', mine.length, 'via this portal'], ['Bookings', mine.filter(l => isBookedValue(l.status)).length, 'converted leads'], ['Commission earned', inrShort(commission), `at ${partner.commission}% of booking value`], ['Available units', available.length, 'open for sale']]
-  return (<>
-    <TopBar title="Partner Portal" icon={<Briefcase size={16} />}><RegisterClientButton /><button className="btn pri" onClick={onSubmitLead}><Plus size={14} />Submit lead</button></TopBar>
-    <div className="pad">
-      <div className="muted pb">{partner.firm} · RERA {partner.rera}</div>
-      <div className="kpis">{cards.map(c => <div className="kpi" key={c[0]}><small>{c[0]}</small><b>{c[1]}</b><span>{c[2]}</span></div>)}</div>
-      <PartnerPortalChannel />
-      <div className="grid2">
-        <div className="panel"><h3>My submitted leads</h3>
-          <table className="tbl small"><thead><tr><th>Name</th><th>Project</th><th>Status</th></tr></thead>
-            <tbody>{mine.map(l => <tr key={l.id}><td>{l.name}</td><td>{l.project}</td><td><StatusChip value={l.status} /></td></tr>)}</tbody></table></div>
-        <div className="panel"><h3>Available inventory</h3>
-          {byProject.map(x => <div className="mem" key={x.p}><div><b>{x.p}</b></div><span className="num">{x.n} units</span></div>)}</div>
-      </div>
     </div>
   </>)
 }

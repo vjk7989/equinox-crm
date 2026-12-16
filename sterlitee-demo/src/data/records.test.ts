@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest'
+import { SOURCES, TEMPERATURES, UNIT_STATUS } from './index'
+import { LEADS_STORE, RECORD_STORES } from './records'
+
+const lead = (extra: Record<string, unknown> = {}) => ({ id: 'l1', name: 'Asha', source: 'Meta', created: '2026-12-01', ...extra })
+const firstAdded = (raw: Record<string, unknown>) => LEADS_STORE.fromRemote({ added: [raw] }).added[0]
+const many = (count: number) => Array.from({ length: count }, (_, index) => lead({ id: `l${index}` }))
+
+describe('lead options (B1)', () => {
+  it('SOURCES is exactly the five sources, Google Ads before Channel Partner', () => {
+    expect([...SOURCES]).toEqual(['Walk-in', 'IVR', 'Meta', 'Google Ads', 'Channel Partner'])
+  })
+
+  it('TEMPERATURES is Hot, Warm, Cold', () => {
+    expect([...TEMPERATURES]).toEqual(['Hot', 'Warm', 'Cold'])
+  })
+
+  it('an unknown source falls back to the first source', () => {
+    expect(firstAdded(lead({ source: 'Newspaper' })).source).toBe('Walk-in')
+  })
+})
+
+describe('lead temperature (B1)', () => {
+  it.each(['Hot', 'Warm', 'Cold'])('keeps %s through fromRemote', temperature => {
+    expect(firstAdded(lead({ temperature })).temperature).toBe(temperature)
+  })
+
+  it('trims a padded valid temperature', () => {
+    expect(firstAdded(lead({ temperature: '  Hot ' })).temperature).toBe('Hot')
+  })
+
+  it.each([['hot'], ['Boiling'], [''], [3], [null]])('drops invalid temperature %j instead of defaulting', temperature => {
+    const row = firstAdded(lead({ temperature }))
+    expect(row).toBeDefined()
+    expect('temperature' in row).toBe(false)
+  })
+
+  it('omits temperature when absent', () => {
+    expect('temperature' in firstAdded(lead())).toBe(false)
+  })
+
+  it('add() keeps Hot and drops an invalid temperature', () => {
+    expect(LEADS_STORE.add(LEADS_STORE.empty, lead({ temperature: 'Hot' })).added[0].temperature).toBe('Hot')
+    expect('temperature' in LEADS_STORE.add(LEADS_STORE.empty, lead({ temperature: 'Tepid' })).added[0]).toBe(false)
+  })
+
+  it('patch() ignores an invalid temperature and applies a valid one', () => {
+    const doc = LEADS_STORE.add(LEADS_STORE.empty, lead({ temperature: 'Cold' }))
+    expect(LEADS_STORE.patch(doc, 'l1', { temperature: 'Lukewarm' })).toBe(doc)
+    expect(LEADS_STORE.patch(doc, 'l1', { temperature: 'Warm' }).added[0].temperature).toBe('Warm')
+  })
+})
+
+describe('lead optional dates (B1)', () => {
+  it.each(['followUpDate', 'revisitDate'])('%s accepts YYYY-MM-DD', field => {
+    expect(firstAdded(lead({ [field]: '2026-12-20' }))[field]).toBe('2026-12-20')
+  })
+
+  it.each(['followUpDate', 'revisitDate'])('%s drops garbage, empty and non-string values without defaulting', field => {
+    for (const value of ['not a date', '', '   ', 20261220, null]) {
+      const row = firstAdded(lead({ [field]: value }))
+      expect(field in row, `${field}=${JSON.stringify(value)}`).toBe(false)
+    }
+  })
+
+  it('a garbage required created date still falls back (required fields are defaulted)', () => {
+    expect(firstAdded(lead({ created: 'garbage' })).created).toBe(new Date(0).toISOString())
+  })
+
+  it('keeps the other optional text fields and omits them when absent', () => {
+    const row = firstAdded(lead({ altPhone: '9876543210', calledBy: 'Ravi', visitHandledBy: 'Meera', cpName: 'Acme', cpPhone: '9123456780' }))
+    expect(row).toMatchObject({ altPhone: '9876543210', calledBy: 'Ravi', visitHandledBy: 'Meera', cpName: 'Acme', cpPhone: '9123456780' })
+    const bare = firstAdded(lead())
+    for (const field of ['altPhone', 'calledBy', 'visitHandledBy', 'cpName', 'cpPhone', 'partner']) expect(field in bare, field).toBe(false)
+  })
+})
+
+describe('MAX_ADDED 2000 (B1)', () => {
+  it('fromRemote keeps exactly 2000 of 2000', () => {
+    expect(LEADS_STORE.fromRemote({ added: many(2000) }).added).toHaveLength(2000)
+  })
+
+  it('fromRemote caps 2001 at the first 2000', () => {
+    const added = LEADS_STORE.fromRemote({ added: many(2001) }).added
+    expect(added).toHaveLength(2000)
+    expect(added[1999].id).toBe('l1999')
+  })
+
+  it('add() accepts the 2000th record and refuses the 2001st', () => {
+    const full = LEADS_STORE.fromRemote({ added: many(1999) })
+    const atLimit = LEADS_STORE.add(full, lead({ id: 'new-1' }))
+    expect(atLimit.added).toHaveLength(2000)
+    expect(LEADS_STORE.add(atLimit, lead({ id: 'new-2' }))).toBe(atLimit)
+  })
+})
+
+describe('fromRemote input edges (B1)', () => {
+  it.each([[null], [undefined], ['x'], [[]], [{}]])('returns an empty doc for %j', raw => {
+    expect(LEADS_STORE.fromRemote(raw)).toEqual({ added: [], updated: {}, removed: [] })
+  })
+
+  it('drops rows without id or name and duplicate ids', () => {
+    const added = LEADS_STORE.fromRemote({ added: [lead({ id: '' }), lead({ name: '' }), lead(), lead({ name: 'Dup' })] }).added
+    expect(added.map(row => [row.id, row.name])).toEqual([['l1', 'Asha']])
+  })
+})
+
+describe('Google Ads webhook leads load in the client', () => {
+  // Shape written by functions/src/googleAdsLead.ts: source 'Google Ads', budget 0 and no config field.
+  const webhookLead = { id: 'L-GA-0123456789', name: 'Asha Rao', phone: '9876543210', email: 'asha@example.com', source: 'Google Ads', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', city: 'Pune', created: '2026-12-17' }
+
+  it('keeps source Google Ads and the other fields', () => {
+    expect(firstAdded(webhookLead)).toMatchObject({ source: 'Google Ads', budget: 0, status: 'pre-fresh', exec: 'Ravi', created: '2026-12-17' })
+  })
+
+  // Round-2 decision: an unknown config stays blank, it is not turned into an invented one.
+  it('leaves config blank when the webhook sends none', () => {
+    expect(firstAdded(webhookLead).config ?? '').toBe('')
+  })
+})
+
+describe('Unit schema (INV-2)', () => {
+  const UNITS = RECORD_STORES.inventory
+  const base = { id: 'U-RP-51', project: 'Sterlitee Regal Park', tower: '', floor: 0, unitNo: '51', config: 'Villa', carpet: 0, sba: 0, facing: 'East', price: 0, rate: 0, status: 'Available', rera: '' }
+  const load = (raw: Record<string, unknown>) => UNITS.fromRemote({ added: [raw] }).added[0]
+
+  it('UNIT_STATUS is Available, Hold, Booked, Sold, Not released', () => {
+    expect([...UNIT_STATUS]).toEqual(['Available', 'Hold', 'Booked', 'Sold', 'Not released'])
+  })
+
+  it.each(['Available', 'Hold', 'Booked', 'Sold', 'Not released'])('keeps status %s', status => {
+    expect(load({ ...base, status }).status).toBe(status)
+  })
+
+  it.each(['Blocked', 'available', ''])('falls back to Available for retired or unknown status %j', status => {
+    expect(load({ ...base, status }).status).toBe('Available')
+  })
+
+  it('loads an old unit without plotArea/buaOverride as 0 and omits the optional fields', () => {
+    const row = load(base)
+    expect(row).toMatchObject({ plotArea: 0, buaOverride: 0 })
+    for (const key of ['dimension', 'plc', 'plot1', 'plot2', 'note', 'leadId', 'dealId', 'soldBy']) expect(key in row, key).toBe(false)
+  })
+
+  it('keeps the new pricing and booking fields', () => {
+    const row = load({ ...base, plotArea: 1492, buaOverride: 3282.4, dimension: '61.5 x 55', plc: 'Corner Site', plot1: '51', plot2: '52', note: 'Corner', leadId: 'L1', dealId: 'D-1' })
+    expect(row).toMatchObject({ plotArea: 1492, buaOverride: 3282.4, dimension: '61.5 x 55', plc: 'Corner Site', plot1: '51', plot2: '52', note: 'Corner', leadId: 'L1', dealId: 'D-1' })
+  })
+
+  it.each([[-5, 0], ['1500', 0], [Number.NaN, 0]])('clamps or drops a bad plotArea %j to %j', (plotArea, expected) => {
+    expect(load({ ...base, plotArea }).plotArea).toBe(expected)
+  })
+
+  it('requires a unit number', () => {
+    expect(UNITS.fromRemote({ added: [{ ...base, unitNo: '' }] }).added).toEqual([])
+  })
+
+  it('the inventory store has an empty seed', () => {
+    expect(UNITS.merge(UNITS.empty)).toEqual([])
+  })
+})
+
+describe('tasks store (T12.5)', () => {
+  const TASKS = RECORD_STORES.tasks
+  const task = (extra: Record<string, unknown> = {}) => ({ id: 'T-1', title: 'Call: Asha', kind: 'call', leadId: 'L1', lead: 'Asha', exec: 'Ravi', start: '2026-12-18T05:30:00.000Z', end: '2026-12-18T06:00:00.000Z', status: 'Open', notes: 'Bring brochure', calSync: '', ...extra })
+  const load = (raw: Record<string, unknown>) => TASKS.fromRemote({ added: [raw] }).added[0]
+
+  it('is registered in RECORD_STORES and DOCUMENT_IDS with an empty seed', async () => {
+    const { DOCUMENT_IDS } = await import('../config')
+    expect(RECORD_STORES).toHaveProperty('tasks')
+    expect(DOCUMENT_IDS).toContain('tasks')
+    expect(TASKS.merge(TASKS.empty)).toEqual([])
+  })
+
+  it('keeps a full task row', () => {
+    expect(load(task())).toEqual(task())
+  })
+
+  it('requires a title', () => {
+    expect(TASKS.fromRemote({ added: [task({ title: '' }), task({ id: 'T-2', title: '   ' })] }).added).toEqual([])
+  })
+
+  it.each(['call', 'meeting', 'task'])('keeps kind %s', kind => {
+    expect(load(task({ kind })).kind).toBe(kind)
+  })
+
+  it.each(['site_visit', 'Call', ''])('falls back to call for an unknown kind %j', kind => {
+    expect(load(task({ kind })).kind).toBe('call')
+  })
+
+  it.each(['Open', 'Done', 'Cancelled'])('keeps status %s', status => {
+    expect(load(task({ status })).status).toBe(status)
+  })
+
+  it.each(['Scheduled', 'done', ''])('falls back to Open for an unknown status %j', status => {
+    expect(load(task({ status })).status).toBe('Open')
+  })
+
+  it('clips notes to 120 characters', () => {
+    expect(load(task({ notes: 'x'.repeat(130) })).notes).toHaveLength(120)
+  })
+
+  it('omits optional fields when absent and drops a bad end date', () => {
+    const row = load({ id: 'T-1', title: 'Task', kind: 'task', exec: 'Ravi', start: '2026-12-18T05:30:00.000Z', status: 'Open', end: 'later' })
+    for (const key of ['leadId', 'lead', 'end', 'notes', 'calSync']) expect(key in row, key).toBe(false)
+  })
+
+  it('caps added tasks at 2000', () => {
+    const added = TASKS.fromRemote({ added: Array.from({ length: 2001 }, (_, index) => task({ id: `T-${index}` })) }).added
+    expect(added).toHaveLength(2000)
+  })
+})
+
+describe('visits schema for calendar sync (T12.5)', () => {
+  const VISITS = RECORD_STORES.visits
+  const visit = (extra: Record<string, unknown> = {}) => ({ id: 'V-1', when: '2026-12-18T05:30:00.000Z', lead: 'Asha', project: 'Sterlitee Regal Park', exec: 'Ravi', status: 'Scheduled', feedback: '', ...extra })
+  const load = (raw: Record<string, unknown>) => VISITS.fromRemote({ added: [raw] }).added[0]
+
+  it("VISIT_STATUS ends with 'Cancelled'", async () => {
+    const { VISIT_STATUS } = await import('./index')
+    expect([...VISIT_STATUS]).toEqual(['Scheduled', 'Completed', 'No-show', 'Rescheduled', 'Cancelled'])
+    expect(load(visit({ status: 'Cancelled' })).status).toBe('Cancelled')
+  })
+
+  it('keeps leadId, end and calSync when present', () => {
+    expect(load(visit({ leadId: 'L1', end: '2026-12-18T06:30:00.000Z', calSync: 'synced' }))).toMatchObject({ leadId: 'L1', end: '2026-12-18T06:30:00.000Z', calSync: 'synced' })
+  })
+
+  it('loads an old visit without the new fields, leaving them absent', () => {
+    const row = load(visit())
+    expect(row).toMatchObject({ id: 'V-1', status: 'Scheduled', lead: 'Asha' })
+    for (const key of ['leadId', 'end', 'calSync']) expect(key in row, key).toBe(false)
+  })
+
+  it('drops an invalid end instead of defaulting it', () => {
+    expect('end' in load(visit({ end: 'soon' }))).toBe(false)
+  })
+
+  it('still requires the lead name', () => {
+    expect(VISITS.fromRemote({ added: [visit({ lead: '' })] }).added).toEqual([])
+  })
+})
+
+describe('schedule rows survive the stores', () => {
+  it('a built site visit and task load unchanged', async () => {
+    const { buildScheduledRow } = await import('../crm/schedule')
+    const base = { leadId: 'L1', leadName: 'Asha', project: 'Sterlitee Regal Park', start: '2026-12-18T05:30:00.000Z', minutes: 60, exec: 'Ravi', notes: 'Hi' }
+    for (const kind of ['site_visit', 'call'] as const) {
+      const built = buildScheduledRow({ ...base, kind }, 1)
+      if ('error' in built) throw new Error(built.error)
+      expect(RECORD_STORES[built.table].fromRemote({ added: [built.row] }).added[0]).toEqual(built.row)
+    }
+  })
+})

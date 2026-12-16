@@ -1,0 +1,15 @@
+{
+  "indexes": [
+    { "collectionGroup": "lead_activities", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "lead_id", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" } ] },
+    { "collectionGroup": "lead_activities", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "kind", "order": "ASCENDING" }, { "fieldPath": "meta.automatic", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" } ] },
+    { "collectionGroup": "activity_log", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "event", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" } ] },
+    { "collectionGroup": "activity_log", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "email", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" } ] },
+    { "collectionGroup": "activity_log", "queryScope": "COLLECTION", "fields": [
+      { "fieldPath": "event", "order": "ASCENDING" }, { "fieldPath": "email", "order": "ASCENDING" }, { "fieldPath": "at", "order": "DESCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}

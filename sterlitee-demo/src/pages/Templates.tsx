@@ -307,7 +307,7 @@ function TriggerSummary({ template, statuses, rules }: { template: Template; sta
 }
 
 export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
-  const { templates, statuses, dealStageRules, role, user, missing } = useCrm()
+  const { templates, statuses, dealStageRules, role, user } = useCrm()
   const canEdit = role.create.includes('templates')
   const [view, setView] = useState<'templates' | 'automations'>('templates')
   const [channel, setChannel] = useState<'' | TemplateChannel>('')
@@ -352,7 +352,6 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
           {canEdit && <button className="btn pri" onClick={() => setEditing(blank(channel || 'whatsapp'))}><Plus size={14} />New</button>}
         </>}
       </TopBar>
-      {missing.includes('templates') && <div className="note tpl-note">Shared templates are not available yet. Changes are saved on this device only.</div>}
       {view === 'automations' ? <AutomationLog /> : <div className="tpl-page">
         <ApiSettings canEdit={canEdit} onChange={onChange} />
         <div className="tbl-wrap">

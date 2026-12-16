@@ -1,0 +1,88 @@
+/* Inventory, cost sheet and rates pages. Colours come from theme tokens; the status hues are mixed into the surface so dark mode follows. */
+.inv{flex:1;min-height:0;overflow:auto;padding:16px 18px calc(var(--tabbar-h,0px) + 16px)}
+.inv-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.inv-kpi{--k:var(--mut);display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--k) 22%,var(--surface));background:color-mix(in srgb,var(--k) 12%,var(--surface))}
+.inv-kpi svg{color:var(--k);flex-shrink:0}
+.inv-kpi b{display:block;font-size:22px;line-height:1.1;color:var(--tx)}
+.inv-kpi span{color:var(--tx-2);font-size:12px}
+.t-total,.t-avail{--k:#2e9f5b}.t-hold{--k:#d9a21b}.t-book{--k:#d9534f}.t-sold{--k:var(--mut)}
+.inv-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;border-top:1px solid var(--line);padding-top:14px}
+.inv-head h2{margin:0;font-size:20px;color:var(--tx)}
+.inv-head p{margin:2px 0 0;color:var(--mut)}
+.inv-toggle{display:flex;gap:8px}
+.inv-toggle button{height:36px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--tx);cursor:pointer}
+.inv-toggle button.on{background:var(--primary);border-color:var(--primary-tx);color:var(--on-primary)}
+.inv-filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.inv-filters select{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--surface);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.inv-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border-radius:8px;border:1px solid var(--line);background:var(--tint)}
+.inv-banner.warn{background:color-mix(in srgb,#d9a21b 14%,var(--surface));border-color:color-mix(in srgb,#d9a21b 30%,var(--surface))}
+.inv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px}
+.inv-tile{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px;padding:12px 6px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.07);cursor:pointer;font:inherit}
+.inv-tile small{color:var(--tx-2);font-size:12px}
+.inv-tile b{font-size:20px}
+.inv-tile.sel{border:2px solid #2e9f5b;background:color-mix(in srgb,#2e9f5b 12%,var(--surface));padding:11px 5px}
+.inv-pill{--k:var(--mut);display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 10px;border-radius:999px;font-size:12px;white-space:nowrap;background:color-mix(in srgb,var(--k) 16%,var(--surface));color:color-mix(in srgb,var(--k) 62%,var(--tx))}
+.inv-pill i{width:8px;height:8px;border-radius:50%;background:var(--k);flex-shrink:0}
+.s-available{--k:#2e9f5b}.s-hold{--k:#d9a21b}.s-booked{--k:#d9534f}.s-sold{--k:var(--mut)}.s-notreleased{--k:var(--mut);opacity:.8}
+.inv-empty{color:var(--mut);padding:24px 0;text-align:center}
+.inv-tbl-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px}
+.inv-tbl-wrap .tbl td,.inv-tbl-wrap .tbl th{white-space:nowrap}
+.inv-tbl-wrap .tbl td:first-child,.inv-tbl-wrap .tbl th:first-child{position:sticky;left:0;z-index:1;background:var(--surface)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+
+/* cost sheet */
+.cs-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.cs-bar .sp{flex:1}
+.cost-sheet{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;max-width:900px}
+.cost-sheet h2{margin:0 0 2px;font-size:18px;color:var(--tx)}
+.cost-sheet h3{margin:18px 0 6px;font-size:14px;color:var(--primary-tx)}
+.cost-sheet .sub{color:var(--mut);margin:0 0 12px}
+.cs-tbl{width:100%;border-collapse:collapse}
+.cs-tbl th{text-align:left;font-weight:500;color:var(--mut);padding:6px 8px;border-bottom:1px solid var(--line)}
+.cs-tbl td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.cs-tbl td.num,.cs-tbl th.num{text-align:right;white-space:nowrap}
+.cs-tbl tr.sum td{font-weight:600;background:var(--soft)}
+.cs-tbl tr.hdr td{font-weight:600;color:var(--primary-tx);background:var(--tint)}
+.cs-terms{margin:0;padding-left:20px;color:var(--tx-2)}
+.cs-terms li{margin-bottom:4px}
+.cs-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.cs-edit label{display:flex;flex-direction:column;gap:4px;color:var(--mut);font-size:12px}
+.cs-edit input,.cs-edit select{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx)}
+
+/* rates */
+.rt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px}
+.rt-grid label{display:flex;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px}
+.rt-grid input,.rt-row input{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);min-width:0}
+.rt-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.rt-row input{flex:1}
+.rt-row .ro{flex:0 0 auto;color:var(--mut)}
+.rt-err{color:#b32d2d;font-size:12px;margin:4px 0}
+[data-mode=dark] .rt-err{color:#ff9a9a}
+
+@media(max-width:900px){
+.inv-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:600px){
+.inv{padding:12px 12px calc(var(--tabbar-h,56px) + 16px + env(safe-area-inset-bottom))}
+.inv-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.inv-kpis .inv-kpi:last-child:nth-child(odd){grid-column:1/-1}
+.inv-toggle button{height:44px}
+.inv-filters{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px 16px;padding:0 12px}
+.inv-filters select{flex:0 0 auto;height:44px;font-size:16px}
+.inv-grid{gap:10px}
+.cs-bar .btn{flex:1}
+.cost-sheet{padding:12px;border-radius:0;border-left:0;border-right:0;margin:0 -12px}
+.cs-tbl.stack thead{display:none}
+.cs-tbl.stack tr{display:block;padding:8px 0;border-bottom:1px solid var(--line)}
+.cs-tbl.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 8px}
+.cs-tbl.stack td::before{content:attr(data-label);color:var(--mut);flex-shrink:0}
+.cs-tbl.stack td.num{text-align:right}
+.cs-edit input,.cs-edit select,.rt-grid input,.rt-row input{height:44px;font-size:16px}
+.rt-row{flex-wrap:wrap}
+}
+@media print{
+body *{visibility:hidden}
+.cost-sheet,.cost-sheet *{visibility:visible}
+.cost-sheet{position:absolute;left:0;top:0;width:100%;max-width:none;border:0;box-shadow:none;margin:0;padding:0}
+.no-print{display:none!important}
+}

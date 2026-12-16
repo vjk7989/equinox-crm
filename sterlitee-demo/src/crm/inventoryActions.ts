@@ -1,0 +1,123 @@
+import type { Documents } from '../auth/documents'
+import { createActivity } from '../auth/leadActivities'
+import { canBookUnit, canChangeUnitStatus, canEditPricing, type Role } from '../auth/roles'
+import type { DocumentId } from '../config'
+import { UNIT_STATUS, type Unit } from '../data'
+import { RECORD_STORES } from '../data/records'
+import { inr } from '../data/util'
+import { priceVilla, type CostSheet, type PricingInput, type Rates } from './pricing'
+import { sanitizeRates } from './rates'
+
+type Row = Record<string, any>
+export type PricingPatch = Partial<Pick<Unit, 'plotArea' | 'facing' | 'buaOverride' | 'dimension' | 'plc'>>
+
+type BuildArgs = {
+  documents: Documents
+  updateDocument: <K extends DocumentId>(id: K, mutation: (doc: Documents[K]) => Documents[K]) => void
+  store: Record<string, Row[]>
+  role: Role
+  user: { email: string; name: string }
+  notify: (message: string) => void
+  changeLeadStatus: (lead: Row, statusId: string) => Promise<void>
+}
+
+const UNITS = RECORD_STORES.inventory
+const BOOKABLE = ['Available', 'Hold']
+const pricingInput = (unit: Unit): PricingInput => ({ plotArea: unit.plotArea, facing: unit.facing, dimension: unit.dimension, buaOverride: unit.buaOverride, plc: unit.plc, plot1: unit.plot1 })
+
+export const whatsappShareUrl = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`
+
+export function costSheetSummary(unit: Unit, sheet: CostSheet): string {
+  return [
+    `${unit.project} - Villa ${unit.unitNo}`,
+    `Plot area: ${unit.plotArea} sq ft | Facing: ${unit.facing} | Built-up: ${sheet.bua} sq ft`,
+    `Total villa cost: ${inr(sheet.totalVillaCost)} (${inr(sheet.perSqft)} per sq ft)`,
+    `GST and legal: ${inr(sheet.gstLegalTotal)}`,
+    `Grand total: ${inr(sheet.grandTotal)}`,
+  ].join('\n')
+}
+
+export function buildInventoryValue({ documents, updateDocument, store, role, user, notify, changeLeadStatus }: BuildArgs) {
+  const units = UNITS.merge(documents.inventory) as unknown as Unit[]
+  const rates = documents.rates.rates
+  const canChangeStatus = canChangeUnitStatus(role)
+  const canPrice = canEditPricing(role)
+  const canBook = canBookUnit(role)
+  const unitOf = (id: string) => units.find(unit => unit.id === id)
+
+  return {
+    units,
+    ratesDoc: documents.rates,
+    rates,
+    canChangeStatus,
+    canEditPricing: canPrice,
+    canBook,
+
+    // Booking has its own flow (deal, lead status), so it is not a plain status change.
+    setStatus: (unitId: string, status: string) => {
+      if (!canChangeStatus || !(UNIT_STATUS as readonly string[]).includes(status) || status === 'Booked') return
+      // Leaving Booked or Sold would orphan the deal and leave the lead marked Sold, so only an admin may.
+      const releasing = (unit?: Unit) => Boolean(unit) && ['Booked', 'Sold'].includes(unit!.status) && unit!.status !== status && !canPrice
+      if (releasing(unitOf(unitId))) return notify('Only an admin can release a booked or sold villa')
+      // The view may be stale, so the stored unit is re-read inside the mutation; a lost race only reports.
+      let blocked = false
+      updateDocument('inventory', doc => {
+        blocked = releasing((UNITS.merge(doc) as unknown as Unit[]).find(unit => unit.id === unitId))
+        return blocked ? doc : UNITS.patch(doc, unitId, { status })
+      })
+      if (blocked) notify('Only an admin can release a booked or sold villa')
+    },
+
+    patchPricing: (unitId: string, patch: PricingPatch) => {
+      if (!canPrice) return
+      updateDocument('inventory', doc => UNITS.patch(doc, unitId, patch))
+    },
+
+    clubPlots: (unitId: string, otherId: string) => {
+      const first = unitOf(unitId), second = unitOf(otherId)
+      const single = (unit?: Unit): unit is Unit => Boolean(unit) && BOOKABLE.includes(unit!.status) && !unit!.plot1
+      if (!canPrice || unitId === otherId || !single(first) || !single(second)) return
+      const [a, b] = [first, second].sort((x, y) => x.unitNo.localeCompare(y.unitNo, undefined, { numeric: true }))
+      const merged = { id: `U-RP-${a.unitNo}-${b.unitNo}`, project: a.project, tower: '', floor: 0, unitNo: `${a.unitNo} & ${b.unitNo}`, config: 'Villa', carpet: 0, sba: 0, facing: a.facing, price: 0, rate: 0, status: first.status === 'Hold' || second.status === 'Hold' ? 'Hold' : 'Available', rera: '', plotArea: a.plotArea + b.plotArea, buaOverride: 0, plot1: a.unitNo, plot2: b.unitNo }
+      updateDocument('inventory', doc => {
+        const current = UNITS.merge(doc) as unknown as Unit[]
+        if (!single(current.find(unit => unit.id === a.id)) || !single(current.find(unit => unit.id === b.id))) return doc
+        return UNITS.remove(UNITS.remove(UNITS.add(doc, merged), a.id), b.id)
+      })
+      notify(`Clubbed plots ${merged.unitNo}`)
+    },
+
+    bookUnit: (unitId: string, leadId: string) => {
+      const unit = unitOf(unitId)
+      const lead = store.leads.find(item => item.id === leadId)
+      const sheet = unit && rates ? priceVilla(pricingInput(unit), rates) : null
+      if (!canBook || !unit || !lead || !sheet || !BOOKABLE.includes(unit.status)) return
+      const dealId = `D-${unit.id}-${leadId}`
+      const body = `Booked villa ${unit.unitNo} (${unit.project}) at ${inr(sheet.totalVillaCost)} total villa cost.`
+      // The updater may replay, so it only reports a lost race; the pre-check above covers a lazily run updater.
+      let lost = false
+      updateDocument('inventory', doc => {
+        const current = (UNITS.merge(doc) as unknown as Unit[]).find(item => item.id === unit.id)
+        lost = !(current && BOOKABLE.includes(current.status))
+        return lost ? doc : UNITS.patch(doc, unit.id, { status: 'Booked', leadId, dealId })
+      })
+      if (lost) return notify('This villa was just booked by someone else')
+      updateDocument('deals', doc => RECORD_STORES.deals.add(doc, { id: dealId, unit: `Villa ${unit.unitNo}`, unitId: unit.id, customer: lead.name, phone: lead.phone, email: lead.email, value: sheet.totalVillaCost, exec: lead.exec, stage: 'Token Paid', project: unit.project, created: new Date().toISOString() }))
+      void createActivity({ leadId, kind: 'system', body, authorEmail: user.email, authorName: user.name }).then(result => { if (!result.ok) notify("Couldn't add the booking note to the timeline") })
+      void changeLeadStatus(lead, 'sm-sold')
+      notify(`Villa ${unit.unitNo} booked`)
+    },
+
+    saveRates: (next: Rates): boolean => {
+      const clean = canPrice ? sanitizeRates(next) : null
+      if (!clean) {
+        notify(canPrice ? 'Rates are invalid: check every figure' : 'Only an admin can change rates')
+        return false
+      }
+      updateDocument('rates', () => ({ rates: clean }))
+      return true
+    },
+  }
+}
+
+export type InventoryValue = ReturnType<typeof buildInventoryValue>

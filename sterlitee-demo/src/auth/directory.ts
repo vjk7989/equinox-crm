@@ -1,4 +1,4 @@
-import { members } from '../data'
+import { OWNER_EMAIL } from './allowlist'
 import { MODULES, ROLES, isPageId, type PageId, type Role } from './roles'
 
 export type AccountStatus = 'Active' | 'Invited' | 'Deactivated'
@@ -10,8 +10,8 @@ type Override = { roleId?: string; status?: AccountStatus }
 export type AccessData = { roles: StoredRole[]; users: StoredUser[]; overrides: Record<string, Override>; removed: string[] }
 export type Directory = { roles: Role[]; users: User[] }
 
-export const ADMIN_EMAIL = 'admin@sterlitee.in'
-export const EMAIL_DOMAIN = 'sterlitee.in'
+export const ADMIN_EMAIL = OWNER_EMAIL
+export const EMAIL_DOMAIN = 'sterlitee.com'
 export const EMPTY_DATA: AccessData = { roles: [], users: [], overrides: {}, removed: [] }
 
 export const MAX_CUSTOM_ROLES = 50
@@ -21,7 +21,6 @@ export const MAX_EMAIL_LENGTH = 100
 const MAX_DESCRIPTION_LENGTH = 200
 
 const DATA_KEY = 'sterlitee.access'
-const SESSION_KEY = 'sterlitee.session'
 const STATUSES: AccountStatus[] = ['Active', 'Invited', 'Deactivated']
 const isStatus = (value: unknown): value is AccountStatus => STATUSES.includes(value as AccountStatus)
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
@@ -83,32 +82,11 @@ export function clearAccessData() {
 
 export const isAccessDataKey = (key: string | null) => key === null || key === DATA_KEY
 
-export function readSession(): string | null {
-  try {
-    return localStorage.getItem(SESSION_KEY)
-  } catch {
-    return null
-  }
-}
-
-export function writeSession(email: string | null) {
-  try {
-    if (email) localStorage.setItem(SESSION_KEY, email)
-    else localStorage.removeItem(SESSION_KEY)
-  } catch {
-    return
-  }
-}
-
 export function buildDirectory(data: AccessData): Directory {
   const custom: Role[] = data.roles.map(role => ({ ...role, person: '', email: '', builtIn: false }))
   const roles = [...ROLES, ...custom]
-  const builtInUsers: User[] = members
-    .filter(member => !data.removed.includes(member.email))
-    .map(member => {
-      const override = data.overrides[member.email]
-      return { name: member.name, email: member.email, roleId: override?.roleId ?? ROLES.find(role => role.label === member.role)?.id ?? '', status: override?.status ?? 'Active', builtIn: true }
-    })
+  const override = data.overrides[ADMIN_EMAIL]
+  const builtInUsers: User[] = data.removed.includes(ADMIN_EMAIL) ? [] : [{ name: 'Admin', email: ADMIN_EMAIL, roleId: override?.roleId ?? 'admin', status: override?.status ?? 'Active', builtIn: true }]
   const createdUsers: User[] = data.users.map(user => ({ ...user, builtIn: false }))
   const users = [...builtInUsers, ...createdUsers].filter(user => roles.some(role => role.id === user.roleId))
   return { roles, users }
@@ -156,6 +134,18 @@ export function roleFromForm(form: RoleForm, id: string): StoredRole {
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export const MIN_PASSWORD = 8
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/
+
+export function validateCredentials(form: { username: string; tempPassword: string }): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (!form.username.trim()) errors.username = 'Username is required'
+  else if (!USERNAME_PATTERN.test(form.username.trim())) errors.username = 'Use 3-30 lowercase letters, digits, dots, dashes or underscores'
+  if (!form.tempPassword) errors.tempPassword = 'Temporary password is required'
+  else if (form.tempPassword.length < MIN_PASSWORD) errors.tempPassword = `Password must be at least ${MIN_PASSWORD} characters`
+  return errors
+}
 
 export function validateUser(form: { name: string; email: string }, users: User[]): Record<string, string> {
   const errors: Record<string, string> = {}

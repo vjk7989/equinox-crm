@@ -23,7 +23,7 @@ export function StatusChangeModal({ title, from, to, required, onSave, onCancel 
         <div className="mo-b one">
           <div className="tl-move">{from}<span>→</span>{to}</div>
           <label className="in"><span>Note{required ? '' : ' (optional)'}</span>
-            <textarea autoFocus rows={4} maxLength={MAX_NOTE} value={note} placeholder="What happened? e.g. Client confirmed visit on Saturday with family" onChange={event => { setNote(event.target.value); setError('') }} /></label>
+            <textarea autoFocus enterKeyHint="done" rows={4} maxLength={MAX_NOTE} value={note} placeholder="What happened? e.g. Client confirmed visit on Saturday with family" onChange={event => { setNote(event.target.value); setError('') }} /></label>
           {error && <em className="err">{error}</em>}
         </div>
         <div className="mo-f"><button className="btn" disabled={busy} onClick={onCancel}>Cancel</button><button className="btn pri" disabled={busy} onClick={save}>Save</button></div>

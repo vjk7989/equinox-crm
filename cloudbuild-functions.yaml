@@ -1,0 +1,37 @@
+steps:
+  - id: install
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: npm
+    args: ['ci']
+  - id: install-functions
+    name: node:22
+    dir: sterlitee-demo/functions
+    entrypoint: npm
+    args: ['ci']
+  - id: build-functions
+    name: node:22
+    dir: sterlitee-demo/functions
+    entrypoint: npm
+    args: ['run', 'build']
+  - id: test-functions
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: npx
+    args: ['vitest', 'run', 'functions/src']
+  - id: deploy
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: npx
+    args: ['firebase', 'deploy', '--only', 'functions', '--project', 'regal-park-crm', '--non-interactive']
+  - id: open-callables
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead; do
+          gcloud run services update $$s --region asia-south1 --project regal-park-crm --no-invoker-iam-check --quiet
+        done
+options:
+  logging: CLOUD_LOGGING_ONLY

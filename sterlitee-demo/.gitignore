@@ -1,2 +1,7 @@
 node_modules
 dist
+*.xlsx
+*.xls
+regal-park-*.json
+.firebase/
+*.log

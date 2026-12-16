@@ -1,0 +1,145 @@
+import { getFirestore, type Transaction } from 'firebase-admin/firestore'
+import { onSchedule } from 'firebase-functions/v2/scheduler'
+import { CalendarError, deleteEvent, listChanged, upsertEvent, type CalendarEvent } from './calendarApi'
+import { applyPulled, normaliseItems, patchRows, planSync, staffEmails, toEvent, type CalDoc, type CalItem, type CalLink, type SyncAction } from './calendarLib'
+
+const STATE_PATH = 'calendar_sync/state'
+const PULL_OVERLAP_MS = 2 * 60 * 1000
+const MAX_ACTIONS = 100
+const AUTHOR = 'calendar@sterlitee.com'
+
+type Patches = Record<CalDoc, Record<string, Record<string, string>>>
+type Note = { leadId: string; body: string }
+type State = { lastPulledAt: number; links: Record<string, CalLink> }
+
+const splitRef = (ref: string): { doc: CalDoc; rowId: string } | null => {
+  const [doc, ...rest] = ref.split(':')
+  return (doc === 'tasks' || doc === 'visits') && rest.length ? { doc, rowId: rest.join(':') } : null
+}
+const rowOf = (stored: unknown, rowId: string) => {
+  const added = (stored as { doc?: { added?: unknown } } | null)?.doc?.added
+  return Array.isArray(added) ? (added.find(row => (row as { id?: unknown })?.id === rowId) as Record<string, unknown> | undefined) : undefined
+}
+const stamp = (patches: Patches, ref: string, fields: Record<string, string>) => {
+  const parts = splitRef(ref)
+  if (parts) patches[parts.doc][parts.rowId] = { ...patches[parts.doc][parts.rowId], ...fields }
+}
+
+async function pull(state: State, docs: Record<CalDoc, unknown>, patches: Patches, notes: Note[]): Promise<boolean> {
+  const since = new Date(state.lastPulledAt - PULL_OVERLAP_MS).toISOString()
+  let complete = true
+  for (const calendarId of new Set(Object.values(state.links).map(link => link.calendarId))) {
+    try {
+      const events = await listChanged(calendarId, since)
+      // A truncated listing is applied but the cursor must not advance past events that were never seen.
+      if (events.truncated) complete = false
+      for (const event of events) {
+        const ref = event.extendedProperties?.private?.crmRef
+        const link = ref ? state.links[ref] : undefined
+        const parts = ref ? splitRef(ref) : null
+        if (!ref || !link || !parts || link.calendarId !== calendarId || link.eventId !== event.id || event.etag === link.etag) continue
+        const row = rowOf(docs[parts.doc], parts.rowId)
+        link.etag = event.etag ?? link.etag
+        const patch = row ? applyPulled(row, event) : null
+        if (!row || !patch) continue
+        stamp(patches, ref, patch)
+        const leadId = typeof row.leadId === 'string' ? row.leadId : ''
+        if (leadId) notes.push({ leadId, body: patch.status ? 'Cancelled in Google Calendar' : 'Rescheduled in Google Calendar' })
+      }
+    } catch (error) {
+      // A broken calendar (not delegated, deleted) is skipped; a transient failure keeps the window open for the next run.
+      console.warn('calendarSync pull failed', calendarId, error)
+      if (!(error instanceof CalendarError && error.permanent)) complete = false
+    }
+  }
+  return complete
+}
+
+function leadPhones(leads: unknown): (leadId: string) => string {
+  const added = (leads as { doc?: { added?: unknown } } | null)?.doc?.added
+  const rows = Array.isArray(added) ? (added as { id?: unknown; phone?: unknown }[]) : []
+  return leadId => String(rows.find(row => row?.id === leadId)?.phone ?? '')
+}
+
+const failureOf = (error: unknown) => ({ permanent: error instanceof CalendarError && error.permanent, message: error instanceof Error ? error.message : 'Calendar request failed' })
+
+// Applies the CRM side to Google Calendar and records per-row results; transient failures change nothing so the next run retries.
+async function push(items: CalItem[], actions: SyncAction[], state: State, leads: unknown, patches: Patches): Promise<void> {
+  const phoneOf = leadPhones(leads)
+  const sync = (ref: string, value: string) => stamp(patches, ref, { calSync: value })
+  const byRef = new Map(items.map(item => [item.ref, item]))
+  for (const action of actions) {
+    if (action.type === 'error') {
+      sync(action.ref, 'error')
+      continue
+    }
+    if (action.type === 'delete') {
+      try {
+        await deleteEvent(action.calendarId, action.eventId)
+        delete state.links[action.ref]
+        if (byRef.get(action.ref)) sync(action.ref, 'synced')
+      } catch (error) {
+        const failure = failureOf(error)
+        console.warn('calendarSync delete failed', action.ref, failure.message)
+        if (failure.permanent) delete state.links[action.ref]
+      }
+      continue
+    }
+    const { item } = action
+    try {
+      const saved = await upsertEvent(action.calendarId, action.eventId, toEvent(item, phoneOf(item.leadId)) as CalendarEvent)
+      state.links[item.ref] = { calendarId: action.calendarId, eventId: action.eventId, hash: action.hash, etag: saved.etag ?? '' }
+      sync(item.ref, 'synced')
+      if (action.type === 'move') await deleteEvent(action.from.calendarId, action.from.eventId).catch(error => console.warn('calendarSync old event not removed', item.ref, error))
+    } catch (error) {
+      const failure = failureOf(error)
+      console.warn('calendarSync push failed', item.ref, failure.message)
+      if (!failure.permanent) continue
+      // Remember the attempted hash so an unchanged row is not retried every minute; editing it retries.
+      state.links[item.ref] = { calendarId: action.calendarId, eventId: action.eventId, hash: action.hash, etag: '', error: failure.message }
+      sync(item.ref, 'error')
+    }
+  }
+}
+
+// Re-reads everything inside the transaction so concurrent CRM edits are kept; only changed documents are written.
+async function commit(patches: Patches, notes: Note[], state: State, now: number): Promise<void> {
+  const db = getFirestore()
+  await db.runTransaction(async (tx: Transaction) => {
+    const names: CalDoc[] = ['tasks', 'visits']
+    const [tasks, visits] = await Promise.all(names.map(name => tx.get(db.doc(`shared_documents/${name}`))))
+    const stamped = new Date(now).toISOString()
+    ;[tasks, visits].forEach((snapshot, index) => {
+      const name = names[index]
+      if (!snapshot.exists || !Object.keys(patches[name]).length) return
+      const result = patchRows(snapshot.data(), patches[name])
+      if (result.changed) tx.set(snapshot.ref, { ...snapshot.data(), doc: result.doc, updatedAt: stamped })
+    })
+    tx.set(db.doc(STATE_PATH), state)
+    for (const note of notes) {
+      tx.create(db.collection('lead_activities').doc(), { lead_id: note.leadId, at: stamped, kind: 'system', author_email: AUTHOR, author_name: 'Google Calendar', body: note.body, meta: { calendar: true }, edited_at: null })
+    }
+  })
+}
+
+export const calendarSync = onSchedule({ schedule: 'every 1 minutes', timeZone: 'Asia/Kolkata', concurrency: 1, maxInstances: 1, timeoutSeconds: 120, retryCount: 0 }, async () => {
+  const db = getFirestore()
+  const now = Date.now()
+  const [access, tasks, visits, stateSnapshot] = await Promise.all(['shared_documents/access', 'shared_documents/tasks', 'shared_documents/visits', STATE_PATH].map(path => db.doc(path).get()))
+  const saved = stateSnapshot.data() as Partial<State> | undefined
+  const state: State = { lastPulledAt: typeof saved?.lastPulledAt === 'number' ? saved.lastPulledAt : now, links: { ...(saved?.links ?? {}) } }
+  const docs: Record<CalDoc, unknown> = { tasks: tasks.data(), visits: visits.data() }
+  const patches: Patches = { tasks: {}, visits: {} }
+  const notes: Note[] = []
+
+  const pulled = await pull(state, docs, patches, notes)
+  // Push sees the rows as they will be after the pulled edits, so a calendar move is not overwritten.
+  const merged = { tasks: patchRows(docs.tasks, patches.tasks).doc, visits: patchRows(docs.visits, patches.visits).doc }
+  const items = normaliseItems({ tasks: { doc: merged.tasks }, visits: { doc: merged.visits } })
+  const staff = staffEmails(access.data())
+  const actions = planSync(items, state.links, staff, now).slice(0, MAX_ACTIONS)
+  const leads = actions.some(action => action.type === 'insert' || action.type === 'update' || action.type === 'move') ? (await db.doc('shared_documents/leads').get()).data() : null
+  await push(items, actions, state, leads, patches)
+  if (pulled) state.lastPulledAt = now
+  await commit(patches, notes, state, now)
+})

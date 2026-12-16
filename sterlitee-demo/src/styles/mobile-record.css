@@ -1,0 +1,62 @@
+/* Record page and sheets. Loaded after styles.css; breakpoints match the rest of the app. */
+.lead-actions{display:contents}
+.det>summary{list-style:none;cursor:default}
+.det>summary::-webkit-details-marker{display:none}
+.det>summary h3{margin:0 0 10px}
+@media(min-width:601px){.det>summary{pointer-events:none}}
+
+@media(max-width:600px){
+/* B1: modals and drawers become full-screen sheets */
+.ov{align-items:stretch}
+.modal,.modal.wide,.modal.xl{width:100%;max-width:none;height:100%;max-height:none;border-radius:0}
+.mo-h{min-height:52px;padding-top:calc(14px + env(safe-area-inset-top))}
+.mo-b,.mo-b.tpl-edit{grid-template-columns:1fr;flex:1;align-content:start}
+.mo-f{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.mo-f .btn{flex:1;justify-content:center}
+.drawer{position:fixed;inset:0;width:100%;border-left:0;z-index:45}
+.dr-b{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+.fr label{width:110px}
+
+/* B2: compact header and pinned action bar */
+.lead-head{gap:8px;padding:8px 12px}
+.lead-head .back-l,.lead-head .av{display:none}
+.lead-head>.btn{width:44px;height:44px;padding:0;justify-content:center}
+.lead-head .spacer{display:none}
+.lead-actions{display:flex;gap:8px;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+.lead-actions .comm{flex:2;flex-wrap:nowrap;margin:0}
+.comm .btn{flex:1;justify-content:center;height:44px}
+.comm>:first-child:not(:disabled){background:var(--primary);color:var(--on-primary)}
+.comm>:nth-child(3){flex:0 0 44px;padding:0}
+.comm>:nth-child(3) span{display:none}
+.lead-actions .inline-sel{flex:1;min-width:0}
+.lead-actions .inline-sel>span{display:none}
+.lead-actions .inline-sel select{width:100%;max-width:none;height:44px}
+.lead-grid{padding:12px 12px calc(76px + env(safe-area-inset-bottom))}
+[data-mode=dark] .lead-actions{box-shadow:0 -8px 24px rgba(0,0,0,.45)}
+
+/* B3: collapsible Details */
+.det>summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;cursor:pointer}
+.det>summary h3{margin:0}
+.det>summary::after{content:'';width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin-right:4px;transition:transform .15s}
+.det[open]>summary::after{transform:rotate(-135deg)}
+.det[open]>summary{margin-bottom:6px}
+
+/* B4: composer, recording and timeline touch pass */
+.composer .seg{display:flex}
+.composer .seg button{flex:1;justify-content:center;padding:0 4px}
+.form-actions .btn{flex:1;justify-content:center}
+.rec{flex-wrap:wrap}
+.rec .btn{flex:1;justify-content:center;height:48px}
+.rec-time{font-size:16px}
+.rec-clip audio,.tl-audio audio{height:44px}
+.note{flex-direction:column;align-items:stretch}
+.tl-head small{flex-basis:100%}
+.tl-acts .ico{margin:-10px 0}
+.composer-main{padding:10px}
+
+/* B5: status change and compose sheets */
+.mo-b .tl-move{flex-wrap:wrap;min-height:32px}
+.mo-b.one textarea{min-height:120px}
+.err{font-size:14px}
+.modal .in textarea{flex:1}
+}

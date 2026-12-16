@@ -11,6 +11,7 @@ export type RecordModule = 'leads' | 'deals'
 export type DetailField =
   | { kind: 'text'; key: string; label: string; maxLength?: number; required?: boolean; validate?: (value: string) => string }
   | { kind: 'number'; key: string; label: string }
+  | { kind: 'date'; key: string; label: string }
   | { kind: 'select'; key: string; label: string; options: readonly string[] }
   | { kind: 'readonly'; key: string; label: string }
   | { kind: 'status' }
@@ -52,9 +53,17 @@ export const LEAD_CONFIG: RecordConfig = {
     { kind: 'number', key: 'budget', label: 'Budget (₹)' },
     { kind: 'select', key: 'config', label: 'Config', options: D.CONFIGS },
     { kind: 'select', key: 'project', label: 'Project', options: D.PROJECTS },
-    { kind: 'text', key: 'city', label: 'City' },
+    { kind: 'text', key: 'city', label: 'Location' },
     { kind: 'select', key: 'source', label: 'Source', options: D.SOURCES },
-    { kind: 'readonly', key: 'partner', label: 'Channel partner' },
+    { kind: 'readonly', key: 'partner', label: 'CP company' },
+    { kind: 'select', key: 'temperature', label: 'Temperature', options: D.TEMPERATURES },
+    { kind: 'text', key: 'altPhone', label: 'Alternate phone' },
+    { kind: 'date', key: 'followUpDate', label: 'Follow-up date' },
+    { kind: 'date', key: 'revisitDate', label: 'Revisit date' },
+    { kind: 'text', key: 'calledBy', label: 'Called by' },
+    { kind: 'text', key: 'visitHandledBy', label: 'Visit handled by' },
+    { kind: 'text', key: 'cpName', label: 'CP name' },
+    { kind: 'text', key: 'cpPhone', label: 'CP phone' },
     { kind: 'assignee' },
   ],
 }

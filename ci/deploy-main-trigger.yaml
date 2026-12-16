@@ -21,13 +21,11 @@ steps:
       - -c
       - |
         set -euo pipefail
+        mkdir -p /root/.ssh
         printf '%s\n' "$$DEPLOY_KEY" > /root/.ssh/id_ed25519
         chmod 600 /root/.ssh/id_ed25519
         echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /root/.ssh/known_hosts
         git clone --depth 1 --branch main git@github.com:vjk7989/equinox-crm.git src
-    volumes:
-      - name: ssh
-        path: /root/.ssh
   - id: run-smart-pipeline
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     dir: src

@@ -164,39 +164,62 @@ describe('ci/gcloudignore (Cloud Build upload filter)', () => {
   })
 })
 
-// .github/ is not uploaded to Cloud Build, so these checks run locally and skip in the cloud test step.
-const WORKFLOW = join(REPO, '.github', 'workflows', 'deploy.yml')
-describe.skipIf(!existsSync(WORKFLOW))('.github/workflows/deploy.yml', () => {
-  const text = existsSync(WORKFLOW) ? read(WORKFLOW).replace(/\r\n/g, '\n') : ''
-  const submit = text.slice(text.indexOf('gcloud builds submit'))
+describe('ci/deploy-main-trigger.yaml (Cloud Build webhook trigger)', () => {
+  const path = join(REPO, 'ci', 'deploy-main-trigger.yaml')
+  const text = existsSync(path) ? read(path).replace(/\r\n/g, '\n') : ''
+  const steps = parseSteps(text)
+  const body = (id: string) => steps.find(step => step.id === id)?.body ?? ''
+  // GitHub's published ed25519 host key (docs.github.com, "GitHub's SSH key fingerprints").
+  const GITHUB_HOST_KEY = 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
 
-  it('runs on push to main for the deployable paths and on manual dispatch with force_all', () => {
-    expect(text).toMatch(/push:\n\s+branches: \[main\]/)
-    for (const path of ["'sterlitee-demo/**'", "'ci/**'", "'cloudbuild-smart.yaml'", "'.github/workflows/deploy.yml'"]) expect(text).toContain(`- ${path}`)
-    expect(text).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+force_all:[\s\S]*?type: boolean/)
+  it('exists and the GitHub Actions workflow is gone', () => {
+    expect(existsSync(path)).toBe(true)
+    expect(existsSync(join(REPO, '.github', 'workflows', 'deploy.yml'))).toBe(false)
   })
 
-  it('has least-privilege permissions and a non-cancelling deploy concurrency group', () => {
-    expect(text).toMatch(/permissions:\n\s+contents: read\n\s+id-token: write/)
-    expect(text).toMatch(/concurrency:\n\s+group: deploy\n\s+cancel-in-progress: false/)
+  it('has a clone step then the smart-pipeline submit', () => {
+    expect(steps.map(step => step.id)).toEqual(['clone', 'run-smart-pipeline'])
   })
 
-  it('authenticates keylessly through the WIF provider and trigger service account', () => {
-    expect(text).toContain('uses: google-github-actions/auth@v2')
-    expect(text).toContain('workload_identity_provider: projects/804957731837/locations/global/workloadIdentityPools/github/providers/equinox-crm')
-    expect(text).toContain('service_account: gh-actions-trigger@regal-park-crm.iam.gserviceaccount.com')
-    expect(text).toContain('uses: google-github-actions/setup-gcloud@v2')
-    expect(text).not.toMatch(/secrets\.|credentials_json/)
+  it('clones vjk7989/equinox-crm main over SSH with the deploy key from Secret Manager', () => {
+    const clone = body('clone')
+    expect(clone).toMatch(/name:\s*gcr\.io\/cloud-builders\/git\s*$/m)
+    expect(clone).toMatch(/secretEnv:\s*\[\s*'DEPLOY_KEY'\s*\]/)
+    expect(clone).toContain('"$$DEPLOY_KEY"')
+    expect(clone).not.toMatch(/[^$]\$DEPLOY_KEY|^\$DEPLOY_KEY/m)
+    expect(clone).toMatch(/git clone [^\n]*--branch main [^\n]*git@github\.com:vjk7989\/equinox-crm\.git/)
+    expect(text).toMatch(/versionName:\s*projects\/regal-park-crm\/secrets\/github-deploy-key\/versions\/[\w]+\s*\n\s*env:\s*DEPLOY_KEY/)
   })
 
-  it('submits cloudbuild-smart.yaml synchronously with the upload filter, deployer SA and asia-south1', () => {
-    expect(submit).toContain('--config cloudbuild-smart.yaml')
-    expect(submit).toContain('--ignore-file=ci/gcloudignore')
-    expect(submit).toContain('--project regal-park-crm')
-    expect(submit).toContain('--service-account=projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com')
-    expect(submit).toContain('--region=asia-south1')
+  it("pins github.com's ed25519 host key instead of trusting ssh-keyscan", () => {
+    expect(body('clone')).toContain(GITHUB_HOST_KEY)
+    expect(text).not.toContain('ssh-keyscan')
+    expect(text).not.toMatch(/StrictHostKeyChecking\s*=?\s*no/)
+  })
+
+  it('submits cloudbuild-smart.yaml with the upload filter, deployer SA and asia-south1', () => {
+    const submit = body('run-smart-pipeline')
+    expect(submit).toMatch(/entrypoint:\s*gcloud/)
+    for (const flag of ["'builds', 'submit'", "'--config=cloudbuild-smart.yaml'", "'--ignore-file=ci/gcloudignore'", "'--project=regal-park-crm'", "'--region=asia-south1'", "'--service-account=projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com'", "'--substitutions=_FORCE_ALL=${_FORCE_ALL}'"]) {
+      expect(submit, flag).toContain(flag)
+    }
+    expect(submit).toMatch(/dir:\s*src\s*$/m)
     expect(submit).not.toContain('--async')
-    expect(submit).toMatch(/--substitutions=_FORCE_ALL=\$\{\{ inputs\.force_all && 'true' \|\| 'false' \}\}/)
+  })
+
+  it("defaults _FORCE_ALL to 'false'", () => {
+    expect(text).toMatch(/substitutions:\s*\n\s*_FORCE_ALL:\s*'false'/)
+  })
+
+  it('logs to Cloud Logging only', () => {
+    expect(text).toMatch(/options:[ \t]*\n[ \t]*logging:[ \t]*CLOUD_LOGGING_ONLY/)
+  })
+
+  it('contains no plaintext keys or secrets', () => {
+    expect(text).not.toMatch(/BEGIN [A-Z ]*PRIVATE KEY|BEGIN OPENSSH/)
+    expect(text).not.toMatch(/[?&]key=/)
+    expect(text).not.toMatch(/AIza[0-9A-Za-z_-]{20,}/)
+    expect(text).not.toMatch(/ghp_|github_pat_/)
   })
 })
 

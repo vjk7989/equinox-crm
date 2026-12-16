@@ -38,10 +38,18 @@ Force a full run with `_FORCE_ALL=true`. Preview the plan without building: `cd 
 
 ## GitHub auto-deploy
 
-`.github/workflows/deploy.yml` runs on push to `main` (paths: sterlitee-demo, ci, cloudbuild-smart.yaml, the workflow). It authenticates with Workload Identity Federation as `gh-actions-trigger` (no secrets) and runs the same synchronous `gcloud builds submit`, so build failures fail the GitHub run. Force everything via Actions > deploy > Run workflow > force_all. Runs queue (concurrency group `deploy`), which also protects the state file from races.
+Repo: https://github.com/vjk7989/equinox-crm (private; moved from buckleson/equinox-crm).
+
+Push to `main` -> GitHub webhook -> Cloud Build webhook trigger `deploy-main` (asia-south1) -> clones main with a read-only deploy key (Secret Manager `github-deploy-key`) -> `gcloud builds submit` of `cloudbuild-smart.yaml` -> smart pipeline. Every push to main starts it; the plan step skips what did not change. Its inline config is `ci/deploy-main-trigger.yaml` (header explains how to update the trigger). No GitHub Actions are used.
+
+Force everything:
+```
+gcloud builds triggers run deploy-main --region asia-south1 --project regal-park-crm --substitutions=_FORCE_ALL=true
+```
+If `run` rejects the webhook trigger, use the local submit above with `_FORCE_ALL=true`.
 
 ## Limits
 
-- Builds started locally while a GitHub run is active can race on the state file (last writer wins).
+- Local submits can race with a webhook-triggered build on the state file (last writer wins). Webhook runs are not serialized either; avoid pushing twice in quick succession.
 - Root dependency changes (`package.json`/lockfile) count as `app` only. Use `_FORCE_ALL=true` if they affect functions tests.
 - To reset state: delete `state/deployed-hashes.json` in the bucket.

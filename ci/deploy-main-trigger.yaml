@@ -1,0 +1,44 @@
+# Source of the inline config of the Cloud Build webhook trigger `deploy-main`
+# (asia-south1, SA cloudbuild-deployer). A GitHub push webhook (filter _REF == refs/heads/main)
+# fires it; it clones main with the read-only deploy key and submits cloudbuild-smart.yaml.
+# Update the trigger after editing this file, either:
+#   gcloud builds triggers export deploy-main --region asia-south1 --destination exported.yaml
+#   (copy the new `build:` section from this file into it) then
+#   gcloud builds triggers import --region asia-south1 --source exported.yaml
+# or delete and recreate it:
+#   gcloud builds triggers delete deploy-main --region asia-south1
+#   gcloud builds triggers create webhook --name deploy-main --region asia-south1 \
+#     --inline-config ci/deploy-main-trigger.yaml --secret <webhook secret version> \
+#     --service-account projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com \
+#     --subscription-filter '_REF == "refs/heads/main"' --substitutions '_REF=$(body.ref)'
+# Recreating changes the webhook URL: update it in the GitHub repo webhook settings.
+steps:
+  - id: clone
+    name: gcr.io/cloud-builders/git
+    entrypoint: bash
+    secretEnv: ['DEPLOY_KEY']
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        printf '%s\n' "$$DEPLOY_KEY" > /root/.ssh/id_ed25519
+        chmod 600 /root/.ssh/id_ed25519
+        echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /root/.ssh/known_hosts
+        git clone --depth 1 --branch main git@github.com:vjk7989/equinox-crm.git src
+    volumes:
+      - name: ssh
+        path: /root/.ssh
+  - id: run-smart-pipeline
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    dir: src
+    entrypoint: gcloud
+    args: ['builds', 'submit', '.', '--project=regal-park-crm', '--region=asia-south1', '--config=cloudbuild-smart.yaml', '--ignore-file=ci/gcloudignore', '--gcs-source-staging-dir=gs://regal-park-crm-build-src/source', '--service-account=projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com', '--substitutions=_FORCE_ALL=${_FORCE_ALL}']
+substitutions:
+  _FORCE_ALL: 'false'
+availableSecrets:
+  secretManager:
+    - versionName: projects/regal-park-crm/secrets/github-deploy-key/versions/latest
+      env: DEPLOY_KEY
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 3600s

@@ -27,23 +27,21 @@ Content hashes work the same for local `gcloud builds submit` and for a GitHub t
 
 ## Run locally
 
-The upload filter must now also include `ci/`:
-
 ```
-gcloud builds submit . --config cloudbuild-smart.yaml \
-  --ignore-file=<filter> --gcs-source-staging-dir=gs://regal-park-crm-build-src/source \
+gcloud builds submit . --project regal-park-crm --config cloudbuild-smart.yaml \
+  --ignore-file=ci/gcloudignore --gcs-source-staging-dir=gs://regal-park-crm-build-src/source \
   --service-account=projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com \
   --region=asia-south1 --substitutions=_FORCE_ALL=false
 ```
 
-Force a full run with `--substitutions=_FORCE_ALL=true`. Preview the plan without building: `cd sterlitee-demo && node ../ci/plan.mjs . /tmp/ci-out <deployed-hashes.json>`.
+Force a full run with `_FORCE_ALL=true`. Preview the plan without building: `cd sterlitee-demo && node ../ci/plan.mjs . /tmp/ci-out <deployed-hashes.json>`.
 
-## GitHub trigger
+## GitHub auto-deploy
 
-Point the trigger at `cloudbuild-smart.yaml` on `main`, same service account and region. Nothing else changes.
+`.github/workflows/deploy.yml` runs on push to `main` (paths: sterlitee-demo, ci, cloudbuild-smart.yaml, the workflow). It authenticates with Workload Identity Federation as `gh-actions-trigger` (no secrets) and runs the same synchronous `gcloud builds submit`, so build failures fail the GitHub run. Force everything via Actions > deploy > Run workflow > force_all. Runs queue (concurrency group `deploy`), which also protects the state file from races.
 
 ## Limits
 
-- Two concurrent builds can race on the state file (last writer wins). Do not run them in parallel.
+- Builds started locally while a GitHub run is active can race on the state file (last writer wins).
 - Root dependency changes (`package.json`/lockfile) count as `app` only. Use `_FORCE_ALL=true` if they affect functions tests.
 - To reset state: delete `state/deployed-hashes.json` in the bucket.

@@ -1,0 +1,13 @@
+/*
+!/cloudbuild-smart.yaml
+!/ci/
+!/sterlitee-demo/
+/sterlitee-demo/node_modules/
+/sterlitee-demo/dist/
+/sterlitee-demo/.firebase/
+*.xlsx
+*.xls
+*.log
+regal-park-*.json
+/sterlitee-demo/functions/node_modules/
+/sterlitee-demo/functions/lib/

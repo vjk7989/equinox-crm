@@ -57,64 +57,76 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-describe('cloudbuild.yaml (C1)', () => {
-  const path = join(REPO, 'cloudbuild.yaml')
+const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead']
+
+describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
+  const path = join(REPO, 'cloudbuild-smart.yaml')
   const text = existsSync(path) ? read(path) : ''
-
-  it('exists at the repo root', () => {
-    expect(existsSync(path)).toBe(true)
-  })
-
-  it('runs npm ci, build, test, then firebase deploy in that order', () => {
-    const order = [/args:\s*\[\s*'ci'\s*\]/, /args:\s*\[\s*'run',\s*'build'\s*\]/, /args:\s*\[\s*'test'\s*\]/, /'firebase',\s*'deploy'/].map(pattern => text.search(pattern))
-    expect(order.every(index => index >= 0), String(order)).toBe(true)
-    expect([...order].sort((a, b) => a - b)).toEqual(order)
-  })
-
-  it('deploys hosting and firestore rules/indexes to regal-park-crm non-interactively', () => {
-    const deploy = text.slice(text.search(/'firebase',\s*'deploy'/))
-    expect(deploy).toMatch(/'--only',\s*'[^']*hosting[^']*'/)
-    expect(deploy).toMatch(/firestore:rules/)
-    expect(deploy).toMatch(/firestore:indexes/)
-    expect(deploy).toMatch(/'--project',\s*'regal-park-crm'/)
-    expect(deploy).toContain('--non-interactive')
-  })
-
   const steps = parseSteps(text)
   const ids = steps.map(step => step.id)
-  const OPEN = 'open-callables'
-  const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead']
+  const body = (id: string) => steps.find(step => step.id === id)?.body ?? ''
+  const SDK = /name:\s*gcr\.io\/google\.com\/cloudsdktool\/cloud-sdk(:[\w.-]+)?\s*$/m
 
-  it('uses node:22 in sterlitee-demo for every step except open-callables', () => {
-    const nodeSteps = steps.filter(step => step.id !== OPEN)
-    expect(nodeSteps.length).toBeGreaterThanOrEqual(4)
-    for (const step of nodeSteps) {
-      expect(step.body, step.id).toMatch(/name:\s*node:22\s*$/m)
-      expect(step.body, step.id).toMatch(/dir:\s*sterlitee-demo(\/functions)?\s*$/m)
+  it('exists at the repo root and the old pipelines are gone', () => {
+    expect(existsSync(path)).toBe(true)
+    expect(existsSync(join(REPO, 'cloudbuild.yaml'))).toBe(false)
+    expect(existsSync(join(REPO, 'cloudbuild-functions.yaml'))).toBe(false)
+  })
+
+  it('every step runs on node:22 or the cloud-sdk image; node steps (except plan) run in sterlitee-demo', () => {
+    expect(steps.length).toBeGreaterThanOrEqual(8)
+    for (const step of steps) {
+      const node = /name:\s*node:22\s*$/m.test(step.body)
+      expect(node || SDK.test(step.body), step.id).toBe(true)
+      if (node && step.id !== 'plan') expect(step.body, step.id).toMatch(/dir:\s*sterlitee-demo(\/functions)?\s*$/m)
     }
   })
 
-  it('open-callables is the last step, after deploy, on the cloud-sdk image', () => {
-    expect(ids).toContain('deploy')
-    expect(ids[ids.length - 1]).toBe(OPEN)
-    expect(ids.indexOf(OPEN)).toBeGreaterThan(ids.indexOf('deploy'))
-    expect(ids.filter(id => id === OPEN)).toHaveLength(1)
-    expect(steps[steps.length - 1].body).toMatch(/name:\s*gcr\.io\/google\.com\/cloudsdktool\/cloud-sdk(:[\w.-]+)?\s*$/m)
+  it('plans first (after fetching state) and records the deployed hashes last', () => {
+    expect(ids.slice(0, 2)).toEqual(['fetch-state', 'plan'])
+    expect(body('plan')).toMatch(/ci\/plan\.mjs/)
+    expect(ids[ids.length - 1]).toBe('record-deployed')
   })
 
-  it('open-callables opens exactly the exported functions in asia-south1 with --no-invoker-iam-check', () => {
-    const script = steps.find(step => step.id === OPEN)?.body ?? ''
-    const listed = /for\s+\w+\s+in\s+([^;\n]+);/.exec(script)?.[1].trim().split(/\s+/) ?? []
-    expect([...listed].sort()).toEqual([...CALLABLES].sort())
+  it('builds and tests the app, functions and scripts before deploying', () => {
+    const deploy = ids.indexOf('deploy')
+    for (const id of ['build-functions', 'build', 'test-app', 'test-functions', 'test-scripts']) {
+      expect(ids, id).toContain(id)
+      expect(ids.indexOf(id), id).toBeLessThan(deploy)
+    }
+    expect(body('test-app')).toMatch(/'vitest',\s*'run',\s*'src'/)
+    expect(body('test-functions')).toMatch(/'vitest',\s*'run',\s*'functions\/src'/)
+  })
+
+  it('deploys with a computed --only to regal-park-crm non-interactively', () => {
+    const deploy = body('deploy')
+    expect(deploy).toMatch(/firebase deploy --only "\$\$PLAN_DEPLOY"/)
+    expect(deploy).toContain('--project regal-park-crm')
+    expect(deploy).toContain('--non-interactive')
+  })
+
+  it('open-callables runs after deploy on the cloud-sdk image in asia-south1 with --no-invoker-iam-check', () => {
+    expect(ids.indexOf('open-callables')).toBeGreaterThan(ids.indexOf('deploy'))
+    const script = body('open-callables')
+    expect(script).toMatch(SDK)
     expect(script).toMatch(/gcloud run services update/)
     expect(script).toContain('--no-invoker-iam-check')
     expect(script).toMatch(/--region[ =]asia-south1/)
     expect(script).toMatch(/--project[ =]regal-park-crm/)
   })
 
-  // Service names are the lower-cased export names; a renamed or added function would silently stay closed.
-  it('the opened services match the exported onCall/onRequest functions', () => {
-    expect([...exportedFunctions()].sort()).toEqual([...CALLABLES].sort())
+  // Service names are the lower-cased export names; a renamed or added public function would silently stay closed.
+  it('open-callables lists exactly the exported onCall/onRequest functions', () => {
+    const listed = /for\s+\w+\s+in\s+([^;\n]+);/.exec(body('open-callables'))?.[1].trim().split(/\s+/) ?? []
+    expect([...listed].sort()).toEqual([...exportedFunctions()].sort())
+    expect([...listed].sort()).toEqual([...CALLABLES].sort())
+  })
+
+  // The scheduled sync job must stay private (only Cloud Scheduler may invoke it).
+  it('calendarSync is exported but never opened to the public', () => {
+    expect(read(join(APP, 'functions', 'src', 'index.ts'))).toMatch(/export \{ calendarSync \} from '\.\/calendarSync'/)
+    expect(body('open-callables')).not.toMatch(/calendarsync/i)
+    expect(exportedFunctions()).not.toContain('calendarsync')
   })
 
   it('logs to Cloud Logging only', () => {
@@ -122,59 +134,69 @@ describe('cloudbuild.yaml (C1)', () => {
   })
 })
 
-describe('cloudbuild-functions.yaml (functions-only pipeline)', () => {
-  const path = join(REPO, 'cloudbuild-functions.yaml')
-  const text = existsSync(path) ? read(path) : ''
-  const steps = parseSteps(text)
-  const ids = steps.map(step => step.id)
-  const body = (id: string) => steps.find(step => step.id === id)?.body ?? ''
+describe('ci/gcloudignore (Cloud Build upload filter)', () => {
+  const path = join(REPO, 'ci', 'gcloudignore')
+  const lines = existsSync(path) ? read(path).split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
 
-  it('exists at the repo root', () => {
+  it('exists', () => {
     expect(existsSync(path)).toBe(true)
   })
 
-  it('runs only the functions tests with vitest', () => {
-    const test = steps.find(step => /'vitest'/.test(step.body))
-    expect(test?.body).toMatch(/args:\s*\[\s*'vitest',\s*'run',\s*'functions\/src'\s*\]/)
-    expect(test?.body).toMatch(/dir:\s*sterlitee-demo\s*$/m)
+  it('ignores everything except the pipeline, ci/ and sterlitee-demo', () => {
+    expect(lines[0]).toBe('/*')
+    expect(lines).toEqual(expect.arrayContaining(['!/cloudbuild-smart.yaml', '!/ci/', '!/sterlitee-demo/']))
   })
 
-  it('deploys only functions to regal-park-crm, after the tests', () => {
-    const deploy = body('deploy')
-    expect(deploy).toMatch(/'--only',\s*'functions'/)
-    expect(deploy).toMatch(/'--project',\s*'regal-park-crm'/)
-    expect(deploy).toContain('--non-interactive')
-    expect(ids.indexOf('deploy')).toBeGreaterThan(ids.findIndex(id => body(id).includes("'vitest'")))
-    expect(ids.indexOf('deploy')).toBeGreaterThan(ids.indexOf('build-functions'))
+  it.each([
+    ['root node_modules', '/sterlitee-demo/node_modules/'],
+    ['dist', '/sterlitee-demo/dist/'],
+    ['functions node_modules', '/sterlitee-demo/functions/node_modules/'],
+    ['functions lib', '/sterlitee-demo/functions/lib/'],
+    ['spreadsheets', '*.xlsx'],
+    ['logs', '*.log'],
+    ['import exports', 'regal-park-*.json'],
+  ])('excludes %s', (_label, pattern) => {
+    expect(lines).toContain(pattern)
   })
 
-  it('does not build or deploy the web app', () => {
-    const builds = steps.filter(step => /args:\s*\[\s*'run',\s*'build'\s*\]/.test(step.body))
-    expect(builds.length).toBeGreaterThan(0)
-    for (const step of builds) expect(step.body, step.id).toMatch(/dir:\s*sterlitee-demo\/functions\s*$/m)
-    expect(text).not.toMatch(/hosting|firestore:rules|storage/)
+  it('does not reference the deleted pipelines', () => {
+    expect(lines.join('\n')).not.toMatch(/cloudbuild\.yaml|cloudbuild-functions\.yaml/)
+  })
+})
+
+// .github/ is not uploaded to Cloud Build, so these checks run locally and skip in the cloud test step.
+const WORKFLOW = join(REPO, '.github', 'workflows', 'deploy.yml')
+describe.skipIf(!existsSync(WORKFLOW))('.github/workflows/deploy.yml', () => {
+  const text = existsSync(WORKFLOW) ? read(WORKFLOW).replace(/\r\n/g, '\n') : ''
+  const submit = text.slice(text.indexOf('gcloud builds submit'))
+
+  it('runs on push to main for the deployable paths and on manual dispatch with force_all', () => {
+    expect(text).toMatch(/push:\n\s+branches: \[main\]/)
+    for (const path of ["'sterlitee-demo/**'", "'ci/**'", "'cloudbuild-smart.yaml'", "'.github/workflows/deploy.yml'"]) expect(text).toContain(`- ${path}`)
+    expect(text).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+force_all:[\s\S]*?type: boolean/)
   })
 
-  it('open-callables is last, after deploy, on the cloud-sdk image, opening exactly the exported functions', () => {
-    expect(ids[ids.length - 1]).toBe('open-callables')
-    expect(ids.indexOf('open-callables')).toBeGreaterThan(ids.indexOf('deploy'))
-    const script = body('open-callables')
-    expect(script).toMatch(/name:\s*gcr\.io\/google\.com\/cloudsdktool\/cloud-sdk(:[\w.-]+)?\s*$/m)
-    const listed = /for\s+\w+\s+in\s+([^;\n]+);/.exec(script)?.[1].trim().split(/\s+/) ?? []
-    expect([...listed].sort()).toEqual([...exportedFunctions()].sort())
-    expect(script).toContain('--no-invoker-iam-check')
-    expect(script).toMatch(/--region[ =]asia-south1/)
+  it('has least-privilege permissions and a non-cancelling deploy concurrency group', () => {
+    expect(text).toMatch(/permissions:\n\s+contents: read\n\s+id-token: write/)
+    expect(text).toMatch(/concurrency:\n\s+group: deploy\n\s+cancel-in-progress: false/)
   })
 
-  it('every other step is node:22 in sterlitee-demo', () => {
-    for (const step of steps.filter(item => item.id !== 'open-callables')) {
-      expect(step.body, step.id).toMatch(/name:\s*node:22\s*$/m)
-      expect(step.body, step.id).toMatch(/dir:\s*sterlitee-demo(\/functions)?\s*$/m)
-    }
+  it('authenticates keylessly through the WIF provider and trigger service account', () => {
+    expect(text).toContain('uses: google-github-actions/auth@v2')
+    expect(text).toContain('workload_identity_provider: projects/804957731837/locations/global/workloadIdentityPools/github/providers/equinox-crm')
+    expect(text).toContain('service_account: gh-actions-trigger@regal-park-crm.iam.gserviceaccount.com')
+    expect(text).toContain('uses: google-github-actions/setup-gcloud@v2')
+    expect(text).not.toMatch(/secrets\.|credentials_json/)
   })
 
-  it('logs to Cloud Logging only', () => {
-    expect(text).toMatch(/options:[ \t]*\r?\n[ \t]*logging:[ \t]*CLOUD_LOGGING_ONLY/)
+  it('submits cloudbuild-smart.yaml synchronously with the upload filter, deployer SA and asia-south1', () => {
+    expect(submit).toContain('--config cloudbuild-smart.yaml')
+    expect(submit).toContain('--ignore-file=ci/gcloudignore')
+    expect(submit).toContain('--project regal-park-crm')
+    expect(submit).toContain('--service-account=projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com')
+    expect(submit).toContain('--region=asia-south1')
+    expect(submit).not.toContain('--async')
+    expect(submit).toMatch(/--substitutions=_FORCE_ALL=\$\{\{ inputs\.force_all && 'true' \|\| 'false' \}\}/)
   })
 })
 

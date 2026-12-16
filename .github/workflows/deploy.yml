@@ -1,0 +1,41 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sterlitee-demo/**'
+      - 'ci/**'
+      - 'cloudbuild-smart.yaml'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: Build, test and deploy everything
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/804957731837/locations/global/workloadIdentityPools/github/providers/equinox-crm
+          service_account: gh-actions-trigger@regal-park-crm.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Submit to Cloud Build
+        run: >
+          gcloud builds submit .
+          --project regal-park-crm
+          --config cloudbuild-smart.yaml
+          --ignore-file=ci/gcloudignore
+          --gcs-source-staging-dir=gs://regal-park-crm-build-src/source
+          --service-account=projects/regal-park-crm/serviceAccounts/cloudbuild-deployer@regal-park-crm.iam.gserviceaccount.com
+          --region=asia-south1
+          --substitutions=_FORCE_ALL=${{ inputs.force_all && 'true' || 'false' }}

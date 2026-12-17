@@ -257,10 +257,33 @@ describe('ci/deploy-main-trigger.yaml (Cloud Build webhook trigger)', () => {
 
 describe('functions global options (ADR-007)'
 , () => {
-  it('sets invoker private in setGlobalOptions', () => {
-    const options = /setGlobalOptions\(\{([^}]*)\}\)/.exec(read(join(APP, 'functions', 'src', 'index.ts')))?.[1] ?? ''
+  const SRC = join(APP, 'functions', 'src')
+  const firstImport = (file: string) => /^import\s+(?:[^'\n]*\s+from\s+)?'([^']+)'/m.exec(read(join(SRC, file)))?.[1]
+  const definers = ['index.ts', 'calendarSync.ts', 'googleAdsLead.ts', 'hr/daily.ts', 'hr/letters.ts', 'hr/offboard.ts', 'hr/payroll.ts', 'hr/requests.ts']
+
+  it('options.ts sets invoker private in setGlobalOptions', () => {
+    const options = /setGlobalOptions\(\{([^}]*)\}\)/.exec(read(join(SRC, 'options.ts')))?.[1] ?? ''
     expect(options).toMatch(/invoker:\s*'private'/)
     expect(options).toMatch(/region:\s*'asia-south1'/)
+  })
+
+  it("index.ts's first import is './options'", () => {
+    expect(firstImport('index.ts')).toBe('./options')
+  })
+
+  // Global options only apply to functions declared after they are set, and CommonJS runs imports in order.
+  it.each(definers)('%s imports options before anything else', file => {
+    expect(firstImport(file)).toMatch(/^\.{1,2}\/options$/)
+  })
+
+  it('every module that defines a function is in the checked list', () => {
+    const modules = ['index.ts', 'calendarSync.ts', 'googleAdsLead.ts', ...['daily', 'letters', 'offboard', 'payroll', 'requests', 'auth', 'store', 'pdf'].map(name => `hr/${name}.ts`)]
+    const defining = modules.filter(file => existsSync(join(SRC, file)) && /= on(?:Call|Request|Schedule)\(/.test(read(join(SRC, file))))
+    expect(defining.sort()).toEqual([...definers].sort())
+  })
+
+  it('setGlobalOptions is called only in options.ts', () => {
+    for (const file of definers) expect(read(join(SRC, file)), file).not.toMatch(/setGlobalOptions\(/)
   })
 })
 

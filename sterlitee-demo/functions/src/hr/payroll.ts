@@ -7,7 +7,7 @@ import { deriveDay, summariseMonth } from './attendanceLib'
 import { requireActor, requireHr } from './auth'
 import { settle, type FnfInput } from './fnfLib'
 import { balance } from './leaveLib'
-import { computePayslip, runTotals, type Advance, type Claim, type Payslip, type SalaryStructure, type Ytd } from './payrollLib'
+import { computePayslip, runTotals, type Advance, type Claim, type Line, type Payslip, type SalaryStructure, type Ytd } from './payrollLib'
 import { renderPayslip, type PdfEntity } from './pdf'
 import { effectiveShift } from './settingsLib'
 import { addDays, istDate, isDateText, loadSettings, toEmployee, type ServerSettings } from './store'
@@ -77,6 +77,15 @@ async function unpaidClaims(db: Firestore, email: string, month: string): Promis
     .map(item => ({ id: item.id, ref: item, description: String(item.data().payload?.description ?? ''), amount: num(item.data().payload?.amount) }))
 }
 
+// Approved incentives dated up to this month that no run has paid yet (or that this month's run already counts).
+// The request's employeeEmail is whoever entered it (HR or admin), so the recipient is matched by payload.empId.
+async function pendingIncentives(db: Firestore, empId: string, month: string, label: string): Promise<Line[]> {
+  const snapshot = await db.collection('hr_requests').where('payload.empId', '==', empId).get()
+  return snapshot.docs
+    .filter(item => item.data().type === 'incentive' && item.data().status === 'approved' && String(item.data().payload?.month ?? '') <= month && [undefined, month].includes(item.data().payload?.paidInRun))
+    .map(item => ({ name: String(item.data().payload?.label || label), amount: num(item.data().payload?.amount), ref: item.id }))
+}
+
 async function openAdvances(db: Firestore, email: string, month: string): Promise<(Advance & Money)[]> {
   const snapshot = await db.collection('hr_requests').where('employeeEmail', '==', email).get()
   return snapshot.docs
@@ -90,7 +99,14 @@ async function openAdvances(db: Firestore, email: string, month: string): Promis
     .filter(item => item.outstanding > 0)
 }
 
-async function yearToDate(db: Firestore, empId: string, month: string): Promise<Ytd & { periodGross?: number }> {
+// Slips written before one-offs were stored separately are split by their incentive lines (the earnings that carry a request ref).
+function grossParts(slip: Record<string, unknown>, inTds: boolean): { regular: number; tax: number } {
+  const oneOff = (Array.isArray(slip.earnings) ? slip.earnings : []).filter((line: { ref?: string }) => line.ref).reduce((sum: number, line: { amount?: number }) => sum + num(line.amount), 0)
+  const regular = slip.regularGross !== undefined ? num(slip.regularGross) : num(slip.gross) - oneOff
+  return { regular, tax: slip.tdsGross !== undefined ? num(slip.tdsGross) : regular + (inTds ? oneOff : 0) }
+}
+
+async function yearToDate(db: Firestore, empId: string, month: string, inTds: boolean): Promise<Ytd & { periodGross?: number }> {
   const snapshot = await db.collection('hr_payslips').where('employeeId', '==', empId).get()
   const start = yearStartOf(month)
   const period = esiPeriodStart(month)
@@ -100,9 +116,10 @@ async function yearToDate(db: Firestore, empId: string, month: string): Promise<
   for (const item of snapshot.docs) {
     const slip = item.data()
     if (slip.month >= month || slip.month < start || !['approved', 'released'].includes(slip.runStatus)) continue
-    gross += num(slip.gross)
+    const parts = grossParts(slip, inTds)
+    gross += parts.tax
     taxPaid += (Array.isArray(slip.deductions) ? slip.deductions : []).filter((line: { name?: string }) => line.name === 'TDS').reduce((sum: number, line: { amount?: number }) => sum + num(line.amount), 0)
-    if (slip.month >= period && periodGross === undefined) periodGross = num(slip.gross)
+    if (slip.month >= period && periodGross === undefined) periodGross = parts.regular // eligibility ignores one-offs
   }
   return { gross, tds: taxPaid, monthsLeft: monthsLeftInYear(month), ...(periodGross !== undefined ? { esiPeriodGross: periodGross } : {}) }
 }
@@ -141,8 +158,9 @@ export const hrPayrollCompute = onCall({ timeoutSeconds: 300, memory: '512MiB' }
       continue
     }
     const summary = summariseMonth(await attendanceFor(db, employee, shift, month, holidays, today), shift)
-    const [claims, advances, ytd] = await Promise.all([email ? unpaidClaims(db, email, month) : [], email ? openAdvances(db, email, month) : [], yearToDate(db, employee.id, month)])
-    const slip = computePayslip(employee, structure, summary, claims, advances, { statutory }, ytd, month)
+    const [claims, advances, ytd] = await Promise.all([email ? unpaidClaims(db, email, month) : [], email ? openAdvances(db, email, month) : [], yearToDate(db, employee.id, month, settings.incentives.inTds)])
+    const oneOffs = settings.incentives.enabled ? await pendingIncentives(db, employee.id, month, settings.incentives.label) : []
+    const slip = computePayslip(employee, structure, summary, claims, advances, { statutory, incentives: settings.incentives }, ytd, month, oneOffs)
     slips.push({ ...slip, email, name: employee.name })
   }
 
@@ -193,6 +211,7 @@ export const hrPayrollApprove = onCall({ timeoutSeconds: 540, memory: '1GiB' }, 
   for (const item of slips) {
     const slip = item.data() as unknown as Payslip & { email: string }
     for (const line of slip.reimbursements) if (line.ref) writes.push(batch => batch.update(db.doc(`hr_requests/${line.ref}`), { 'payload.paidInRun': month }))
+    for (const line of slip.earnings) if (line.ref) writes.push(batch => batch.update(db.doc(`hr_requests/${line.ref}`), { 'payload.paidInRun': month }))
     for (const recovery of slip.advanceRecoveries) writes.push(batch => batch.update(db.doc(`hr_requests/${recovery.id}`), new FieldPath('payload', 'recoveredByMonth', month), recovery.amount))
   }
   const now = Date.now()

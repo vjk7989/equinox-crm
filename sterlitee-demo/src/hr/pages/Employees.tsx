@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { doc, setDoc } from 'firebase/firestore'
-import { Network, Plus, Search, X } from 'lucide-react'
+import { doc, setDoc, writeBatch } from 'firebase/firestore'
+import { Download, Network, Plus, Search, Upload, X } from 'lucide-react'
 import { db } from '../../firebase'
 import { fmtDate } from '../../data/util'
+import { buildImportDocs, csvTemplate, previewEmployeeCsv, type CsvPreview } from '../employeeCsv'
 import { EMPLOYEE_STATUSES, addDays, blankEmployee, newEmployeeId, toEmployeeDoc, validateEmployee, type EmployeeForm } from '../employeeForm'
 import type { HrEnv } from '../env'
 import { Empty, Pill, todayIst } from '../hrUi'
@@ -43,6 +44,67 @@ function AddModal({ env, employees, onClose }: { env: HrEnv; employees: Row[]; o
   )
 }
 
+function ImportModal({ env, employees, onClose }: { env: HrEnv; employees: Row[]; onClose: () => void }) {
+  const [preview, setPreview] = useState<CsvPreview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const ok = preview?.rows.filter(row => row.state === 'ok') ?? []
+  const read = async (file: File | undefined) => {
+    setError('')
+    if (!file) return setPreview(null)
+    if (file.size > 2 * 1024 * 1024) return setError('The file must be 2 MB or smaller')
+    setPreview(previewEmployeeCsv(await file.text(), employees, env.settings.departments.map(item => item.name), todayIst()))
+  }
+  const download = () => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([csvTemplate()], { type: 'text/csv' }))
+    link.download = 'employees-template.csv'
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
+  const run = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const docs = buildImportDocs(preview?.rows ?? [], employees, env.settings)
+      // Each row is one write, or two when a date of birth goes to the restricted doc; batches stay well under 500 operations.
+      for (let at = 0; at < docs.length; at += 200) {
+        const batch = writeBatch(db)
+        for (const item of docs.slice(at, at + 200)) {
+          batch.set(doc(db, 'hr_employees', item.id), item.doc)
+          if (item.dob) batch.set(doc(db, 'hr_private', item.id), { personal: { dob: item.dob } }, { merge: true })
+        }
+        await batch.commit()
+      }
+      env.notify(`Imported ${docs.length} employee(s)`)
+      onClose()
+    } catch {
+      setError('Import failed part-way. Re-upload the file: rows already imported are skipped by email.')
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="ov" onMouseDown={busy ? undefined : onClose}>
+      <div className="modal wide" onMouseDown={event => event.stopPropagation()}>
+        <div className="mo-h"><span style={{ flex: 1 }}>Import employees from CSV</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
+        <div className="pad hr-page">
+          <p className="hr-muted">Columns: name, joinDate (required), email, department, designation, managerEmail, status, dob. Only these are imported; salary and ID numbers are added in each employee file.</p>
+          <div className="hr-actions"><button className="btn" onClick={download}><Download size={14} />Download template</button><input type="file" accept=".csv,text/csv" aria-label="CSV file" onChange={event => void read(event.target.files?.[0])} /></div>
+          {preview?.headerError && <p className="hr-error">{preview.headerError}</p>}
+          {preview && !preview.headerError && (
+            <>
+              <p>{ok.length} to import, {preview.rows.filter(row => row.state === 'skip').length} skipped, {preview.rows.filter(row => row.state === 'error').length} with errors.{preview.unknownHeaders.length ? ` Ignored columns: ${preview.unknownHeaders.join(', ')}.` : ''}</p>
+              <div className="hr-list">{preview.rows.filter(row => row.state !== 'ok').slice(0, 50).map(row => <div className="hr-card" key={row.line}><div className="hr-row"><b>Line {row.line}: {row.values.name || '(no name)'}</b><Pill tone={row.state === 'error' ? 'bad' : 'mute'}>{row.state}</Pill></div><span className="hr-muted">{row.messages.join('; ')}</span></div>)}</div>
+            </>
+          )}
+          {error && <p className="hr-error">{error}</p>}
+        </div>
+        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !ok.length} onClick={() => void run()}>Import {ok.length || ''}</button></div>
+      </div>
+    </div>
+  )
+}
+
 function OrgNode({ node, children, depth }: { node: Row; children: Map<string, Row[]>; depth: number }) {
   const reports = children.get(node.id) ?? []
   return (
@@ -61,6 +123,7 @@ function Directory({ env }: { env: HrEnv }) {
   const [entity, setEntity] = useState('')
   const [view, setView] = useState<'list' | 'org'>('list')
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
   const rows = live.rows as Row[]
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -88,6 +151,7 @@ function Directory({ env }: { env: HrEnv }) {
         <select value={status} onChange={event => setStatus(event.target.value)} aria-label="Status"><option value="">All statuses</option>{EMPLOYEE_STATUSES.map(item => <option key={item}>{item}</option>)}</select>
         {env.settings.entities.length > 1 && <select value={entity} onChange={event => setEntity(event.target.value)} aria-label="Entity"><option value="">All entities</option>{env.settings.entities.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
         <button className={'btn' + (view === 'org' ? ' pri' : '')} onClick={() => setView(view === 'org' ? 'list' : 'org')}><Network size={14} />Org chart</button>
+        {env.isHr && <button className="btn" onClick={() => setImporting(true)}><Upload size={14} />Import CSV</button>}
         {env.isHr && <button className="btn pri" onClick={() => setAdding(true)}><Plus size={14} />Add employee</button>}
       </div>
       {live.error && <p className="hr-error">{live.error}</p>}
@@ -111,6 +175,7 @@ function Directory({ env }: { env: HrEnv }) {
           ))}</div>
         </>
       ) : <Empty>{live.loading ? 'Loading…' : rows.length ? 'No employees match these filters.' : 'No employees yet.'}</Empty>}
+      {importing && <ImportModal env={env} employees={rows} onClose={() => setImporting(false)} />}
       {adding && <AddModal env={env} employees={rows} onClose={() => setAdding(false)} />}
     </div>
   )

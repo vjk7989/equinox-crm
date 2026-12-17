@@ -38,6 +38,11 @@ service firebase.storage {
       allow read: if hrStaff() || isSelf(empId);
       allow write: if false;
     }
+    match /hr/notices/{noticeId}/{file} {
+      allow read: if listed();
+      allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType == 'application/pdf';
+      allow delete: if hrStaff();
+    }
     match /hr/candidates/{candidateId}/{file} {
       allow read: if hrStaff();
       allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024;

@@ -1,8 +1,11 @@
 import { useMemo } from 'react'
 import { where } from 'firebase/firestore'
+import { useCrm } from '../crm/context'
 import { computeMetrics, periodRange, weightedScore, type KpiData, type KpiDef } from './kpi'
+import { addDaysTo, outOn, type LeaveRequestLike } from './pulse'
+import { sanitizeHrSettings } from './settings'
 import { todayIst } from './hrUi'
-import { useCollection, useEmployees } from './store'
+import { useCollection, useDocument, useEmployees, type RequestRecord } from './store'
 import './../styles/hr.css'
 
 type Row = Record<string, any>
@@ -14,15 +17,38 @@ const DEFS: KpiDef[] = [
   { key: 'bookings', label: 'Bookings', weight: 1, source: 'auto' },
   { key: 'collections', label: 'Collections', weight: 1, source: 'auto' },
 ]
+const dayLabel = (date: string) => new Date(date + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 export function TeamCard({ store }: { store: Record<string, Row[]> }) {
+  const { role } = useCrm()
   const today = todayIst()
-  const employees = useEmployees()
-  const presence = useCollection<{ email: string }>('hr_presence', [where('date', '==', today)], today)
+  const settingsDoc = useDocument<{ doc?: unknown }>('shared_documents', 'hr_settings')
+  const settings = useMemo(() => sanitizeHrSettings(settingsDoc.data?.doc), [settingsDoc.data])
+  // Each tile family queries its own restricted data only for the roles allowed to see it.
+  const tiles = settings.visibility.hrTilesRoles.includes(role.id)
+  const celebrate = settings.visibility.celebrationsRoles.includes(role.id)
+  const employees = useEmployees(true)
+  const presence = useCollection<{ email: string }>('hr_presence', [where('date', '==', today)], today, tiles)
+  const approved = useCollection<RequestRecord>('hr_requests', [where('status', '==', 'approved')], 'approved', tiles)
+  const pending = useCollection<RequestRecord>('hr_requests', [where('status', '==', 'pending')], 'pending', tiles)
+  // Birthdays and anniversaries come from a server-written summary (day and month only), never from the private HR records.
+  const celebrations = useDocument<{ items?: { name: string; kind: 'birthday' | 'anniversary'; mmdd: string; years?: number }[] }>('hr_celebrations', 'upcoming', celebrate || role.id === 'admin' || role.id === 'hr')
   const targets = useCollection<TargetDoc>('hr_kpis', [where('scope', '==', 'employee'), where('period', '==', 'monthly')], 'employee-monthly')
+
   const active = employees.rows.filter(row => row.status === 'probation' || row.status === 'confirmed' || row.status === 'notice')
   const withLogin = active.filter(row => row.email)
   const present = new Set(presence.rows.map(row => row.email.toLowerCase()))
+  const nameOf = (email: string) => employees.rows.find(row => (row.email ?? '').toLowerCase() === email)?.name ?? email
+  const nextWeek = addDaysTo(today, 7)
+  const leave = approved.rows as unknown as LeaveRequestLike[]
+  const onLeaveToday = outOn(leave, today, today)
+  const outSoon = outOn(leave, addDaysTo(today, 1), nextWeek)
+  const upcoming = useMemo(() => (celebrations.data?.items ?? [])
+    .map(item => ({ ...item, date: `${today.slice(0, 4)}-${item.mmdd}` >= today ? `${today.slice(0, 4)}-${item.mmdd}` : `${Number(today.slice(0, 4)) + 1}-${item.mmdd}` }))
+    .filter(item => item.date <= nextWeek)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)), [celebrations.data, today, nextWeek])
+  const celebration = { birthdays: upcoming.filter(item => item.kind === 'birthday'), anniversaries: upcoming.filter(item => item.kind === 'anniversary') }
+
   const score = useMemo(() => {
     const range = periodRange('monthly', today)
     const scores = targets.rows.flatMap(doc => {
@@ -34,14 +60,26 @@ export function TeamCard({ store }: { store: Record<string, Row[]> }) {
     })
     return scores.length ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length) : null
   }, [targets.rows, employees.rows, store.visits, store.deals, store.payments, today])
+
   return (
     <div className="panel hr-team">
       <h3>Team performance</h3>
       <div className="hr-stats">
         <div><b>{score === null ? '—' : `${score}%`}</b><span>Monthly KPI attainment</span></div>
-        <div><b>{withLogin.filter(row => present.has((row.email ?? '').toLowerCase())).length} / {withLogin.length}</b><span>Present today</span></div>
+        {tiles && <div><b>{withLogin.filter(row => present.has((row.email ?? '').toLowerCase())).length} / {withLogin.length}</b><span>Present today</span></div>}
+        {tiles && <div><b>{pending.rows.length}</b><span>Pending approvals</span></div>}
+        {tiles && <div><b>{onLeaveToday.length}</b><span>On leave today</span></div>}
       </div>
       <span className="hr-muted">KPI covers site visits, bookings and collections against monthly targets.</span>
+      {tiles && outSoon.length > 0 && (
+        <div className="hr-pulse"><b>Out in the next 7 days</b>{outSoon.slice(0, 8).map((item, index) => <span key={index}>{nameOf(item.email)}: {dayLabel(item.from)}{item.to !== item.from ? ` to ${dayLabel(item.to)}` : ''}{item.halfDay ? ' (half day)' : ''}</span>)}</div>
+      )}
+      {(celebrate || role.id === 'admin' || role.id === 'hr') && (celebration.birthdays.length > 0 || celebration.anniversaries.length > 0) && (
+        <div className="hr-pulse">
+          {celebration.birthdays.length > 0 && <><b>Birthdays</b>{celebration.birthdays.map(item => <span key={item.name + item.date}>{item.name}: {dayLabel(item.date)}</span>)}</>}
+          {celebration.anniversaries.length > 0 && <><b>Work anniversaries</b>{celebration.anniversaries.map(item => <span key={item.name + item.date}>{item.name}: {item.years ?? 1} year{item.years === 1 ? '' : 's'} on {dayLabel(item.date)}</span>)}</>}
+        </div>
+      )}
     </div>
   )
 }

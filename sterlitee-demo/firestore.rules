@@ -16,6 +16,14 @@ service cloud.firestore {
       return owner() || (verified() && allowed()
         && get(/databases/$(database)/documents/allowlist/$(email())).data.role in ['admin', 'hr']);
     }
+    // HR Settings > visibility lists extra roles (besides admin and HR) that may read payroll or celebrations.
+    function payrollViewer() { return roleListed('payrollViewerRoles'); }
+    // The caller's allowlist role is in the named HR Settings visibility list (missing or empty list means nobody).
+    function roleListed(listName) {
+      return verified() && allowed() && exists(/databases/$(database)/documents/shared_documents/hr_settings)
+        && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '')
+          in get(/databases/$(database)/documents/shared_documents/hr_settings).data.get('doc', {}).get('visibility', {}).get(listName, []);
+    }
     function employee(empId) { return get(/databases/$(database)/documents/hr_employees/$(empId)); }
     function isSelf(empId) {
       return verified() && exists(/databases/$(database)/documents/hr_employees/$(empId))
@@ -111,7 +119,14 @@ service cloud.firestore {
     // Approvals move only through the hrSubmit / hrDecide / hrClear callables.
     match /hr_requests/{id} {
       allow read: if hrStaff() || (verified() && resource.data.employeeEmail == email())
-        || (verified() && email() in resource.data.approverEmails);
+        || (verified() && email() in resource.data.approverEmails)
+        || (verified() && allowed() && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '') in resource.data.get('approverRoles', []));
+      allow write: if false;
+    }
+
+    // Birthday and anniversary lists are written by the server only.
+    match /hr_celebrations/{id} {
+      allow read: if hrStaff() || roleListed('celebrationsRoles');
       allow write: if false;
     }
 
@@ -124,19 +139,30 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Notices: everyone signed in reads; HR writes. An acknowledgement is created once, by the person it names.
+    match /hr_notices/{id} {
+      allow read: if listed();
+      allow write: if hrStaff();
+      match /acks/{ackEmail} {
+        allow read: if hrStaff() || (verified() && ackEmail == email());
+        allow create: if listed() && ackEmail == email() && request.resource.data.keys().hasAll(['at', 'name']) && request.resource.data.keys().hasOnly(['at', 'name']);
+        allow update, delete: if false;
+      }
+    }
+
     match /hr_assets/{id} {
       allow read: if hrStaff() || ownsRow(resource.data);
       allow write: if hrStaff();
     }
 
     match /hr_payroll_runs/{id} {
-      allow read: if hrStaff();
+      allow read: if hrStaff() || payrollViewer();
       allow write: if false;
     }
 
     // Employees see their own payslip only after the run is released.
     match /hr_payslips/{id} {
-      allow read: if hrStaff() || (ownsRow(resource.data) && resource.data.released == true);
+      allow read: if hrStaff() || payrollViewer() || (ownsRow(resource.data) && resource.data.released == true);
       allow write: if false;
     }
 

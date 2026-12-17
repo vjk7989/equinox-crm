@@ -23,8 +23,16 @@ export interface Employee {
   noticeDays?: number
 }
 
-export type RequestType = 'leave' | 'advance' | 'reimbursement' | 'revision' | 'requisition' | 'resignation' | 'probation'
-export type StepApprover = { kind: 'person'; email: string } | { kind: 'role'; role: 'hr' | 'admin' }
+export type RequestType = 'leave' | 'advance' | 'reimbursement' | 'revision' | 'requisition' | 'resignation' | 'probation' | 'regularize' | 'compoff' | 'incentive'
+export const REQUEST_TYPES: RequestType[] = ['leave', 'advance', 'reimbursement', 'revision', 'requisition', 'resignation', 'probation', 'regularize', 'compoff', 'incentive']
+// A role step is approved by HR ('hr'), an admin ('admin') or anyone holding that CRM role id.
+export type StepApprover = { kind: 'person'; email: string } | { kind: 'role'; role: string }
+// One step of a configurable approval chain; 'role:<id>' names a CRM role.
+export type ChainStepSpec = 'manager' | 'managersManager' | 'hr' | 'admin' | `role:${string}`
+export type ApprovalChains = Partial<Record<RequestType, ChainStepSpec[]>>
+export type CompOffSettings = { enabled: boolean; claimWindowDays: number; expiryDays: number; halfDayAllowed: boolean } // expiryDays 0 = never
+export type RegularizeSettings = { enabled: boolean; maxDaysBack: number }
+export type IncentiveSettings = { enabled: boolean; label: string; inEsi: boolean; inPt: boolean; inTds: boolean; inPf: boolean }
 export type StepStatus = 'pending' | 'approved' | 'rejected'
 export type ApprovalStep = { approver: StepApprover; status: StepStatus; actedBy?: string; actedAt?: number; note?: string }
 export type RequestStatus = 'pending' | 'approved' | 'rejected'
@@ -37,6 +45,8 @@ export interface HrRequest {
   steps: ApprovalStep[]
   // Email of the current pending person step, so "waiting for me" is one array-contains query. Role steps leave it empty.
   approverEmails: string[]
+  // CRM role ids of the current pending role step (never 'hr' or 'admin', who read every request), so custom-role approvers can query their queue.
+  approverRoles?: string[]
   payload: Record<string, unknown>
 }
 

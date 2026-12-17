@@ -188,3 +188,65 @@ describe('runTotals', () => {
     expect(runTotals([])).toEqual({ count: 0, gross: 0, reimbursements: 0, deductions: 0, net: 0, epf: 0, esi: 0, pt: 0, tds: 0, employerContribution: 0 })
   })
 })
+
+describe('computePayslip: one-off incentives', () => {
+  type Bases = { enabled: boolean; label: string; inEsi: boolean; inPt: boolean; inTds: boolean; inPf: boolean }
+  const BASES: Bases = { enabled: true, label: 'Incentive', inEsi: true, inPt: true, inTds: true, inPf: false }
+  const withOneOffs = (oneOffs: { name: string; amount: number; ref?: string }[], bases: Partial<Bases> = {}, extra: { structure?: SalaryStructure; ytd?: Ytd; month?: string } = {}) =>
+    computePayslip(NEW, extra.structure ?? STD, FULL, [], [], { statutory: DEFAULT_STATUTORY, incentives: { ...BASES, ...bases } }, extra.ytd ?? YTD, extra.month ?? '2026-04', oneOffs)
+  // Small salary so ESI applies: gross 18,000 = Basic 12,000 + HRA 6,000.
+  const SMALL: SalaryStructure = { basic: 12000, hra: 6000, allowances: [], epf: true, esi: true, pt: true, tds: true }
+
+  it('no incentives → identical to the call without one-offs (empty list, zero and negative amounts)', () => {
+    const base = slip()
+    expect(withOneOffs([])).toEqual(base)
+    expect(withOneOffs([{ name: 'Incentive', amount: 0 }, { name: 'Incentive', amount: -500 }])).toEqual(base)
+  })
+
+  it('adds the incentive as an earning line (with its ref) and to gross and net', () => {
+    const result = withOneOffs([{ name: 'Sales incentive', amount: 10000, ref: 'R1' }])
+    expect(result.earnings.at(-1)).toEqual({ name: 'Sales incentive', amount: 10000, ref: 'R1' })
+    expect(result.gross).toBe(60000)
+  })
+
+  it('inPf: EPF stays on basic by default; included when inPf (cap still applies)', () => {
+    const lowBasic: SalaryStructure = { ...SMALL, basic: 8000 }
+    expect(amount(withOneOffs([{ name: 'I', amount: 5000 }], {}, { structure: lowBasic }).deductions, 'EPF')).toBe(960)
+    expect(amount(withOneOffs([{ name: 'I', amount: 5000 }], { inPf: true }, { structure: lowBasic }).deductions, 'EPF')).toBe(1560)
+    expect(amount(withOneOffs([{ name: 'I', amount: 50000 }], { inPf: true }, { structure: lowBasic }).deductions, 'EPF')).toBe(1800)
+  })
+
+  it('inEsi: ESI is charged on the incentive too when included, not when excluded', () => {
+    const included = withOneOffs([{ name: 'I', amount: 2000 }], { inEsi: true }, { structure: SMALL })
+    const excluded = withOneOffs([{ name: 'I', amount: 2000 }], { inEsi: false }, { structure: SMALL })
+    expect(amount(included.deductions, 'ESI')).toBe(Math.ceil(20000 * 0.0075))
+    expect(amount(excluded.deductions, 'ESI')).toBe(Math.ceil(18000 * 0.0075))
+  })
+
+  it('ESI eligibility is decided on regular gross: an incentive pushing gross over 21,000 keeps ESI', () => {
+    const result = withOneOffs([{ name: 'I', amount: 10000 }], { inEsi: true }, { structure: SMALL })
+    expect(amount(result.deductions, 'ESI')).toBe(Math.ceil(28000 * 0.0075))
+  })
+
+  it('inPt: the PT slab uses regular gross unless the incentive is included', () => {
+    expect(amount(withOneOffs([{ name: 'I', amount: 10000 }], { inPt: false }, { structure: SMALL }).deductions, 'Professional tax')).toBeUndefined()
+    expect(amount(withOneOffs([{ name: 'I', amount: 10000 }], { inPt: true }, { structure: SMALL }).deductions, 'Professional tax')).toBe(200)
+  })
+
+  it('inTds: the projection counts the incentive once (not times months left); excluded leaves TDS unchanged', () => {
+    const rich: SalaryStructure = { basic: 100000, hra: 40000, allowances: [], epf: false, esi: false, pt: false, tds: true }
+    const none = withOneOffs([], {}, { structure: rich })
+    const counted = withOneOffs([{ name: 'I', amount: 120000 }], { inTds: true }, { structure: rich })
+    const skipped = withOneOffs([{ name: 'I', amount: 120000 }], { inTds: false }, { structure: rich })
+    expect(counted.tdsTaxable - none.tdsTaxable).toBe(120000)
+    expect(skipped.tdsTaxable).toBe(none.tdsTaxable)
+    expect(amount(skipped.deductions, 'TDS')).toBe(amount(none.deductions, 'TDS'))
+    expect(amount(counted.deductions, 'TDS')!).toBeGreaterThan(amount(none.deductions, 'TDS')!)
+  })
+
+  it('without incentive settings the defaults include ESI/PT/TDS and exclude PF', () => {
+    const result = computePayslip(NEW, SMALL, FULL, [], [], SETTINGS, YTD, '2026-04', [{ name: 'I', amount: 2000 }])
+    expect(amount(result.deductions, 'ESI')).toBe(Math.ceil(20000 * 0.0075))
+    expect(amount(result.deductions, 'EPF')).toBe(1440)
+  })
+})

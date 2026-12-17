@@ -10,6 +10,7 @@
 .pr-detail{padding:4px 0 12px;display:flex;flex-direction:column;gap:10px}
 .pr-lines{display:flex;flex-direction:column;gap:4px}
 .pr-lines>div{display:flex;justify-content:space-between;gap:12px}
+.pr-incentive{display:flex;flex-direction:column;gap:4px;max-width:560px}
 .pr-q{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 0}
 @media(min-width:900px){
 .pr-colhead{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:12px;padding:6px 0;color:var(--mut);font-size:12px}

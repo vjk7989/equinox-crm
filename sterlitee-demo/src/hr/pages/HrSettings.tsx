@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { Shift } from '../../../functions/src/hr/types'
 import type { PtSlab, TaxSlab } from '../../../functions/src/hr/statutoryLib'
-import { MAX_LETTER_BODY, sanitizeHrSettings, type HrSettings, type LeaveType } from '../settings'
+import { CHAIN_TYPES, MAX_LETTER_BODY, sanitizeHrSettings, type ChainStep, type HrSettings, type LeaveType } from '../settings'
+import { REQUEST_LABELS } from '../hrUi'
 import type { HrEnv } from '../env'
 import '../../styles/hr.css'
 
@@ -15,6 +16,7 @@ const uniqueId = (text: string, taken: string[]) => {
   for (let count = 2; taken.includes(id); count++) id = `${base}-${count}`
   return id
 }
+const STEP_LABELS: Record<string, string> = { manager: 'Reporting manager', managersManager: "Manager's manager", hr: 'HR', admin: 'Admin' }
 const percent = (value: number) => String(Math.round(value * 10000) / 100)
 const fromPercent = (text: string) => (Number(text) || 0) / 100
 
@@ -256,6 +258,73 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
         <StringList items={draft.candidateStages} onChange={candidateStages => set({ candidateStages })} placeholder="Add a stage" />
         <b>Onboarding checklist</b>
         <StringList items={draft.onboardingChecklist} onChange={onboardingChecklist => set({ onboardingChecklist })} placeholder="Add a checklist item" />
+      </Section>
+
+      <Section title="Approval chains" hint="Who approves each kind of request, in order">
+        <p className="hr-muted">A missing manager is skipped, and nobody approves their own request. A chain must have at least one step.</p>
+        {CHAIN_TYPES.map(type => {
+          const steps = draft.approvalChains[type]
+          const setSteps = (next: ChainStep[]) => set({ approvalChains: { ...draft.approvalChains, [type]: next } })
+          return (
+            <div className="hr-card" key={type}>
+              <b>{REQUEST_LABELS[type] ?? type}</b>
+              {steps.map((step, index) => (
+                <div className="hr-line steps" key={index}>
+                  <span className="hr-muted">{index + 1}.</span>
+                  <select aria-label={`Step ${index + 1}`} value={step} onChange={event => setSteps(steps.map((item, at) => (at === index ? (event.target.value as ChainStep) : item)))}>
+                    {Object.entries(STEP_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                    {roles.map(role => <option key={role.id} value={`role:${role.id}`}>Anyone with role: {role.label}</option>)}
+                  </select>
+                  <button className="ico" aria-label="Move up" disabled={index === 0} onClick={() => setSteps(steps.map((item, at) => (at === index - 1 ? steps[index] : at === index ? steps[index - 1] : item)))}>↑</button>
+                  <button className="ico" aria-label="Move down" disabled={index === steps.length - 1} onClick={() => setSteps(steps.map((item, at) => (at === index + 1 ? steps[index] : at === index ? steps[index + 1] : item)))}>↓</button>
+                  <button className="ico" aria-label="Remove step" disabled={steps.length < 2} onClick={() => setSteps(steps.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
+                </div>
+              ))}
+              <div className="hr-actions"><button className="btn" disabled={steps.length >= 6} onClick={() => setSteps([...steps, 'hr'])}><Plus size={14} />Add step</button></div>
+            </div>
+          )
+        })}
+      </Section>
+
+      <Section title="Comp-off, attendance fixes and incentives">
+        <b>Comp-off</b>
+        <label className="hr-check"><input type="checkbox" checked={draft.compOff.enabled} onChange={event => set({ compOff: { ...draft.compOff, enabled: event.target.checked } })} />Employees can claim comp-off for working a weekly off or holiday</label>
+        <div className="hr-form">
+          <Num label="Claim within (days)" value={draft.compOff.claimWindowDays} onChange={value => set({ compOff: { ...draft.compOff, claimWindowDays: value } })} />
+          <Num label="Expires after (days, 0 = never)" value={draft.compOff.expiryDays} onChange={value => set({ compOff: { ...draft.compOff, expiryDays: value } })} />
+        </div>
+        <label className="hr-check"><input type="checkbox" checked={draft.compOff.halfDayAllowed} onChange={event => set({ compOff: { ...draft.compOff, halfDayAllowed: event.target.checked } })} />Allow half-day claims</label>
+        <b>Attendance regularization</b>
+        <label className="hr-check"><input type="checkbox" checked={draft.regularize.enabled} onChange={event => set({ regularize: { ...draft.regularize, enabled: event.target.checked } })} />Employees can request attendance fixes</label>
+        <div className="hr-form"><Num label="Allowed back (days)" value={draft.regularize.maxDaysBack} onChange={value => set({ regularize: { ...draft.regularize, maxDaysBack: value } })} /></div>
+        <b>Incentives and bonuses</b>
+        <label className="hr-check"><input type="checkbox" checked={draft.incentives.enabled} onChange={event => set({ incentives: { ...draft.incentives, enabled: event.target.checked } })} />Pay incentives through payroll</label>
+        <div className="hr-form"><label className="in"><span>Payslip label</span><input value={draft.incentives.label} maxLength={40} onChange={event => set({ incentives: { ...draft.incentives, label: event.target.value } })} /></label></div>
+        <div className="hr-checks">
+          {([['inEsi', 'Counts for ESI'], ['inPt', 'Counts for professional tax'], ['inTds', 'Counts for TDS'], ['inPf', 'Counts for PF']] as const).map(([key, label]) => (
+            <label className="hr-check" key={key}><input type="checkbox" checked={draft.incentives[key]} onChange={event => set({ incentives: { ...draft.incentives, [key]: event.target.checked } })} />{label}</label>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Who sees what" hint="Dashboard tiles and payroll access by role">
+        {([['celebrationsRoles', 'Birthdays and work anniversaries'], ['hrTilesRoles', 'HR dashboard tiles (leave today, approvals, who is out)'], ['payrollViewerRoles', 'Can view payroll runs and payslips (Admin and HR always can)']] as const).map(([key, title]) => (
+          <div key={key}>
+            <b>{title}</b>
+            <div className="hr-checks">
+              {roles.map(role => (
+                <label className="hr-check" key={role.id}>
+                  <input type="checkbox" checked={draft.visibility[key].includes(role.id)} onChange={event => set({ visibility: { ...draft.visibility, [key]: event.target.checked ? [...draft.visibility[key], role.id] : draft.visibility[key].filter(item => item !== role.id) } })} />{role.label}
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Interviews">
+        <label className="hr-check"><input type="checkbox" checked={draft.interviews.addToCalendar} onChange={event => set({ interviews: { ...draft.interviews, addToCalendar: event.target.checked } })} />Put scheduled interviews on the interviewer's Google Calendar</label>
+        <label className="hr-check"><input type="checkbox" checked={draft.interviews.showPosition} onChange={event => set({ interviews: { ...draft.interviews, showPosition: event.target.checked } })} />Show the position (not only the name) on the calendar and task</label>
       </Section>
 
       <Section title="Letter templates" hint={`${draft.letterTemplates.length} template(s)`}>

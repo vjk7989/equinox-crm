@@ -1,20 +1,24 @@
 import { useState } from 'react'
-import { addDoc, collection, doc, setDoc, updateDoc, where, arrayUnion } from 'firebase/firestore'
+import { addDoc, arrayUnion, collection, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
 import { ref, uploadBytes } from 'firebase/storage'
 import { Plus, X } from 'lucide-react'
 import { db, storage } from '../../firebase'
 import { fmtDate } from '../../data/util'
 import { hrIssueLetter, hrSubmit, openStoredFile } from '../api'
+import { saveDocument } from '../../auth/sharedStore'
+import { TASKS_STORE } from '../../data/records'
 import { newEmployeeId } from '../employeeForm'
+import { buildInterviewTask, offerState, OFFER_STATUSES, type InterviewInput, type OfferStatus } from '../interviews'
 import type { HrEnv } from '../env'
 import { Empty, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, todayIst } from '../hrUi'
-import { useAllRequests, useCollection, useMyRequests, type WithId } from '../store'
+import { useAllRequests, useCollection, useEmployees, useMyRequests, type WithId } from '../store'
 import '../../styles/hr.css'
 
 type Candidate = {
   name: string; email?: string; phone?: string; position: string; stage: string; createdAt: number; resume?: string
   feedback?: { by: string; at: number; text: string }[]
-  offer?: { designation: string; department?: string; joinDate: string; ctc?: string }
+  offer?: { designation: string; department?: string; joinDate: string; ctc?: string; status?: OfferStatus; respondBy?: string }
+  interviews?: { round: string; start: string; minutes: number; interviewer: string; taskId?: string }[]
   employeeId?: string
 }
 type Cand = WithId<Candidate>
@@ -110,9 +114,70 @@ function OfferModal({ env, candidate, onClose }: { env: HrEnv; candidate: Cand; 
   )
 }
 
+// The shared tasks document is edited by many people, so the write is retried against the version it was read at.
+async function appendTask(row: Record<string, string | number>): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await getDoc(doc(db, 'shared_documents', 'tasks'))
+    const data = snapshot.exists() ? (snapshot.data() as { doc?: unknown; updatedAt?: unknown }) : null
+    const next = TASKS_STORE.add(TASKS_STORE.fromRemote(data?.doc), row)
+    const result = await saveDocument('tasks', TASKS_STORE.toRemote(next), data ? String(data.updatedAt ?? '') : '')
+    if (result === 'saved') return true
+    if (result === 'failed') return false
+  }
+  return false
+}
+
+function InterviewModal({ env, candidate, onClose }: { env: HrEnv; candidate: Cand; onClose: () => void }) {
+  const interviewers = (useEmployees().rows).filter(row => row.crmName && row.status !== 'exited')
+  const [round, setRound] = useState('')
+  const [start, setStart] = useState('')
+  const [minutes, setMinutes] = useState('45')
+  const [interviewer, setInterviewer] = useState(interviewers[0]?.id ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const save = async () => {
+    const person = interviewers.find(row => row.id === interviewer)
+    const input: InterviewInput = { round, start: start ? new Date(start).toISOString() : '', minutes: Number(minutes), interviewerName: person?.name ?? '', crmName: person?.crmName ?? '' }
+    const built = env.settings.interviews.addToCalendar ? buildInterviewTask(candidate, input, env.settings) : null
+    if (built && 'error' in built) return setError(String(built.error))
+    if (!built && (!round.trim() || !start)) return setError('Name the round and choose a time')
+    setBusy(true)
+    setError('')
+    if (built && !(await appendTask(built))) {
+      setBusy(false)
+      return setError('Could not add the interview to the task list. Try again.')
+    }
+    try {
+      await updateDoc(doc(db, 'hr_candidates', candidate.id), { interviews: arrayUnion({ round: round.trim(), start: new Date(start).toISOString(), minutes: Number(minutes), interviewer: person?.name ?? '', ...(built && !('error' in built) ? { taskId: String(built.id) } : {}) }) })
+      env.notify(built ? 'Interview scheduled and added to the interviewer\'s calendar' : 'Interview recorded')
+      onClose()
+    } catch {
+      setError('Could not save the interview')
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="ov" onMouseDown={busy ? undefined : onClose}>
+      <div className="modal" onMouseDown={event => event.stopPropagation()}>
+        <div className="mo-h"><span style={{ flex: 1 }}>Schedule interview: {candidate.name}</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
+        <div className="mo-b one">
+          <label className="in"><span>Round</span><input value={round} placeholder="Technical round" onChange={event => setRound(event.target.value)} /></label>
+          <label className="in"><span>Date and time</span><input type="datetime-local" value={start} onChange={event => setStart(event.target.value)} /></label>
+          <label className="in"><span>Duration (minutes)</span><input inputMode="numeric" value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
+          <label className="in"><span>Interviewer</span><select value={interviewer} onChange={event => setInterviewer(event.target.value)}>{interviewers.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+          <p className="hr-muted">{env.settings.interviews.addToCalendar ? `Only the candidate's name${env.settings.interviews.showPosition ? ' and position' : ''} go on the interviewer's calendar.` : 'Calendar sync for interviews is switched off in HR Settings.'}</p>
+          {error && <em className="err">{error}</em>}
+        </div>
+        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Schedule</button></div>
+      </div>
+    </div>
+  )
+}
+
 function CandidateCard({ env, candidate, onOffer }: { env: HrEnv; candidate: Cand; onOffer: () => void }) {
   const [note, setNote] = useState('')
   const [open, setOpen] = useState(false)
+  const [interviewing, setInterviewing] = useState(false)
   const stages = env.settings.candidateStages
   const move = (stage: string) => updateDoc(doc(db, 'hr_candidates', candidate.id), { stage }).catch(() => env.notify('Could not move candidate'))
   const addNote = async () => {
@@ -121,6 +186,8 @@ function CandidateCard({ env, candidate, onOffer }: { env: HrEnv; candidate: Can
     setNote('')
   }
   const offered = candidate.stage === 'Offered' || candidate.stage === 'Joined'
+  const state = offerState(candidate.offer, todayIst())
+  const setOffer = (patch: Record<string, string>) => updateDoc(doc(db, 'hr_candidates', candidate.id), Object.fromEntries(Object.entries(patch).map(([key, value]) => [`offer.${key}`, value]))).catch(() => env.notify('Could not save'))
   return (
     <div className="hr-card">
       <div className="hr-row"><b>{candidate.name}</b><span className="hr-muted">{candidate.position}</span></div>
@@ -129,9 +196,19 @@ function CandidateCard({ env, candidate, onOffer }: { env: HrEnv; candidate: Can
       <div className="hr-actions">
         <button className="btn" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Feedback'} ({candidate.feedback?.length ?? 0})</button>
         {candidate.resume && <button className="btn" onClick={() => void openStoredFile(candidate.resume as string)}>Resume</button>}
+        <button className="btn" onClick={() => setInterviewing(true)}>Schedule interview</button>
         {offered && !candidate.employeeId && <button className="btn pri" onClick={onOffer}>Create employee</button>}
         {candidate.employeeId && <a className="btn" href={`#/hr-employees/${candidate.employeeId}`}>Open employee</a>}
       </div>
+      {(candidate.interviews ?? []).map((item, index) => <span className="hr-muted" key={index}>{item.round}: {new Date(item.start).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} with {item.interviewer}</span>)}
+      {offered && (
+        <div className="hr-line two">
+          <select aria-label="Offer status" value={candidate.offer?.status ?? ''} onChange={event => void setOffer({ status: event.target.value })}><option value="">Offer status</option>{OFFER_STATUSES.map(item => <option key={item} value={item}>{item}</option>)}</select>
+          <input type="date" aria-label="Respond by" value={candidate.offer?.respondBy ?? ''} onChange={event => void setOffer({ respondBy: event.target.value })} />
+          {state !== 'none' && <Pill tone={state === 'accepted' ? 'good' : state === 'declined' || state === 'expired' ? 'bad' : 'warn'}>{state === 'expired' ? 'Expired' : state}</Pill>}
+        </div>
+      )}
+      {interviewing && <InterviewModal env={env} candidate={candidate} onClose={() => setInterviewing(false)} />}
       {open && (
         <>
           {(candidate.feedback ?? []).map((item, index) => <div className="hr-muted" key={index}>{fmtDate(new Date(item.at).toISOString())} {item.by}: {item.text}</div>)}

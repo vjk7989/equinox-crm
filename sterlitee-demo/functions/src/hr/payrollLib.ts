@@ -16,7 +16,10 @@ export type Claim = { id: string; description: string; amount: number }
 export type Advance = { id: string; outstanding: number; instalment: number }
 // Year-to-date before this month; monthsLeft counts the current month. gross and tds are what earlier months already paid.
 export type Ytd = { gross: number; tds: number; monthsLeft: number; esiPeriodGross?: number }
-export type PayrollSettings = { statutory: StatutoryConfig }
+// Which statutory bases a one-off earning (an incentive) enters; PF is off by default.
+export type OneOffBases = { inEsi: boolean; inPt: boolean; inTds: boolean; inPf: boolean }
+export const DEFAULT_ONE_OFF_BASES: OneOffBases = { inEsi: true, inPt: true, inTds: true, inPf: false }
+export type PayrollSettings = { statutory: StatutoryConfig; incentives?: OneOffBases }
 export type Line = { name: string; amount: number; ref?: string }
 
 export type Payslip = {
@@ -35,6 +38,8 @@ export type Payslip = {
   carryForward: number // deductions that could not be recovered this month
   advanceRecoveries: { id: string; amount: number }[]
   employer: { epf: number; eps: number; esi: number; edli: number } // edli is the contribution (0.5% of edliWage)
+  regularGross: number // earnings without one-offs: what ESI eligibility is judged on
+  tdsGross: number // regular gross plus the one-offs that count for TDS, summed for the year projection
   edliWage: number // EPF wage capped at the ceiling, also the ECR wage columns
   basicEarned: number
   tdsTaxable: number // projected annual taxable income used for TDS
@@ -44,22 +49,28 @@ const EDLI_RATE = 0.005
 
 const pro = (amount: number, summary: MonthSummary) => (summary.calendarDays > 0 ? Math.round((amount * Math.max(0, summary.paidDays)) / summary.calendarDays) : 0)
 
-export function computePayslip(employee: Pick<Employee, 'id' | 'regime'>, structure: SalaryStructure, summary: MonthSummary, claims: Claim[], advances: Advance[], settings: PayrollSettings, ytd: Ytd, month: string): Payslip {
+export function computePayslip(employee: Pick<Employee, 'id' | 'regime'>, structure: SalaryStructure, summary: MonthSummary, claims: Claim[], advances: Advance[], settings: PayrollSettings, ytd: Ytd, month: string, oneOffs: Line[] = []): Payslip {
   const stat = settings.statutory ?? DEFAULT_STATUTORY
   const basicEarned = pro(structure.basic, summary)
   const earnings: Line[] = [{ name: 'Basic', amount: basicEarned }, { name: 'HRA', amount: pro(structure.hra, summary) }, ...structure.allowances.map(item => ({ name: item.name, amount: pro(item.amount, summary) }))].filter(line => line.amount > 0)
-  const gross = earnings.reduce((sum, line) => sum + line.amount, 0)
+  const regularGross = earnings.reduce((sum, line) => sum + line.amount, 0)
+  const bases = settings.incentives ?? DEFAULT_ONE_OFF_BASES
+  const oneOffLines = oneOffs.filter(line => line.amount > 0)
+  const oneOffTotal = oneOffLines.reduce((sum, line) => sum + line.amount, 0)
+  earnings.push(...oneOffLines)
+  const gross = regularGross + oneOffTotal
+  const wagesFor = (included: boolean) => regularGross + (included ? oneOffTotal : 0)
   const reimbursements: Line[] = claims.filter(claim => claim.amount > 0).map(claim => ({ name: claim.description || 'Reimbursement', amount: claim.amount, ref: claim.id }))
   const reimbursementTotal = reimbursements.reduce((sum, line) => sum + line.amount, 0)
 
-  const pf = structure.epf ? epf(basicEarned, stat.epf) : null
-  const insurance = structure.esi ? esi(gross, stat.esi, ytd.esiPeriodGross ?? gross) : null
+  const pf = structure.epf ? epf(basicEarned + (bases.inPf ? oneOffTotal : 0), stat.epf) : null
+  const insurance = structure.esi ? esi(wagesFor(bases.inEsi), stat.esi, ytd.esiPeriodGross ?? regularGross) : null
   const deductions: Line[] = []
   if (pf && pf.employee > 0) deductions.push({ name: 'EPF', amount: pf.employee })
   if (insurance && insurance.employee > 0) deductions.push({ name: 'ESI', amount: insurance.employee })
-  const pt = structure.pt ? professionalTax(gross, month, stat.ptSlabs) : 0
+  const pt = structure.pt ? professionalTax(wagesFor(bases.inPt), month, stat.ptSlabs) : 0
   if (pt > 0) deductions.push({ name: 'Professional tax', amount: pt })
-  const taxResult = structure.tds ? tds({ annualProjected: ytd.gross + gross * Math.max(1, ytd.monthsLeft), regime: employee.regime ?? 'new', slabs: stat.tds, ytdTds: ytd.tds, monthsLeft: ytd.monthsLeft, declarations: structure.declarations }) : null
+  const taxResult = structure.tds ? tds({ annualProjected: ytd.gross + regularGross * Math.max(1, ytd.monthsLeft) + (bases.inTds ? oneOffTotal : 0), regime: employee.regime ?? 'new', slabs: stat.tds, ytdTds: ytd.tds, monthsLeft: ytd.monthsLeft, declarations: structure.declarations }) : null
   const tax = taxResult?.monthly ?? 0
   if (tax > 0) deductions.push({ name: 'TDS', amount: tax })
 
@@ -82,7 +93,7 @@ export function computePayslip(employee: Pick<Employee, 'id' | 'regime'>, struct
   return {
     employeeId: employee.id, month, paidDays: summary.paidDays, lopDays: summary.lopDays, calendarDays: summary.calendarDays,
     earnings, reimbursements, deductions, gross, reimbursementTotal, totalDeductions, net: Math.max(0, pay - totalDeductions), carryForward, advanceRecoveries,
-    employer: { epf: pf?.employerEpf ?? 0, eps: pf?.eps ?? 0, esi: insurance?.employer ?? 0, edli: Math.round((pf?.wage ?? 0) * EDLI_RATE) }, edliWage: pf?.wage ?? 0, basicEarned, tdsTaxable: taxResult?.taxable ?? 0,
+    employer: { epf: pf?.employerEpf ?? 0, eps: pf?.eps ?? 0, esi: insurance?.employer ?? 0, edli: Math.round((pf?.wage ?? 0) * EDLI_RATE) }, edliWage: pf?.wage ?? 0, regularGross, tdsGross: regularGross + (bases.inTds ? oneOffTotal : 0), basicEarned, tdsTaxable: taxResult?.taxable ?? 0,
   }
 }
 

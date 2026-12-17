@@ -29,7 +29,7 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="hr
 
 export const STATUS_TONE: Record<string, Tone> = { pending: 'warn', approved: 'good', rejected: 'bad', present: 'good', late: 'warn', 'half-day': 'warn', absent: 'bad', leave: 'info', 'half-leave': 'info', holiday: 'mute', 'weekly-off': 'mute' }
 
-export const REQUEST_LABELS: Record<string, string> = { leave: 'Leave', advance: 'Advance', reimbursement: 'Reimbursement', resignation: 'Resignation', probation: 'Probation review', revision: 'Salary revision', requisition: 'Requisition' }
+export const REQUEST_LABELS: Record<string, string> = { leave: 'Leave', advance: 'Advance', reimbursement: 'Reimbursement', resignation: 'Resignation', probation: 'Probation review', revision: 'Salary revision', requisition: 'Requisition', regularize: 'Attendance fix', compoff: 'Comp-off claim', incentive: 'Incentive' }
 
 // One readable line per request so inboxes do not need type-specific layouts.
 export function describeRequest(request: Pick<RequestRecord, 'type' | 'payload'>): string {
@@ -42,6 +42,9 @@ export function describeRequest(request: Pick<RequestRecord, 'type' | 'payload'>
     case 'probation': return `Outcome: ${payload.outcome ?? ''}${payload.note ? ' - ' + payload.note : ''}`
     case 'revision': return `Effective ${payload.effectiveDate ?? ''}${payload.reason ? ' - ' + payload.reason : ''}`
     case 'requisition': return `${payload.title ?? ''}${payload.department ? ' (' + payload.department + ')' : ''}, ${payload.openings ?? 1} opening(s)`
+    case 'regularize': return `${payload.date ?? ''}, ${payload.in ?? ''} to ${payload.out ?? ''}${payload.reason ? ' - ' + payload.reason : ''}`
+    case 'compoff': return `Worked ${payload.date ?? ''}${payload.halfDay ? ' (half day)' : ''}${payload.reason ? ' - ' + payload.reason : ''}`
+    case 'incentive': return `${money(Number(payload.amount) || 0)} for ${payload.month ?? ''}${payload.label ? ' - ' + payload.label : ''}`
     default: return ''
   }
 }

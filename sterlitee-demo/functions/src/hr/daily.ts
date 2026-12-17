@@ -5,7 +5,7 @@ import { getStorage } from 'firebase-admin/storage'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { sendMail } from '../gmailApi'
 import { deriveDay, istInstant, type LeaveCover, type Presence } from './attendanceLib'
-import { daysUntil, expiringDocuments, payslipEmailDue, probationReviewDue, roleIdsByEmail, shouldOffboard } from './dailyLib'
+import { daysUntil, expiringDocuments, payslipEmailDue, probationReviewDue, roleIdsByEmail, shouldOffboard, upcomingCelebrations } from './dailyLib'
 import { offboardEmployee } from './offboard'
 import { newRequest } from './requests'
 import { effectiveShift } from './settingsLib'
@@ -83,7 +83,7 @@ async function probationReviews(db: Firestore, employees: Employee[], employeesB
     const marked = employee as Employee & { probationRequestFor?: string }
     if (!probationReviewDue(marked, today, settings.probationReminderDays)) continue
     const ref = db.collection('hr_requests').doc()
-    const created = newRequest({ type: 'probation', submitterEmail: '', target: employee, payload: { empId: employee.id, outcome: 'confirm', proposed: true, probationEnd: employee.probationEnd } }, employeesById, Date.now())
+    const created = newRequest({ type: 'probation', submitterEmail: '', target: employee, payload: { empId: employee.id, outcome: 'confirm', proposed: true, probationEnd: employee.probationEnd } }, employeesById, Date.now(), settings.approvalChains)
     await db.runTransaction(async tx => {
       tx.set(ref, { id: ref.id, ...created })
       tx.update(db.doc(`hr_employees/${employee.id}`), { probationRequestFor: employee.probationEnd })
@@ -103,6 +103,13 @@ async function documentExpiries(db: Firestore, employeesById: Record<string, Emp
       await mail(settings, (employee.email ?? '').toLowerCase(), `Your ${expiring.type} expires on ${expiring.expiry}`, html)
     }
   }
+}
+
+// Feeds the HR dashboard tile: only names, day and month, and years of service. The date of birth year never leaves hr_private.
+async function publishCelebrations(db: Firestore, employees: Employee[], today: string): Promise<void> {
+  const dobByEmpId: Record<string, unknown> = {}
+  for (const item of (await db.collection('hr_private').get()).docs) dobByEmpId[item.id] = (item.data().personal as { dob?: unknown } | undefined)?.dob
+  await db.doc('hr_celebrations/upcoming').set({ items: upcomingCelebrations(employees, dobByEmpId, today), updatedAt: Date.now() })
 }
 
 async function offboardDue(db: Firestore, employees: Employee[], today: string): Promise<void> {
@@ -152,6 +159,7 @@ export async function runHrDaily(db: Firestore, now: number): Promise<void> {
   const active = everyone.filter(employee => ACTIVE.includes(employee.status))
   const steps: [string, () => Promise<void>][] = [
     ['attendance', () => deriveAttendance(db, active, settings, access.data(), today)],
+    ['celebrations', () => publishCelebrations(db, everyone, today)],
     ['offboarding', () => offboardDue(db, everyone, today)],
     ['payslips', () => emailPayslips(db, settings, today)],
   ]

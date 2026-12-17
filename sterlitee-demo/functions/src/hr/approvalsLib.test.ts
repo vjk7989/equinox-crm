@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approverEmailsOf, buildChain, currentStepIndex, decide } from './approvalsLib'
+import { approverEmailsOf, approverRolesOf, buildChain, currentStepIndex, decide } from './approvalsLib'
 import type { Employee, HrRequest, RequestType } from './types'
 
 const emp = (id: string, email: string | undefined, extra: Partial<Employee> = {}): Employee => ({ id, name: id, email, joinDate: '2024-01-01', status: 'confirmed', ...extra })
@@ -169,5 +169,132 @@ describe('decide', () => {
     if (!second.ok) throw new Error(second.error)
     expect(second.request.status).toBe('approved')
     expect(second.request.steps.map(step => step.actedBy)).toEqual(['manager@sterlitee.com', 'hr@sterlitee.com'])
+  })
+})
+
+describe('buildChain driven by approvalChains (phase 2)', () => {
+  const chain = (type: RequestType, chains?: Parameters<typeof buildChain>[3], employee = exec) => who(buildChain(type, employee, byId, chains))
+
+  it('no chains, an empty object or an empty list reproduce the phase-1 chains', () => {
+    for (const chains of [undefined, {}, { leave: [] }]) {
+      expect(chain('leave', chains)).toEqual(['manager@sterlitee.com', 'role:hr'])
+      expect(chain('revision', chains)).toEqual(['manager@sterlitee.com', 'director@sterlitee.com', 'role:hr', 'role:admin'])
+      expect(chain('requisition', chains)).toEqual(['role:hr', 'role:admin'])
+    }
+  })
+
+  it.each(['regularize', 'compoff'] as RequestType[])('new type %s defaults to manager -> HR', type => {
+    expect(chain(type)).toEqual(['manager@sterlitee.com', 'role:hr'])
+  })
+
+  it('incentive defaults to admin only', () => {
+    expect(chain('incentive')).toEqual(['role:admin'])
+  })
+
+  it('follows the configured order, including custom CRM roles', () => {
+    expect(chain('leave', { leave: ['hr'] })).toEqual(['role:hr'])
+    expect(chain('advance', { advance: ['role:accounts', 'manager', 'admin'] })).toEqual(['role:accounts', 'manager@sterlitee.com', 'role:admin'])
+    expect(chain('reimbursement', { reimbursement: ['managersManager', 'manager'] })).toEqual(['director@sterlitee.com', 'manager@sterlitee.com'])
+  })
+
+  it('a chain for one type does not change another', () => {
+    expect(chain('advance', { leave: ['admin'] })).toEqual(['manager@sterlitee.com', 'role:hr'])
+  })
+
+  it('duplicate steps are removed: manager, manager, hr, role:hr -> manager, hr', () => {
+    expect(chain('leave', { leave: ['manager', 'manager', 'hr', 'role:hr'] })).toEqual(['manager@sterlitee.com', 'role:hr'])
+  })
+
+  it('a manager who is also the manager\'s manager appears once', () => {
+    const c = emp('c', 'c@sterlitee.com', { managerEmpId: 'c' })
+    const d = emp('d', 'd@sterlitee.com', { managerEmpId: 'c' })
+    expect(who(buildChain('leave', d, { c, d }, { leave: ['manager', 'managersManager'] }))).toEqual(['c@sterlitee.com'])
+  })
+
+  it('missing managers are skipped; a chain left empty goes to HR instead of approving itself', () => {
+    expect(chain('leave', { leave: ['manager'] }, director)).toEqual(['role:hr'])
+    expect(chain('leave', { leave: ['managersManager', 'admin'] }, manager)).toEqual(['role:admin'])
+    expect(chain('leave', { leave: ['managersManager'] }, manager)).toEqual(['role:hr'])
+  })
+
+  it('a self-manager is skipped even when configured twice', () => {
+    const selfManaged = emp('e4', 'self@sterlitee.com', { managerEmail: 'self@sterlitee.com' })
+    expect(who(buildChain('leave', selfManaged, byId, { leave: ['manager', 'managersManager'] }))).toEqual(['role:hr'])
+  })
+
+  it('unrecognised steps are ignored; all unrecognised -> HR', () => {
+    const bogus = ['boss', 'Manager'] as unknown as Parameters<typeof buildChain>[3]
+    expect(who(buildChain('leave', exec, byId, { leave: bogus as never }))).toEqual(['role:hr'])
+  })
+})
+
+describe('approverRolesOf', () => {
+  const step = (approver: ReturnType<typeof buildChain>[number]['approver'], status: 'pending' | 'approved' = 'pending') => ({ approver, status })
+
+  it('names the custom role of the current step', () => {
+    expect(approverRolesOf([step({ kind: 'role', role: 'accounts' })])).toEqual(['accounts'])
+    expect(approverRolesOf([step({ kind: 'person', email: 'm@x.com' }, 'approved'), step({ kind: 'role', role: 'site-lead' })])).toEqual(['site-lead'])
+  })
+
+  it('is empty for person, hr and admin steps, and when nothing is pending', () => {
+    expect(approverRolesOf([step({ kind: 'person', email: 'm@x.com' }), step({ kind: 'role', role: 'accounts' })])).toEqual([])
+    expect(approverRolesOf([step({ kind: 'role', role: 'hr' })])).toEqual([])
+    expect(approverRolesOf([step({ kind: 'role', role: 'admin' })])).toEqual([])
+    expect(approverRolesOf([step({ kind: 'role', role: 'accounts' }, 'approved')])).toEqual([])
+    expect(approverRolesOf([])).toEqual([])
+  })
+})
+
+describe('decide with custom role steps', () => {
+  const NOW = 1_780_000_000_000
+  const custom = (chains: Parameters<typeof buildChain>[3], type: RequestType = 'advance', employee = director): HrRequest => {
+    const steps = buildChain(type, employee, byId, chains)
+    return { id: 'r2', type, employeeEmail: employee.email ?? '', status: 'pending', steps, approverEmails: approverEmailsOf(steps), payload: {} }
+  }
+
+  it('a role:<id> step is decided by someone holding that CRM role', () => {
+    const result = decide(custom({ advance: ['role:accounts'] }), 'acc@sterlitee.com', false, 'approve', '', NOW, false, 'accounts')
+    expect(result.ok && result.request.status).toBe('approved')
+  })
+
+  it('admin and HR are NOT a fallback for a custom role step', () => {
+    const req = custom({ advance: ['role:accounts'] })
+    expect(decide(req, 'admin@sterlitee.com', false, 'approve', '', NOW, true, 'admin')).toEqual({ ok: false, error: 'This step is waiting for someone else' })
+    expect(decide(req, 'hr@sterlitee.com', true, 'approve', '', NOW, false, 'hr')).toEqual({ ok: false, error: 'This step is waiting for someone else' })
+  })
+
+  it('another role or a missing role id cannot decide it', () => {
+    const req = custom({ advance: ['role:accounts'] })
+    expect(decide(req, 'x@sterlitee.com', false, 'approve', '', NOW, false, 'executive').ok).toBe(false)
+    expect(decide(req, 'x@sterlitee.com', false, 'approve', '', NOW, false, '').ok).toBe(false)
+  })
+
+  it('moving onto a custom role step sets approverRoles; closing clears it', () => {
+    const req = custom({ advance: ['hr', 'role:accounts'] })
+    const first = decide(req, 'hr@sterlitee.com', true, 'approve', '', NOW)
+    if (!first.ok) throw new Error(first.error)
+    expect(first.request.approverRoles).toEqual(['accounts'])
+    expect(first.request.approverEmails).toEqual([])
+    const second = decide(first.request, 'acc@sterlitee.com', false, 'reject', '', NOW, false, 'accounts')
+    expect(second.ok && second.request.approverRoles).toEqual([])
+    expect(second.ok && second.request.status).toBe('rejected')
+  })
+
+  it('approverRoles is empty while waiting on a person, HR or admin', () => {
+    const req = custom({ advance: ['manager', 'hr', 'admin'] }, 'advance', exec)
+    const first = decide(req, 'manager@sterlitee.com', false, 'approve', '', NOW)
+    expect(first.ok && first.request.approverRoles).toEqual([])
+  })
+
+  it('the incentive chain is admin-only: HR cannot approve it, an admin can', () => {
+    const req = custom(undefined, 'incentive', exec)
+    expect(decide(req, 'hr@sterlitee.com', true, 'approve', '', NOW).ok).toBe(false)
+    const result = decide(req, 'admin@sterlitee.com', false, 'approve', '', NOW, true)
+    expect(result.ok && result.request.status).toBe('approved')
+  })
+
+  it('never self-approve: the holder of the custom role cannot decide their own request', () => {
+    const req = custom({ advance: ['role:accounts'] }, 'advance', emp('a1', 'acc@sterlitee.com'))
+    expect(decide(req, 'acc@sterlitee.com', false, 'approve', '', NOW, true, 'accounts')).toEqual({ ok: false, error: 'You cannot decide your own request' })
   })
 })

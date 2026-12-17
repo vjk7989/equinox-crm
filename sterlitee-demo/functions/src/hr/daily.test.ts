@@ -388,3 +388,56 @@ describe('probation reviews and document expiry (once per day)', () => {
     expect(probationRequests()).toHaveLength(1)
   })
 })
+
+describe('celebrations step', () => {
+  beforeEach(() => {
+    put('hr_employees/E1', { name: 'Emp One', email: EMP, managerEmail: MGR, joinDate: '2024-12-20', status: 'confirmed' })
+    put('hr_employees/E2', { name: 'Two', email: 'two@example.com', joinDate: '2026-12-18', status: 'probation' })
+    put('hr_employees/E3', { name: 'Gone', email: 'gone@example.com', joinDate: '2020-12-18', status: 'exited' })
+    put('hr_employees/E4', { name: 'Leap', email: 'leap@example.com', joinDate: '2022-06-01', status: 'confirmed' })
+    put('hr_private/E1', { personal: { dob: '1990-12-17', phone: '9876500001' } })
+    put('hr_private/E2', { personal: { dob: '1995-12-30' } })
+    put('hr_private/E3', { personal: { dob: '1980-12-18' } })
+    put('hr_private/E4', { personal: { dob: 'not a date' } })
+  })
+  const upcoming = () => get('hr_celebrations/upcoming') as { items: Record<string, unknown>[]; updatedAt: number }
+
+  it('lists birthdays (day and month only) and anniversaries of a year or more in the next 14 days, soonest first', async () => {
+    await run()
+    expect(upcoming().items).toEqual([
+      { name: 'Emp One', kind: 'birthday', mmdd: '12-17' },
+      { name: 'Emp One', kind: 'anniversary', mmdd: '12-20', years: 2 },
+      { name: 'Two', kind: 'birthday', mmdd: '12-30' },
+    ])
+  })
+
+  it('never includes years of birth, emails, phones or exited people', async () => {
+    await run()
+    const text = JSON.stringify(upcoming())
+    for (const secret of ['1990', '1995', '1980', '@', '9876500001', 'Gone']) expect(text).not.toContain(secret)
+    for (const item of upcoming().items) expect(Object.keys(item).sort()).toEqual(expect.arrayContaining(['kind', 'mmdd', 'name']))
+  })
+
+  it('is idempotent: re-running the same night produces the same items', async () => {
+    await run()
+    const first = structuredClone(upcoming().items)
+    await run(NOW + 60_000)
+    expect(upcoming().items).toEqual(first)
+  })
+
+  it('wraps into the next year near December end', async () => {
+    put('hr_private/E4', { personal: { dob: '2000-01-02' } })
+    const late = Date.parse('2026-12-28T18:00:00.000Z')
+    vi.setSystemTime(late)
+    await run(late)
+    expect(upcoming().items).toContainEqual({ name: 'Leap', kind: 'birthday', mmdd: '01-02' })
+  })
+
+  it('29 February birthdays show on 28 February in other years', async () => {
+    put('hr_private/E4', { personal: { dob: '2000-02-29' } })
+    const feb = Date.parse('2027-02-20T18:00:00.000Z')
+    vi.setSystemTime(feb)
+    await run(feb)
+    expect(upcoming().items).toContainEqual({ name: 'Leap', kind: 'birthday', mmdd: '02-28' })
+  })
+})

@@ -1,11 +1,18 @@
 import { createSpec, isRecord } from '../crm/spec'
-import type { HrSettings as EngineSettings, LeaveType as EngineLeaveType, Shift } from '../../functions/src/hr/types'
+import type { ChainStepSpec, CompOffSettings, HrSettings as EngineSettings, IncentiveSettings, LeaveType as EngineLeaveType, RegularizeSettings, RequestType, Shift } from '../../functions/src/hr/types'
+import { DEFAULT_CHAINS, DEFAULT_COMPOFF, DEFAULT_INCENTIVES, DEFAULT_REGULARIZE, sanitizeChains, sanitizeCompOff, sanitizeIncentives, sanitizeRegularize } from '../../functions/src/hr/policyDefaults'
 import { DEFAULT_STATUTORY as ENGINE_STATUTORY, type PtSlab, type StatutoryConfig, type TaxSlab } from '../../functions/src/hr/statutoryLib'
 
 // Non-personal HR configuration shared with every listed user; salaries and IDs live in restricted collections.
 export type Entity = { id: string; name: string; address: string; phone?: string; website?: string; rera?: string }
 export type ExitClearance = { id: string; label: string }
 export type Department = { id: string; name: string; headEmail: string }
+export type ChainStep = ChainStepSpec
+// Order the editor lists request types in.
+export const CHAIN_TYPES: RequestType[] = ['leave', 'advance', 'reimbursement', 'resignation', 'probation', 'regularize', 'compoff', 'revision', 'requisition', 'incentive']
+export type ApprovalChains = Record<RequestType, ChainStepSpec[]>
+export type Visibility = { celebrationsRoles: string[]; hrTilesRoles: string[]; payrollViewerRoles: string[] }
+export type InterviewPolicy = { addToCalendar: boolean; showPosition: boolean }
 export type Holiday = { date: string; name: string }
 export type LetterTemplate = { id: string; name: string; body: string }
 export type AppraisalCycle = { id: string; name: string; from: string; to: string }
@@ -21,6 +28,12 @@ export type HrSettings = Omit<EngineSettings, 'leaveTypes'> & {
   candidateStages: string[]
   onboardingChecklist: string[]
   exitClearances: ExitClearance[]
+  compOff: CompOffSettings
+  regularize: RegularizeSettings
+  incentives: IncentiveSettings
+  approvalChains: ApprovalChains
+  visibility: Visibility
+  interviews: InterviewPolicy
   probationReminderDays: number
   salaryDefaults: { basicPercent: number; hraPercentOfBasic: number }
   payrollDay: number
@@ -60,6 +73,12 @@ export const DEFAULT_HR_SETTINGS: HrSettings = {
   candidateStages: ['Applied', 'Screening', 'Interview', 'Offered', 'Joined', 'Rejected'],
   onboardingChecklist: ['Collect ID and address proofs', 'Bank account details', 'Sign offer and policies', 'Create email account', 'Issue assets'],
   exitClearances: DEFAULT_EXIT_CLEARANCES,
+  compOff: DEFAULT_COMPOFF,
+  regularize: DEFAULT_REGULARIZE,
+  incentives: DEFAULT_INCENTIVES,
+  approvalChains: DEFAULT_CHAINS,
+  visibility: { celebrationsRoles: ['admin', 'hr'], hrTilesRoles: ['admin', 'hr'], payrollViewerRoles: [] },
+  interviews: { addToCalendar: true, showPosition: true },
   probationDays: 180,
   probationReminderDays: 15,
   noticeDays: 30,
@@ -129,6 +148,9 @@ function cleanStatutory(raw: unknown): Statutory {
   }
 }
 
+const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
+const roleList = (raw: unknown, fallback: string[]): string[] => (Array.isArray(raw) ? [...new Set(raw.map(item => clip(item, 60)).filter(Boolean))].slice(0, 30) : fallback)
+
 // Drops mappings to shifts that no longer exist so an edit cannot leave a role pointing nowhere.
 function cleanRoleShifts(raw: unknown, shifts: Shift[]): Record<string, string> {
   if (!isRecord(raw)) return {}
@@ -168,9 +190,20 @@ export function sanitizeHrSettings(raw: unknown): HrSettings {
   }), entity => entity.id)
   const clearances = uniqueBy(list<ExitClearance>(raw.exitClearances, 10, item => (clip(item.id, 40) && clip(item.label, 60) ? { id: clip(item.id, 40), label: clip(item.label, 60) } : null)), item => item.id)
   const salary = isRecord(raw.salaryDefaults) ? raw.salaryDefaults : {}
+  const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {})
+  const visibility = record(raw.visibility), interviews = record(raw.interviews)
   return {
     entities: entities.length ? entities : defaults.entities,
     exitClearances: clearances.length ? clearances : defaults.exitClearances,
+    compOff: sanitizeCompOff(raw.compOff),
+    regularize: sanitizeRegularize(raw.regularize),
+    incentives: sanitizeIncentives(raw.incentives),
+    approvalChains: sanitizeChains(raw.approvalChains),
+    visibility: {
+      celebrationsRoles: roleList(visibility.celebrationsRoles, defaults.visibility.celebrationsRoles), hrTilesRoles: roleList(visibility.hrTilesRoles, defaults.visibility.hrTilesRoles),
+      payrollViewerRoles: roleList(visibility.payrollViewerRoles, []),
+    },
+    interviews: { addToCalendar: flag(interviews.addToCalendar, true), showPosition: flag(interviews.showPosition, true) },
     departments: uniqueBy(list<Department>(raw.departments, MAX_LIST, item => (clip(item.id, 40) && clip(item.name, 80) ? { id: clip(item.id, 40), name: clip(item.name, 80), headEmail: clip(item.headEmail, 120).toLowerCase() } : null)), department => department.id),
     designations: strings(raw.designations, MAX_LIST, 80),
     shifts,

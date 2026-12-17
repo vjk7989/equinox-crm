@@ -31,6 +31,7 @@ import { usePresence } from './hr/presence'
 import { HrRouter, isHrPage } from './hr/HrRouter'
 import type { HrEnv } from './hr/env'
 import { TeamCard } from './hr/TeamCard'
+import { NoticesCard } from './hr/NoticesCard'
 import { Tasks } from './pages/Tasks'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { buildScheduledRow, scheduleNote, type ScheduleInput } from './crm/schedule'
@@ -275,7 +276,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} sync={syncStatus} />}
         {allowed && page === 'my-day' && <MyDay store={store} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
-        {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} />}
+        {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} notify={notify} />}
         {allowed && recordConfig && pageParam && !openRecord && (store[recordConfig.module].some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
         {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} bookingFor={bookingLead && { name: bookingLead.name }} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
         {allowed && pageBase === 'inventory' && pageParam && (() => {
@@ -471,7 +472,7 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
   )
 }
 
-function Dashboard({ store, showTeam }: { store: Record<string, Row[]>; showTeam: boolean }) {
+function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; showTeam: boolean; notify: (message: string) => void }) {
   const leads = store.leads, deals = store.deals, units = store.inventory
   const booked = deals.filter(d => ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(d.stage))
   const rev = booked.reduce((s, d) => s + d.value, 0)
@@ -489,6 +490,7 @@ function Dashboard({ store, showTeam }: { store: Record<string, Row[]>; showTeam
     <>
       <TopBar title="Dashboard" icon={<LayoutDashboard size={16} />} />
       <div className="pad">
+        <NoticesCard notify={notify} />
         {showTeam && <TeamCard store={store} />}
         <div className="kpis">{kpis.map(k => <div className="kpi" key={k[0]}><small>{k[0]}</small><b>{k[1]}</b><span>{k[2]}</span></div>)}</div>
         <div className="grid2">

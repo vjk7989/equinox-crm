@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_CHAINS, DEFAULT_COMPOFF, DEFAULT_INCENTIVES, DEFAULT_REGULARIZE, sanitizeChains, sanitizeCompOff, sanitizeRegularize } from '../../functions/src/hr/policyDefaults'
 import { DEFAULT_ENTITY, DEFAULT_EXIT_CLEARANCES, DEFAULT_HR_SETTINGS, HR_SETTINGS_SPEC, MAX_LETTER_BODY, sanitizeHrSettings } from './settings'
 
 const GOOD_SHIFT = { id: 'field', name: 'Field', start: '10:00', end: '19:00', graceMinutes: 10, halfDayMinutes: 240, fullDayMinutes: 480, weeklyOffs: [0, 6], latesPerHalfDay: 3 }
@@ -171,5 +172,60 @@ describe('sanitizeHrSettings', () => {
     expect(result.statutory.verified).toBe(false)
     expect(result.statutory.ptSlabs).toEqual([{ from: 0, amount: 0 }, { from: 25000, amount: 200, febAmount: 300 }])
     expect(sanitizeHrSettings({ statutory: { verified: true, verifiedBy: 'ca@firm.in', verifiedAt: 5 } }).statutory).toMatchObject({ verified: true, verifiedBy: 'ca@firm.in', verifiedAt: 5 })
+  })
+})
+
+describe('phase 2 settings: everything admin-editable', () => {
+  it('defaults: celebrations and HR tiles for admin + hr; no extra payroll viewers; interviews on calendar with position', () => {
+    expect(DEFAULT_HR_SETTINGS.visibility).toEqual({ celebrationsRoles: ['admin', 'hr'], hrTilesRoles: ['admin', 'hr'], payrollViewerRoles: [] })
+    expect(DEFAULT_HR_SETTINGS.interviews).toEqual({ addToCalendar: true, showPosition: true })
+  })
+
+  it('defaults reuse the engine policy defaults', () => {
+    expect(DEFAULT_HR_SETTINGS.compOff).toEqual(DEFAULT_COMPOFF)
+    expect(DEFAULT_HR_SETTINGS.regularize).toEqual(DEFAULT_REGULARIZE)
+    expect(DEFAULT_HR_SETTINGS.incentives).toEqual(DEFAULT_INCENTIVES)
+    expect(DEFAULT_HR_SETTINGS.approvalChains).toEqual(DEFAULT_CHAINS)
+  })
+
+  it('the sanitizer delegates comp-off, regularize, incentives and chains to the engine sanitizers', () => {
+    const raw = { compOff: { claimWindowDays: 999, enabled: false }, regularize: { maxDaysBack: -3 }, incentives: { label: '  Bonus ' }, approvalChains: { leave: ['hr', 'bogus'], incentive: ['role:accounts'] } }
+    const result = sanitizeHrSettings(raw)
+    expect(result.compOff).toEqual(sanitizeCompOff(raw.compOff))
+    expect(result.compOff).toMatchObject({ claimWindowDays: 365, enabled: false })
+    expect(result.regularize).toEqual(sanitizeRegularize(raw.regularize))
+    expect(result.incentives.label).toBe('Bonus')
+    expect(result.approvalChains).toEqual(sanitizeChains(raw.approvalChains))
+    expect(result.approvalChains.leave).toEqual(['hr'])
+    expect(result.approvalChains.incentive).toEqual(['role:accounts'])
+  })
+
+  it('missing policy blocks fall back to defaults', () => {
+    const result = sanitizeHrSettings({})
+    expect([result.compOff, result.regularize, result.incentives, result.approvalChains]).toEqual([DEFAULT_COMPOFF, DEFAULT_REGULARIZE, DEFAULT_INCENTIVES, DEFAULT_CHAINS])
+  })
+
+  it('role lists: trimmed, de-duplicated, blanks and non-strings dropped, at most 30, ids clipped to 60', () => {
+    const roles = [' hr ', 'hr', '', 7, null, 'accounts', 'x'.repeat(70), ...Array.from({ length: 40 }, (_, i) => `r${i}`)]
+    const result = sanitizeHrSettings({ visibility: { celebrationsRoles: roles } }).visibility.celebrationsRoles
+    expect(result.slice(0, 3)).toEqual(['hr', 'accounts', 'x'.repeat(60)])
+    expect(result).toHaveLength(30)
+  })
+
+  it('an admin may clear a role list (empty stays empty); a non-array falls back', () => {
+    const result = sanitizeHrSettings({ visibility: { celebrationsRoles: [], hrTilesRoles: 'hr', payrollViewerRoles: ['accounts'] } }).visibility
+    expect(result).toEqual({ celebrationsRoles: [], hrTilesRoles: ['admin', 'hr'], payrollViewerRoles: ['accounts'] })
+    expect(sanitizeHrSettings({ visibility: 'all' }).visibility).toEqual(DEFAULT_HR_SETTINGS.visibility)
+  })
+
+  it('interview flags kept when boolean, true otherwise', () => {
+    expect(sanitizeHrSettings({ interviews: { addToCalendar: false, showPosition: false } }).interviews).toEqual({ addToCalendar: false, showPosition: false })
+    expect(sanitizeHrSettings({ interviews: { addToCalendar: 'no', showPosition: 0 } }).interviews).toEqual({ addToCalendar: true, showPosition: true })
+    expect(sanitizeHrSettings({ interviews: null }).interviews).toEqual({ addToCalendar: true, showPosition: true })
+  })
+
+  it('the phase 2 blocks survive the spec round trip', () => {
+    const edited = { ...DEFAULT_HR_SETTINGS, compOff: { ...DEFAULT_COMPOFF, expiryDays: 60 }, visibility: { celebrationsRoles: [], hrTilesRoles: ['admin'], payrollViewerRoles: ['accounts'] }, interviews: { addToCalendar: false, showPosition: false }, approvalChains: { ...DEFAULT_CHAINS, leave: ['role:site-lead', 'hr'] as typeof DEFAULT_CHAINS.leave } }
+    expect(HR_SETTINGS_SPEC.fromRemote(HR_SETTINGS_SPEC.toRemote(edited))).toEqual(edited)
   })
 })

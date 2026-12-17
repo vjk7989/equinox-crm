@@ -49,3 +49,39 @@ export function roleIdsByEmail(stored: unknown): Record<string, string> {
   }
   return result
 }
+
+export type Celebration = { name: string; kind: 'birthday' | 'anniversary'; mmdd: string; years?: number }
+
+const isLeap = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+const pad = (value: number) => String(value).padStart(2, '0')
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+
+// The day an annual date falls in `year`; 29 February is kept on 28 February in years without one.
+function occurrence(month: number, day: number, year: number): string {
+  return `${year}-${pad(month)}-${pad(month === 2 && day === 29 && !isLeap(year) ? 28 : day)}`
+}
+
+// Birthdays (day and month only, never the year) and work anniversaries (at least one full year) in the next `days` days from `today`,
+// soonest first. People who have left are left out. Contact details are never included.
+export function upcomingCelebrations(employees: Pick<Employee, 'id' | 'name' | 'status' | 'joinDate'>[], dobByEmpId: Record<string, unknown>, today: string, days = 14): Celebration[] {
+  const items: (Celebration & { on: string })[] = []
+  const [todayYear] = today.split('-').map(Number)
+  const dates = Array.from({ length: days }, (_, offset) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * DAY_MS).toISOString().slice(0, 10))
+  const consider = (kind: Celebration['kind'], source: string, name: string, joinYear?: number) => {
+    const match = DATE_PATTERN.exec(source)
+    if (!match) return
+    for (const year of [todayYear, todayYear + 1]) {
+      const on = occurrence(Number(match[2]), Number(match[3]), year)
+      if (!dates.includes(on)) continue
+      const years = kind === 'anniversary' ? year - (joinYear ?? year) : undefined
+      if (years !== undefined && years < 1) continue
+      items.push({ name, kind, mmdd: on.slice(5), ...(years !== undefined ? { years } : {}), on })
+    }
+  }
+  for (const employee of employees) {
+    if (employee.status === 'exited') continue
+    consider('birthday', typeof dobByEmpId[employee.id] === 'string' ? (dobByEmpId[employee.id] as string) : '', employee.name)
+    consider('anniversary', employee.joinDate ?? '', employee.name, Number((employee.joinDate ?? '').slice(0, 4)))
+  }
+  return items.sort((a, b) => a.on.localeCompare(b.on) || a.name.localeCompare(b.name)).map(({ on: _on, ...item }) => item)
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balance, checkLeaveRequest, countLeaveDays } from './leaveLib'
+import { COMPOFF_ID, balance, checkLeaveRequest, countLeaveDays, leaveAvailable, withCompOff, type LeaveRequestLike } from './leaveLib'
 import type { LeaveType } from './types'
 
 // Round-2 defaults: CL 12 + SL 12 monthly, no carry; EL 15 monthly, carry cap 30, encashable.
@@ -137,5 +137,94 @@ describe('checkLeaveRequest', () => {
 
   it('unpaid leave is not limited by balance', () => {
     expect(checkLeaveRequest({ ...CL, id: 'lop', name: 'Leave without pay', paid: false }, 0, 5)).toEqual({ ok: true })
+  })
+})
+
+describe('withCompOff', () => {
+  it('adds the built-in comp-off type once, at the end, usable in probation', () => {
+    const types = withCompOff([CL, SL, EL])
+    expect(types.map(type => type.id)).toEqual(['casual', 'sick', 'earned', 'compoff'])
+    expect(types[3]).toEqual({ id: COMPOFF_ID, name: 'Comp-off', perYear: 0, accrual: 'yearly', carryForwardCap: 0, paid: true, probationAllowed: true })
+  })
+
+  it('is idempotent and keeps an admin-defined comp-off type as is', () => {
+    expect(withCompOff(withCompOff([CL]))).toHaveLength(2)
+    const own = { ...CL, id: 'compoff', name: 'Comp off (own)' }
+    expect(withCompOff([own])).toEqual([own])
+  })
+
+  it('an empty list gets just comp-off', () => {
+    expect(withCompOff([]).map(type => type.id)).toEqual(['compoff'])
+  })
+})
+
+describe('leaveAvailable: normal types carry forward year by year', () => {
+  const leave = (typeId: string, from: string, days: number, status = 'approved'): LeaveRequestLike => ({ type: 'leave', status, payload: { leaveTypeId: typeId, from, days } })
+
+  it('EL joined 2024-01-01, nothing taken: 2024 closes 15, 2025 closes 30 (cap), 2026 March = 30 + 3.75 = 33.75', () => {
+    expect(leaveAvailable(EL, { joinDate: '2024-01-01' }, [], '2026-03-01')).toEqual({ opening: 30, carried: 30, accrued: 3.75, taken: 0, balance: 33.75 })
+  })
+
+  it('second year: EL joined 2025-01-01, as of 2026-03 carries 15 -> 18.75', () => {
+    expect(leaveAvailable(EL, { joinDate: '2025-01-01' }, [], '2026-03-01').balance).toBe(18.75)
+  })
+
+  it('third year with 10 days taken in 2025: 2025 closes 15 + 15 - 10 = 20 -> 2026 March 23.75', () => {
+    expect(leaveAvailable(EL, { joinDate: '2024-01-01' }, [leave('earned', '2025-06-02', 10)], '2026-03-01').balance).toBe(23.75)
+  })
+
+  it('a mid-year join after the 15th accrues from the next month: joined 2025-07-20 -> 5 months x 1.25 = 6.25 carried', () => {
+    expect(leaveAvailable(EL, { joinDate: '2025-07-20' }, [], '2026-01-01')).toMatchObject({ carried: 6.25, balance: 7.5 })
+  })
+
+  it('CL never carries: as of March 3 - 1 pending = 2', () => {
+    const result = leaveAvailable(CL, { joinDate: '2020-01-01' }, [leave('casual', '2025-03-01', 1), leave('casual', '2026-02-02', 1, 'pending')], '2026-03-01')
+    expect(result).toMatchObject({ carried: 0, taken: 1, balance: 2 })
+  })
+
+  it('rejected requests and other leave types are not counted', () => {
+    const result = leaveAvailable(CL, { joinDate: '2020-01-01' }, [leave('casual', '2026-01-05', 2, 'rejected'), leave('sick', '2026-01-05', 2), { type: 'advance', status: 'approved', payload: { leaveTypeId: 'casual', from: '2026-01-05', days: 5 } }], '2026-03-01')
+    expect(result.balance).toBe(3)
+  })
+
+  it('joining this year has no carry', () => {
+    expect(leaveAvailable(EL, { joinDate: '2026-01-01' }, [], '2026-03-01').carried).toBe(0)
+  })
+})
+
+describe('leaveAvailable: comp-off credits', () => {
+  const COMPOFF = withCompOff([])[0]
+  const claim = (date: string, status = 'approved', halfDay = false): LeaveRequestLike => ({ type: 'compoff', status, payload: { date, halfDay } })
+  const used = (from: string, days: number, status = 'approved'): LeaveRequestLike => ({ type: 'leave', status, payload: { leaveTypeId: 'compoff', from, days } })
+  const emp = { joinDate: '2024-01-01' }
+
+  it('approved claims credit 1, or 0.5 for a half day; pending and rejected claims credit nothing', () => {
+    const result = leaveAvailable(COMPOFF, emp, [claim('2026-11-01'), claim('2026-11-08', 'approved', true), claim('2026-11-15', 'pending'), claim('2026-11-22', 'rejected')], '2026-12-01')
+    expect(result).toEqual({ opening: 0, carried: 0, accrued: 1.5, taken: 0, balance: 1.5 })
+  })
+
+  it('a claim without a worked date is ignored', () => {
+    expect(leaveAvailable(COMPOFF, emp, [{ type: 'compoff', status: 'approved', payload: {} }], '2026-12-01').balance).toBe(0)
+  })
+
+  it('comp-off leave taken or pending is subtracted; rejected is not', () => {
+    const result = leaveAvailable(COMPOFF, emp, [claim('2026-11-01'), claim('2026-11-08'), used('2026-11-20', 1), used('2026-11-27', 0.5, 'pending'), used('2026-11-28', 1, 'rejected')], '2026-12-01')
+    expect(result).toMatchObject({ accrued: 2, taken: 1.5, balance: 0.5 })
+  })
+
+  it('expiryDays 30: a credit for 2026-01-01 is usable on 01-31 and lapses on 02-01', () => {
+    expect(leaveAvailable(COMPOFF, emp, [claim('2026-01-01')], '2026-01-31', { expiryDays: 30 }).balance).toBe(1)
+    expect(leaveAvailable(COMPOFF, emp, [claim('2026-01-01')], '2026-02-01', { expiryDays: 30 }).balance).toBe(0)
+  })
+
+  it('expiryDays 0 or missing means credits never lapse', () => {
+    expect(leaveAvailable(COMPOFF, emp, [claim('2020-01-01')], '2026-12-01', { expiryDays: 0 }).balance).toBe(1)
+    expect(leaveAvailable(COMPOFF, emp, [claim('2020-01-01')], '2026-12-01').balance).toBe(1)
+  })
+
+  // Credit A (5 Jan) was used on 10 Jan; credit B (20 Feb) is still fresh on 1 Mar. A lapsing after it was spent must not eat B.
+  it('a credit that was already used does not lapse again: used A + fresh B -> 1 available', () => {
+    const requests = [claim('2026-01-05'), used('2026-01-10', 1), claim('2026-02-20')]
+    expect(leaveAvailable(COMPOFF, emp, requests, '2026-03-01', { expiryDays: 30 }).balance).toBe(1)
   })
 })

@@ -4,7 +4,9 @@ import { where } from 'firebase/firestore'
 import type { Payslip, RunTotals } from '../../../functions/src/hr/payrollLib'
 import { Chip, TopBar } from '../../ui'
 import { inr } from '../../data/util'
-import { hrPayrollApprove, hrPayrollCompute } from '../api'
+import { canCreate } from '../../auth/roles'
+import { useCrm } from '../../crm/context'
+import { hrPayrollApprove, hrPayrollCompute, hrSubmit } from '../api'
 import { epfEcrCsv, esiCsv, ptCsv, tdsCsv, type RegisterRow } from '../registers'
 import type { HrSettings } from '../settings'
 import { useAllRequests, useCollection, useDocument, useEmployees } from '../store'
@@ -33,7 +35,28 @@ function Lines({ title, lines }: { title: string; lines: { name: string; amount:
   return lines.length ? <div className="pr-lines"><b>{title}</b>{lines.map((line, index) => <div key={line.name + index}><span>{line.name}</span><span className="num">{inr(line.amount)}</span></div>)}</div> : null
 }
 
+function IncentiveForm({ employees, month, label, onSubmit }: { employees: { id: string; name: string }[]; month: string; label: string; onSubmit: (payload: Record<string, unknown>) => Promise<void> }) {
+  const [empId, setEmpId] = useState('')
+  const [amount, setAmount] = useState('')
+  const [text, setText] = useState('')
+  const [note, setNote] = useState('')
+  const valid = empId !== '' && Number(amount) > 0
+  return (
+    <div className="pr-incentive">
+      <label className="in"><span>Employee</span><select value={empId} onChange={event => setEmpId(event.target.value)}><option value="">Choose…</option>{employees.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <div className="two-col">
+        <label className="in"><span>Amount (Rs.)</span><input type="number" inputMode="decimal" min={0} value={amount} onChange={event => setAmount(event.target.value)} /></label>
+        <label className="in"><span>Label</span><input value={text} maxLength={60} placeholder={label} onChange={event => setText(event.target.value)} /></label>
+      </div>
+      <label className="in"><span>Note (optional)</span><input value={note} maxLength={120} onChange={event => setNote(event.target.value)} /></label>
+      <button className="btn pri" disabled={!valid} onClick={() => void onSubmit({ empId, month, amount: Number(amount), label: text.trim(), note: note.trim() }).then(() => { setAmount(''); setText(''); setNote('') })}>Submit for approval</button>
+    </div>
+  )
+}
+
 export function Payroll({ settings, notify }: PayrollProps) {
+  const { role } = useCrm()
+  const canEdit = canCreate(role, 'hr-payroll')
   const [month, setMonth] = useState(thisMonth)
   const [open, setOpen] = useState('')
   const [busy, setBusy] = useState(false)
@@ -44,9 +67,14 @@ export function Payroll({ settings, notify }: PayrollProps) {
   const requests = useAllRequests(true)
   const nameOf = (id: string) => employees.rows.find(employee => employee.id === id)?.name ?? id
   const verified = settings.statutory.verified
+  const incentivesOn = canEdit && settings.incentives.enabled
+  const submitIncentive = async (payload: Record<string, unknown>) => {
+    const result = await hrSubmit({ type: 'incentive', payload })
+    notify(result.ok ? `${settings.incentives.label} sent to admin for approval` : result.error)
+  }
   const status = run.data?.status
   const locked = status === 'approved'
-  const queue = requests.rows.filter(request => (request.type === 'reimbursement' || request.type === 'advance') && request.status !== 'rejected')
+  const queue = requests.rows.filter(request => (request.type === 'reimbursement' || request.type === 'advance' || request.type === 'incentive') && request.status !== 'rejected')
 
   const act = async (action: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
     setBusy(true)
@@ -63,11 +91,12 @@ export function Payroll({ settings, notify }: PayrollProps) {
   return (<>
     <TopBar title="Payroll" icon={<Wallet size={16} />}>
       <label className="sel"><input type="month" aria-label="Payroll month" value={month} onChange={event => { if (event.target.value) setMonth(event.target.value) }} /></label>
-      {!locked && <button className="btn" disabled={busy || !verified} onClick={() => void act(() => hrPayrollCompute(month), 'Payroll computed')}>{status ? 'Recompute' : 'Compute'}</button>}
-      {status === 'computed' && <button className="btn pri" disabled={busy} onClick={() => { if (confirm(`Approve payroll for ${month}? It locks the month, the attendance and every payslip.`)) void act(() => hrPayrollApprove(month), 'Payroll approved and released') }}>Approve</button>}
+      {canEdit && !locked && <button className="btn" disabled={busy || !verified} onClick={() => void act(() => hrPayrollCompute(month), 'Payroll computed')}>{status ? 'Recompute' : 'Compute'}</button>}
+      {canEdit && status === 'computed' && <button className="btn pri" disabled={busy} onClick={() => { if (confirm(`Approve payroll for ${month}? It locks the month, the attendance and every payslip.`)) void act(() => hrPayrollApprove(month), 'Payroll approved and released') }}>Approve</button>}
     </TopBar>
     <div className="pad">
-      {!verified && <div className="note">Statutory rates (EPF, ESI, PT, TDS) are not verified yet. Ask your accountant to confirm them in HR Settings; Compute stays off until then.</div>}
+      {!canEdit && <div className="note">You can view payroll but not change it.</div>}
+      {canEdit && !verified && <div className="note">Statutory rates (EPF, ESI, PT, TDS) are not verified yet. Ask your accountant to confirm them in HR Settings; Compute stays off until then.</div>}
       {status && <div className="pr-status"><Chip v={locked ? 'Approved' : 'Computed'} color={locked ? 'green' : 'yellow'} />{locked && <span className="muted">Locked and read-only{run.data?.emailedAt ? ' · payslips emailed' : ''}</span>}</div>}
       {run.data?.totals && (
         <div className="kpis">
@@ -105,12 +134,18 @@ export function Payroll({ settings, notify }: PayrollProps) {
           {!payslips.rows.length && !payslips.loading && <div className="empty">{status ? 'No payslips for this month.' : 'Not computed yet.'}</div>}
         </ul>
       </div>
+      {incentivesOn && !locked && (
+        <div className="panel">
+          <h3>Add {settings.incentives.label.toLowerCase()} for {month}</h3>
+          <IncentiveForm employees={employees.rows} month={month} label={settings.incentives.label} onSubmit={submitIncentive} />
+        </div>
+      )}
       <div className="panel">
-        <h3>Claims and advances</h3>
+        <h3>Claims, advances and incentives</h3>
         <ul className="pr-list">
           {queue.map(request => (
             <li key={request.id} className="pr-row pr-q">
-              <b className="pr-name">{request.type === 'advance' ? 'Advance' : 'Reimbursement'} · {request.employeeEmail}</b>
+              <b className="pr-name">{request.type === 'advance' ? 'Advance' : request.type === 'incentive' ? String(request.payload.label || settings.incentives.label) : 'Reimbursement'} · {request.employeeEmail}</b>
               <span className="pr-cell">{inr(Number(request.payload.amount) || 0)}</span>
               <Chip v={request.status === 'approved' ? 'Approved' : 'Pending'} color={request.status === 'approved' ? 'green' : 'yellow'} />
             </li>

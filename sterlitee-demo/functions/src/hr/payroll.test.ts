@@ -156,6 +156,7 @@ const put = (path: string, data: Record<string, unknown>) => fake.docs.set(path,
 const get = (path: string) => fake.docs.get(path) as Record<string, any> | undefined
 
 import { hrFnf, hrPayrollApprove, hrPayrollCompute, monthDates, monthsLeftInYear, structureFor } from './payroll'
+import { hrDecide, hrSubmit } from './requests'
 
 const NOW = Date.parse('2026-12-17T06:30:00.000Z')
 const HR = 'hr@example.com'
@@ -373,5 +374,85 @@ describe('hrFnf', () => {
     expect(result.net).toBe(result.total - result.deductions.reduce((sum: number, item: { amount: number }) => sum + item.amount, 0))
     expect(get('hr_exits/E1')!.fnf).toMatchObject({ net: result.net, computedAt: NOW })
     expect(get('hr_exits/E1')!.assets).toHaveLength(2)
+  })
+})
+
+describe('incentives through payroll', () => {
+  const ADMIN = 'boss@example.com'
+  const incentive = (id: string, payload: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    put(`hr_requests/${id}`, { id, type: 'incentive', employeeEmail: EMP, status: 'approved', payload: { empId: 'E1', amount: 5000, label: 'Incentive', ...payload }, ...extra })
+  const incentiveLines = (month = MONTH) => (slip(month)!.earnings as { name: string; amount: number; ref?: string }[]).filter(line => line.ref)
+
+  beforeEach(() => {
+    put(`allowlist/${ADMIN}`, { role: 'admin' })
+  })
+
+  it('an incentive entered by HR and approved by admin is paid to the employee it is for', async () => {
+    const { id } = await callAs(hrSubmit, HR, { type: 'incentive', payload: { empId: 'E1', month: MONTH, amount: 7000 } })
+    await callAs(hrDecide, ADMIN, { id, decision: 'approve' })
+    await compute()
+    expect(incentiveLines()).toEqual([{ name: 'Incentive', amount: 7000, ref: id }])
+    expect(slip()!.gross).toBe(57000)
+  })
+
+  it('an incentive entered by an admin (auto-approved) is paid to the recipient, not to the admin', async () => {
+    put('hr_employees/A1', { name: 'Admin Person', email: ADMIN, joinDate: '2026-01-01', status: 'confirmed' })
+    put('hr_private/A1', { salary: SALARY })
+    seedAttendance('A1', MONTH)
+    const { id } = await callAs(hrSubmit, ADMIN, { type: 'incentive', payload: { empId: 'E1', month: MONTH, amount: 7000 } })
+    await compute()
+    expect(incentiveLines()).toEqual([{ name: 'Incentive', amount: 7000, ref: id }])
+    expect((slip(MONTH, 'A1')!.earnings as { ref?: string }[]).filter(line => line.ref)).toEqual([])
+  })
+
+  it('picks approved, unpaid incentives dated up to the month; not pending, later or already paid ones', async () => {
+    incentive('I1', { month: MONTH, label: 'Q3 bonus' })
+    incentive('I2', { month: '2026-09', amount: 1000 })
+    incentive('I3', { month: '2026-12', amount: 2000 })
+    incentive('I4', { month: MONTH, amount: 3000 }, { status: 'pending' })
+    incentive('I5', { month: '2026-10', amount: 4000, paidInRun: '2026-10' })
+    await compute()
+    expect(incentiveLines().map(line => [line.ref, line.name, line.amount]).sort()).toEqual([['I1', 'Q3 bonus', 5000], ['I2', 'Incentive', 1000]])
+  })
+
+  it('skipped entirely when incentives are switched off', async () => {
+    incentive('I1', { month: MONTH })
+    put('shared_documents/hr_settings', { doc: { statutory: { verified: true }, incentives: { enabled: false } } })
+    await compute()
+    expect(incentiveLines()).toEqual([])
+    expect(slip()!.gross).toBe(50000)
+  })
+
+  it('approve stamps paidInRun; the next month does not pay it again; recomputing the draft does not double count', async () => {
+    incentive('I1', { month: MONTH })
+    await compute()
+    await compute()
+    expect(incentiveLines()).toHaveLength(1)
+    await approve()
+    expect(get('hr_requests/I1')!.payload.paidInRun).toBe(MONTH)
+    seedAttendance('E1', '2026-12')
+    await compute(HR, '2026-12')
+    expect(incentiveLines('2026-12')).toEqual([])
+  })
+
+  it('ESI eligibility in later months of the period follows regular gross, not a gross inflated by an earlier incentive', async () => {
+    put('hr_private/E1', { salary: { basic: 12000, hra: 6000, allowances: [], epf: false, esi: true, pt: false, tds: false } })
+    // October slip: regular 18,000 + incentive 6,000.
+    put('hr_payslips/2026-10_E1', { employeeId: 'E1', month: '2026-10', gross: 24000, runStatus: 'approved', earnings: [{ name: 'Basic', amount: 12000 }, { name: 'HRA', amount: 6000 }, { name: 'Incentive', amount: 6000, ref: 'I0' }], deductions: [] })
+    await compute()
+    expect((slip()!.deductions as { name: string }[]).map(line => line.name)).toContain('ESI')
+  })
+
+  it('an incentive excluded from TDS (inTds false) is not taxed in later months through the year-to-date gross', async () => {
+    const rich = { basic: 100000, hra: 40000, allowances: [], epf: false, esi: false, pt: false, tds: true }
+    put('hr_private/E1', { salary: rich })
+    put('shared_documents/hr_settings', { doc: { statutory: { verified: true }, incentives: { inTds: false } } })
+    const october = (gross: number) => ({ employeeId: 'E1', month: '2026-10', gross, runStatus: 'approved', deductions: [] })
+    put('hr_payslips/2026-10_E1', october(140000))
+    await compute()
+    const plain = slip()!.tdsTaxable
+    put('hr_payslips/2026-10_E1', { ...october(340000), earnings: [{ name: 'Basic', amount: 100000 }, { name: 'HRA', amount: 40000 }, { name: 'Incentive', amount: 200000, ref: 'I0' }] })
+    await compute()
+    expect(slip()!.tdsTaxable).toBe(plain)
   })
 })

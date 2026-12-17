@@ -5,7 +5,7 @@ import { ArrowLeft, Trash2 } from 'lucide-react'
 import type { SalaryStructure } from '../../../functions/src/hr/payrollLib'
 import { db, storage } from '../../firebase'
 import { fmtDate } from '../../data/util'
-import { hrIssueLetter, openStoredFile } from '../api'
+import { hrIssueLetter, hrSubmit, openStoredFile } from '../api'
 import { addDays, defaultStructure, expiryState, toEmployeeDoc, validateEmployee, validatePrivate, structureGross, EMPLOYEE_STATUSES, type EmployeeForm, type PrivateForm } from '../employeeForm'
 import type { HrEnv } from '../env'
 import { Empty, Pill, Tabs, money, todayIst } from '../hrUi'
@@ -145,12 +145,23 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
   const [effective, setEffective] = useState(todayIst())
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
+  const [designation, setDesignation] = useState(employee.designation ?? '')
+  const [department, setDepartment] = useState(employee.department ?? '')
   useEffect(() => { if (stored.data?.salary) setStructure(stored.data.salary) }, [stored.data])
+  const hasSalary = Boolean(stored.data?.salary)
   const set = (patch: Partial<SalaryStructure>) => setStructure({ ...structure, ...patch })
   const save = async () => {
     if (!(structure.basic > 0)) return setError('Basic must be above zero')
     if (structure.allowances.some(item => !item.name.trim() || !(item.amount >= 0))) return setError('Every allowance needs a name and an amount')
     setError('')
+    // Once a structure exists, changes go through the approval chain; only the first structure is entered directly.
+    if (hasSalary) {
+      const changed = { ...(designation.trim() !== (employee.designation ?? '') ? { designation: designation.trim() } : {}), ...(department !== (employee.department ?? '') ? { department } : {}) }
+      const result = await hrSubmit({ type: 'revision', payload: { empId: employee.id, effectiveDate: effective, structure, reason: reason.trim(), ...changed } })
+      if (!result.ok) return setError(result.error)
+      env.notify('Revision submitted for approval')
+      return setReason('')
+    }
     try {
       await setDoc(doc(db, 'hr_private', employee.id), { salary: structure, history: arrayUnion({ effectiveDate: effective, structure, reason: reason.trim(), by: env.user.email, approvedAt: Date.now() }) }, { merge: true })
       env.notify('Salary structure saved')
@@ -185,9 +196,11 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
         <div className="hr-form">
           <Field label="Effective from"><input type="date" value={effective} onChange={event => setEffective(event.target.value)} /></Field>
           <Field label="Reason (optional)"><input value={reason} onChange={event => setReason(event.target.value)} /></Field>
+          {hasSalary && <Field label="Designation (promotion, optional)"><input list="hr-revision-designations" value={designation} onChange={event => setDesignation(event.target.value)} /><datalist id="hr-revision-designations">{env.settings.designations.map(item => <option key={item} value={item} />)}</datalist></Field>}
+          {hasSalary && <Field label="Department (transfer, optional)"><select value={department} onChange={event => setDepartment(event.target.value)}><option value="">None</option>{env.settings.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>}
         </div>
         {error && <p className="hr-error">{error}</p>}
-        <div className="hr-actions"><button className="btn pri" onClick={() => void save()}>Save structure</button></div>
+        <div className="hr-actions"><button className="btn pri" onClick={() => void save()}>{hasSalary ? 'Submit revision for approval' : 'Save structure'}</button></div>
       </div>
       <h3 className="hr-h">History</h3>
       {history.length ? <div className="hr-list">{history.map((item, index) => <div className="hr-card hr-row" key={index}><div><b>From {fmtDate(item.effectiveDate)}</b><div className="hr-muted">Gross {money(structureGross(item.structure))}{item.reason ? ` - ${item.reason}` : ''}</div></div></div>)}</div> : <Empty>No changes recorded yet.</Empty>}

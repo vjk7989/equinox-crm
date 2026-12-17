@@ -501,6 +501,13 @@ describe('hrClear', () => {
     expect(get('hr_exits/E1')!.clearances.it).toEqual({ by: HEAD })
   })
 
+  it("'accounts' follows the allowlist role, not the access doc", async () => {
+    put(`allowlist/${PEER}`, { role: 'accounts' })
+    put(`allowlist/${ACCOUNTS}`, { role: 'sales' })
+    expect(await clear(PEER, 'accounts')).toEqual({ ok: true })
+    expect(await codeOf(clear(ACCOUNTS, 'accounts'))).toBe('permission-denied')
+  })
+
   it("'accounts': the accounts CRM role or HR only", async () => {
     expect(await codeOf(clear(MGR, 'accounts'))).toBe('permission-denied')
     expect(await codeOf(clear(PEER, 'accounts'))).toBe('permission-denied')
@@ -519,5 +526,267 @@ describe('hrClear', () => {
     expect(await clear(HEAD, 'IT')).toEqual({ ok: true })
     expect(get('hr_exits/E1')!.clearances.it.by).toBe(HEAD)
     expect(await codeOf(clear(HR, 'facilities'))).toBe('invalid-argument')
+  })
+})
+
+describe('hrSubmit: regularize (attendance fix)', () => {
+  const fix = (payload: Record<string, unknown>) => submit(EMP, 'regularize', { date: '2026-12-15', in: '09:30', out: '18:30', reason: 'forgot to log in', ...payload })
+
+  it('valid fix → pending, manager then HR, payload kept', async () => {
+    const { id } = await fix({})
+    expect(get(`hr_requests/${id}`)).toMatchObject({ type: 'regularize', steps: [pendingPerson(MGR), pendingRole('hr')], payload: { empId: 'E1', date: '2026-12-15', in: '09:30', out: '18:30', reason: 'forgot to log in' } })
+  })
+
+  it('today is allowed, tomorrow is not', async () => {
+    expect(await codeOf(fix({ date: '2026-12-17' }))).toBe('resolved')
+    expect(await codeOf(fix({ date: '2026-12-18' }))).toBe('invalid-argument')
+  })
+
+  it('window boundary: exactly maxDaysBack ok, one more day refused; window is admin-editable', async () => {
+    expect(await codeOf(fix({ date: '2026-11-17' }))).toBe('resolved')
+    expect(await codeOf(fix({ date: '2026-11-16' }))).toBe('failed-precondition')
+    put('shared_documents/hr_settings', { doc: { regularize: { enabled: true, maxDaysBack: 2 } } })
+    expect(await codeOf(fix({ date: '2026-12-14' }))).toBe('failed-precondition')
+  })
+
+  it('before joining is refused', async () => {
+    put('hr_employees/E1', { ...get('hr_employees/E1'), joinDate: '2026-12-16' })
+    expect(await codeOf(fix({ date: '2026-12-15' }))).toBe('invalid-argument')
+  })
+
+  it.each([['9:30', '18:30'], ['09:30', '24:00'], ['09:60', '18:30'], ['', '18:30'], ['0930', '1830']])('bad times in=%j out=%j → invalid-argument', async (inTime, out) => {
+    expect(await codeOf(fix({ in: inTime, out }))).toBe('invalid-argument')
+  })
+
+  it('out must be after in', async () => {
+    expect(await codeOf(fix({ in: '18:30', out: '09:30' }))).toBe('invalid-argument')
+    expect(await codeOf(fix({ in: '09:30', out: '09:30' }))).toBe('invalid-argument')
+  })
+
+  it('a reason is required', async () => {
+    expect(await codeOf(fix({ reason: '   ' }))).toBe('invalid-argument')
+  })
+
+  it('a pending fix for the same date blocks another; a rejected one does not', async () => {
+    put('hr_requests/X', { type: 'regularize', employeeEmail: EMP, status: 'rejected', payload: { date: '2026-12-15' } })
+    expect(await codeOf(fix({}))).toBe('resolved')
+    expect(await codeOf(fix({}))).toBe('failed-precondition')
+  })
+
+  it('a locked day is refused', async () => {
+    put('hr_attendance/E1_2026-12-15', { empId: 'E1', date: '2026-12-15', status: 'absent', locked: true })
+    expect(await codeOf(fix({}))).toBe('failed-precondition')
+  })
+
+  it('switched off → failed-precondition', async () => {
+    put('shared_documents/hr_settings', { doc: { regularize: { enabled: false } } })
+    expect(await codeOf(fix({}))).toBe('failed-precondition')
+  })
+
+  it('approval writes the day as an HR correction with the request id; email/managerEmail kept', async () => {
+    put('hr_attendance/E1_2026-12-15', { empId: 'E1', date: '2026-12-15', status: 'absent', paid: 0, source: 'auto' })
+    const { id } = await fix({})
+    await decideAs(MGR, id, 'approve')
+    expect(get('hr_attendance/E1_2026-12-15')!.status).toBe('absent')
+    await decideAs(HR, id, 'approve')
+    expect(get('hr_attendance/E1_2026-12-15')).toMatchObject({ empId: 'E1', date: '2026-12-15', status: 'present', minutes: 540, paid: 1, source: 'hr', email: EMP, managerEmail: MGR, correction: { by: HR, at: NOW, reason: 'forgot to log in', requestId: id } })
+  })
+
+  it('if payroll locked the day after submission, approval is refused and nothing changes', async () => {
+    const { id } = await fix({})
+    await decideAs(MGR, id, 'approve')
+    put('hr_attendance/E1_2026-12-15', { empId: 'E1', date: '2026-12-15', status: 'absent', locked: true })
+    expect(await codeOf(decideAs(HR, id, 'approve'))).toBe('failed-precondition')
+    expect(get(`hr_requests/${id}`)!.status).toBe('pending')
+    expect(get('hr_attendance/E1_2026-12-15')).toMatchObject({ status: 'absent', locked: true })
+  })
+
+  it('rejection writes no attendance', async () => {
+    const { id } = await fix({})
+    await decideAs(MGR, id, 'reject')
+    expect(get('hr_attendance/E1_2026-12-15')).toBeUndefined()
+  })
+})
+
+describe('hrSubmit: comp-off', () => {
+  beforeEach(() => {
+    put('shared_documents/hr_settings', { doc: { holidays: [{ date: '2026-12-03', name: 'Test holiday' }, { date: '2026-12-25', name: 'Christmas' }] } })
+  })
+  const claim = (payload: Record<string, unknown>, email = EMP) => submit(email, 'compoff', { date: '2026-12-13', reason: 'site event', ...payload })
+
+  it('a past Sunday or holiday can be claimed; chain manager then HR', async () => {
+    const { id } = await claim({})
+    expect(get(`hr_requests/${id}`)).toMatchObject({ type: 'compoff', steps: [pendingPerson(MGR), pendingRole('hr')], payload: { empId: 'E1', date: '2026-12-13', halfDay: false } })
+    expect(await codeOf(claim({ date: '2026-12-03' }))).toBe('resolved')
+  })
+
+  it('a normal working day is refused', async () => {
+    expect(await codeOf(claim({ date: '2026-12-16' }))).toBe('failed-precondition')
+  })
+
+  it('a future date is refused', async () => {
+    expect(await codeOf(claim({ date: '2026-12-20' }))).toBe('invalid-argument')
+    expect(await codeOf(claim({ date: '2026-12-25' }))).toBe('invalid-argument')
+  })
+
+  it('claim window boundary (default 30 days; admin-editable)', async () => {
+    expect(await codeOf(claim({ date: '2026-11-15' }))).toBe('failed-precondition')
+    expect(await codeOf(claim({ date: '2026-11-22' }))).toBe('resolved')
+    put('shared_documents/hr_settings', { doc: { compOff: { claimWindowDays: 3 } } })
+    expect(await codeOf(claim({ date: '2026-12-13' }))).toBe('failed-precondition')
+  })
+
+  it('duplicate claim for the same date is refused unless the earlier one was rejected', async () => {
+    put('hr_requests/X', { type: 'compoff', employeeEmail: EMP, status: 'rejected', payload: { date: '2026-12-13' } })
+    expect(await codeOf(claim({}))).toBe('resolved')
+    expect(await codeOf(claim({}))).toBe('failed-precondition')
+  })
+
+  it('half day refused when the policy disallows it', async () => {
+    expect(await codeOf(claim({ halfDay: true }))).toBe('resolved')
+    put('shared_documents/hr_settings', { doc: { compOff: { halfDayAllowed: false } } })
+    expect(await codeOf(claim({ date: '2026-12-06', halfDay: true }))).toBe('failed-precondition')
+  })
+
+  it('switched off → failed-precondition, and comp-off leave is no longer a leave type', async () => {
+    put('shared_documents/hr_settings', { doc: { compOff: { enabled: false } } })
+    expect(await codeOf(claim({}))).toBe('failed-precondition')
+    expect(await codeOf(submit(EMP, 'leave', { leaveTypeId: 'compoff', from: '2026-12-21', to: '2026-12-21' }))).toBe('invalid-argument')
+  })
+
+  it('comp-off leave is limited to approved credits (half-day claims count 0.5)', async () => {
+    put('hr_requests/C1', { type: 'compoff', employeeEmail: EMP, status: 'approved', payload: { date: '2026-12-06' } })
+    put('hr_requests/C2', { type: 'compoff', employeeEmail: EMP, status: 'approved', payload: { date: '2026-12-13', halfDay: true } })
+    put('hr_requests/C3', { type: 'compoff', employeeEmail: EMP, status: 'pending', payload: { date: '2026-11-29' } })
+    expect(await codeOf(submit(EMP, 'leave', { leaveTypeId: 'compoff', from: '2026-12-21', to: '2026-12-22' }))).toBe('failed-precondition')
+    expect(await codeOf(submit(EMP, 'leave', { leaveTypeId: 'compoff', from: '2026-12-21', to: '2026-12-21' }))).toBe('resolved')
+    expect(await codeOf(submit(EMP, 'leave', { leaveTypeId: 'compoff', from: '2026-12-22', to: '2026-12-22', halfDay: true }))).toBe('resolved')
+    expect(await codeOf(submit(EMP, 'leave', { leaveTypeId: 'compoff', from: '2026-12-23', to: '2026-12-23', halfDay: true }))).toBe('failed-precondition')
+  })
+
+  it('without any credit, comp-off leave is refused', async () => {
+    expect(await codeOf(submit(EMP, 'leave', { leaveTypeId: 'compoff', from: '2026-12-21', to: '2026-12-21' }))).toBe('failed-precondition')
+  })
+})
+
+describe('revision with designation / department', () => {
+  it('kept in the payload on submit, applied to the employee only on final approval with history', async () => {
+    put('hr_employees/E1', { ...get('hr_employees/E1'), designation: 'Executive', department: 'Sales' })
+    const { id } = await submit(MGR, 'revision', { empId: 'E1', effectiveDate: '2027-04-01', structure: { basic: 30000 }, designation: 'Senior Executive', department: 'Marketing' })
+    expect(get(`hr_requests/${id}`)!.payload).toMatchObject({ designation: 'Senior Executive', department: 'Marketing' })
+    expect(get('hr_employees/E1')).toMatchObject({ designation: 'Executive', department: 'Sales' })
+    await decideAs(SKIP, id, 'approve')
+    await decideAs(HR, id, 'approve')
+    expect(get('hr_employees/E1')).toMatchObject({ designation: 'Executive', department: 'Sales' })
+    await decideAs(ADMIN, id, 'approve')
+    expect(get('hr_employees/E1')).toMatchObject({ designation: 'Senior Executive', department: 'Marketing' })
+    expect(get('hr_private/E1')!.history[0]).toMatchObject({ designation: 'Senior Executive', previousDesignation: 'Executive', department: 'Marketing', previousDepartment: 'Sales' })
+  })
+
+  it('a rejected revision changes nothing; a revision without designation leaves it alone', async () => {
+    put('hr_employees/E1', { ...get('hr_employees/E1'), designation: 'Executive' })
+    const { id } = await submit(MGR, 'revision', { empId: 'E1', effectiveDate: '2027-04-01', structure: { basic: 30000 }, designation: 'Lead' })
+    await decideAs(SKIP, id, 'reject')
+    expect(get('hr_employees/E1')!.designation).toBe('Executive')
+    const second = await submit(MGR, 'revision', { empId: 'E1', effectiveDate: '2027-04-01', structure: { basic: 30000 } })
+    for (const email of [SKIP, HR, ADMIN]) await decideAs(email, second.id, 'approve')
+    expect(get('hr_employees/E1')!.designation).toBe('Executive')
+  })
+})
+
+describe('hrSubmit: incentive', () => {
+  const grant = (email: string, payload: Record<string, unknown> = {}) => submit(email, 'incentive', { empId: 'E1', month: '2026-11', amount: 15000, note: 'Q3 sales', ...payload })
+
+  it('only HR or admin can enter one', async () => {
+    for (const email of [EMP, MGR, ACCOUNTS]) expect(await codeOf(grant(email))).toBe('permission-denied')
+  })
+
+  it.each([['bad month', { month: '2026-13' }], ['month format', { month: '11-2026' }], ['zero amount', { amount: 0 }], ['negative amount', { amount: -1 }], ['unknown employee', { empId: 'E404' }]])('%s → invalid-argument', async (_label, payload) => {
+    expect(await codeOf(grant(HR, payload))).toBe('invalid-argument')
+  })
+
+  it('HR entry waits for an admin (chain: admin); HR cannot approve that step, admin can', async () => {
+    const { id, status } = await grant(HR)
+    expect(status).toBe('pending')
+    expect(get(`hr_requests/${id}`)).toMatchObject({ steps: [pendingRole('admin')], approverEmails: [], approverRoles: [], payload: { empId: 'E1', month: '2026-11', amount: 15000, label: 'Incentive', note: 'Q3 sales' } })
+    expect(await codeOf(decideAs(HR, id, 'approve'))).toBe('failed-precondition')
+    expect(await decideAs(ADMIN, id, 'approve')).toEqual({ status: 'approved' })
+  })
+
+  it('an admin entry approves its own admin step', async () => {
+    const { id, status } = await grant(ADMIN)
+    expect(status).toBe('approved')
+    expect(get(`hr_requests/${id}`)!.steps[0]).toMatchObject({ status: 'approved', actedBy: ADMIN, note: 'Entered by admin' })
+  })
+
+  it('label defaults to the settings label', async () => {
+    put('shared_documents/hr_settings', { doc: { incentives: { label: 'Sales bonus' } } })
+    const { id } = await grant(HR)
+    expect(get(`hr_requests/${id}`)!.payload.label).toBe('Sales bonus')
+  })
+
+  it('switched off → failed-precondition', async () => {
+    put('shared_documents/hr_settings', { doc: { incentives: { enabled: false } } })
+    expect(await codeOf(grant(ADMIN))).toBe('failed-precondition')
+  })
+})
+
+describe('configurable approval chains', () => {
+  const chains = (approvalChains: Record<string, unknown>) => put('shared_documents/hr_settings', { doc: { approvalChains } })
+  const leave = (email = EMP) => submit(email, 'leave', { leaveTypeId: 'casual', from: '2026-12-21', to: '2026-12-21' })
+
+  it('role:<id> step: approverRoles names the role; only that CRM role approves (not HR, not admin)', async () => {
+    chains({ leave: ['role:accounts', 'hr'] })
+    const { id } = await leave()
+    expect(get(`hr_requests/${id}`)).toMatchObject({ steps: [pendingRole('accounts'), pendingRole('hr')], approverEmails: [], approverRoles: ['accounts'] })
+    for (const email of [HR, ADMIN, MGR, PEER]) expect(await codeOf(decideAs(email, id, 'approve'))).toBe('failed-precondition')
+    expect(await decideAs(ACCOUNTS, id, 'approve')).toEqual({ status: 'pending' })
+    expect(get(`hr_requests/${id}`)).toMatchObject({ approverRoles: [], approverEmails: [] })
+    expect(await decideAs(HR, id, 'approve')).toEqual({ status: 'approved' })
+  })
+
+  it('approverRoles / approverEmails follow the current step across transitions and clear on close', async () => {
+    chains({ leave: ['manager', 'role:accounts', 'hr'] })
+    const { id } = await leave()
+    expect(get(`hr_requests/${id}`)).toMatchObject({ approverEmails: [MGR], approverRoles: [] })
+    await decideAs(MGR, id, 'approve')
+    expect(get(`hr_requests/${id}`)).toMatchObject({ approverEmails: [], approverRoles: ['accounts'] })
+    await decideAs(ACCOUNTS, id, 'reject')
+    expect(get(`hr_requests/${id}`)).toMatchObject({ status: 'rejected', approverEmails: [], approverRoles: [] })
+  })
+
+  it('managersManager step and order are honoured', async () => {
+    chains({ advance: ['hr', 'managersManager', 'manager'] })
+    const { id } = await submit(EMP, 'advance', { amount: 1000 })
+    expect(get(`hr_requests/${id}`)!.steps.map((step: { approver: unknown }) => step.approver)).toEqual([{ kind: 'role', role: 'hr' }, { kind: 'person', email: SKIP }, { kind: 'person', email: MGR }])
+  })
+
+  it('invalid entries are dropped; an all-invalid chain falls back to the default', async () => {
+    chains({ leave: ['bogus', 'role:', 'role:bad id', 'hr'], advance: ['nope'] })
+    const first = await leave()
+    expect(get(`hr_requests/${first.id}`)!.steps).toEqual([pendingRole('hr')])
+    const second = await submit(EMP, 'advance', { amount: 1000 })
+    expect(get(`hr_requests/${second.id}`)!.steps).toEqual([pendingPerson(MGR), pendingRole('hr')])
+  })
+
+  it('a chain that resolves to nobody (manager only, no manager) goes to HR instead of approving itself', async () => {
+    chains({ reimbursement: ['manager'] })
+    const { id, status } = await submit(SKIP, 'reimbursement', { amount: 500 })
+    expect(status).toBe('pending')
+    expect(get(`hr_requests/${id}`)!.steps).toEqual([pendingRole('hr')])
+  })
+
+  it('a role step is approved by whoever holds that role on the allowlist, even if the access doc says otherwise', async () => {
+    chains({ leave: ['role:accounts'] })
+    put(`allowlist/${PEER}`, { role: 'accounts' })
+    const { id } = await leave()
+    expect(await decideAs(PEER, id, 'approve')).toEqual({ status: 'approved' })
+  })
+
+  it('the access doc alone does not grant a role step when the allowlist role differs', async () => {
+    chains({ leave: ['role:accounts'] })
+    put(`allowlist/${ACCOUNTS}`, { role: 'sales' })
+    const { id } = await leave()
+    expect(await codeOf(decideAs(ACCOUNTS, id, 'approve'))).toBe('failed-precondition')
   })
 })

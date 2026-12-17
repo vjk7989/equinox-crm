@@ -1,15 +1,17 @@
+import { NoticesCard } from '../NoticesCard'
 import { useMemo, useState } from 'react'
+import { where } from 'firebase/firestore'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { AttendanceDay } from '../../../functions/src/hr/types'
 import { summariseMonth } from '../../../functions/src/hr/attendanceLib'
-import { balance, checkLeaveRequest, countLeaveDays } from '../../../functions/src/hr/leaveLib'
+import { checkLeaveRequest, countLeaveDays, leaveAvailable, withCompOff } from '../../../functions/src/hr/leaveLib'
 import { currentStepIndex } from '../../../functions/src/hr/approvalsLib'
 import { effectiveShift } from '../../../functions/src/hr/settingsLib'
 import { fmtDate } from '../../data/util'
 import { hrDecide, hrSubmit, openStoredFile } from '../api'
 import type { HrEnv } from '../env'
 import { Empty, MonthCalendar, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, money, monthLabel, monthOf, shiftMonth, timeOf, todayIst } from '../hrUi'
-import { useApprovalsForMe, useAllRequests, useAttendance, useDocument, useMyAssets, useMyEmployee, useMyLetters, useMyPayslips, useMyRequests, type EmployeeRecord, type RequestRecord, type WithId } from '../store'
+import { useApprovalsForMe, useAllRequests, useCollection, useAttendance, useDocument, useMyAssets, useMyEmployee, useMyLetters, useMyPayslips, useMyRequests, type EmployeeRecord, type RequestRecord, type WithId } from '../store'
 import '../../styles/hr.css'
 
 export const MY_HR_TABS = [
@@ -49,6 +51,7 @@ function AttendanceTab({ env, employee }: TabProps) {
         <b>{monthLabel(month)}</b>
         <button className="btn ico" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></button>
       </div>
+      {env.settings.regularize.enabled && <FixAttendanceForm env={env} />}
       {summary && (
         <div className="hr-stats">
           <div><b>{summary.paidDays}</b><span>Paid days</span></div>
@@ -61,6 +64,71 @@ function AttendanceTab({ env, employee }: TabProps) {
       <MonthCalendar month={month} days={byDate} holidays={holidays} />
       {!attendance.loading && !attendance.rows.length && <Empty>No attendance recorded for this month yet. Days are finalised each night.</Empty>}
     </>
+  )
+}
+
+function FixAttendanceForm({ env }: { env: HrEnv }) {
+  const { maxDaysBack } = env.settings.regularize
+  const today = todayIst()
+  const earliest = new Date(Date.parse(`${today}T00:00:00Z`) - maxDaysBack * 86400000).toISOString().slice(0, 10)
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState({ date: today, in: '09:30', out: '18:30', reason: '' })
+  const [error, setError] = useState('')
+  const submit = async () => {
+    if (form.date > today || form.date < earliest) return setError(`Pick a date from ${fmtDate(earliest)} to today`)
+    if (form.out <= form.in) return setError('Out time must be after in time')
+    if (!form.reason.trim()) return setError('Add a reason')
+    setError('')
+    const result = await hrSubmit({ type: 'regularize', payload: { ...form, reason: form.reason.trim() } })
+    if (!result.ok) return setError(result.error)
+    setOpen(false)
+    env.notify('Attendance fix sent')
+  }
+  if (!open) return <button className="btn" onClick={() => setOpen(true)}>Fix attendance</button>
+  return (
+    <div className="hr-card">
+      <h3>Fix attendance</h3>
+      <div className="hr-form">
+        <label className="in"><span>Date</span><input type="date" value={form.date} min={earliest} max={today} onChange={event => setForm({ ...form, date: event.target.value })} /></label>
+        <label className="in"><span>In</span><input type="time" value={form.in} onChange={event => setForm({ ...form, in: event.target.value })} /></label>
+        <label className="in"><span>Out</span><input type="time" value={form.out} onChange={event => setForm({ ...form, out: event.target.value })} /></label>
+        <label className="in wide"><span>Reason</span><input value={form.reason} maxLength={200} onChange={event => setForm({ ...form, reason: event.target.value })} /></label>
+      </div>
+      <p className="hr-muted">You can correct days up to {maxDaysBack} days back. Your manager and HR approve it.</p>
+      {error && <p className="hr-error">{error}</p>}
+      <div className="hr-actions"><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn pri" onClick={() => void submit()}>Send</button></div>
+    </div>
+  )
+}
+
+function CompOffForm({ env }: { env: HrEnv }) {
+  const { claimWindowDays, halfDayAllowed } = env.settings.compOff
+  const today = todayIst()
+  const earliest = new Date(Date.parse(`${today}T00:00:00Z`) - claimWindowDays * 86400000).toISOString().slice(0, 10)
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState({ date: today, halfDay: false, reason: '' })
+  const [error, setError] = useState('')
+  const submit = async () => {
+    if (form.date > today || form.date < earliest) return setError(`Claim a day worked from ${fmtDate(earliest)} to today`)
+    setError('')
+    const result = await hrSubmit({ type: 'compoff', payload: { date: form.date, halfDay: form.halfDay, reason: form.reason.trim() } })
+    if (!result.ok) return setError(result.error)
+    setOpen(false)
+    env.notify('Comp-off claim sent')
+  }
+  if (!open) return <button className="btn" onClick={() => setOpen(true)}>Claim comp-off</button>
+  return (
+    <div className="hr-card">
+      <h3>Claim comp-off</h3>
+      <div className="hr-form">
+        <label className="in"><span>Day worked</span><input type="date" value={form.date} min={earliest} max={today} onChange={event => setForm({ ...form, date: event.target.value })} /></label>
+        {halfDayAllowed && <label className="hr-check"><input type="checkbox" checked={form.halfDay} onChange={event => setForm({ ...form, halfDay: event.target.checked })} />Half day</label>}
+        <label className="in wide"><span>Reason (optional)</span><input value={form.reason} maxLength={200} onChange={event => setForm({ ...form, reason: event.target.value })} /></label>
+      </div>
+      <p className="hr-muted">For a Sunday, weekly off or holiday you worked. Claim within {claimWindowDays} days.</p>
+      {error && <p className="hr-error">{error}</p>}
+      <div className="hr-actions"><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn pri" onClick={() => void submit()}>Send</button></div>
+    </div>
   )
 }
 
@@ -88,12 +156,12 @@ function LeaveTab({ env, employee }: TabProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const shift = effectiveShift(employee, env.role.id, env.settings)
-  const year = todayIst().slice(0, 4)
   const leaves = requests.rows.filter(row => row.type === 'leave')
-  const taken = (id: string, statuses: string[]) => leaves.filter(row => statuses.includes(row.status) && (row.payload as any).leaveTypeId === id && String((row.payload as any).from).startsWith(year)).reduce((sum, row) => sum + (Number((row.payload as any).days) || 0), 0)
-  const type = env.settings.leaveTypes.find(item => item.id === typeId)
+  const leaveTypes = env.settings.compOff.enabled ? withCompOff(env.settings.leaveTypes) : env.settings.leaveTypes
+  const availableOf = (item: (typeof leaveTypes)[number]) => leaveAvailable(item, employee, requests.rows, todayIst(), { expiryDays: env.settings.compOff.expiryDays }).balance
+  const type = leaveTypes.find(item => item.id === typeId)
   const days = type && to >= from ? countLeaveDays(from, to, halfDay && from === to, shift?.weeklyOffs ?? [0], env.settings.holidays.map(item => item.date)) : 0
-  const available = type ? balance(type, employee.joinDate, todayIst(), taken(type.id, ['approved', 'pending']), 0).balance : 0
+  const available = type ? availableOf(type) : 0
   const check = type ? checkLeaveRequest(type, available, days) : null
   const submit = async () => {
     if (!type || !check) return
@@ -109,12 +177,12 @@ function LeaveTab({ env, employee }: TabProps) {
   return (
     <>
       <div className="hr-stats">
-        {env.settings.leaveTypes.map(item => <div key={item.id}><b>{balance(item, employee.joinDate, todayIst(), taken(item.id, ['approved', 'pending']), 0).balance}</b><span>{item.name}</span></div>)}
+        {leaveTypes.map(item => <div key={item.id}><b>{availableOf(item)}</b><span>{item.name}</span></div>)}
       </div>
       <div className="hr-card">
         <h3>Request leave</h3>
         <div className="hr-form">
-          <label className="in"><span>Type</span><select value={typeId} onChange={event => setTypeId(event.target.value)}>{env.settings.leaveTypes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="in"><span>Type</span><select value={typeId} onChange={event => setTypeId(event.target.value)}>{leaveTypes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="in"><span>From</span><input type="date" value={from} onChange={event => { setFrom(event.target.value); if (to < event.target.value) setTo(event.target.value) }} /></label>
           <label className="in"><span>To</span><input type="date" value={to} min={from} onChange={event => setTo(event.target.value)} /></label>
           <label className="hr-check"><input type="checkbox" checked={halfDay} disabled={from !== to} onChange={event => setHalfDay(event.target.checked)} />Half day</label>
@@ -124,6 +192,7 @@ function LeaveTab({ env, employee }: TabProps) {
         {error && <p className="hr-error">{error}</p>}
         <button className="btn pri" disabled={busy || days <= 0} onClick={() => void submit()}>Send request</button>
       </div>
+      {env.settings.compOff.enabled && <CompOffForm env={env} />}
       <h3 className="hr-h">My leave requests</h3>
       <RequestList rows={leaves} />
       <h3 className="hr-h">Holidays</h3>
@@ -263,6 +332,7 @@ function ResignTab({ env }: TabProps) {
 function ApprovalsTab({ env }: { env: HrEnv }) {
   const mine = useApprovalsForMe(env.user.email)
   const all = useAllRequests(env.isHr)
+  const byRole = useCollection<RequestRecord>('hr_requests', [where('approverRoles', 'array-contains', env.role.id), where('status', '==', 'pending')], env.role.id, Boolean(env.role.id))
   const [note, setNote] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -271,7 +341,7 @@ function ApprovalsTab({ env }: { env: HrEnv }) {
     const step = row.steps[currentStepIndex(row)]
     return step?.approver.kind === 'role' && (step.approver.role === 'hr' || env.role.id === 'admin')
   })
-  const rows = [...mine.rows, ...roleSteps.filter(row => !mine.rows.some(item => item.id === row.id))]
+  const rows = [...mine.rows, ...byRole.rows, ...roleSteps].filter((row, index, list) => list.findIndex(item => item.id === row.id) === index)
   const nameOf = (email: string) => env.directory.users.find(user => user.email === email)?.name ?? email
   const decide = async (id: string, decision: 'approve' | 'reject') => {
     setBusy(id)
@@ -306,6 +376,7 @@ export function MyHr({ env, tab, onTab }: { env: HrEnv; tab: MyHrTab; onTab: (ta
   return (
     <div className="hr-page">
       <Tabs tabs={[...MY_HR_TABS]} active={tab} onChange={onTab} />
+      {tab === 'attendance' && <NoticesCard notify={env.notify} />}
       {error && <p className="hr-error">{error}</p>}
       {needsEmployee && !employee ? (
         loading ? <Empty>Loading…</Empty> : <Empty>No employee record is linked to {env.user.email}. Ask HR to add you in Employees with this email.</Empty>

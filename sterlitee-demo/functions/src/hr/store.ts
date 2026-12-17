@@ -1,6 +1,7 @@
 // Firestore readers shared by the HR callables and schedulers. The settings document is read defensively: its shape is client-written.
 import type { Firestore } from 'firebase-admin/firestore'
-import type { Employee, HrSettings, LeaveType, Shift } from './types'
+import { sanitizeChains, sanitizeCompOff, sanitizeIncentives, sanitizeRegularize } from './policyDefaults'
+import type { ApprovalChains, CompOffSettings, Employee, HrSettings, IncentiveSettings, LeaveType, RegularizeSettings, Shift } from './types'
 
 export type Department = { id: string; name: string; headEmail: string }
 export type Holiday = { date: string; name: string }
@@ -15,6 +16,10 @@ export type ServerSettings = HrSettings & {
   payslipEmailDay: number
   probationReminderDays: number
   statutory: unknown
+  compOff: CompOffSettings
+  regularize: RegularizeSettings
+  incentives: IncentiveSettings
+  approvalChains: ApprovalChains
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -61,6 +66,10 @@ export function settingsFrom(stored: unknown): ServerSettings {
     letterTemplates: rows(raw.letterTemplates).map(item => ({ id: text(item.id), name: text(item.name), body: typeof item.body === 'string' ? item.body : '' })).filter(item => item.id),
     senderEmail: text(raw.senderEmail).toLowerCase() || 'info@sterlitee.com',
     statutory: raw.statutory,
+    compOff: sanitizeCompOff(raw.compOff),
+    regularize: sanitizeRegularize(raw.regularize),
+    incentives: sanitizeIncentives(raw.incentives),
+    approvalChains: sanitizeChains(raw.approvalChains),
   }
 }
 

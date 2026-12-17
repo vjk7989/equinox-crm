@@ -68,8 +68,15 @@ describe('roleIdsFromAccessDoc (ADR-006)', () => {
     expect(roleIdsFromAccessDoc({ doc: { roles: [{ id: 'site-lead' }, null, { id: 7 }, { label: 'x' }, { id: 'ops' }] } })).toEqual(['site-lead', 'ops'])
   })
 
-  it('built-in ids are the five roles', () => {
-    expect(BUILT_IN_ROLE_IDS).toEqual(['admin', 'manager', 'executive', 'accounts', 'partner'])
+  it('built-in ids include hr', () => {
+    expect(BUILT_IN_ROLE_IDS).toContain('hr')
+    expect(BUILT_IN_ROLE_IDS).toEqual(expect.arrayContaining(['admin', 'manager', 'executive', 'accounts', 'hr']))
+  })
+
+  // The partner role was removed from the client (inventory round, decision 3); a server that still accepts it lets
+  // an admin create an account whose role the directory drops, so the user silently disappears.
+  it('built-in ids match the client roles exactly (no removed partner role)', () => {
+    expect([...BUILT_IN_ROLE_IDS].sort()).toEqual(['accounts', 'admin', 'executive', 'hr', 'manager'])
   })
 })
 

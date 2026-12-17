@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { getFirestore } from 'firebase-admin/firestore'
+import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
-import { istDate, mapColumns, normalisePhone, parsePayload, pickAssignee } from './googleAdsLib'
+import { awayToday, istDate, mapColumns, normalisePhone, parsePayload, pickAssignee } from './googleAdsLib'
 
 const MAX_LEADS = 2000
 const AUTHOR = 'googleads@sterlitee.com'
@@ -10,6 +10,21 @@ const sameKey = (a: string, b: string) => {
   const x = Buffer.from(a)
   const y = Buffer.from(b)
   return x.length === y.length && timingSafeEqual(x, y)
+}
+
+// Never blocks lead capture: if the HR data cannot be read, nobody is treated as away.
+async function awayNames(db: Firestore, today: string): Promise<Set<string>> {
+  try {
+    const [leave, attendance, staff] = await Promise.all([
+      db.collection('hr_requests').where('type', '==', 'leave').get(),
+      db.collection('hr_attendance').where('date', '==', today).get(),
+      db.collection('hr_employees').get(),
+    ])
+    return awayToday(today, leave.docs.map(item => item.data()), attendance.docs.map(item => item.data()), staff.docs.map(item => ({ id: item.id, ...item.data() })))
+  } catch (error) {
+    console.warn('googleAdsLead: could not read HR availability', error)
+    return new Set()
+  }
 }
 
 export const googleAdsLead = onRequest(async (req, res) => {
@@ -36,6 +51,8 @@ export const googleAdsLead = onRequest(async (req, res) => {
       meta: { googleAds: true, leadId: lead.leadId, isTest: lead.isTest }, edited_at: null,
     })
 
+    const away = await awayNames(db, istDate(new Date()))
+
     await db.runTransaction(async tx => {
       const [snap, integSnap] = await Promise.all([tx.get(leadsRef), tx.get(integRef)])
       const data = snap.data() ?? {}
@@ -52,7 +69,7 @@ export const googleAdsLead = onRequest(async (req, res) => {
         return
       }
       if (added.length >= MAX_LEADS) { console.warn('googleAdsLead: lead cap reached, refusing', lead.leadId); return }
-      const pick = pickAssignee(integSnap.data()?.assignees, integSnap.data()?.nextIndex)
+      const pick = pickAssignee(integSnap.data()?.assignees, integSnap.data()?.nextIndex, away)
       const newLead = {
         id, name: (lead.isTest ? '[TEST] ' : '') + m.name, phone: m.phone, email: m.email, source: 'Google Ads', budget: 0,
         project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: pick.exec, ...(m.city ? { city: m.city } : {}), created: istDate(submitted),

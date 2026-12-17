@@ -21,7 +21,10 @@ function exportedFunctions(): string[] {
   const dir = join(APP, 'functions', 'src')
   const index = read(join(dir, 'index.ts'))
   const direct = [...index.matchAll(/export const (\w+) = on(?:Call|Request)\(/g)].map(match => match[1])
-  const reexported = [...index.matchAll(/export \{ (\w+) \} from '\.\/(\w+)'/g)].filter(([, name, file]) => new RegExp(`export const ${name} = on(?:Call|Request)\\(`).test(read(join(dir, `${file}.ts`)))).map(match => match[1])
+  const reexported = [...index.matchAll(/export \{ ([\w, ]+) \} from '\.\/([\w/]+)'/g)].flatMap(([, names, file]) => {
+    const target = read(join(dir, `${file}.ts`))
+    return names.split(',').map(name => name.trim()).filter(name => new RegExp(`export const ${name} = on(?:Call|Request)\\(`).test(target))
+  })
   return [...direct, ...reexported].map(name => name.toLowerCase())
 }
 
@@ -57,7 +60,7 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead']
+const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard']
 
 describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   const path = join(REPO, 'cloudbuild-smart.yaml')
@@ -151,11 +154,11 @@ describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
     expect([...listed].sort()).toEqual([...CALLABLES].sort())
   })
 
-  // The scheduled sync job must stay private (only Cloud Scheduler may invoke it).
-  it('calendarSync is exported but never opened to the public', () => {
-    expect(read(join(APP, 'functions', 'src', 'index.ts'))).toMatch(/export \{ calendarSync \} from '\.\/calendarSync'/)
-    expect(body('open-callables')).not.toMatch(/calendarsync/i)
-    expect(exportedFunctions()).not.toContain('calendarsync')
+  // Scheduled jobs must stay private (only Cloud Scheduler may invoke them).
+  it.each([['calendarSync', './calendarSync'], ['hrDaily', './hr/daily']])('%s is exported but never opened to the public', (name, file) => {
+    expect(read(join(APP, 'functions', 'src', 'index.ts'))).toContain(`export { ${name} } from '${file}'`)
+    expect(body('open-callables').toLowerCase()).not.toContain(name.toLowerCase())
+    expect(exportedFunctions()).not.toContain(name.toLowerCase())
   })
 
   it('logs to Cloud Logging only', () => {

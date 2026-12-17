@@ -8,12 +8,40 @@ service firebase.storage {
         || firestore.exists(/databases/(default)/documents/allowlist/$(email())));
     }
 
+    function hrStaff() {
+      return verified() && (email() == 'info@sterlitee.com'
+        || firestore.get(/databases/(default)/documents/allowlist/$(email())).data.role in ['admin', 'hr']);
+    }
+    function isSelf(empId) {
+      return verified() && firestore.exists(/databases/(default)/documents/hr_employees/$(empId))
+        && firestore.get(/databases/(default)/documents/hr_employees/$(empId)).data.get('email', '').lower() == email();
+    }
+
     match /call-recordings/{leadId}/{file} {
       allow read: if listed();
       allow create: if listed()
         && request.resource.size <= 20 * 1024 * 1024
         && request.resource.contentType.matches('audio/.*');
       allow delete: if listed();
+    }
+    // HR files: HR uploads documents; letters and payslips are written by the server only. Staff read their own.
+    match /hr/{empId}/documents/{file} {
+      allow read: if hrStaff() || isSelf(empId);
+      allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if hrStaff();
+    }
+    match /hr/{empId}/letters/{file} {
+      allow read: if hrStaff() || isSelf(empId);
+      allow write: if false;
+    }
+    match /hr/{empId}/payslips/{file} {
+      allow read: if hrStaff() || isSelf(empId);
+      allow write: if false;
+    }
+    match /hr/candidates/{candidateId}/{file} {
+      allow read: if hrStaff();
+      allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if hrStaff();
     }
   }
 }

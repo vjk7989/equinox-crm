@@ -1,6 +1,6 @@
 // Pure helpers kept free of firebase imports so they can be unit-tested directly.
 export const OWNER_EMAIL = 'info@sterlitee.com'
-export const BUILT_IN_ROLE_IDS = ['admin', 'manager', 'executive', 'accounts', 'partner']
+export const BUILT_IN_ROLE_IDS = ['admin', 'manager', 'executive', 'accounts', 'hr']
 export const MIN_PASSWORD = 8
 export const MAX_PASSWORD = 128
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/

@@ -51,9 +51,37 @@ export function istDate(d: Date = new Date()): string {
   return new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)
 }
 
-export function pickAssignee(assignees: unknown, nextIndex: unknown): { exec: string; nextIndex: number } {
+// Round robin that skips people who are away today. The pointer still moves past whoever is chosen, and if everyone is away the normal order applies.
+export function pickAssignee(assignees: unknown, nextIndex: unknown, away: ReadonlySet<string> = new Set()): { exec: string; nextIndex: number } {
   const list = Array.isArray(assignees) ? assignees.filter((a): a is string => typeof a === 'string' && !!a) : []
   const i = typeof nextIndex === 'number' && nextIndex >= 0 ? Math.floor(nextIndex) : 0
   if (!list.length) return { exec: '', nextIndex: i }
+  for (let step = 0; step < list.length; step++) {
+    const name = list[(i + step) % list.length]
+    if (!away.has(name)) return { exec: name, nextIndex: i + step + 1 }
+  }
   return { exec: list[i % list.length], nextIndex: i + 1 }
+}
+
+type LeaveRow = { employeeEmail?: unknown; status?: unknown; type?: unknown; payload?: { from?: unknown; to?: unknown; halfDay?: unknown } }
+type AttendanceRow = { empId?: unknown; status?: unknown; source?: unknown }
+type StaffRow = { id: string; email?: unknown; crmName?: unknown; name?: unknown }
+
+// CRM names of staff who are on approved leave today, or whom HR marked absent today. Half-day leave does not take someone off the rota.
+export function awayToday(today: string, leave: LeaveRow[], attendance: AttendanceRow[], staff: StaffRow[]): Set<string> {
+  const crmNameOf = (person: StaffRow | undefined) => (typeof person?.crmName === 'string' && person.crmName.trim() ? person.crmName.trim() : typeof person?.name === 'string' ? person.name.trim() : '')
+  const away = new Set<string>()
+  const onLeave = new Set(
+    leave
+      .filter(item => item.type === 'leave' && item.status === 'approved' && item.payload?.halfDay !== true && typeof item.payload?.from === 'string' && typeof item.payload?.to === 'string' && item.payload.from <= today && item.payload.to >= today)
+      .map(item => String(item.employeeEmail ?? '').toLowerCase()),
+  )
+  const absent = new Set(attendance.filter(item => item.source === 'hr' && (item.status === 'absent' || item.status === 'leave')).map(item => String(item.empId ?? '')))
+  for (const person of staff) {
+    if (onLeave.has(String(person.email ?? '').toLowerCase()) || absent.has(person.id)) {
+      const name = crmNameOf(person)
+      if (name) away.add(name)
+    }
+  }
+  return away
 }

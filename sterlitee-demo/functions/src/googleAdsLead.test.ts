@@ -12,8 +12,20 @@ const fake = vi.hoisted(() => {
   const snapshot = (path: string) => ({ exists: docs.has(path), data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) })
   const db = {
     fail: null as null | Error,
+    queryFail: null as null | Error,
     doc: (path: string): Ref & { get: () => Promise<ReturnType<typeof snapshot>> } => ({ path, get: async () => snapshot(path) }),
-    collection: (name: string) => ({ doc: () => ({ path: `${name}/auto-${++autoId}` }) }),
+    collection: (name: string) => {
+      // Minimal equality queries for the HR availability lookup.
+      const query = (filters: [string, unknown][]): { where: (field: string, op: string, value: unknown) => unknown; get: () => Promise<unknown> } => ({
+        where: (field: string, _op: string, value: unknown) => query([...filters, [field, value]]),
+        get: async () => {
+          if (db.queryFail) throw db.queryFail
+          const found = [...docs.entries()].filter(([path, data]) => path.startsWith(`${name}/`) && filters.every(([field, value]) => data[field] === value))
+          return { docs: found.map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => structuredClone(data) })) }
+        },
+      })
+      return { doc: () => ({ path: `${name}/auto-${++autoId}` }), ...query([]) }
+    },
     runTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
       if (db.fail) throw db.fail
       const pending: Array<() => void> = []
@@ -38,7 +50,7 @@ const fake = vi.hoisted(() => {
       return result
     },
   }
-  return { docs, writes, db, reset: () => { docs.clear(); writes.length = 0; autoId = 0; db.fail = null } }
+  return { docs, writes, db, reset: () => { docs.clear(); writes.length = 0; autoId = 0; db.fail = null; db.queryFail = null } }
 })
 
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db }))
@@ -252,5 +264,51 @@ describe('errors', () => {
     } finally {
       fake.db.doc = original
     }
+  })
+})
+
+describe('round robin skips staff who are away today', () => {
+  // NOW is 2026-12-16 15:30 IST.
+  const today = '2026-12-16'
+  const execOfNewLead = () => leadsDoc()?.doc.added.at(-1)?.exec
+
+  beforeEach(() => {
+    fake.docs.set('hr_employees/E1', { email: 'ravi@example.com', crmName: 'Ravi', name: 'Ravi K' })
+    fake.docs.set('hr_employees/E2', { email: 'meera@example.com', name: 'Meera' })
+  })
+
+  it('approved leave today → the next person gets the lead and the pointer moves past them', async () => {
+    fake.docs.set('hr_requests/R1', { type: 'leave', status: 'approved', employeeEmail: 'ravi@example.com', payload: { from: today, to: today } })
+    expect((await call(payload())).statusCode).toBe(200)
+    expect(execOfNewLead()).toBe('Meera')
+    expect(fake.docs.get('integrations/googleAds')).toMatchObject({ nextIndex: 2 })
+  })
+
+  it('HR-marked absent today is skipped too', async () => {
+    fake.docs.set(`hr_attendance/E1_${today}`, { empId: 'E1', date: today, status: 'absent', source: 'hr' })
+    await call(payload())
+    expect(execOfNewLead()).toBe('Meera')
+  })
+
+  it('half-day leave, pending leave or leave on another day keeps the normal order', async () => {
+    fake.docs.set('hr_requests/R1', { type: 'leave', status: 'approved', employeeEmail: 'ravi@example.com', payload: { from: today, to: today, halfDay: true } })
+    fake.docs.set('hr_requests/R2', { type: 'leave', status: 'pending', employeeEmail: 'ravi@example.com', payload: { from: today, to: today } })
+    fake.docs.set('hr_requests/R3', { type: 'leave', status: 'approved', employeeEmail: 'ravi@example.com', payload: { from: '2026-12-18', to: '2026-12-19' } })
+    await call(payload())
+    expect(execOfNewLead()).toBe('Ravi')
+  })
+
+  it('everyone away → normal order', async () => {
+    for (const [id, email] of [['R1', 'ravi@example.com'], ['R2', 'meera@example.com']]) fake.docs.set(`hr_requests/${id}`, { type: 'leave', status: 'approved', employeeEmail: email, payload: { from: today, to: today } })
+    await call(payload())
+    expect(execOfNewLead()).toBe('Ravi')
+    expect(fake.docs.get('integrations/googleAds')).toMatchObject({ nextIndex: 1 })
+  })
+
+  it('if HR data cannot be read the lead is still captured in normal order', async () => {
+    fake.db.queryFail = new Error('index missing')
+    fake.docs.set('hr_requests/R1', { type: 'leave', status: 'approved', employeeEmail: 'ravi@example.com', payload: { from: today, to: today } })
+    expect((await call(payload())).statusCode).toBe(200)
+    expect(execOfNewLead()).toBe('Ravi')
   })
 })

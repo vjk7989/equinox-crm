@@ -41,14 +41,14 @@ async function readError(response: Response): Promise<{ reason: string; message:
 }
 
 // 429, 5xx and rate-limit 403s are worth retrying on the next run; everything else is a configuration problem.
-async function fail(response: Response, what: string): Promise<never> {
+export async function fail(response: Response, what: string): Promise<never> {
   const { reason, message } = await readError(response)
   const rateLimited = /rateLimitExceeded|userRateLimitExceeded|quotaExceeded/.test(reason)
   const transient = response.status === 429 || response.status >= 500 || rateLimited
   throw new CalendarError(`${what}: ${message}`, !transient, response.status)
 }
 
-async function send(url: string, init: RequestInit, what: string): Promise<Response> {
+export async function send(url: string, init: RequestInit, what: string): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch (error) {
@@ -56,13 +56,17 @@ async function send(url: string, init: RequestInit, what: string): Promise<Respo
   }
 }
 
-export async function accessTokenFor(email: string): Promise<string> {
-  const cached = tokens.get(email)
+// Tokens are cached per mailbox and scope, so Calendar and Gmail never share one.
+const cacheKey = (email: string, scope: string) => `${email}|${scope}`
+export const forgetToken = (email: string, scope = SCOPE) => tokens.delete(cacheKey(email, scope))
+
+export async function accessTokenFor(email: string, scope = SCOPE): Promise<string> {
+  const cached = tokens.get(cacheKey(email, scope))
   if (cached && cached.expiresAt > Date.now()) return cached.token
 
   const adc = await applicationDefault().getAccessToken()
   const now = Math.floor(Date.now() / 1000)
-  const claims = { iss: SERVICE_ACCOUNT, sub: email, scope: SCOPE, aud: TOKEN_URL, iat: now, exp: now + 3600 }
+  const claims = { iss: SERVICE_ACCOUNT, sub: email, scope, aud: TOKEN_URL, iat: now, exp: now + 3600 }
   const signed = await send(
     SIGN_URL,
     { method: 'POST', headers: { Authorization: `Bearer ${adc.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ payload: JSON.stringify(claims) }) },
@@ -83,7 +87,7 @@ export async function accessTokenFor(email: string): Promise<string> {
     return fail(exchanged, 'Exchanging the delegation JWT')
   }
   const { access_token: token, expires_in: expiresIn } = (await exchanged.json()) as { access_token: string; expires_in?: number }
-  tokens.set(email, { token, expiresAt: Date.now() + Math.min(TOKEN_TTL_MS, Math.max(0, (expiresIn ?? 3600) - 60) * 1000) })
+  tokens.set(cacheKey(email, scope), { token, expiresAt: Date.now() + Math.min(TOKEN_TTL_MS, Math.max(0, (expiresIn ?? 3600) - 60) * 1000) })
   return token
 }
 
@@ -95,7 +99,7 @@ async function callApi(email: string, url: string, init: { method?: string; body
   }
   const first = await attempt()
   if (first.status !== 401) return first
-  tokens.delete(email)
+  forgetToken(email)
   return attempt()
 }
 

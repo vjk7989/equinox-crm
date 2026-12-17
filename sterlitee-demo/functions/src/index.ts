@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
 import { setGlobalOptions } from 'firebase-functions/v2'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
+import { setAccountDisabled } from './hr/offboard'
 import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
 const SERVICE_ACCOUNT = 'crm-functions@regal-park-crm.iam.gserviceaccount.com'
@@ -94,12 +95,7 @@ export const adminSetDisabled = onCall(async request => {
   const email = requireEmail(request.data)
   if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deactivated')
   const disabled = (request.data as { disabled?: unknown }).disabled === true
-  const user = await findUser(email)
-  // Google-only invitees have no Auth user yet; the client-side allowlist change covers them.
-  if (user) {
-    await auth.updateUser(user.uid, { disabled })
-    if (disabled) await auth.revokeRefreshTokens(user.uid)
-  }
+  await setAccountDisabled(email, disabled)
   return { ok: true }
 })
 
@@ -152,3 +148,8 @@ export const changeOwnPassword = onCall(async request => {
 
 export { googleAdsLead } from './googleAdsLead'
 export { calendarSync } from './calendarSync'
+export { hrClear, hrDecide, hrSubmit } from './hr/requests'
+export { hrFnf, hrPayrollApprove, hrPayrollCompute } from './hr/payroll'
+export { hrIssueLetter } from './hr/letters'
+export { hrOffboard } from './hr/offboard'
+export { hrDaily } from './hr/daily'

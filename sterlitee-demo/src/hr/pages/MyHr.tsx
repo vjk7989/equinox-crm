@@ -1,0 +1,328 @@
+import { useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import type { AttendanceDay } from '../../../functions/src/hr/types'
+import { summariseMonth } from '../../../functions/src/hr/attendanceLib'
+import { balance, checkLeaveRequest, countLeaveDays } from '../../../functions/src/hr/leaveLib'
+import { currentStepIndex } from '../../../functions/src/hr/approvalsLib'
+import { effectiveShift } from '../../../functions/src/hr/settingsLib'
+import { fmtDate } from '../../data/util'
+import { hrDecide, hrSubmit, openStoredFile } from '../api'
+import type { HrEnv } from '../env'
+import { Empty, MonthCalendar, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, money, monthLabel, monthOf, shiftMonth, timeOf, todayIst } from '../hrUi'
+import { useApprovalsForMe, useAllRequests, useAttendance, useDocument, useMyAssets, useMyEmployee, useMyLetters, useMyPayslips, useMyRequests, type EmployeeRecord, type RequestRecord, type WithId } from '../store'
+import '../../styles/hr.css'
+
+export const MY_HR_TABS = [
+  { id: 'attendance', label: 'Attendance' },
+  { id: 'leave', label: 'Leave' },
+  { id: 'payslips', label: 'Payslips' },
+  { id: 'claims', label: 'Claims' },
+  { id: 'letters', label: 'Letters' },
+  { id: 'assets', label: 'Assets' },
+  { id: 'kpis', label: 'My KPIs' },
+  { id: 'appraisal', label: 'Appraisal' },
+  { id: 'resign', label: 'Resign' },
+  { id: 'approvals', label: 'Approvals' },
+] as const
+export type MyHrTab = (typeof MY_HR_TABS)[number]['id']
+export const isMyHrTab = (value: string): value is MyHrTab => MY_HR_TABS.some(tab => tab.id === value)
+
+type TabProps = { env: HrEnv; employee: WithId<EmployeeRecord> }
+
+function AttendanceTab({ env, employee }: TabProps) {
+  const [month, setMonth] = useState(monthOf(todayIst()))
+  const attendance = useAttendance({ email: env.user.email }, month)
+  const presence = useDocument<{ firstPing?: number; lastPing?: number }>('hr_presence', `${env.user.email}_${todayIst()}`)
+  const shift = effectiveShift(employee, env.role.id, env.settings)
+  const byDate = useMemo(() => new Map(attendance.rows.map(row => [row.date, row])), [attendance.rows])
+  const holidays = useMemo(() => new Map(env.settings.holidays.map(item => [item.date, item.name])), [env.settings.holidays])
+  const summary = shift ? summariseMonth(attendance.rows as unknown as AttendanceDay[], shift) : null
+  return (
+    <>
+      <div className="hr-card hr-today">
+        <b>Today</b>
+        <span>{presence.data?.firstPing ? `Active since ${timeOf(presence.data.firstPing)}, last seen ${timeOf(presence.data.lastPing)}` : 'Not seen yet today. Attendance is recorded while you use the CRM.'}</span>
+        {shift && <span className="hr-muted">Shift {shift.name}: {shift.start} to {shift.end}</span>}
+      </div>
+      <div className="hr-monthbar">
+        <button className="btn ico" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={16} /></button>
+        <b>{monthLabel(month)}</b>
+        <button className="btn ico" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></button>
+      </div>
+      {summary && (
+        <div className="hr-stats">
+          <div><b>{summary.paidDays}</b><span>Paid days</span></div>
+          <div><b>{summary.presentDays}</b><span>Present</span></div>
+          <div><b>{summary.leaveDays}</b><span>Leave</span></div>
+          <div><b>{summary.lopDays}</b><span>Loss of pay</span></div>
+        </div>
+      )}
+      {attendance.error && <p className="hr-error">{attendance.error}</p>}
+      <MonthCalendar month={month} days={byDate} holidays={holidays} />
+      {!attendance.loading && !attendance.rows.length && <Empty>No attendance recorded for this month yet. Days are finalised each night.</Empty>}
+    </>
+  )
+}
+
+function RequestList({ rows, nameOf }: { rows: WithId<RequestRecord>[]; nameOf?: (email: string) => string }) {
+  if (!rows.length) return <Empty>Nothing here yet.</Empty>
+  return (
+    <div className="hr-list">
+      {rows.map(row => (
+        <div className="hr-card" key={row.id}>
+          <div className="hr-row"><b>{REQUEST_LABELS[row.type] ?? row.type}{nameOf ? ` - ${nameOf(row.employeeEmail)}` : ''}</b><Pill tone={STATUS_TONE[row.status]}>{row.status}</Pill></div>
+          <span className="hr-muted">{describeRequest(row)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function LeaveTab({ env, employee }: TabProps) {
+  const requests = useMyRequests(env.user.email)
+  const [typeId, setTypeId] = useState(env.settings.leaveTypes[0]?.id ?? '')
+  const [from, setFrom] = useState(todayIst())
+  const [to, setTo] = useState(todayIst())
+  const [halfDay, setHalfDay] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const shift = effectiveShift(employee, env.role.id, env.settings)
+  const year = todayIst().slice(0, 4)
+  const leaves = requests.rows.filter(row => row.type === 'leave')
+  const taken = (id: string, statuses: string[]) => leaves.filter(row => statuses.includes(row.status) && (row.payload as any).leaveTypeId === id && String((row.payload as any).from).startsWith(year)).reduce((sum, row) => sum + (Number((row.payload as any).days) || 0), 0)
+  const type = env.settings.leaveTypes.find(item => item.id === typeId)
+  const days = type && to >= from ? countLeaveDays(from, to, halfDay && from === to, shift?.weeklyOffs ?? [0], env.settings.holidays.map(item => item.date)) : 0
+  const available = type ? balance(type, employee.joinDate, todayIst(), taken(type.id, ['approved', 'pending']), 0).balance : 0
+  const check = type ? checkLeaveRequest(type, available, days) : null
+  const submit = async () => {
+    if (!type || !check) return
+    if (!check.ok) return setError(check.error)
+    setBusy(true)
+    setError('')
+    const result = await hrSubmit({ type: 'leave', payload: { leaveTypeId: type.id, from, to, halfDay: halfDay && from === to, reason } })
+    setBusy(false)
+    if (!result.ok) return setError(result.error)
+    setReason('')
+    env.notify('Leave request sent')
+  }
+  return (
+    <>
+      <div className="hr-stats">
+        {env.settings.leaveTypes.map(item => <div key={item.id}><b>{balance(item, employee.joinDate, todayIst(), taken(item.id, ['approved', 'pending']), 0).balance}</b><span>{item.name}</span></div>)}
+      </div>
+      <div className="hr-card">
+        <h3>Request leave</h3>
+        <div className="hr-form">
+          <label className="in"><span>Type</span><select value={typeId} onChange={event => setTypeId(event.target.value)}>{env.settings.leaveTypes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="in"><span>From</span><input type="date" value={from} onChange={event => { setFrom(event.target.value); if (to < event.target.value) setTo(event.target.value) }} /></label>
+          <label className="in"><span>To</span><input type="date" value={to} min={from} onChange={event => setTo(event.target.value)} /></label>
+          <label className="hr-check"><input type="checkbox" checked={halfDay} disabled={from !== to} onChange={event => setHalfDay(event.target.checked)} />Half day</label>
+          <label className="in wide"><span>Reason (optional)</span><input value={reason} maxLength={200} onChange={event => setReason(event.target.value)} /></label>
+        </div>
+        <p className="hr-muted">{days} working day(s), {available} available.{env.settings.holidays.length ? ' Holidays and weekly offs are not counted.' : ''}</p>
+        {error && <p className="hr-error">{error}</p>}
+        <button className="btn pri" disabled={busy || days <= 0} onClick={() => void submit()}>Send request</button>
+      </div>
+      <h3 className="hr-h">My leave requests</h3>
+      <RequestList rows={leaves} />
+      <h3 className="hr-h">Holidays</h3>
+      {env.settings.holidays.length ? <div className="hr-list">{env.settings.holidays.map(item => <div className="hr-card hr-row" key={item.date}><b>{item.name}</b><span className="hr-muted">{fmtDate(item.date)}</span></div>)}</div> : <Empty>No holidays have been added yet.</Empty>}
+    </>
+  )
+}
+
+function PayslipsTab({ env }: TabProps) {
+  const slips = useMyPayslips(env.user.email)
+  if (slips.error) return <p className="hr-error">{slips.error}</p>
+  if (!slips.rows.length) return <Empty>No payslips released yet.</Empty>
+  return (
+    <div className="hr-list">
+      {slips.rows.map(slip => (
+        <div className="hr-card hr-row" key={slip.id}>
+          <div><b>{monthLabel(slip.month)}</b><div className="hr-muted">Gross {money(slip.gross)} - Deductions {money(slip.totalDeductions)}</div></div>
+          <div className="hr-end"><b>{money(slip.net)}</b>{slip.pdfPath && <button className="btn" onClick={() => void openStoredFile(slip.pdfPath as string)}>Download</button>}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ClaimsTab({ env }: TabProps) {
+  const requests = useMyRequests(env.user.email)
+  const [kind, setKind] = useState<'reimbursement' | 'advance'>('reimbursement')
+  const [amount, setAmount] = useState('')
+  const [text, setText] = useState('')
+  const [date, setDate] = useState(todayIst())
+  const [instalments, setInstalments] = useState('1')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submit = async () => {
+    const value = Number(amount)
+    if (!(value > 0)) return setError('Enter an amount above zero')
+    if (!text.trim()) return setError(kind === 'advance' ? 'Say what the advance is for' : 'Describe the expense')
+    setBusy(true)
+    setError('')
+    const payload = kind === 'advance' ? { amount: value, instalments: Number(instalments) || 1, reason: text.trim() } : { amount: value, description: text.trim(), date }
+    const result = await hrSubmit({ type: kind, payload })
+    setBusy(false)
+    if (!result.ok) return setError(result.error)
+    setAmount('')
+    setText('')
+    env.notify('Request sent')
+  }
+  return (
+    <>
+      <div className="hr-card">
+        <Tabs tabs={[{ id: 'reimbursement', label: 'Reimbursement' }, { id: 'advance', label: 'Salary advance' }]} active={kind} onChange={setKind} />
+        <div className="hr-form">
+          <label className="in"><span>Amount (Rs.)</span><input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
+          {kind === 'reimbursement' && <label className="in"><span>Expense date</span><input type="date" value={date} max={todayIst()} onChange={event => setDate(event.target.value)} /></label>}
+          {kind === 'advance' && <label className="in"><span>Recover over (months)</span><input inputMode="numeric" value={instalments} onChange={event => setInstalments(event.target.value)} /></label>}
+          <label className="in wide"><span>{kind === 'advance' ? 'Reason' : 'Description'}</span><input value={text} maxLength={200} onChange={event => setText(event.target.value)} /></label>
+        </div>
+        {error && <p className="hr-error">{error}</p>}
+        <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit</button>
+      </div>
+      <h3 className="hr-h">My claims</h3>
+      <RequestList rows={requests.rows.filter(row => row.type === 'reimbursement' || row.type === 'advance')} />
+    </>
+  )
+}
+
+function LettersTab({ env }: TabProps) {
+  const letters = useMyLetters(env.user.email)
+  if (!letters.rows.length) return <Empty>No letters issued to you yet.</Empty>
+  return (
+    <div className="hr-list">
+      {letters.rows.sort((a, b) => b.issuedAt - a.issuedAt).map(letter => (
+        <div className="hr-card hr-row" key={letter.id}>
+          <div><b>{letter.title}</b><div className="hr-muted">{fmtDate(new Date(letter.issuedAt).toISOString())}</div></div>
+          <button className="btn" onClick={() => void openStoredFile(letter.path)}>Download</button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function AssetsTab({ env }: TabProps) {
+  const assets = useMyAssets(env.user.email)
+  if (!assets.rows.length) return <Empty>No assets are assigned to you.</Empty>
+  return (
+    <div className="hr-list">
+      {assets.rows.map(asset => (
+        <div className="hr-card hr-row" key={asset.id}>
+          <div><b>{asset.name}{asset.tag ? ` (${asset.tag})` : ''}</b><div className="hr-muted">{asset.issuedOn ? `Issued ${fmtDate(asset.issuedOn)}` : ''}{asset.note ? ` - ${asset.note}` : ''}</div></div>
+          <Pill tone={asset.returnedOn ? 'mute' : 'info'}>{asset.returnedOn ? 'Returned' : 'With you'}</Pill>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PerformanceLink({ env, what }: { env: HrEnv; what: string }) {
+  return (
+    <div className="hr-card">
+      <b>{what}</b>
+      <p className="hr-muted">{env.role.view.includes('hr-performance') ? 'Open Performance to see and update this.' : 'Your manager and HR manage this. It will appear here when your cycle opens.'}</p>
+      {env.role.view.includes('hr-performance') && <a className="btn pri" href="#/hr-performance">Open Performance</a>}
+    </div>
+  )
+}
+
+function ResignTab({ env }: TabProps) {
+  const requests = useMyRequests(env.user.email)
+  const [reason, setReason] = useState('')
+  const [lastDay, setLastDay] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const open = requests.rows.find(row => row.type === 'resignation' && row.status !== 'rejected')
+  const submit = async () => {
+    if (!window.confirm('Submit your resignation? Your manager and HR will review it.')) return
+    setBusy(true)
+    setError('')
+    const result = await hrSubmit({ type: 'resignation', payload: { reason: reason.trim(), ...(lastDay ? { lastWorkingDay: lastDay } : {}) } })
+    setBusy(false)
+    if (!result.ok) return setError(result.error)
+    env.notify('Resignation submitted')
+  }
+  if (open) return <><Empty>You have already submitted a resignation.</Empty><RequestList rows={[open]} /></>
+  return (
+    <div className="hr-card">
+      <p className="hr-muted">Your notice period is {env.settings.noticeDays} days ({env.settings.probationNoticeDays} during probation). HR can adjust it for you.</p>
+      <div className="hr-form">
+        <label className="in"><span>Preferred last working day (optional)</span><input type="date" value={lastDay} min={todayIst()} onChange={event => setLastDay(event.target.value)} /></label>
+        <label className="in wide"><span>Reason</span><input value={reason} maxLength={300} onChange={event => setReason(event.target.value)} /></label>
+      </div>
+      {error && <p className="hr-error">{error}</p>}
+      <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit resignation</button>
+    </div>
+  )
+}
+
+function ApprovalsTab({ env }: { env: HrEnv }) {
+  const mine = useApprovalsForMe(env.user.email)
+  const all = useAllRequests(env.isHr)
+  const [note, setNote] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const roleSteps = all.rows.filter(row => {
+    if (row.status !== 'pending') return false
+    const step = row.steps[currentStepIndex(row)]
+    return step?.approver.kind === 'role' && (step.approver.role === 'hr' || env.role.id === 'admin')
+  })
+  const rows = [...mine.rows, ...roleSteps.filter(row => !mine.rows.some(item => item.id === row.id))]
+  const nameOf = (email: string) => env.directory.users.find(user => user.email === email)?.name ?? email
+  const decide = async (id: string, decision: 'approve' | 'reject') => {
+    setBusy(id)
+    setError('')
+    const result = await hrDecide({ id, decision, note: note[id] })
+    setBusy('')
+    if (!result.ok) return setError(result.error)
+    env.notify(decision === 'approve' ? 'Approved' : 'Rejected')
+  }
+  if (!rows.length) return <Empty>Nothing is waiting for your decision.</Empty>
+  return (
+    <div className="hr-list">
+      {error && <p className="hr-error">{error}</p>}
+      {rows.map(row => (
+        <div className="hr-card" key={row.id}>
+          <div className="hr-row"><b>{REQUEST_LABELS[row.type] ?? row.type} - {nameOf(row.employeeEmail)}</b><Pill tone="warn">pending</Pill></div>
+          <span className="hr-muted">{describeRequest(row)}</span>
+          <label className="in"><span>Note (optional)</span><input value={note[row.id] ?? ''} maxLength={200} onChange={event => setNote({ ...note, [row.id]: event.target.value })} /></label>
+          <div className="hr-actions">
+            <button className="btn pri" disabled={busy === row.id} onClick={() => void decide(row.id, 'approve')}>Approve</button>
+            <button className="btn" disabled={busy === row.id} onClick={() => void decide(row.id, 'reject')}>Reject</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function MyHr({ env, tab, onTab }: { env: HrEnv; tab: MyHrTab; onTab: (tab: MyHrTab) => void }) {
+  const { employee, loading, error } = useMyEmployee(env.user.email)
+  const needsEmployee = tab !== 'approvals'
+  return (
+    <div className="hr-page">
+      <Tabs tabs={[...MY_HR_TABS]} active={tab} onChange={onTab} />
+      {error && <p className="hr-error">{error}</p>}
+      {needsEmployee && !employee ? (
+        loading ? <Empty>Loading…</Empty> : <Empty>No employee record is linked to {env.user.email}. Ask HR to add you in Employees with this email.</Empty>
+      ) : (
+        <>
+          {tab === 'attendance' && employee && <AttendanceTab env={env} employee={employee} />}
+          {tab === 'leave' && employee && <LeaveTab env={env} employee={employee} />}
+          {tab === 'payslips' && employee && <PayslipsTab env={env} employee={employee} />}
+          {tab === 'claims' && employee && <ClaimsTab env={env} employee={employee} />}
+          {tab === 'letters' && employee && <LettersTab env={env} employee={employee} />}
+          {tab === 'assets' && employee && <AssetsTab env={env} employee={employee} />}
+          {tab === 'kpis' && <PerformanceLink env={env} what="My KPIs" />}
+          {tab === 'appraisal' && <PerformanceLink env={env} what="My appraisal" />}
+          {tab === 'resign' && employee && <ResignTab env={env} employee={employee} />}
+          {tab === 'approvals' && <ApprovalsTab env={env} />}
+        </>
+      )}
+    </div>
+  )
+}

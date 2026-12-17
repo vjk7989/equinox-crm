@@ -211,43 +211,49 @@ describe('tab bar selection (A2)', () => {
   const custom = (home: PageId, view: PageId[]): Role => ({ id: 'custom', label: 'Custom', person: '', email: '', description: '', home, view: [home, ...view], create: [] })
   const builtIn = (id: string) => ROLES.find(item => item.id === id) as Role
   const labels = (role: Role) => ['Home', ...tabsFor(role).slice(1).map(id => PAGE_LABELS[id]), 'More']
-  const PRIORITY: PageId[] = ['leads', 'visits', 'tasks', 'deals', 'payments', 'inventory', 'dashboard']
+  const PRIORITY: PageId[] = ['leads', 'visits', 'tasks', 'deals', 'payments', 'inventory', 'dashboard', 'my-hr', 'hr-attendance', 'hr-payroll']
 
   it('puts the role home first', () => {
     for (const role of ROLES) expect(tabsFor(role)[0]).toBe(role.home)
   })
 
-  it('follows the priority order leads, visits, tasks, deals, payments, inventory, dashboard', () => {
+  it('follows the priority order leads, visits, tasks, deals, payments, inventory, dashboard, my-hr, hr-attendance, hr-payroll', () => {
     expect(tabsFor(custom('my-day', PRIORITY))).toEqual(['my-day', 'leads', 'visits', 'tasks'])
     expect(tabsFor(custom('my-day', ['dashboard', 'inventory', 'payments', 'deals']))).toEqual(['my-day', 'deals', 'payments', 'inventory'])
-    expect(tabsFor(custom('my-day', ['dashboard', 'team', 'settings']))).toEqual(['my-day', 'dashboard'])
+    expect(tabsFor(custom('my-day', ['dashboard', 'team', 'settings']))).toEqual(['my-day', 'dashboard', 'my-hr'])
+    expect(tabsFor(custom('my-day', ['hr-payroll', 'hr-attendance']))).toEqual(['my-day', 'my-hr', 'hr-attendance', 'hr-payroll'])
   })
 
   it('takes at most three pages after home and ignores non-priority pages', () => {
-    expect(tabsFor(custom('admin-console', ['team', 'settings', 'templates', 'lead-statuses', 'rates']))).toEqual(['admin-console'])
+    // my-hr is always viewable, so even a role with no priority page gets it.
+    expect(tabsFor(custom('admin-console', ['team', 'settings', 'templates', 'lead-statuses', 'rates']))).toEqual(['admin-console', 'my-hr'])
     expect(tabsFor(custom('my-day', PRIORITY))).toHaveLength(4)
   })
 
   it('skips pages the role cannot view', () => {
-    expect(tabsFor(custom('my-day', ['tasks', 'inventory']))).toEqual(['my-day', 'tasks', 'inventory'])
+    expect(tabsFor(custom('my-day', ['tasks', 'inventory']))).toEqual(['my-day', 'tasks', 'inventory', 'my-hr'])
+    expect(tabsFor(custom('my-day', ['tasks', 'hr-payroll']))).toEqual(['my-day', 'tasks', 'my-hr', 'hr-payroll'])
   })
 
   it('Sales Executive gets Home, Leads, Site Visits, Tasks, More', () => {
     expect(labels(builtIn('executive'))).toEqual(['Home', 'Leads', 'Site Visits', 'Tasks', 'More'])
   })
 
-  it('a role that can view only leads besides home gets Home, Leads, More', () => {
-    expect(labels(custom('my-day', ['leads']))).toEqual(['Home', 'Leads', 'More'])
+  it('a role that can view only leads besides home gets Home, Leads, My HR, More', () => {
+    expect(labels(custom('my-day', ['leads']))).toEqual(['Home', 'Leads', 'My HR', 'More'])
   })
 
   it('a role whose home is a priority page does not get it twice', () => {
-    expect(tabsFor(custom('leads', []))).toEqual(['leads'])
+    expect(tabsFor(custom('leads', []))).toEqual(['leads', 'my-hr'])
+    expect(tabsFor(custom('my-hr', ['leads']))).toEqual(['my-hr', 'leads'])
     expect(tabsFor(builtIn('manager'))).toEqual(['dashboard', 'leads', 'visits', 'tasks'])
   })
 
   it('built-in roles get their expected tabs', () => {
     expect(labels(builtIn('admin'))).toEqual(['Home', 'Leads', 'Site Visits', 'Tasks', 'More'])
     expect(labels(builtIn('accounts'))).toEqual(['Home', 'Deals', 'Collections', 'Inventory', 'More'])
+    expect(tabsFor(builtIn('hr'))).toEqual(['hr-employees', 'my-hr', 'hr-attendance', 'hr-payroll'])
+    expect(labels(builtIn('hr'))).toEqual(['Home', 'My HR', 'Attendance & Leave', 'Payroll', 'More'])
   })
 
   // App looks tabs up in NAV with a non-null assertion, so every page tabsFor can return must have an entry.

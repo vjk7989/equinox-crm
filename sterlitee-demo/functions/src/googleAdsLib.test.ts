@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { istDate, mapColumns, normalisePhone, parsePayload, pickAssignee } from './googleAdsLib'
+import { awayToday, istDate, mapColumns, normalisePhone, parsePayload, pickAssignee } from './googleAdsLib'
 
 const column = (column_id: string, string_value: unknown, column_name = '') => ({ column_id, column_name, string_value })
 
@@ -109,5 +109,83 @@ describe('pickAssignee', () => {
 
   it.each([[undefined], [[]], ['Ravi'], [[1, '']]])('with no usable assignees (%j) leaves exec blank and the index unchanged', assignees => {
     expect(pickAssignee(assignees, 4)).toEqual({ exec: '', nextIndex: 4 })
+  })
+})
+
+describe('pickAssignee with people away', () => {
+  const team = ['Ravi', 'Meera', 'Arjun']
+
+  it('skips someone away today and moves the pointer past whoever is chosen', () => {
+    expect(pickAssignee(team, 0, new Set(['Ravi']))).toEqual({ exec: 'Meera', nextIndex: 2 })
+    expect(pickAssignee(team, 1, new Set(['Meera', 'Arjun']))).toEqual({ exec: 'Ravi', nextIndex: 4 })
+  })
+
+  it('wraps around the end of the list', () => {
+    expect(pickAssignee(team, 2, new Set(['Arjun']))).toEqual({ exec: 'Ravi', nextIndex: 4 })
+  })
+
+  it('everyone away → normal order (fallback), pointer advances by one', () => {
+    expect(pickAssignee(team, 1, new Set(team))).toEqual({ exec: 'Meera', nextIndex: 2 })
+  })
+
+  it('names not on the rota in the away set change nothing', () => {
+    expect(pickAssignee(team, 0, new Set(['Nobody']))).toEqual({ exec: 'Ravi', nextIndex: 1 })
+  })
+
+  it('away matching is exact (case-sensitive CRM names)', () => {
+    expect(pickAssignee(team, 0, new Set(['ravi']))).toEqual({ exec: 'Ravi', nextIndex: 1 })
+  })
+
+  it('consecutive leads keep rotating fairly around an absentee', () => {
+    const away = new Set(['Meera'])
+    let index = 0
+    const picks: string[] = []
+    for (let lead = 0; lead < 4; lead++) {
+      const pick = pickAssignee(team, index, away)
+      picks.push(pick.exec)
+      index = pick.nextIndex
+    }
+    expect(picks).toEqual(['Ravi', 'Arjun', 'Ravi', 'Arjun'])
+  })
+})
+
+describe('awayToday', () => {
+  const today = '2026-12-17'
+  const staff = [
+    { id: 'E1', email: 'Ravi@Example.com', crmName: 'Ravi', name: 'Ravi Kumar' },
+    { id: 'E2', email: 'meera@example.com', name: 'Meera' },
+    { id: 'E3', email: 'arjun@example.com', crmName: '  ', name: 'Arjun' },
+  ]
+  const leave = (email: string, extra: Record<string, unknown> = {}) => ({ type: 'leave', status: 'approved', employeeEmail: email, payload: { from: today, to: today }, ...extra })
+
+  it('approved full-day leave covering today (case-insensitive email) → CRM name, else name', () => {
+    expect([...awayToday(today, [leave('ravi@example.com'), leave('meera@example.com')], [], staff)].sort()).toEqual(['Meera', 'Ravi'])
+  })
+
+  it('range boundaries are inclusive', () => {
+    expect(awayToday(today, [leave('meera@example.com', { payload: { from: '2026-12-10', to: today } })], [], staff)).toEqual(new Set(['Meera']))
+    expect(awayToday(today, [leave('meera@example.com', { payload: { from: today, to: '2026-12-20' } })], [], staff)).toEqual(new Set(['Meera']))
+    expect(awayToday(today, [leave('meera@example.com', { payload: { from: '2026-12-18', to: '2026-12-20' } })], [], staff).size).toBe(0)
+  })
+
+  it('pending/rejected leave, half-day leave and non-leave requests do not count', () => {
+    const rows = [
+      leave('meera@example.com', { status: 'pending' }),
+      leave('meera@example.com', { status: 'rejected' }),
+      leave('meera@example.com', { payload: { from: today, to: today, halfDay: true } }),
+      leave('meera@example.com', { type: 'advance' }),
+      leave('meera@example.com', { payload: { from: 20261217, to: 20261217 } }),
+    ]
+    expect(awayToday(today, rows, [], staff).size).toBe(0)
+  })
+
+  it('HR-marked absent or leave today counts; auto-derived absence does not', () => {
+    const attendance = [{ empId: 'E2', status: 'absent', source: 'hr' }, { empId: 'E3', status: 'leave', source: 'hr' }, { empId: 'E1', status: 'absent', source: 'auto' }]
+    expect([...awayToday(today, [], attendance, staff)].sort()).toEqual(['Arjun', 'Meera'])
+  })
+
+  it('staff without any name are ignored; empty inputs → empty set', () => {
+    expect(awayToday(today, [leave('x@example.com')], [], [{ id: 'X', email: 'x@example.com' }]).size).toBe(0)
+    expect(awayToday(today, [], [], []).size).toBe(0)
   })
 })

@@ -11,9 +11,29 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/allowlist/$(email())).data.role == 'admin');
     }
 
+    // HR staff are admins and users whose allowlist role is 'hr'.
+    function hrStaff() {
+      return owner() || (verified() && allowed()
+        && get(/databases/$(database)/documents/allowlist/$(email())).data.role in ['admin', 'hr']);
+    }
+    function employee(empId) { return get(/databases/$(database)/documents/hr_employees/$(empId)); }
+    function isSelf(empId) {
+      return verified() && exists(/databases/$(database)/documents/hr_employees/$(empId))
+        && employee(empId).data.get('email', '').lower() == email();
+    }
+    function managerOf(empId) {
+      return verified() && exists(/databases/$(database)/documents/hr_employees/$(empId))
+        && employee(empId).data.get('managerEmail', '').lower() == email();
+    }
+    // Row checks compare fields directly (emails are stored lower-case) so list queries filtered on them are provable.
+    function ownsRow(data) { return verified() && data.email == email(); }
+    function managesRow(data) { return verified() && data.managerEmail == email(); }
+
     match /shared_documents/{id} {
       allow read: if listed();
-      allow write: if listed() && (!(id in ['access', 'rates']) || admin());
+      allow write: if listed()
+        && (!(id in ['access', 'rates']) || admin())
+        && (id != 'hr_settings' || hrStaff());
     }
 
     match /lead_activities/{id} {
@@ -35,6 +55,122 @@ service cloud.firestore {
     // Server-only: calendar sync links and cursors belong to the calendarSync function.
     match /calendar_sync/{id} {
       allow read, write: if false;
+    }
+
+    // ---- HR (ADR-011): pages are granted by roles, data by these rules; personal data is HR, admin and self only. ----
+    match /hr_employees/{empId} {
+      allow read: if listed();
+      allow write: if hrStaff();
+    }
+
+    match /hr_private/{empId} {
+      allow read: if hrStaff() || isSelf(empId);
+      allow write: if hrStaff();
+    }
+
+    // Presence pings: one document per person per day, written only by that person.
+    match /hr_presence/{id} {
+      allow read: if hrStaff() || ownsRow(resource.data);
+      allow create: if verified()
+        && id == email() + '_' + request.resource.data.date
+        && request.resource.data.keys().hasOnly(['email', 'date', 'firstPing', 'lastPing'])
+        && request.resource.data.email == email();
+      allow update: if verified()
+        && resource.data.email == email()
+        && request.resource.data.firstPing == resource.data.firstPing
+        && request.resource.data.keys().hasOnly(['email', 'date', 'firstPing', 'lastPing'])
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.date == resource.data.date;
+    }
+
+    // Attendance is derived by the server; HR and the employee's manager may correct an unlocked day with a reason.
+    match /hr_attendance/{id} {
+      allow read: if hrStaff() || ownsRow(resource.data) || managesRow(resource.data) || isSelf(resource.data.empId);
+      allow create: if hrStaff()
+        && request.resource.data.source == 'hr'
+        && request.resource.data.keys().hasOnly(['empId', 'date', 'in', 'out', 'minutes', 'status', 'late', 'source', 'email', 'managerEmail', 'locked', 'correction'])
+        && request.resource.data.correction is map
+        && request.resource.data.correction.get('reason', '') is string
+        && request.resource.data.correction.get('reason', '').size() > 0;
+      allow update: if (hrStaff() || managesRow(resource.data))
+        && resource.data.get('locked', false) != true
+        && request.resource.data.source == 'hr'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['in', 'out', 'minutes', 'status', 'late', 'source', 'correction'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['correction'])
+        && request.resource.data.correction is map
+        && request.resource.data.correction.get('reason', '') is string
+        && request.resource.data.correction.get('reason', '').size() > 0;
+    }
+
+    // Create-only trail written by whoever made the correction.
+    match /hr_audit/{id} {
+      allow read: if hrStaff();
+      allow create: if listed() && request.resource.data.byEmail == email();
+    }
+
+    // Approvals move only through the hrSubmit / hrDecide / hrClear callables.
+    match /hr_requests/{id} {
+      allow read: if hrStaff() || (verified() && resource.data.employeeEmail == email())
+        || (verified() && email() in resource.data.approverEmails);
+      allow write: if false;
+    }
+
+    match /hr_candidates/{id} {
+      allow read, write: if hrStaff();
+    }
+
+    match /hr_letters/{id} {
+      allow read: if hrStaff() || ownsRow(resource.data);
+      allow write: if false;
+    }
+
+    match /hr_assets/{id} {
+      allow read: if hrStaff() || ownsRow(resource.data);
+      allow write: if hrStaff();
+    }
+
+    match /hr_payroll_runs/{id} {
+      allow read: if hrStaff();
+      allow write: if false;
+    }
+
+    // Employees see their own payslip only after the run is released.
+    match /hr_payslips/{id} {
+      allow read: if hrStaff() || (ownsRow(resource.data) && resource.data.released == true);
+      allow write: if false;
+    }
+
+    match /hr_kpis/{id} {
+      allow read: if listed();
+      allow write: if hrStaff();
+    }
+
+    // Manual KPI actuals: HR, or the manager of the employee the row is about.
+    match /hr_kpi_actuals/{id} {
+      allow read: if listed();
+      allow write: if hrStaff()
+        || (request.resource != null && request.resource.data.get('empId', '') != '' && managerOf(request.resource.data.empId)
+            && (resource == null || resource.data.get('empId', '') == request.resource.data.empId));
+    }
+
+    // Appraisal: the employee fills self* while status is 'self', the manager fills manager* while it is 'manager'.
+    match /hr_appraisals/{id} {
+      allow read: if hrStaff() || ownsRow(resource.data) || managesRow(resource.data);
+      allow write: if hrStaff();
+      allow update: if ownsRow(resource.data)
+        && resource.data.status == 'self'
+        && request.resource.data.status in ['self', 'manager']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['selfRatings', 'selfComment', 'selfSubmittedAt', 'status']);
+      allow update: if managesRow(resource.data)
+        && resource.data.status == 'manager'
+        && request.resource.data.status in ['manager', 'review']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerRatings', 'managerComment', 'managerSubmittedAt', 'kpiScore', 'recommendation', 'status']);
+    }
+
+    // Clearances are recorded through hrClear, never written by the client.
+    match /hr_exits/{empId} {
+      allow read: if hrStaff() || isSelf(empId) || managerOf(empId);
+      allow write: if hrStaff();
     }
 
     match /allowlist/{mail} {

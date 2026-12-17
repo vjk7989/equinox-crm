@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { Menu, Phone, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck } from 'lucide-react'
+import { Menu, Phone, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, TopBar, Logo, initials } from './ui'
@@ -27,6 +27,10 @@ import { announceRecordAdded } from './crm/whatsappTriggers'
 import { useWhatsAppReminders } from './crm/useWhatsAppReminders'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
 import { RecordPage } from './pages/RecordPage'
+import { usePresence } from './hr/presence'
+import { HrRouter, isHrPage } from './hr/HrRouter'
+import type { HrEnv } from './hr/env'
+import { TeamCard } from './hr/TeamCard'
 import { Tasks } from './pages/Tasks'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { buildScheduledRow, scheduleNote, type ScheduleInput } from './crm/schedule'
@@ -106,6 +110,14 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'lead-statuses', label: 'Statuses & stages', icon: Tags },
   { id: 'rates', label: 'Rates', icon: Tags },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
+  { id: 'my-hr', label: 'My HR', icon: UserRound },
+  { id: 'hr-employees', label: 'Employees', icon: Contact },
+  { id: 'hr-recruitment', label: 'Recruitment', icon: UserPlus },
+  { id: 'hr-attendance', label: 'Attendance & Leave', icon: CalendarClock },
+  { id: 'hr-payroll', label: 'Payroll', icon: Banknote },
+  { id: 'hr-performance', label: 'Performance', icon: Target },
+  { id: 'hr-exits', label: 'Exits', icon: DoorOpen },
+  { id: 'hr-settings', label: 'HR Settings', icon: SlidersHorizontal },
 ]
 
 function useHash() {
@@ -145,6 +157,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     lastUser.current = user.email
     logEvent('login', { email: user.email, name: user.name, role: role.label, detail: 'Google sign-in' })
   }, [user, role])
+  usePresence(user && role ? user.email : null)
   const signOut = () => {
     if (user && role) logEvent('logout', { email: user.email, name: user.name, role: role.label, detail: 'Sign out' })
     setMenu(false)
@@ -161,6 +174,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
   const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team', 'templates'])
+  const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
   const admin = navItems(['lead-statuses', 'rates', 'settings'])
   const homeNav = NAV.find(n => n.id === role.home)!
   const tabIds: string[] = tabsFor(role)
@@ -201,6 +215,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     if (input.leadId) void createActivity({ leadId: input.leadId, kind: 'system', body: scheduleNote(input), authorEmail: user.email, authorName: user.name })
     notify('Scheduled')
   }
+  const hrEnv: HrEnv = { user: author, role, isHr: role.id === 'admin' || role.id === 'hr', settings: documents.hr_settings, updateSettings: change => updateDocument('hr_settings', change), directory, notify, store }
   const crm: CrmValue = {
     statuses: orderedStatuses,
     groups: buildGroups(leadsDocument),
@@ -235,6 +250,8 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
           {link(homeNav)}
           <div className="nav-h">Workspace</div>
           {workspace.map(link)}
+          {hrNav.length > 0 && <div className="nav-h">HR</div>}
+          {hrNav.map(link)}
           {admin.length > 0 && <div className="nav-h">Admin</div>}
           {admin.map(link)}
         </nav>
@@ -258,7 +275,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} sync={syncStatus} />}
         {allowed && page === 'my-day' && <MyDay store={store} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
-        {allowed && page === 'dashboard' && <Dashboard store={store} />}
+        {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} />}
         {allowed && recordConfig && pageParam && !openRecord && (store[recordConfig.module].some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
         {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} bookingFor={bookingLead && { name: bookingLead.name }} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
         {allowed && pageBase === 'inventory' && pageParam && (() => {
@@ -270,6 +287,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} execOptions={EN.includes(openRecord.exec) ? EN : [openRecord.exec, ...EN]} onBack={() => go(recordConfig.module)} onBookVilla={recordConfig.module === 'leads' && inventory.canBook ? () => { setBookingLead(openRecord); go('inventory') } : undefined} />}
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} execNames={EN} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
+        {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
         {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} onSettingsChange={mutation => updateDocument('lead_settings', mutation)} />}
         {allowed && page === 'lead-statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
@@ -453,7 +471,7 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
   )
 }
 
-function Dashboard({ store }: { store: Record<string, Row[]> }) {
+function Dashboard({ store, showTeam }: { store: Record<string, Row[]>; showTeam: boolean }) {
   const leads = store.leads, deals = store.deals, units = store.inventory
   const booked = deals.filter(d => ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(d.stage))
   const rev = booked.reduce((s, d) => s + d.value, 0)
@@ -471,6 +489,7 @@ function Dashboard({ store }: { store: Record<string, Row[]> }) {
     <>
       <TopBar title="Dashboard" icon={<LayoutDashboard size={16} />} />
       <div className="pad">
+        {showTeam && <TeamCard store={store} />}
         <div className="kpis">{kpis.map(k => <div className="kpi" key={k[0]}><small>{k[0]}</small><b>{k[1]}</b><span>{k[2]}</span></div>)}</div>
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>

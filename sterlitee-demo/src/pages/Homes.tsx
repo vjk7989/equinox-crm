@@ -4,6 +4,7 @@ import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
 import { removeAllowlistEntry, setAllowlistEntry } from '../auth/allowlist'
+import { hrOffboard } from '../hr/api'
 import { createStaffUser, deleteStaffUser, resetStaffPassword, setStaffDisabled, type StaffResult } from '../auth/staffAccounts'
 import { ADMIN_EMAIL, MIN_PASSWORD, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
 import { offlineText, formatTime } from '../auth/SyncNotice'
@@ -22,6 +23,7 @@ const TODAY = new Date().toISOString().slice(0, 10)
 export function AdminConsole({ store, directory, currentEmail, onChange, sync }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void; sync: SyncStatus }) {
   const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
   const [userModal, setUserModal] = useState(false)
+  const [offboarding, setOffboarding] = useState<User | null>(null)
   const [notice, setNotice] = useState('')
   const { roles, users } = directory
   const { summary, reload } = useSignInSummary()
@@ -70,6 +72,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
                 <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => void run(user.status === 'Deactivated' ? [] : [() => setAllowlistEntry(user.email, e.target.value)], () => onChange(data => setUserRole(data, user, e.target.value)))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
                 <button className="btn" disabled={protectedUser} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
                 <button className="btn" disabled={protectedUser} onClick={() => resetPassword(user)}>Reset password</button>
+                <button className="btn" disabled={protectedUser || self} onClick={() => setOffboarding(user)}>Offboard</button>
                 <button className="ico" aria-label={`Delete ${user.name}`} title={protectedUser ? 'The primary admin cannot be deleted' : self ? 'You cannot delete your own account' : 'Delete user'} disabled={protectedUser || self} onClick={() => removeUserRow(user)}><Trash2 size={14} /></button>
               </div></td></tr>
           })}</tbody></table></div></div>
@@ -82,6 +85,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
       <SignInActivity summary={summary} reloadSummary={reload} />
     </div>
     {roleModal && <RoleModal roles={roles} editing={roleModal.editing} onClose={() => setRoleModal(null)} onSave={role => { onChange(data => saveRole(data, role)); setRoleModal(null) }} />}
+    {offboarding && <OffboardModal user={offboarding} users={users} onClose={() => setOffboarding(null)} onDone={message => { setOffboarding(null); setNotice(message) }} />}
     {userModal && <UserModal roles={roles} users={users} onClose={() => setUserModal(false)} onSave={({ username, tempPassword, ...user }) => { setUserModal(false); void run([() => createStaffUser({ name: user.name, email: user.email, username, role: user.roleId, tempPassword })], () => onChange(data => addUser(data, user))) }} />}
   </>)
 }
@@ -136,6 +140,39 @@ export function AccessDenied({ homeLabel, onHome }: { homeLabel: string; onHome:
       <h2>Access denied</h2>
       <p className="muted">Your role does not have permission to view this page.</p>
       <button className="btn pri" onClick={onHome}>Back to {homeLabel}</button>
+    </div>
+  )
+}
+
+// Offboarding revokes access, deactivates the login and can hand the leaving person's open leads and visits to someone else.
+function OffboardModal({ user, users, onClose, onDone }: { user: User; users: User[]; onClose: () => void; onDone: (message: string) => void }) {
+  const [reassignTo, setReassignTo] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const options = users.filter(item => item.email !== user.email && item.status === 'Active')
+  const confirmOffboard = async () => {
+    setBusy(true)
+    setError('')
+    const result = await hrOffboard({ email: user.email, ...(reassignTo ? { reassignTo } : {}) })
+    if (!result.ok) {
+      setBusy(false)
+      return setError(result.error)
+    }
+    onDone(`${user.name} has been offboarded.`)
+  }
+  return (
+    <div className="ov" onMouseDown={busy ? undefined : onClose}>
+      <div className="modal" onMouseDown={event => event.stopPropagation()}>
+        <div className="mo-h"><span style={{ flex: 1 }}>Offboard {user.name}</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
+        <div className="mo-b one">
+          <p className="muted">Sign-in is switched off immediately and their access is removed.</p>
+          <label className="in"><span>Reassign their open leads and visits to</span>
+            <select value={reassignTo} onChange={event => setReassignTo(event.target.value)}><option value="">Their manager (default)</option>{options.map(item => <option key={item.email} value={item.name}>{item.name}</option>)}</select>
+          </label>
+          {error && <em className="err">{error}</em>}
+        </div>
+        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void confirmOffboard()}>Offboard</button></div>
+      </div>
     </div>
   )
 }

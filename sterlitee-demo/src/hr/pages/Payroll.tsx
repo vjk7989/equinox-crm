@@ -1,0 +1,123 @@
+import { useState } from 'react'
+import { Download, Wallet } from 'lucide-react'
+import { where } from 'firebase/firestore'
+import type { Payslip, RunTotals } from '../../../functions/src/hr/payrollLib'
+import { Chip, TopBar } from '../../ui'
+import { inr } from '../../data/util'
+import { hrPayrollApprove, hrPayrollCompute } from '../api'
+import { epfEcrCsv, esiCsv, ptCsv, tdsCsv, type RegisterRow } from '../registers'
+import type { HrSettings } from '../settings'
+import { useAllRequests, useCollection, useDocument, useEmployees } from '../store'
+import '../../styles/hr-payroll.css'
+
+type Run = { month: string; status: 'computed' | 'approved'; totals?: RunTotals; skipped?: { empId: string; name: string; reason: string }[]; emailedAt?: number | null }
+type Private = Record<string, unknown>
+type PayrollProps = { settings: HrSettings; notify: (message: string) => void }
+
+const thisMonth = () => new Date().toISOString().slice(0, 7)
+const field = (data: Private | undefined, key: string): string | undefined => {
+  const personal = data?.personal
+  const nested = personal && typeof personal === 'object' ? (personal as Private)[key] : undefined
+  const value = data?.[key] ?? nested
+  return typeof value === 'string' ? value : undefined
+}
+
+function download(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: name })
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function Lines({ title, lines }: { title: string; lines: { name: string; amount: number }[] }) {
+  return lines.length ? <div className="pr-lines"><b>{title}</b>{lines.map((line, index) => <div key={line.name + index}><span>{line.name}</span><span className="num">{inr(line.amount)}</span></div>)}</div> : null
+}
+
+export function Payroll({ settings, notify }: PayrollProps) {
+  const [month, setMonth] = useState(thisMonth)
+  const [open, setOpen] = useState('')
+  const [busy, setBusy] = useState(false)
+  const run = useDocument<Run>('hr_payroll_runs', month)
+  const payslips = useCollection<Payslip & { id: string }>('hr_payslips', [where('month', '==', month)], month)
+  const employees = useEmployees()
+  const privateDocs = useCollection<Private>('hr_private', [], 'all')
+  const requests = useAllRequests(true)
+  const nameOf = (id: string) => employees.rows.find(employee => employee.id === id)?.name ?? id
+  const verified = settings.statutory.verified
+  const status = run.data?.status
+  const locked = status === 'approved'
+  const queue = requests.rows.filter(request => (request.type === 'reimbursement' || request.type === 'advance') && request.status !== 'rejected')
+
+  const act = async (action: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
+    setBusy(true)
+    const result = await action()
+    setBusy(false)
+    notify(result.ok ? done : result.error ?? 'Something went wrong')
+  }
+  const registerRows = (): RegisterRow[] => payslips.rows.map(slip => {
+    const owner = privateDocs.rows.find(item => item.id === slip.employeeId)
+    return { name: nameOf(slip.employeeId), uan: field(owner, 'uan'), esiNo: field(owner, 'esiNo'), pan: field(owner, 'pan'), slip }
+  })
+  const registers: [string, (rows: RegisterRow[]) => string][] = [['EPF ECR', epfEcrCsv], ['ESI', esiCsv], ['Professional tax', ptCsv], ['TDS', tdsCsv]]
+
+  return (<>
+    <TopBar title="Payroll" icon={<Wallet size={16} />}>
+      <label className="sel"><input type="month" aria-label="Payroll month" value={month} onChange={event => { if (event.target.value) setMonth(event.target.value) }} /></label>
+      {!locked && <button className="btn" disabled={busy || !verified} onClick={() => void act(() => hrPayrollCompute(month), 'Payroll computed')}>{status ? 'Recompute' : 'Compute'}</button>}
+      {status === 'computed' && <button className="btn pri" disabled={busy} onClick={() => { if (confirm(`Approve payroll for ${month}? It locks the month, the attendance and every payslip.`)) void act(() => hrPayrollApprove(month), 'Payroll approved and released') }}>Approve</button>}
+    </TopBar>
+    <div className="pad">
+      {!verified && <div className="note">Statutory rates (EPF, ESI, PT, TDS) are not verified yet. Ask your accountant to confirm them in HR Settings; Compute stays off until then.</div>}
+      {status && <div className="pr-status"><Chip v={locked ? 'Approved' : 'Computed'} color={locked ? 'green' : 'yellow'} />{locked && <span className="muted">Locked and read-only{run.data?.emailedAt ? ' · payslips emailed' : ''}</span>}</div>}
+      {run.data?.totals && (
+        <div className="kpis">
+          {([['Employees', String(run.data.totals.count)], ['Gross', inr(run.data.totals.gross)], ['Deductions', inr(run.data.totals.deductions)], ['Net pay', inr(run.data.totals.net)]] as const).map(([label, value]) => <div className="kpi" key={label}><small>{label}</small><b>{value}</b></div>)}
+        </div>
+      )}
+      {!!run.data?.skipped?.length && <div className="note">Skipped: {run.data.skipped.map(item => `${item.name} (${item.reason})`).join(', ')}</div>}
+      <div className="panel">
+        <div className="ph"><h3>Payslips</h3>
+          {payslips.rows.length > 0 && <div className="pr-regs">{registers.map(([label, build]) => <button key={label} className="btn" onClick={() => download(`${label.toLowerCase().replace(/ /g, '-')}-${month}.csv`, build(registerRows()))}><Download size={14} />{label}</button>)}</div>}
+        </div>
+        {payslips.error && <div className="empty">{payslips.error}</div>}
+        {payslips.rows.length > 0 && <div className="pr-colhead"><span>Employee</span><span>Paid days</span><span>Gross</span><span>Deductions</span><span>Net</span></div>}
+        <ul className="pr-list">
+          {payslips.rows.map(slip => (
+            <li key={slip.id} className="pr-row">
+              <button className="pr-head" aria-expanded={open === slip.id} onClick={() => setOpen(open === slip.id ? '' : slip.id)}>
+                <b className="pr-name">{nameOf(slip.employeeId)}</b>
+                <span className="pr-cell"><small>Paid days</small>{slip.paidDays}/{slip.calendarDays}</span>
+                <span className="pr-cell"><small>Gross</small>{inr(slip.gross)}</span>
+                <span className="pr-cell"><small>Deductions</small>{inr(slip.totalDeductions)}</span>
+                <span className="pr-cell"><small>Net</small><b>{inr(slip.net)}</b></span>
+              </button>
+              {open === slip.id && (
+                <div className="pr-detail">
+                  <Lines title="Earnings" lines={slip.earnings} />
+                  <Lines title="Reimbursements" lines={slip.reimbursements} />
+                  <Lines title="Deductions" lines={slip.deductions} />
+                  {slip.carryForward > 0 && <div className="muted">{inr(slip.carryForward)} carried forward to next month</div>}
+                  <div className="muted">Employer: EPF {inr(slip.employer.epf)} · EPS {inr(slip.employer.eps)} · ESI {inr(slip.employer.esi)}</div>
+                </div>
+              )}
+            </li>
+          ))}
+          {!payslips.rows.length && !payslips.loading && <div className="empty">{status ? 'No payslips for this month.' : 'Not computed yet.'}</div>}
+        </ul>
+      </div>
+      <div className="panel">
+        <h3>Claims and advances</h3>
+        <ul className="pr-list">
+          {queue.map(request => (
+            <li key={request.id} className="pr-row pr-q">
+              <b className="pr-name">{request.type === 'advance' ? 'Advance' : 'Reimbursement'} · {request.employeeEmail}</b>
+              <span className="pr-cell">{inr(Number(request.payload.amount) || 0)}</span>
+              <Chip v={request.status === 'approved' ? 'Approved' : 'Pending'} color={request.status === 'approved' ? 'green' : 'yellow'} />
+            </li>
+          ))}
+          {!queue.length && <div className="empty">No claims or advances.</div>}
+        </ul>
+      </div>
+    </div>
+  </>)
+}

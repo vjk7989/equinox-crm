@@ -1,0 +1,46 @@
+import type { ComponentType } from 'react'
+import { CostSheetSection } from './crmSettings/CostSheetSection'
+import { GoogleAdsSection } from './crmSettings/GoogleAdsSection'
+import { PermissionsSection } from './crmSettings/PermissionsSection'
+import { DashboardSection } from './crmSettings/DashboardSection'
+import { FormsSection } from './crmSettings/FormsSection'
+import { CollectionsSection, DealsSection, InventorySection, LeadOptionsSection } from './crmSettings/ListSections'
+import { SchedulingSection } from './crmSettings/SchedulingSection'
+import { SystemSection } from './crmSettings/SystemSection'
+import type { SectionProps } from './crmSettings/section'
+import '../styles/crm-settings.css'
+
+export type CrmSection = { id: string; title: string; component: ComponentType<SectionProps> }
+
+// Order is the order on the page.
+export const SECTIONS: CrmSection[] = [
+  { id: 'lead-options', title: 'Lead options', component: LeadOptionsSection },
+  { id: 'deals', title: 'Deals', component: DealsSection },
+  { id: 'inventory', title: 'Inventory', component: InventorySection },
+  { id: 'scheduling', title: 'Site visits & tasks', component: SchedulingSection },
+  { id: 'collections', title: 'Collections', component: CollectionsSection },
+  { id: 'google-ads', title: 'Google Ads', component: GoogleAdsSection },
+  { id: 'permissions', title: 'Permissions', component: PermissionsSection },
+  { id: 'forms', title: 'Forms', component: FormsSection },
+  { id: 'dashboard', title: 'Dashboard', component: DashboardSection },
+  { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },
+  { id: 'system', title: 'System', component: SystemSection },
+]
+
+export const isSectionId = (value: string) => SECTIONS.some(section => section.id === value)
+
+type CrmSettingsPageProps = SectionProps & { section: string; onSection: (id: string) => void }
+
+// Admin-only page. Each section keeps its own draft and saves only its own part of the document.
+export function CrmSettingsPage({ section, onSection, ...props }: CrmSettingsPageProps) {
+  const active = SECTIONS.find(item => item.id === section) ?? SECTIONS[0]
+  const Active = active.component
+  return (
+    <div className="cset">
+      <nav className="cset-nav" aria-label="Settings sections">
+        {SECTIONS.map(item => <button key={item.id} className={item.id === active.id ? 'on' : ''} onClick={() => onSection(item.id)}>{item.title}</button>)}
+      </nav>
+      <Active key={active.id} {...props} />
+    </div>
+  )
+}

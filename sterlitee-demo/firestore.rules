@@ -40,7 +40,7 @@ service cloud.firestore {
     match /shared_documents/{id} {
       allow read: if listed();
       allow write: if listed()
-        && (!(id in ['access', 'rates']) || admin())
+        && (!(id in ['access', 'rates', 'crm_settings']) || admin())
         && (id != 'hr_settings' || hrStaff());
     }
 

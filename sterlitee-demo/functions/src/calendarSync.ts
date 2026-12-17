@@ -2,6 +2,8 @@ import './options'
 import { getFirestore, type Transaction } from 'firebase-admin/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { CalendarError, deleteEvent, listChanged, upsertEvent, type CalendarEvent } from './calendarApi'
+import { DEFAULT_SCHEDULING, sanitizeScheduling, type SchedulingSettings } from './crm/schedulingLib'
+import { sanitizeLists } from './crm/listsLib'
 import { applyPulled, normaliseItems, patchRows, planSync, staffEmails, toEvent, type CalDoc, type CalItem, type CalLink, type SyncAction } from './calendarLib'
 
 const STATE_PATH = 'calendar_sync/state'
@@ -65,7 +67,7 @@ function leadPhones(leads: unknown): (leadId: string) => string {
 const failureOf = (error: unknown) => ({ permanent: error instanceof CalendarError && error.permanent, message: error instanceof Error ? error.message : 'Calendar request failed' })
 
 // Applies the CRM side to Google Calendar and records per-row results; transient failures change nothing so the next run retries.
-async function push(items: CalItem[], actions: SyncAction[], state: State, leads: unknown, patches: Patches): Promise<void> {
+async function push(items: CalItem[], actions: SyncAction[], state: State, leads: unknown, patches: Patches, scheduling: SchedulingSettings = DEFAULT_SCHEDULING): Promise<void> {
   const phoneOf = leadPhones(leads)
   const sync = (ref: string, value: string) => stamp(patches, ref, { calSync: value })
   const byRef = new Map(items.map(item => [item.ref, item]))
@@ -88,7 +90,7 @@ async function push(items: CalItem[], actions: SyncAction[], state: State, leads
     }
     const { item } = action
     try {
-      const saved = await upsertEvent(action.calendarId, action.eventId, toEvent(item, phoneOf(item.leadId)) as CalendarEvent)
+      const saved = await upsertEvent(action.calendarId, action.eventId, toEvent(item, phoneOf(item.leadId), scheduling) as CalendarEvent)
       state.links[item.ref] = { calendarId: action.calendarId, eventId: action.eventId, hash: action.hash, etag: saved.etag ?? '' }
       sync(item.ref, 'synced')
       if (action.type === 'move') await deleteEvent(action.from.calendarId, action.from.eventId).catch(error => console.warn('calendarSync old event not removed', item.ref, error))
@@ -126,7 +128,7 @@ async function commit(patches: Patches, notes: Note[], state: State, now: number
 export const calendarSync = onSchedule({ schedule: 'every 1 minutes', timeZone: 'Asia/Kolkata', concurrency: 1, maxInstances: 1, timeoutSeconds: 120, retryCount: 0 }, async () => {
   const db = getFirestore()
   const now = Date.now()
-  const [access, tasks, visits, stateSnapshot] = await Promise.all(['shared_documents/access', 'shared_documents/tasks', 'shared_documents/visits', STATE_PATH].map(path => db.doc(path).get()))
+  const [access, tasks, visits, stateSnapshot, crmSettings] = await Promise.all(['shared_documents/access', 'shared_documents/tasks', 'shared_documents/visits', STATE_PATH, 'shared_documents/crm_settings'].map(path => db.doc(path).get()))
   const saved = stateSnapshot.data() as Partial<State> | undefined
   const state: State = { lastPulledAt: typeof saved?.lastPulledAt === 'number' ? saved.lastPulledAt : now, links: { ...(saved?.links ?? {}) } }
   const docs: Record<CalDoc, unknown> = { tasks: tasks.data(), visits: visits.data() }
@@ -136,11 +138,15 @@ export const calendarSync = onSchedule({ schedule: 'every 1 minutes', timeZone: 
   const pulled = await pull(state, docs, patches, notes)
   // Push sees the rows as they will be after the pulled edits, so a calendar move is not overwritten.
   const merged = { tasks: patchRows(docs.tasks, patches.tasks).doc, visits: patchRows(docs.visits, patches.visits).doc }
-  const items = normaliseItems({ tasks: { doc: merged.tasks }, visits: { doc: merged.visits } })
+  // Missing or invalid settings give the built-in behaviour.
+  const settings = (crmSettings.data() as { doc?: { scheduling?: unknown; lists?: unknown } } | undefined)?.doc
+  const scheduling = sanitizeScheduling(settings?.scheduling)
+  const visitStates = Object.fromEntries(sanitizeLists(settings?.lists).visitStatuses.map(item => [item.id, { state: item.state, removeEvent: item.removeEvent }]))
+  const items = normaliseItems({ tasks: { doc: merged.tasks }, visits: { doc: merged.visits } }, visitStates)
   const staff = staffEmails(access.data())
-  const actions = planSync(items, state.links, staff, now).slice(0, MAX_ACTIONS)
+  const actions = planSync(items, state.links, staff, now, scheduling).slice(0, MAX_ACTIONS)
   const leads = actions.some(action => action.type === 'insert' || action.type === 'update' || action.type === 'move') ? (await db.doc('shared_documents/leads').get()).data() : null
-  await push(items, actions, state, leads, patches)
+  await push(items, actions, state, leads, patches, scheduling)
   if (pulled) state.lastPulledAt = now
   await commit(patches, notes, state, now)
 })

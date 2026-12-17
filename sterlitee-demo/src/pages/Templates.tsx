@@ -5,6 +5,8 @@ import { fmtDT } from '../data/util'
 import { Chip, TopBar } from '../ui'
 import { listAutomaticSends, type LeadActivity } from '../auth/leadActivities'
 import { useCrm } from '../crm/context'
+import { useCrmSettings } from '../crm/crmSettings'
+import { activeItems, labelOf } from '../../functions/src/crm/listsLib'
 import { statusName, type DealStageRules, type LeadStatus } from '../crm/leadStatuses'
 import { recordHash } from '../crm/recordConfig'
 import { API_CATEGORIES, API_LANGUAGE_LABELS, apiBody, apiVariables, BLANK_API, CHANNEL_LABELS, formatIndianPhone, isValidIndianPhone, MAX_API_NAME, MAX_PAYMENT_DAYS, MAX_REMINDER_HOURS, MAX_TEMPLATE_BODY, MAX_TEMPLATE_NAME, MAX_TEMPLATE_SUBJECT, MAX_TRIGGERS_PER_TEMPLATE, MIN_PAYMENT_DAYS, MIN_REMINDER_HOURS, newTemplateId, normalizeIndianPhone, PLACEHOLDERS, PROVIDER_LABELS, removeTemplate, renderTemplate, SAMPLE_CONTEXT, triggerProblem, updateWhatsAppConfig, upsertTemplate, validateTemplate, type ApiCategory, type ApiLanguage, type Template, type TemplateApi, type TemplateChannel, type TemplateInput, type TemplatesDoc, type TemplateTrigger, type WhatsAppProvider } from '../crm/templates'
@@ -41,6 +43,8 @@ type TriggerEditorProps = {
 
 function TriggerEditor({ drafts, readOnly, owners, onChange }: TriggerEditorProps) {
   const { groups, statuses, notify } = useCrm()
+  const { lists } = useCrmSettings()
+  const stageIds = activeItems(lists.dealStages).map(stage => stage.id)
   const [kind, setKind] = useState<DraftKind>('status')
   const chosenStatuses = drafts.flatMap(draft => (draft.kind === 'status' ? [draft.statusId] : []))
   const chosenStages = drafts.flatMap(draft => (draft.kind === 'stage' ? [draft.stage] : []))
@@ -53,7 +57,7 @@ function TriggerEditor({ drafts, readOnly, owners, onChange }: TriggerEditorProp
       return free ? onChange([...drafts, { id, kind, statusId: free.id }]) : notify('Every lead status already sends a template')
     }
     if (kind === 'stage') {
-      const free = D.DEAL_STAGES.find(stage => !owners.stages.has(stage) && !chosenStages.includes(stage))
+      const free = stageIds.find(stage => !owners.stages.has(stage) && !chosenStages.includes(stage))
       return free ? onChange([...drafts, { id, kind, stage: free }]) : notify('Every deal stage already sends a template')
     }
     if (kind === 'new_lead') return onChange([...drafts, { id, kind, source: '' }])
@@ -81,14 +85,14 @@ function TriggerEditor({ drafts, readOnly, owners, onChange }: TriggerEditorProp
                 </select></label>}
               {draft.kind === 'stage' && <label className="trg-field"><span>Deal stage becomes</span>
                 <select aria-label={`Deal stage for ${title}`} disabled={readOnly} value={draft.stage} onChange={event => replace(draft.id, { ...draft, stage: event.target.value })}>
-                  {D.DEAL_STAGES.map(stage => {
+                  {stageIds.map(stage => {
                     const owner = owners.stages.get(stage)
-                    return <option key={stage} value={stage} disabled={stage !== draft.stage && (Boolean(owner) || chosenStages.includes(stage))}>{stage}{owner ? ` (sends ${owner})` : ''}</option>
+                    return <option key={stage} value={stage} disabled={stage !== draft.stage && (Boolean(owner) || chosenStages.includes(stage))}>{labelOf(lists.dealStages, stage)}{owner ? ` (sends ${owner})` : ''}</option>
                   })}
                 </select></label>}
               {draft.kind === 'new_lead' && <label className="trg-field"><span>New lead created, source</span>
                 <select aria-label={`Lead source for ${title}`} disabled={readOnly} value={draft.source} onChange={event => replace(draft.id, { ...draft, source: event.target.value })}>
-                  <option value="">Any source</option>{D.SOURCES.map(source => <option key={source}>{source}</option>)}
+                  <option value="">Any source</option>{activeItems(lists.sources).map(source => <option key={source.id} value={source.id}>{source.label}</option>)}
                 </select></label>}
               {draft.kind === 'site_visit' && <div className="trg-field"><span>Site visit</span>
                 <div className="trg-opts">

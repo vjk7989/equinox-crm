@@ -1,11 +1,13 @@
 import type { Documents } from '../auth/documents'
 import { createActivity } from '../auth/leadActivities'
-import { canBookUnit, canChangeUnitStatus, canEditPricing, type Role } from '../auth/roles'
+import { permissionChecks, type Role } from '../auth/roles'
 import type { DocumentId } from '../config'
-import { UNIT_STATUS, type Unit } from '../data'
+import { BOOKED_UNIT_STATUS, idsWhere } from '../../functions/src/crm/listsLib'
+import type { Unit } from '../data'
 import { RECORD_STORES } from '../data/records'
 import { inr } from '../data/util'
 import { priceVilla, type CostSheet, type PricingInput, type Rates } from './pricing'
+import { DEFAULT_CRM_SETTINGS, type CrmSettings } from './crmSettings'
 import { sanitizeRates } from './rates'
 
 type Row = Record<string, any>
@@ -19,10 +21,10 @@ type BuildArgs = {
   user: { email: string; name: string }
   notify: (message: string) => void
   changeLeadStatus: (lead: Row, statusId: string) => Promise<void>
+  crm?: CrmSettings // admin-editable status flags and role permissions; missing means the built-in rules
 }
 
 const UNITS = RECORD_STORES.inventory
-const BOOKABLE = ['Available', 'Hold']
 const pricingInput = (unit: Unit): PricingInput => ({ plotArea: unit.plotArea, facing: unit.facing, dimension: unit.dimension, buaOverride: unit.buaOverride, plc: unit.plc, plot1: unit.plot1 })
 
 export const whatsappShareUrl = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`
@@ -37,12 +39,19 @@ export function costSheetSummary(unit: Unit, sheet: CostSheet): string {
   ].join('\n')
 }
 
-export function buildInventoryValue({ documents, updateDocument, store, role, user, notify, changeLeadStatus }: BuildArgs) {
+export function buildInventoryValue({ documents, updateDocument, store, role, user, notify, changeLeadStatus, crm = DEFAULT_CRM_SETTINGS }: BuildArgs) {
+  const { lists } = crm
+  const checks = permissionChecks(crm.permissions)
+  const BOOKABLE = idsWhere(lists.unitStatuses, item => item.bookable)
+  const LOCKED = idsWhere(lists.unitStatuses, item => item.locked)
+  const AVAILABLE = idsWhere(lists.unitStatuses, item => item.available)[0] ?? 'Available'
   const units = UNITS.merge(documents.inventory) as unknown as Unit[]
   const rates = documents.rates.rates
-  const canChangeStatus = canChangeUnitStatus(role)
-  const canPrice = canEditPricing(role)
-  const canBook = canBookUnit(role)
+  const canChangeStatus = checks.canChangeUnitStatus(role)
+  const canPrice = checks.canEditPricing(role)
+  const canBook = checks.canBookUnit(role)
+  const canRelease = checks.canReleaseUnit(role)
+  const releaseDenied = crm.permissions.releaseRoles.length ? 'You do not have permission to release a booked or sold villa' : 'Only an admin can release a booked or sold villa'
   const unitOf = (id: string) => units.find(unit => unit.id === id)
 
   return {
@@ -55,17 +64,17 @@ export function buildInventoryValue({ documents, updateDocument, store, role, us
 
     // Booking has its own flow (deal, lead status), so it is not a plain status change.
     setStatus: (unitId: string, status: string) => {
-      if (!canChangeStatus || !(UNIT_STATUS as readonly string[]).includes(status) || status === 'Booked') return
+      if (!canChangeStatus || !lists.unitStatuses.some(item => item.id === status) || status === BOOKED_UNIT_STATUS) return
       // Leaving Booked or Sold would orphan the deal and leave the lead marked Sold, so only an admin may.
-      const releasing = (unit?: Unit) => Boolean(unit) && ['Booked', 'Sold'].includes(unit!.status) && unit!.status !== status && !canPrice
-      if (releasing(unitOf(unitId))) return notify('Only an admin can release a booked or sold villa')
+      const releasing = (unit?: Unit) => Boolean(unit) && LOCKED.includes(unit!.status) && unit!.status !== status && !canRelease
+      if (releasing(unitOf(unitId))) return notify(releaseDenied)
       // The view may be stale, so the stored unit is re-read inside the mutation; a lost race only reports.
       let blocked = false
       updateDocument('inventory', doc => {
         blocked = releasing((UNITS.merge(doc) as unknown as Unit[]).find(unit => unit.id === unitId))
         return blocked ? doc : UNITS.patch(doc, unitId, { status })
       })
-      if (blocked) notify('Only an admin can release a booked or sold villa')
+      if (blocked) notify(releaseDenied)
     },
 
     patchPricing: (unitId: string, patch: PricingPatch) => {
@@ -99,10 +108,10 @@ export function buildInventoryValue({ documents, updateDocument, store, role, us
       updateDocument('inventory', doc => {
         const current = (UNITS.merge(doc) as unknown as Unit[]).find(item => item.id === unit.id)
         lost = !(current && BOOKABLE.includes(current.status))
-        return lost ? doc : UNITS.patch(doc, unit.id, { status: 'Booked', leadId, dealId })
+        return lost ? doc : UNITS.patch(doc, unit.id, { status: BOOKED_UNIT_STATUS, leadId, dealId })
       })
       if (lost) return notify('This villa was just booked by someone else')
-      updateDocument('deals', doc => RECORD_STORES.deals.add(doc, { id: dealId, unit: `Villa ${unit.unitNo}`, unitId: unit.id, customer: lead.name, phone: lead.phone, email: lead.email, value: sheet.totalVillaCost, exec: lead.exec, stage: 'Token Paid', project: unit.project, created: new Date().toISOString() }))
+      updateDocument('deals', doc => RECORD_STORES.deals.add(doc, { id: dealId, unit: `Villa ${unit.unitNo}`, unitId: unit.id, customer: lead.name, phone: lead.phone, email: lead.email, value: sheet.totalVillaCost, exec: lead.exec, stage: lists.bookingStage, project: unit.project, created: new Date().toISOString() }))
       void createActivity({ leadId, kind: 'system', body, authorEmail: user.email, authorName: user.name }).then(result => { if (!result.ok) notify("Couldn't add the booking note to the timeline") })
       void changeLeadStatus(lead, 'sm-sold')
       notify(`Villa ${unit.unitNo} booked`)

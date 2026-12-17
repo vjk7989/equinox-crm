@@ -2,9 +2,9 @@ import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
 import { Menu, Phone, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
-import { Chip, TopBar, Logo, initials } from './ui'
+import { Chip, TopBar, Logo, chipColor, initials } from './ui'
 import { NoAccess } from './auth/Login'
-import { PAGE_LABELS, canCreate, canView, isPageId, scopeRows, seesAllRecords, type PageId, type Role } from './auth/roles'
+import { PAGE_LABELS, canCreate, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
 import { buildDirectory, findUser, roleForUser, type Directory } from './auth/directory'
 import { logEvent } from './auth/activityLog'
 import { useSharedDocuments } from './auth/useSharedDocuments'
@@ -19,6 +19,7 @@ import { tabsFor } from './nav'
 import { Inventory } from './pages/Inventory'
 import { UnitCostSheet } from './pages/UnitCostSheet'
 import { RatesPage } from './pages/Rates'
+import { CrmSettingsPage } from './pages/CrmSettings'
 import { buildInventoryValue } from './crm/inventoryActions'
 import type { Lead } from './data'
 import { RECORD_CONFIGS, isRecordModule, recordHash } from './crm/recordConfig'
@@ -27,6 +28,10 @@ import { announceRecordAdded } from './crm/whatsappTriggers'
 import { useWhatsAppReminders } from './crm/useWhatsAppReminders'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
 import { RecordPage } from './pages/RecordPage'
+import { CrmSettingsContext, useCrmSettings } from './crm/crmSettings'
+import { FORM_MODULES, fieldLabel, isFieldRequired, isFieldVisible, type FormModule, type FormSettings } from './crm/formSettings'
+import { DEFAULT_LISTS, activeItems, colorOf, idsWhere, labelOf, type ConfigItem, type Lists } from '../functions/src/crm/listsLib'
+import { computeKpis } from './crm/dashboardKpis'
 import { usePresence } from './hr/presence'
 import { HrRouter, isHrPage } from './hr/HrRouter'
 import type { HrEnv } from './hr/env'
@@ -44,31 +49,41 @@ import { AccessDenied, AdminConsole, CollectionsOverview, MyDay } from './pages/
 
 type Row = Record<string, any>
 type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void }
-type Col = { key: string; label: string; w?: number; kind?: 'chip' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
-type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus'; options?: readonly string[]; def?: any; optional?: boolean }
-interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
+type Col = { key: string; label: string; w?: number; list?: readonly ConfigItem[]; kind?: 'chip' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
+type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus'; options?: readonly string[]; labels?: Record<string, string>; def?: any; optional?: boolean }
+interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; statusLabels?: Record<string, string>; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
 
-const sel = (key: string, label: string, options: readonly string[], optional?: boolean): Field => ({ key, label, type: 'select', options, optional })
+const sel = (key: string, label: string, options: readonly string[], optional?: boolean, labels?: Record<string, string>): Field => ({ key, label, type: 'select', options, optional, ...(labels ? { labels } : {}) })
+const ids = (items: readonly ConfigItem[]) => activeItems(items).map(item => item.id)
+const labelMap = (items: readonly ConfigItem[]) => Object.fromEntries(items.map(item => [item.id, item.label]))
+const listSel = (key: string, label: string, items: readonly ConfigItem[], optional?: boolean) => sel(key, label, ids(items), optional, labelMap(items))
 const txt = (key: string, label: string): Field => ({ key, label })
 const num = (key: string, label: string): Field => ({ key, label, type: 'number' })
 const when = (key: string, label: string, type: 'date' | 'datetime'): Field => ({ key, label, type })
 const withExecs = (cfg: Cfg, names: string[]): Cfg => ({ ...cfg, fields: cfg.fields.map(f => (f.key === 'exec' ? { ...f, options: names } : f)) })
 const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID().replace(/-/g, '').slice(0, 12) : Date.now().toString(36) + Math.random().toString(36).slice(2, 8))
 
-const CFGS: Cfg[] = [
-  { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: [], card: [{ key: 'phone', label: 'Phone', kind: 'phone' }, { key: 'temperature', label: 'Temperature', kind: 'chip' }, { key: 'exec', label: 'Assigned to' }, { key: 'followUpDate', label: 'Follow-up', kind: 'date' }], statusKey: 'status', statusOpts: D.LEAD_STATUS,
-    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip' }, { key: 'partner', label: 'Channel partner', w: 190 }, { key: 'budget', label: 'Budget', w: 100, kind: 'money' }, { key: 'config', label: 'Config', w: 90, kind: 'chip' }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
-    fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), sel('source', 'Source', D.SOURCES), num('budget', 'Budget (₹)'), sel('config', 'Config', D.CONFIGS, true), sel('project', 'Project', D.PROJECTS), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', []), txt('city', 'City')] },
-  { id: 'visits', label: 'Site Visits', singular: 'Site Visit', kind: 'visit', prefix: 'V-', titleKey: 'lead', seed: [], statusKey: 'status', statusOpts: D.VISIT_STATUS,
-    cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip' }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
-    fields: [txt('lead', 'Lead'), sel('project', 'Project', D.PROJECTS), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), sel('status', 'Status', D.VISIT_STATUS), txt('feedback', 'Feedback')] },
+// Option lists come from CRM settings; with no settings document they are the built-in lists, so nothing changes until an admin edits them.
+function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
+  const cfgs: Cfg[] = [
+  { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: [], card: [{ key: 'phone', label: 'Phone', kind: 'phone' }, { key: 'temperature', label: 'Temperature', kind: 'chip', list: lists.temperatures }, { key: 'exec', label: 'Assigned to' }, { key: 'followUpDate', label: 'Follow-up', kind: 'date' }], statusKey: 'status', statusOpts: D.LEAD_STATUS,
+    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190 }, { key: 'budget', label: 'Budget', w: 100, kind: 'money' }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+    fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), listSel('source', 'Source', lists.sources), num('budget', 'Budget (₹)'), listSel('config', 'Config', lists.configs, true), listSel('project', 'Project', lists.projects), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', []), txt('city', 'City')] },
+  { id: 'visits', label: 'Site Visits', singular: 'Site Visit', kind: 'visit', prefix: 'V-', titleKey: 'lead', seed: [], statusKey: 'status', statusOpts: ids(lists.visitStatuses), statusLabels: labelMap(lists.visitStatuses),
+    cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
+    fields: [txt('lead', 'Lead'), listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
   { id: 'payments', label: 'Collections', singular: 'Payment', kind: 'payment', prefix: 'PM-', titleKey: 'customer', seed: [], statusKey: 'status', statusOpts: D.PAYMENT_STATUS,
-    cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip' }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'paid', label: 'Paid', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
-    fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), sel('milestone', 'Milestone', D.MILESTONES), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
-]
-const DEALS: Cfg = { id: 'deals', label: 'Deals', singular: 'Deal', kind: 'deal', prefix: 'D-', titleKey: 'customer', seed: [], statusKey: 'stage', statusOpts: D.DEAL_STAGES,
-  cols: [{ key: 'id', label: 'Deal', w: 80 }, { key: 'customer', label: 'Customer', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'unit', label: 'Unit', w: 210 }, { key: 'project', label: 'Project', w: 170 }, { key: 'value', label: 'Value', w: 130, kind: 'money', fmt: v => inrShort(v) }, { key: 'stage', label: 'Stage', w: 130, kind: 'chip' }, { key: 'exec', label: 'Exec', w: 130 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
-  fields: [txt('customer', 'Customer'), txt('phone', 'Phone (optional)'), txt('email', 'Email (optional)'), txt('unit', 'Unit'), sel('project', 'Project', D.PROJECTS), num('value', 'Value (₹)'), sel('stage', 'Stage', D.DEAL_STAGES), sel('exec', 'Exec', [])] }
+    cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'paid', label: 'Paid', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
+    fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), listSel('milestone', 'Milestone', lists.milestones), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
+  ]
+  const deals: Cfg = { id: 'deals', label: 'Deals', singular: 'Deal', kind: 'deal', prefix: 'D-', titleKey: 'customer', seed: [], statusKey: 'stage', statusOpts: ids(lists.dealStages), statusLabels: labelMap(lists.dealStages),
+  cols: [{ key: 'id', label: 'Deal', w: 80 }, { key: 'customer', label: 'Customer', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'unit', label: 'Unit', w: 210 }, { key: 'project', label: 'Project', w: 170 }, { key: 'value', label: 'Value', w: 130, kind: 'money', fmt: v => inrShort(v) }, { key: 'stage', label: 'Stage', w: 130, kind: 'chip', list: lists.dealStages }, { key: 'exec', label: 'Exec', w: 130 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+  fields: [txt('customer', 'Customer'), txt('phone', 'Phone (optional)'), txt('email', 'Email (optional)'), txt('unit', 'Unit'), listSel('project', 'Project', lists.projects), num('value', 'Value (₹)'), listSel('stage', 'Stage', lists.dealStages), sel('exec', 'Exec', [])] }
+  return { cfgs, deals }
+}
+const DEFAULT_CFGS = buildCfgs(DEFAULT_LISTS)
+const CFGS = DEFAULT_CFGS.cfgs
+const DEALS = DEFAULT_CFGS.deals
 
 function show(c: Col, row: Row) {
   const v = row[c.key]
@@ -80,7 +95,11 @@ function show(c: Col, row: Row) {
   return String(v ?? '')
 }
 function cell(c: Col, row: Row) {
-  if (c.kind === 'chip') return <Chip v={String(row[c.key])} />
+  if (c.kind === 'chip') {
+    const id = String(row[c.key])
+    // Admin-chosen colours win; otherwise the colour a status always had, keyed by its id so renaming a label does not change it.
+    return <Chip v={labelOf(c.list ?? [], id)} color={c.list ? colorOf(c.list, id) ?? chipColor(id) : undefined} />
+  }
   if (c.kind === 'status') return <StatusChip value={row[c.key]} />
   return <span className={c.kind === 'num' || c.kind === 'money' ? 'num' : ''}>{show(c, row)}</span>
 }
@@ -110,6 +129,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'templates', label: 'Templates', icon: FileText },
   { id: 'lead-statuses', label: 'Statuses & stages', icon: Tags },
   { id: 'rates', label: 'Rates', icon: Tags },
+  { id: 'crm-settings', label: 'CRM Settings', icon: SlidersHorizontal },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
   { id: 'my-hr', label: 'My HR', icon: UserRound },
   { id: 'hr-employees', label: 'Employees', icon: Contact },
@@ -150,7 +170,10 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const updateAccess = useMemo(() => (change: (data: typeof accessData) => typeof accessData) => updateDocument('access', change), [updateDocument])
   const directory = useMemo(() => buildDirectory(accessData), [accessData])
   const user = directory.users.find(u => u.email === email && u.status !== 'Deactivated') ?? null
-  const role = user ? roleForUser(directory, user) : null
+  const crmSettings = documents.crm_settings
+  const built = useMemo(() => buildCfgs(crmSettings.lists), [crmSettings.lists])
+  // Admin-set permissions decide which built-in roles are limited to their own records.
+  const role = user ? withPermissions(roleForUser(directory, user), crmSettings.permissions) : null
   useWhatsAppReminders({ enabled: Boolean(user && role && canView(role, 'payments')) && syncStatus.lastSynced !== null, templates: documents.templates.templates, leads: store.leads, deals: store.deals, visits: store.visits, payments: store.payments, authorEmail: user?.email ?? '', authorName: user?.name ?? '', notify })
   const lastUser = useRef('')
   useEffect(() => {
@@ -168,7 +191,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   if (!user || !role) return <><NoAccess email={email} loading={awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} /></>
   const page = hash && hash !== 'login' ? hash : role.home
   const EN = directory.users.filter(u => u.status === 'Active').map(u => u.name)
-  const baseCfg = [...CFGS, DEALS].find(c => c.id === page.split('/')[0])
+  const baseCfg = [...built.cfgs, built.deals].find(c => c.id === page.split('/')[0])
   const cfg = baseCfg && withExecs(baseCfg, EN)
   const known = isPageId(page.split('/')[0])
   const allowed = known && canView(role, page.split('/')[0] as PageId)
@@ -176,7 +199,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
   const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team', 'templates'])
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
-  const admin = navItems(['lead-statuses', 'rates', 'settings'])
+  const admin = navItems(['lead-statuses', 'rates', 'crm-settings', 'settings'])
   const homeNav = NAV.find(n => n.id === role.home)!
   const tabIds: string[] = tabsFor(role)
   const tabItems = tabIds.slice(1).map(id => NAV.find(n => n.id === id)!)
@@ -197,12 +220,12 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const askChange = (kind: 'lead' | 'deal', record: Row, to: string) => new Promise<void>(done => setPending({ kind, record, to, done }))
   const changeLeadStatus = (lead: Row, nextId: string) => resolveStatus(lead.status, orderedStatuses).id === nextId || !orderedStatuses.some(status => status.id === nextId) ? Promise.resolve() : askChange('lead', lead, nextId)
   const patchDeal = (id: string, changes: Row) => updateDocument('deals', doc => RECORD_STORES.deals.patch(doc, id, changes))
-  const changeDealStage = (deal: Row, nextStage: string) => deal.stage === nextStage || !(D.DEAL_STAGES as readonly string[]).includes(nextStage) ? Promise.resolve() : askChange('deal', deal, nextStage)
+  const changeDealStage = (deal: Row, nextStage: string) => deal.stage === nextStage || !crmSettings.lists.dealStages.some(stage => stage.id === nextStage) ? Promise.resolve() : askChange('deal', deal, nextStage)
   const closePending = () => { pending?.done(); setPending(null) }
   const savePending = async (note: string) => {
     if (!pending) return
     if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
-    else await applyStageChange({ deal: pending.record, nextStage: pending.to, note, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
+    else await applyStageChange({ deal: pending.record, nextStage: pending.to, note, lists: crmSettings.lists, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
     closePending()
   }
   const roleOf = (email: string, name: string) => {
@@ -210,10 +233,10 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     return person ? roleForUser(directory, person).label : ''
   }
   const schedule = (input: ScheduleInput) => {
-    const built = buildScheduledRow(input)
+    const built = buildScheduledRow(input, Date.now(), crmSettings.scheduling)
     if ('error' in built) return notify(built.error)
     actionsFor(built.table).add(built.row)
-    if (input.leadId) void createActivity({ leadId: input.leadId, kind: 'system', body: scheduleNote(input), authorEmail: user.email, authorName: user.name })
+    if (input.leadId) void createActivity({ leadId: input.leadId, kind: 'system', body: scheduleNote(input, crmSettings.scheduling), authorEmail: user.email, authorName: user.name })
     notify('Scheduled')
   }
   const hrEnv: HrEnv = { user: author, role, isHr: role.id === 'admin' || role.id === 'hr', settings: documents.hr_settings, updateSettings: change => updateDocument('hr_settings', change), directory, notify, store }
@@ -238,11 +261,11 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     schedule,
     staffNames: EN,
   }
-  const inventory = buildInventoryValue({ documents, updateDocument, store, role, user: author, notify, changeLeadStatus })
+  const inventory = buildInventoryValue({ documents, updateDocument, store, role, user: author, notify, changeLeadStatus, crm: crmSettings })
   const reassignLeads = (fromId: string, toId: string) => updateDocument('leads', doc => RECORD_STORES.leads.merge(doc).filter(lead => resolveStatus((lead as Row).status, orderedStatuses).id === fromId).reduce((next, lead) => RECORD_STORES.leads.patch(next, (lead as Row).id, { status: toId }), doc))
   const recordConfig = isRecordModule(pageBase) ? RECORD_CONFIGS[pageBase] : undefined
   const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, store[recordConfig.module]).find(row => row.id === decodeURIComponent(pageParam)) : undefined
-  return (<CrmContext.Provider value={crm}>
+  return (<CrmSettingsContext.Provider value={crmSettings}><CrmContext.Provider value={crm}>
     <div className={'app' + (openRecord ? ' in-record' : '')}>
       <aside className={'side' + (navOpen ? ' open' : '')}>
         <div className="ws"><Logo /><span>{documents.appearance.workspaceName}</span><ChevronDown size={14} /></div>
@@ -278,12 +301,13 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} notify={notify} />}
         {allowed && recordConfig && pageParam && !openRecord && (store[recordConfig.module].some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
-        {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} bookingFor={bookingLead && { name: bookingLead.name }} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
+        {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} statuses={crmSettings.lists.unitStatuses} bookingFor={bookingLead && { name: bookingLead.name }} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
         {allowed && pageBase === 'inventory' && pageParam && (() => {
           const unit = inventory.units.find(item => item.id === decodeURIComponent(pageParam))
           if (!unit) return <div className="pad">Not found</div>
-          return <UnitCostSheet key={unit.id} unit={unit} rates={inventory.rates} leads={store.leads as Lead[]} clubCandidates={inventory.units.filter(other => other.id !== unit.id && other.project === unit.project && !other.plot1 && ['Available', 'Hold'].includes(other.status))} canChangeStatus={inventory.canChangeStatus} canEditPricing={inventory.canEditPricing} canBook={inventory.canBook} defaultLeadId={bookingLead?.id} onStatus={status => inventory.setStatus(unit.id, status)} onPricing={patch => inventory.patchPricing(unit.id, patch)} onBook={leadId => { inventory.bookUnit(unit.id, leadId); setBookingLead(null) }} onClub={otherId => { inventory.clubPlots(unit.id, otherId); go('inventory') }} onBack={() => go('inventory')} />
+          return <UnitCostSheet key={unit.id} unit={unit} rates={inventory.rates} leads={store.leads as Lead[]} clubCandidates={inventory.units.filter(other => other.id !== unit.id && other.project === unit.project && !other.plot1 && idsWhere(crmSettings.lists.unitStatuses, item => item.bookable).includes(other.status))} statuses={crmSettings.lists.unitStatuses} canChangeStatus={inventory.canChangeStatus} canEditPricing={inventory.canEditPricing} canBook={inventory.canBook} defaultLeadId={bookingLead?.id} onStatus={status => inventory.setStatus(unit.id, status)} onPricing={patch => inventory.patchPricing(unit.id, patch)} onBook={leadId => { inventory.bookUnit(unit.id, leadId); setBookingLead(null) }} onClub={otherId => { inventory.clubPlots(unit.id, otherId); go('inventory') }} onBack={() => go('inventory')} />
         })()}
+        {allowed && pageBase === 'crm-settings' && <CrmSettingsPage section={pageParam ?? ''} onSection={id => go('crm-settings/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
         {allowed && page === 'rates' && <RatesPage value={inventory.ratesDoc} onSave={rates => void inventory.saveRates(rates)} />}
         {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} execOptions={EN.includes(openRecord.exec) ? EN : [openRecord.exec, ...EN]} onBack={() => go(recordConfig.module)} onBookVilla={recordConfig.module === 'leads' && inventory.canBook ? () => { setBookingLead(openRecord); go('inventory') } : undefined} />}
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} execNames={EN} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
@@ -302,10 +326,11 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     {scheduling && <ScheduleModal lead={scheduling.lead && { id: scheduling.lead.id, name: scheduling.lead.name, project: scheduling.lead.project, exec: scheduling.lead.exec }} staffNames={EN} lockExec={role.ownOnly ? user.name : undefined} onClose={() => setScheduling(null)} onSave={input => { setScheduling(null); schedule(input) }} />}
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
     <SyncNotice status={syncStatus} toast={toast} />
-  </CrmContext.Provider>)
+  </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 
 function ObjectView({ cfg, execNames, role, rows, actions, startOpen, onModalClosed }: { cfg: Cfg; execNames: string[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
+  const { lists } = useCrmSettings()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
@@ -333,17 +358,17 @@ function ObjectView({ cfg, execNames, role, rows, actions, startOpen, onModalClo
         {cfg.id === 'deals' && <div className="seg"><button className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}><LayoutGrid size={14} />Kanban</button><button className={mode === 'table' ? 'on' : ''} onClick={() => setMode('table')}><Table2 size={14} />Table</button></div>}
         <div className="search"><Search size={14} /><input placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} /></div>
         {cfg.id === 'leads' && <label className="sel"><Filter size={14} /><StatusSelect value={status} allLabel="All statuses" onChange={setStatus} /></label>}
-        {cfg.statusKey && cfg.id !== 'leads' && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o}>{o}</option>)}</select></label>}
+        {cfg.statusKey && cfg.id !== 'leads' && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>}
         <label className="sel"><ArrowUpDown size={14} /><select value={sort ? sort.k + '|' + sort.d : ''} onChange={e => { const [k, d] = e.target.value.split('|'); setSort(k ? { k, d: Number(d) as 1 | -1 } : null) }}><option value="">Sort</option>{cfg.cols.flatMap(c => [<option key={c.key + 1} value={c.key + '|1'}>{c.label} ↑</option>, <option key={c.key + 2} value={c.key + '|-1'}>{c.label} ↓</option>])}</select></label>
         {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
       {cfg.id === 'deals' && mode === 'board' ? (
         <div className="board">
-          {D.DEAL_STAGES.map(st => {
+          {lists.dealStages.filter(item => item.active || list.some(r => r.stage === item.id)).map(({ id: st, label: stLabel, color: stColor }) => {
             const cards = list.filter(r => r.stage === st)
             return (
               <div key={st} className="col" onDragOver={e => e.preventDefault()} onDrop={e => { if (editable) move(e.dataTransfer.getData('id'), st) }}>
-                <div className="col-h"><Chip v={st} /><span className="count">{cards.length}</span><span className="sum">{inrShort(cards.reduce((s, c) => s + c.value, 0))}</span></div>
+                <div className="col-h"><Chip v={stLabel} color={stColor ?? chipColor(st)} /><span className="count">{cards.length}</span><span className="sum">{inrShort(cards.reduce((s, c) => s + c.value, 0))}</span></div>
                 {cards.map(c => (
                   <div key={c.id} className="card" draggable={editable} onDragStart={e => e.dataTransfer.setData('id', c.id)} onClick={() => setOpen(c)}>
                     <div className="card-t">{c.unit}</div>
@@ -387,8 +412,15 @@ function ObjectView({ cfg, execNames, role, rows, actions, startOpen, onModalClo
 }
 
 function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { cfg: Cfg; execNames: string[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
+  const { lists, forms } = useCrmSettings()
+  // The drawer follows the same form rules as the New form; modules without form settings (inventory) are left alone.
+  const formModule = (FORM_MODULES as readonly string[]).includes(cfg.id) ? (cfg.id as FormModule) : null
+  const shown = (key: string) => !formModule || isFieldVisible(forms, formModule, key)
+  const named = (key: string, fallback: string) => (formModule ? fieldLabel(forms, formModule, key, fallback) : fallback)
+  const mustFill = (key: string) => formModule !== null && isFieldRequired(forms, formModule, key, false)
+  
   const execOptions = execNames.includes(row.exec) ? execNames : [row.exec, ...execNames]
-  const [mode, setMode] = useState<string>(String(row.mode ?? D.PAYMENT_MODES[0]))
+  const [mode, setMode] = useState<string>(String(row.mode ?? activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0]))
   const patch = (changes: Row) => actions.patch(row.id, changes)
   const recordPayment = () => patch({ status: 'Paid', paid: row.amount, mode, paidOn: new Date().toISOString() })
   const changeStatus = (status: string) => {
@@ -402,15 +434,15 @@ function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { 
     onClose()
   }
   const extras: ReactNode = cfg.id === 'visits' ? <>
-    <CommitInput key={'w' + row.when} label="Date & time" type="datetime-local" value={toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
-    <CommitInput key={'f' + row.feedback} label="Feedback" maxLength={120} value={row.feedback === '—' ? '' : String(row.feedback ?? '')} onCommit={value => patch({ feedback: value.trim() })} />
+    <CommitInput key={'w' + row.when} label={named('when', 'Date & time')} type="datetime-local" value={toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
+    {shown('feedback') && <CommitInput key={'f' + row.feedback} label={named('feedback', 'Feedback')} maxLength={120} value={row.feedback === '—' ? '' : String(row.feedback ?? '')} onCommit={value => { if (!value.trim() && mustFill('feedback')) return; patch({ feedback: value.trim() }) }} />}
   </> : cfg.id === 'payments' ? <>
     {row.status !== 'Paid' && <>
-      <label className="in"><span>Payment mode</span><select value={mode} onChange={e => setMode(e.target.value)}>{D.PAYMENT_MODES.map(o => <option key={o}>{o}</option>)}</select></label>
+      {shown('mode') && <label className="in"><span>{named('mode', 'Payment mode')}</span><select value={mode} onChange={e => setMode(e.target.value)}>{(activeItems(lists.paymentModes).some(item => item.id === mode) ? activeItems(lists.paymentModes) : [{ id: mode, label: labelOf(lists.paymentModes, mode) }, ...activeItems(lists.paymentModes)]).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
       <button className="btn pri" onClick={recordPayment}><Wallet size={14} />Record payment</button>
     </>}
-    <CommitInput key={'d' + row.due} label="Due date" type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso, ...(row.status !== 'Paid' ? { status: new Date(iso) < new Date() ? 'Overdue' : 'Due' } : {}) }) }} />
-    <CommitInput key={'a' + row.amount} label="Amount (₹)" type="number" value={String(row.amount)} onCommit={value => { const amount = Number(value); if (amount > 0) patch({ amount, ...(row.status === 'Paid' ? { paid: amount } : {}) }) }} />
+    <CommitInput key={'d' + row.due} label={named('due', 'Due date')} type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso, ...(row.status !== 'Paid' ? { status: new Date(iso) < new Date() ? 'Overdue' : 'Due' } : {}) }) }} />
+    <CommitInput key={'a' + row.amount} label={named('amount', 'Amount (₹)')} type="number" value={String(row.amount)} onCommit={value => { const amount = Number(value); if (amount > 0) patch({ amount, ...(row.status === 'Paid' ? { paid: amount } : {}) }) }} />
   </> : null
   return (
     <div className="drawer">
@@ -418,7 +450,7 @@ function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { 
       <div className="dr-b">
         {manage && <>
           <div className="sec">Manage</div>
-          <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} onChange={e => changeStatus(e.target.value)}>{cfg.statusOpts!.map(o => <option key={o}>{o}</option>)}</select></label>
+          <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} onChange={e => changeStatus(e.target.value)}>{(cfg.statusOpts!.includes(row[cfg.statusKey!]) ? cfg.statusOpts! : [row[cfg.statusKey!], ...cfg.statusOpts!]).map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>
           {extras}
           {canAssign && <label className="in"><span>Assigned to</span><select value={row.exec} onChange={e => patch({ exec: e.target.value })}>{execOptions.map(o => <option key={o}>{o}</option>)}</select></label>}
           <button className="btn" onClick={remove}><Trash2 size={14} />Delete {cfg.singular.toLowerCase()}</button>
@@ -430,28 +462,53 @@ function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { 
   )
 }
 
-function validate(cfg: Cfg, v: Row) {
+// Required-ness of the built-in checks follows the admin's form settings (a hidden field is never required); fields the admin made required
+// that the checks above do not cover are checked last.
+function validate(cfg: Cfg, v: Row, forms: FormSettings) {
   const filled = (key: string) => String(v[key] ?? '').trim() !== ''
-  if (cfg.id === 'leads') return !filled('name') ? 'Name is required' : !filled('phone') && !filled('email') ? 'Enter a phone number or an email' : ''
-  if (cfg.id === 'deals') return !filled('unit') ? 'Unit is required' : !filled('customer') ? 'Customer is required' : !(Number(v.value) > 0) ? 'Value must be greater than 0' : filled('phone') && !validPhone(String(v.phone).trim()) ? 'Enter a valid phone number (8 to 16 digits)' : filled('email') && !validEmail(String(v.email).trim()) ? 'Enter a valid email address' : ''
-  if (cfg.id === 'visits') return !filled('lead') ? 'Lead name is required' : !filled('project') ? 'Project is required' : !fromInput(String(v.when ?? '')) ? 'Date and time are required' : ''
-  if (cfg.id === 'payments') return !filled('booking') ? 'Booking is required' : !filled('customer') ? 'Customer is required' : !filled('milestone') ? 'Milestone is required' : !fromInput(String(v.due ?? '')) ? 'Due date is required' : !(Number(v.amount) > 0) ? 'Amount must be greater than 0' : ''
-  return ''
+  const module = cfg.id as FormModule
+  const need = (key: string, builtIn: boolean) => isFieldRequired(forms, module, key, builtIn) && !filled(key)
+  if (cfg.id === 'leads') {
+    if (need('name', true)) return 'Name is required'
+    if (!filled('phone') && !filled('email')) return 'Enter a phone number or an email'
+  }
+  if (cfg.id === 'deals') {
+    if (need('unit', true)) return 'Unit is required'
+    if (need('customer', true)) return 'Customer is required'
+    if (!(Number(v.value) > 0)) return 'Value must be greater than 0'
+    if (filled('phone') && !validPhone(String(v.phone).trim())) return 'Enter a valid phone number (8 to 16 digits)'
+    if (filled('email') && !validEmail(String(v.email).trim())) return 'Enter a valid email address'
+  }
+  if (cfg.id === 'visits') {
+    if (need('lead', true)) return 'Lead name is required'
+    if (need('project', true)) return 'Project is required'
+    if (!fromInput(String(v.when ?? ''))) return 'Date and time are required'
+  }
+  if (cfg.id === 'payments') {
+    if (need('booking', true)) return 'Booking is required'
+    if (need('customer', true)) return 'Customer is required'
+    if (need('milestone', true)) return 'Milestone is required'
+    if (!fromInput(String(v.due ?? ''))) return 'Due date is required'
+    if (!(Number(v.amount) > 0)) return 'Amount must be greater than 0'
+  }
+  const extra = cfg.fields.find(f => f.key !== 'status' && f.type !== 'leadStatus' && f.type !== 'select' && isFieldRequired(forms, module, f.key, false) && (f.type === 'number' ? !(Number(v[f.key]) > 0) : !filled(f.key)))
+  return extra ? `${fieldLabel(forms, module, extra.key, extra.label)} is required` : ''
 }
 
 const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local', text: 'text' }
 
 function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]; onClose: () => void; onSave: (r: Row) => void }) {
-  const fields = cfg.fields.filter(f => !hidden.includes(f.key))
+  const { lists, forms } = useCrmSettings()
+  const fields = cfg.fields.filter(f => !hidden.includes(f.key) && isFieldVisible(forms, cfg.id as FormModule, f.key))
   const { statuses } = useCrm()
   const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'leadStatus' ? statuses[0]?.id ?? DEFAULT_STATUS_ID : f.type === 'select' ? (f.optional ? '' : f.options![0] ?? '') : f.type === 'number' ? 0 : ''])))
   const [error, setError] = useState('')
   const save = () => {
-    const problem = validate(cfg, v)
+    const problem = validate(cfg, v, forms)
     if (problem) return setError(problem)
     if (isRecordId(cfg.id)) {
       const clean = Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'date' || f.type === 'datetime' ? fromInput(String(v[f.key])) : typeof v[f.key] === 'string' ? v[f.key].trim() : v[f.key]]))
-      const extra: Row = cfg.id === 'deals' ? { unitId: '' } : cfg.id === 'payments' ? { paid: 0, mode: D.PAYMENT_MODES[0], status: new Date(clean.due) < new Date() ? 'Overdue' : 'Due' } : {}
+      const extra: Row = cfg.id === 'deals' ? { unitId: '' } : cfg.id === 'payments' ? { paid: 0, mode: activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0], status: new Date(clean.due) < new Date() ? 'Overdue' : 'Due' } : {}
       return onSave({ ...clean, ...extra, created: new Date().toISOString() })
     }
     const row: Row = { ...v, created: new Date().toISOString(), when: new Date().toISOString(), due: new Date().toISOString(), paid: 0, leads: 0, bookings: 0, sba: v.sba ?? 0 }
@@ -462,8 +519,8 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
       <div className="modal" onMouseDown={e => e.stopPropagation()}>
         <div className="mo-h">New {cfg.singular}<button className="ico" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b">{fields.map(f => (
-          <label key={f.key} className="in"><span>{f.label}</span>
-            {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o}>{o}</option>)}</select>
+          <label key={f.key} className="in"><span>{fieldLabel(forms, cfg.id as FormModule, f.key, f.label)}</span>
+            {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
               : <input type={INPUT_TYPES[f.type ?? 'text']} maxLength={f.type === 'text' || !f.type ? 120 : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value })} />}
           </label>))}{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>
@@ -473,30 +530,23 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
 }
 
 function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; showTeam: boolean; notify: (message: string) => void }) {
-  const leads = store.leads, deals = store.deals, units = store.inventory
-  const booked = deals.filter(d => ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(d.stage))
-  const rev = booked.reduce((s, d) => s + d.value, 0)
-  const now = new Date()
-  const monthKey = (offset: number) => { const d = new Date(now.getFullYear(), now.getMonth() - offset, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
-  const visitsMonth = store.visits.filter(v => v.when.startsWith(monthKey(0))).length
-  const keys = [5, 4, 3, 2, 1, 0].map(monthKey)
-  const months = keys.map(k => new Date(k + '-01T00:00').toLocaleString('en', { month: 'short' }))
-  const mv = keys.map(k => booked.filter(d => String(d.created).startsWith(k)).length)
+  const { lists, dashboard } = useCrmSettings()
+  const { kpis, bookings, stageCounts, monthKeys } = computeKpis(store, lists, dashboard)
+  const months = monthKeys.map(k => new Date(k + '-01T00:00').toLocaleString('en', { month: 'short' }))
+  const mv = monthKeys.map(k => bookings.filter(d => String(d.created).startsWith(k)).length)
   const mx = Math.max(1, ...mv)
-  const stageCounts = D.DEAL_STAGES.map(s => ({ s, n: deals.filter(d => d.stage === s).length }))
-  const smax = Math.max(1, ...stageCounts.map(x => x.n))
-  const kpis = [['Total Leads', leads.length, 'in the CRM'], ['Site Visits (this month)', visitsMonth, 'this month'], ['Bookings', booked.length, 'token paid and beyond'], ['Revenue Booked', '₹' + (rev / 1e7).toFixed(1) + ' Cr', 'across all projects'], ['Inventory Available', units.filter(u => u.status === 'Available').length, `of ${units.length} units`]]
+  const smax = Math.max(1, ...stageCounts.map(x => x.count))
   return (
     <>
       <TopBar title="Dashboard" icon={<LayoutDashboard size={16} />} />
       <div className="pad">
         <NoticesCard notify={notify} />
         {showTeam && <TeamCard store={store} />}
-        <div className="kpis">{kpis.map(k => <div className="kpi" key={k[0]}><small>{k[0]}</small><b>{k[1]}</b><span>{k[2]}</span></div>)}</div>
+        <div className="kpis">{kpis.map(k => <div className="kpi" key={k.id}><small>{k.label}</small><b>{k.value}</b><span>{k.note}</span></div>)}</div>
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>
             <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} style={{ fill: i === mv.length - 1 ? 'var(--accent)' : 'var(--chart)' }} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" style={{ fill: 'var(--tx-2)' }}>{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" style={{ fill: 'var(--mut)' }}>{months[i]}</text></g> })}</svg></div>
-          <div className="panel"><h3>Pipeline funnel</h3>{stageCounts.map(x => <div className="fun" key={x.s}><span>{x.s}</span><div><i style={{ width: x.n / smax * 100 + '%' }} /></div><b>{x.n}</b></div>)}</div>
+          <div className="panel"><h3>Pipeline funnel</h3>{stageCounts.map(x => <div className="fun" key={x.id}><span>{x.label}</span><div><i style={{ width: x.count / smax * 100 + '%' }} /></div><b>{x.count}</b></div>)}</div>
         </div>
       </div>
     </>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import defaults from './leadSettingsDefaults.json'
-import { BOOKED_STATUS_ID, DEFAULT_STATUSES, DEFAULT_STATUS_ID, LEAD_SETTINGS_SPEC, buildGroups, isBookedValue, resolveStatus } from './leadStatuses'
+import { BOOKED_STATUS_ID, DEFAULT_STATUSES, DEFAULT_STATUS_ID, LEAD_SETTINGS_SPEC, assignTemplateTriggers, buildGroups, isBookedValue, resolveStatus, updateStageRule } from './leadStatuses'
 import { DEFAULT_TEMPLATES } from './templates'
 
 const EXPECTED = [
@@ -137,5 +137,42 @@ describe('LEAD_SETTINGS_SPEC.fromRemote (A5)', () => {
       ],
     })
     expect(doc.statuses.map(status => status.id)).toEqual(['a'])
+  })
+})
+
+describe('deal stage rules with admin-added stages (T15)', () => {
+  const load = (dealStageRules: unknown) => LEAD_SETTINGS_SPEC.fromRemote({ statuses: DEFAULT_STATUSES, groups: ['Pre-sales', 'Sales'], dealStageRules }).dealStageRules
+
+  it('a rule on a custom stage id survives load, after the built-in stages', () => {
+    const rules = load({ 'c-blocking': { autoTemplateId: 'tpl-1' }, Agreement: { requiresRecording: true } })
+    expect(rules).toEqual({ Agreement: { requiresRecording: true }, 'c-blocking': { autoTemplateId: 'tpl-1' } })
+    expect(Object.keys(rules)).toEqual(['Agreement', 'c-blocking'])
+  })
+
+  it('rules on unknown non-custom stages or malformed custom ids are dropped', () => {
+    expect(load({ Booked: { requiresRecording: true }, 'c-ab': { requiresRecording: true }, 'C-BIG1': { requiresRecording: true } })).toEqual({})
+  })
+
+  it('an empty rule on a custom stage is not stored', () => {
+    expect(load({ 'c-blocking': { requiresRecording: false } })).toEqual({})
+  })
+
+  it('updateStageRule accepts a custom stage and refuses an unknown one', () => {
+    const doc = LEAD_SETTINGS_SPEC.empty
+    expect(updateStageRule(doc, 'c-blocking', { requiresRecording: true }).dealStageRules['c-blocking']).toEqual({ requiresRecording: true })
+    expect(updateStageRule(doc, 'Booked', { requiresRecording: true })).toBe(doc)
+  })
+
+  it('assignTemplateTriggers claims a custom stage and releases it again', () => {
+    const doc = LEAD_SETTINGS_SPEC.empty
+    const claimed = assignTemplateTriggers(doc, 'tpl-1', [], ['c-blocking'])
+    expect(claimed.dealStageRules['c-blocking']).toEqual({ autoTemplateId: 'tpl-1' })
+    const released = assignTemplateTriggers(claimed, 'tpl-1', [], [])
+    expect(released.dealStageRules['c-blocking']).toBeUndefined()
+  })
+
+  it('a custom stage already claimed by another template is not taken over', () => {
+    const doc = assignTemplateTriggers(LEAD_SETTINGS_SPEC.empty, 'tpl-1', [], ['c-blocking'])
+    expect(assignTemplateTriggers(doc, 'tpl-2', [], ['c-blocking']).dealStageRules['c-blocking']).toEqual({ autoTemplateId: 'tpl-1' })
   })
 })

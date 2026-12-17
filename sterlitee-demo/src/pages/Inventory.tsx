@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { CalendarCheck, CheckCircle2, Hourglass, Layers, LayoutGrid, List } from 'lucide-react'
 import type { Unit } from '../data'
 import { inr } from '../data/util'
+import { CUSTOM_ID, DEFAULT_LISTS, labelOf, type UnitStatusItem } from '../../functions/src/crm/listsLib'
 import { priceVilla, type PricingInput, type Rates } from '../crm/pricing'
+import { Chip } from '../ui'
 import '../inventory.css'
 
 export const unitPricingInput = (unit: Unit): PricingInput => ({
@@ -14,18 +16,20 @@ export const unitPricingInput = (unit: Unit): PricingInput => ({
   plot1: unit.plot1,
 })
 
-export const StatusPill = ({ status }: { status: string }) => (
-  <span className={'inv-pill s-' + status.toLowerCase().replace(/\s+/g, '')}><i />{status}</span>
-)
+// Built-in statuses keep their styled pills; ones an admin adds use the shared chip colours.
+export const StatusPill = ({ status, label, color }: { status: string; label?: string; color?: string }) =>
+  CUSTOM_ID.test(status)
+    ? <Chip v={label ?? status} color={color ?? 'gray'} />
+    : <span className={'inv-pill s-' + status.toLowerCase().replace(/\s+/g, '')}><i />{label ?? status}</span>
 
 type SortKey = 'plot-asc' | 'plot-desc' | 'cost-asc' | 'cost-desc'
 type View = 'grid' | 'table'
-type InventoryProps = { units: Unit[]; rates: Rates | null; bookingFor?: { name: string } | null; onOpen: (id: string) => void }
+type InventoryProps = { units: Unit[]; rates: Rates | null; bookingFor?: { name: string } | null; onOpen: (id: string) => void; statuses?: UnitStatusItem[] }
 
 const firstPlot = (unit: Unit) => parseInt(unit.unitNo, 10) || 0
 const unique = <TValue extends string | number>(values: TValue[]) => [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 
-export function Inventory({ units, rates, bookingFor, onOpen }: InventoryProps) {
+export function Inventory({ units, rates, bookingFor, onOpen, statuses = DEFAULT_LISTS.unitStatuses }: InventoryProps) {
   const [view, setView] = useState<View>('grid')
   const [availability, setAvailability] = useState('')
   const [facing, setFacing] = useState('')
@@ -53,12 +57,19 @@ export function Inventory({ units, rates, bookingFor, onOpen }: InventoryProps) 
     onOpen(id)
   }
 
+  // Tiles follow the admin's list: the statuses flagged for a tile, in list order. The built-in four keep their look.
+  const TILE_STYLE: Record<string, { cls: string; icon: JSX.Element; label?: string }> = {
+    Available: { cls: 't-avail', icon: <CheckCircle2 size={26} /> },
+    Hold: { cls: 't-hold', icon: <Hourglass size={26} />, label: 'On Hold' },
+    Booked: { cls: 't-book', icon: <CalendarCheck size={26} /> },
+    Sold: { cls: 't-sold', icon: <CheckCircle2 size={26} /> },
+  }
   const kpis = [
     { cls: 't-total', icon: <Layers size={26} />, value: units.length, label: 'Total Plots' },
-    { cls: 't-avail', icon: <CheckCircle2 size={26} />, value: count('Available'), label: 'Available' },
-    { cls: 't-hold', icon: <Hourglass size={26} />, value: count('Hold'), label: 'On Hold' },
-    { cls: 't-book', icon: <CalendarCheck size={26} />, value: count('Booked'), label: 'Booked' },
-    { cls: 't-sold', icon: <CheckCircle2 size={26} />, value: count('Sold'), label: 'Sold' },
+    ...statuses.filter(item => item.tile && item.active).map(item => {
+      const style = TILE_STYLE[item.id] ?? { cls: 't-sold', icon: <CheckCircle2 size={26} /> }
+      return { cls: style.cls, icon: style.icon, value: count(item.id), label: style.label && item.label === item.id ? style.label : item.label }
+    }),
   ]
 
   return (
@@ -80,7 +91,7 @@ export function Inventory({ units, rates, bookingFor, onOpen }: InventoryProps) 
       <div className="inv-filters">
         <select aria-label="Availability" value={availability} onChange={event => setAvailability(event.target.value)}>
           <option value="">Availability: All</option>
-          {unique(units.map(unit => unit.status)).map(status => <option key={status} value={status}>{status}</option>)}
+          {unique(units.map(unit => unit.status)).map(status => <option key={status} value={status}>{labelOf(statuses, status)}</option>)}
         </select>
         <select aria-label="Facing" value={facing} onChange={event => setFacing(event.target.value)}>
           <option value="">Facing: All</option>
@@ -101,7 +112,7 @@ export function Inventory({ units, rates, bookingFor, onOpen }: InventoryProps) 
         <div className="inv-grid">
           {shown.map(unit => (
             <button className={'inv-tile' + (selected === unit.id ? ' sel' : '')} key={unit.id} onClick={() => open(unit.id)}>
-              <small>Plot</small><b>{unit.unitNo.replace(/\s*&\s*/, '/')}</b><StatusPill status={unit.status} />
+              <small>Plot</small><b>{unit.unitNo.replace(/\s*&\s*/, '/')}</b><StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} />
             </button>
           ))}
         </div>
@@ -116,7 +127,7 @@ export function Inventory({ units, rates, bookingFor, onOpen }: InventoryProps) 
                   <tr key={unit.id} onClick={() => open(unit.id)}>
                     <td>{unit.unitNo}</td><td>{sheet?.dimension ?? unit.dimension ?? '—'}</td><td>{unit.facing}</td>
                     <td className="num">{unit.plotArea}</td><td className="num">{sheet ? sheet.bua : '—'}</td><td>{sheet?.basis ?? '—'}</td><td>{unit.plc || '—'}</td>
-                    <td><StatusPill status={unit.status} /></td>
+                    <td><StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></td>
                     <td className="num">{sheet ? inr(sheet.baseSalePrice) : '—'}</td><td className="num">{sheet ? inr(sheet.totalVillaCost) : '—'}</td>
                   </tr>
                 )

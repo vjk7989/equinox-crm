@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowLeft, MessageCircle, Printer, X } from 'lucide-react'
-import { UNIT_STATUS, type Lead, type Unit } from '../data'
+import { DEFAULT_LISTS, labelOf, type UnitStatusItem } from '../../functions/src/crm/listsLib'
+import type { Lead, Unit } from '../data'
 import { inr } from '../data/util'
 import { priceVilla, type Rates } from '../crm/pricing'
 import { costSheetSummary, whatsappShareUrl, type PricingPatch } from '../crm/inventoryActions'
@@ -21,6 +22,7 @@ type UnitCostSheetProps = {
   onBook: (leadId: string) => void
   onClub: (otherId: string) => void
   onBack: () => void
+  statuses?: UnitStatusItem[]
 }
 
 const Row = ({ label, value, cls }: { label: ReactNode; value: ReactNode; cls?: string }) => (
@@ -98,11 +100,11 @@ function PricingEditor({ unit, onPricing }: { unit: Unit; onPricing: (patch: Pri
 }
 
 export function UnitCostSheet(props: UnitCostSheetProps) {
-  const { unit, rates, leads, clubCandidates, canChangeStatus, canEditPricing, canBook, defaultLeadId, onStatus, onPricing, onBook, onClub, onBack } = props
+  const { unit, rates, leads, clubCandidates, canChangeStatus, canEditPricing, canBook, defaultLeadId, onStatus, onPricing, onBook, onClub, onBack, statuses = DEFAULT_LISTS.unitStatuses } = props
   const [booking, setBooking] = useState(false)
   const [clubbing, setClubbing] = useState(false)
   const sheet = rates ? priceVilla(unitPricingInput(unit), rates) : null
-  const bookable = canBook && sheet !== null && (unit.status === 'Available' || unit.status === 'Hold')
+  const bookable = canBook && sheet !== null && Boolean(statuses.find(item => item.id === unit.status)?.bookable)
 
   return (
     <div className="inv">
@@ -111,7 +113,7 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
         <span className="sp" />
         {canChangeStatus && (
           <select className="sel" aria-label="Unit status" value={unit.status} onChange={event => onStatus(event.target.value)}>
-            {UNIT_STATUS.map(status => <option key={status} value={status}>{status}</option>)}
+            {[...statuses.filter(item => item.active || item.id === unit.status)].map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         )}
         {sheet && <button className="btn" onClick={() => window.print()}><Printer size={14} />Print</button>}
@@ -124,7 +126,7 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
 
       <div className="cost-sheet">
         <h2>Villa Cost Sheet — Villa No. {unit.unitNo}</h2>
-        <p className="sub">Sterlitee Regal Park · <StatusPill status={unit.status} /></p>
+        <p className="sub">Sterlitee Regal Park · <StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></p>
         {!sheet ? (
           <p className="inv-empty">{rates ? 'No cost sheet: the built-up area could not be determined.' : 'Rates are not set yet.'}</p>
         ) : (

@@ -24,26 +24,79 @@ export function parsePayload(body: unknown): GoogleAdsLead | null {
   return { leadId, formId: str(b.form_id), campaignId: str(b.campaign_id), isTest: b.is_test === true || b.is_test === 'true', submitTime: str(b.lead_submit_time), googleKey: str(b.google_key), columns }
 }
 
-const STANDARD = new Set(['FULL_NAME', 'FIRST_NAME', 'LAST_NAME', 'PHONE_NUMBER', 'EMAIL', 'CITY'])
+export type ColumnMap = { name: string[]; firstName: string[]; lastName: string[]; phone: string[]; email: string[]; city: string[] }
+export const DEFAULT_COLUMN_MAP: ColumnMap = { name: ['FULL_NAME'], firstName: ['FIRST_NAME'], lastName: ['LAST_NAME'], phone: ['PHONE_NUMBER'], email: ['EMAIL'], city: ['CITY'] }
 
-export function mapColumns(columns: GoogleAdsLead['columns']): { name: string; phone: string; email: string; city: string; custom: { q: string; a: string }[] } {
-  const get = (id: string) => columns.find(c => c.id === id)?.value ?? ''
-  const phone = normalisePhone(get('PHONE_NUMBER'))
-  const name = get('FULL_NAME') || [get('FIRST_NAME'), get('LAST_NAME')].filter(Boolean).join(' ') || (phone ? `Google Ads lead ${phone.slice(-4)}` : 'Google Ads lead')
+export type GoogleAdsSettings = {
+  enabled: boolean
+  assignees?: string[] // undefined keeps the list stored beside the webhook key
+  skipAway: boolean
+  defaultProject: string
+  defaultStatus: string
+  countryCode: string
+  phoneLength: number
+  columns: ColumnMap
+  pausedBehaviour: 'refuse' | 'keepUnassigned'
+}
+
+export const DEFAULT_GOOGLE_ADS: GoogleAdsSettings = { enabled: true, skipAway: true, defaultProject: 'Sterlitee Regal Park', defaultStatus: 'pre-fresh', countryCode: '91', phoneLength: 10, columns: DEFAULT_COLUMN_MAP, pausedBehaviour: 'refuse' }
+
+const text = (value: unknown, fallback: string, max = 80): string => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : fallback)
+const ids = (value: unknown, fallback: string[]): string[] => {
+  const list = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').map(item => item.trim().toUpperCase()).filter(Boolean).slice(0, 10) : []
+  return list.length ? [...new Set(list)] : fallback
+}
+
+// Anything missing or malformed falls back to today's behaviour, so an empty or damaged setting never changes how leads arrive.
+export function sanitizeGoogleAds(raw: unknown): GoogleAdsSettings {
+  const rec = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
+  const cols = (typeof rec.columns === 'object' && rec.columns !== null ? rec.columns : {}) as Record<string, unknown>
+  const length = typeof rec.phoneLength === 'number' && Number.isInteger(rec.phoneLength) && rec.phoneLength >= 6 && rec.phoneLength <= 15 ? rec.phoneLength : DEFAULT_GOOGLE_ADS.phoneLength
+  const assignees = Array.isArray(rec.assignees) ? rec.assignees.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()).slice(0, 100) : undefined
+  const code = typeof rec.countryCode === 'string' && /^\d{1,4}$/.test(rec.countryCode.trim()) ? rec.countryCode.trim() : DEFAULT_GOOGLE_ADS.countryCode
   return {
-    name,
-    phone,
-    email: get('EMAIL').toLowerCase(),
-    city: get('CITY'),
-    custom: columns.filter(c => !STANDARD.has(c.id)).map(c => ({ q: c.name || c.id, a: c.value })),
+    enabled: rec.enabled !== false,
+    ...(assignees ? { assignees } : {}),
+    skipAway: rec.skipAway !== false,
+    defaultProject: text(rec.defaultProject, DEFAULT_GOOGLE_ADS.defaultProject),
+    defaultStatus: text(rec.defaultStatus, DEFAULT_GOOGLE_ADS.defaultStatus, 60),
+    countryCode: code,
+    phoneLength: length,
+    columns: { name: ids(cols.name, DEFAULT_COLUMN_MAP.name), firstName: ids(cols.firstName, DEFAULT_COLUMN_MAP.firstName), lastName: ids(cols.lastName, DEFAULT_COLUMN_MAP.lastName), phone: ids(cols.phone, DEFAULT_COLUMN_MAP.phone), email: ids(cols.email, DEFAULT_COLUMN_MAP.email), city: ids(cols.city, DEFAULT_COLUMN_MAP.city) },
+    pausedBehaviour: rec.pausedBehaviour === 'keepUnassigned' ? 'keepUnassigned' : 'refuse',
   }
 }
 
-export function normalisePhone(raw: string): string {
+export type PhoneRules = { countryCode?: string; phoneLength?: number }
+
+export function mapColumns(columns: GoogleAdsLead['columns'], map: ColumnMap = DEFAULT_COLUMN_MAP, phoneRules: PhoneRules = {}): { name: string; phone: string; email: string; city: string; custom: { q: string; a: string }[] } {
+  // A mapped entry names a column by its id or, for custom questions with no id, by its question text.
+  const matches = (column: GoogleAdsLead['columns'][number], wanted: string) => column.id === wanted || column.name.trim().toUpperCase() === wanted
+  const get = (wanted: string[]) => {
+    for (const id of wanted) {
+      const found = columns.find(c => matches(c, id))?.value
+      if (found) return found
+    }
+    return ''
+  }
+  const standard = Object.values(map).flat()
+  const phone = normalisePhone(get(map.phone), phoneRules.countryCode, phoneRules.phoneLength)
+  const name = get(map.name) || [get(map.firstName), get(map.lastName)].filter(Boolean).join(' ') || (phone ? `Google Ads lead ${phone.slice(-4)}` : 'Google Ads lead')
+  return {
+    name,
+    phone,
+    email: get(map.email).toLowerCase(),
+    city: get(map.city),
+    custom: columns.filter(c => !standard.some(id => matches(c, id))).map(c => ({ q: c.name || c.id, a: c.value })),
+  }
+}
+
+// Strips dialling prefixes down to the national number: 00 or 0 trunk prefixes and the country code, only when the number is too long without them.
+export function normalisePhone(raw: string, countryCode = '91', phoneLength = 10): string {
   let d = raw.replace(/\D/g, '')
-  if (d.length > 10 && d.startsWith('00')) d = d.slice(2)
-  if (d.length > 10 && d.startsWith('0')) d = d.slice(1)
-  if (d.length > 10 && d.startsWith('91')) d = d.slice(2)
+  if (d.length > phoneLength && d.startsWith('00')) d = d.slice(2)
+  if (d.length > phoneLength && d.startsWith('0')) d = d.slice(1)
+  if (d.length > phoneLength && countryCode && d.startsWith(countryCode)) d = d.slice(countryCode.length)
   return d
 }
 

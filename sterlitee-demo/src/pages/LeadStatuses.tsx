@@ -3,6 +3,8 @@ import { ArrowDown, ArrowUp, Plus, Tags, Trash2, X } from 'lucide-react'
 import * as D from '../data'
 import { TopBar, Chip } from '../ui'
 import { useCrm } from '../crm/context'
+import { useCrmSettings } from '../crm/crmSettings'
+import { activeItems } from '../../functions/src/crm/listsLib'
 import { StatusSelect } from '../crm/StatusSelect'
 import type { Template } from '../crm/templates'
 import { addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStageRule, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
@@ -88,7 +90,7 @@ function StatusRow({ status, index, size, count, canEdit, groupNames, total, onC
   )
 }
 
-function StageRow({ stage, canEdit, onChange }: { stage: string; canEdit: boolean; onChange: LeadStatusesProps['onChange'] }) {
+function StageRow({ stage, label, color, canEdit, onChange }: { stage: string; label: string; color?: string; canEdit: boolean; onChange: LeadStatusesProps['onChange'] }) {
   const { templates, dealStageRules } = useCrm()
   const whatsapp = templates.filter(template => template.channel === 'whatsapp')
   const rule = dealStageRules[stage] ?? {}
@@ -96,7 +98,7 @@ function StageRow({ stage, canEdit, onChange }: { stage: string; canEdit: boolea
   const missingTemplate = Boolean(rule.autoTemplateId) && !whatsapp.some(template => template.id === rule.autoTemplateId)
   return (
     <div className="st-row">
-      <div className="st-main"><Chip v={stage} /></div>
+      <div className="st-main"><Chip v={label} color={color} /></div>
       <div className="st-opts">
         <label className="chk-inline"><input type="checkbox" aria-label={`Requires call recording for ${stage}`} disabled={!canEdit} checked={Boolean(rule.requiresRecording)} onChange={event => change({ requiresRecording: event.target.checked })} />Requires call recording</label>
         <label className="chk-inline"><input type="checkbox" aria-label={`Auto-send template for ${stage}`} disabled={!canEdit || (!whatsapp.length && !rule.autoTemplateId)} checked={Boolean(rule.autoTemplateId)} onChange={event => change({ autoTemplateId: event.target.checked ? whatsapp[0]?.id : undefined })} />Auto-send template</label>
@@ -130,6 +132,7 @@ function AddStatus({ group, onChange }: { group: string; onChange: LeadStatusesP
 
 export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps) {
   const { groups, statuses, role } = useCrm()
+  const stages = activeItems(useCrmSettings().lists.dealStages)
   const canEdit = role.create.includes('lead-statuses')
   const [newGroup, setNewGroup] = useState('')
   const [groupError, setGroupError] = useState('')
@@ -176,8 +179,8 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
           </div>
         ))}
         <div className="panel">
-          <div className="ph"><span>Deal stages</span><span className="acts"><span className="count">{D.DEAL_STAGES.length}</span></span></div>
-          {D.DEAL_STAGES.map(stage => <StageRow key={stage} stage={stage} canEdit={canEdit} onChange={onChange} />)}
+          <div className="ph"><span>Deal stages</span><span className="acts"><span className="count">{stages.length}</span></span></div>
+          {stages.map(stage => <StageRow key={stage.id} stage={stage.id} label={stage.label} color={stage.color} canEdit={canEdit} onChange={onChange} />)}
         </div>
       </div>
       {deleting && <DeleteModal status={deleting} count={counts.get(deleting.id) ?? 0} onClose={() => setDeleting(null)} onConfirm={targetId => { onReassign(deleting.id, targetId); onChange(doc => removeStatus(doc, deleting.id)); setDeleting(null) }} />}

@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { PROJECTS } from '../data'
+import { SCHEDULE_KINDS } from '../../functions/src/crm/schedulingLib'
+import { activeItems } from '../../functions/src/crm/listsLib'
+import { useCrmSettings } from './crmSettings'
 import { fromInput, toInputDateTime } from '../data/util'
-import { DEFAULT_MINUTES, KIND_LABELS, buildScheduledRow, type ScheduleInput, type ScheduleKind } from './schedule'
+import { buildScheduledRow, kindLabel, kindMinutes, type ScheduleInput, type ScheduleKind } from './schedule'
 
 type ScheduleLead = { id: string; name: string; project?: string; exec?: string }
 type ScheduleModalProps = { lead?: ScheduleLead; staffNames: string[]; lockExec?: string; onClose: () => void; onSave: (input: ScheduleInput) => void }
 
-const KINDS = Object.keys(KIND_LABELS) as ScheduleKind[]
+const KINDS: readonly ScheduleKind[] = SCHEDULE_KINDS
 const MAX_NOTES = 120
 
 // Next full hour, so the default is never in the past.
@@ -18,18 +20,20 @@ const nextHour = () => {
 }
 
 export function ScheduleModal({ lead, staffNames, lockExec, onClose, onSave }: ScheduleModalProps) {
+  const { scheduling, lists } = useCrmSettings()
+  const projects = activeItems(lists.projects)
   const [kind, setKind] = useState<ScheduleKind>('call')
   const [start, setStart] = useState(nextHour)
-  const [minutes, setMinutes] = useState(DEFAULT_MINUTES.call)
+  const [minutes, setMinutes] = useState(kindMinutes('call', scheduling))
   const [exec, setExec] = useState(lockExec ?? lead?.exec ?? staffNames[0] ?? '')
-  const [project, setProject] = useState(lead?.project && (PROJECTS as readonly string[]).includes(lead.project) ? lead.project : PROJECTS[0])
+  const [project, setProject] = useState(lead?.project && projects.some(item => item.id === lead.project) ? lead.project : projects[0]?.id ?? '')
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const execOptions = staffNames.includes(exec) || !exec ? staffNames : [exec, ...staffNames]
-  const pickKind = (next: ScheduleKind) => { setKind(next); setMinutes(DEFAULT_MINUTES[next]) }
+  const pickKind = (next: ScheduleKind) => { setKind(next); setMinutes(kindMinutes(next, scheduling)) }
   const save = () => {
     const input: ScheduleInput = { kind, leadId: lead?.id ?? '', leadName: lead?.name ?? '', project: kind === 'site_visit' ? project : '', start: fromInput(start), minutes, exec, notes }
-    const built = buildScheduledRow(input)
+    const built = buildScheduledRow(input, Date.now(), scheduling)
     if ('error' in built) return setError(built.error)
     onSave(input)
   }
@@ -38,11 +42,11 @@ export function ScheduleModal({ lead, staffNames, lockExec, onClose, onSave }: S
       <div className="modal" onMouseDown={event => event.stopPropagation()}>
         <div className="mo-h">Schedule{lead ? ` for ${lead.name}` : ''}<button className="ico" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b one">
-          <label className="in"><span>Type</span><select value={kind} onChange={event => pickKind(event.target.value as ScheduleKind)}>{KINDS.map(item => <option key={item} value={item}>{KIND_LABELS[item]}</option>)}</select></label>
+          <label className="in"><span>Type</span><select value={kind} onChange={event => pickKind(event.target.value as ScheduleKind)}>{KINDS.map(item => <option key={item} value={item}>{kindLabel(item, scheduling)}</option>)}</select></label>
           <label className="in"><span>Date and time</span><input type="datetime-local" value={start} onChange={event => { setStart(event.target.value); setError('') }} /></label>
-          <label className="in"><span>Duration (minutes)</span><input type="number" inputMode="numeric" min={5} max={480} value={minutes} onChange={event => setMinutes(Number(event.target.value))} /></label>
+          <label className="in"><span>Duration (minutes)</span><input type="number" inputMode="numeric" min={scheduling.minMinutes} max={scheduling.maxMinutes} value={minutes} onChange={event => setMinutes(Number(event.target.value))} /></label>
           <label className="in"><span>For</span><select value={exec} disabled={Boolean(lockExec)} onChange={event => setExec(event.target.value)}>{execOptions.map(name => <option key={name}>{name}</option>)}</select></label>
-          {kind === 'site_visit' && <label className="in"><span>Project</span><select value={project} onChange={event => setProject(event.target.value)}>{PROJECTS.map(name => <option key={name}>{name}</option>)}</select></label>}
+          {kind === 'site_visit' && <label className="in"><span>Project</span><select value={project} onChange={event => setProject(event.target.value)}>{projects.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
           <label className="in"><span>Notes (optional)</span><textarea rows={3} maxLength={MAX_NOTES} value={notes} onChange={event => setNotes(event.target.value)} /></label>
           {error && <em className="err">{error}</em>}
         </div>

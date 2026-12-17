@@ -1,5 +1,6 @@
 // Pure planning for the Google Calendar sync: no I/O, so every rule here is unit-testable.
 import { createHash } from 'node:crypto'
+import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, TIME_ZONE as SCHEDULING_TIME_ZONE, type SchedulingSettings } from './crm/schedulingLib'
 
 export type CalDoc = 'tasks' | 'visits'
 export type CalKind = 'call' | 'site_visit' | 'meeting' | 'task'
@@ -39,8 +40,8 @@ export type SyncAction =
   | { type: 'error'; ref: string; message: string }
 
 export const CRM_APP = 'sterlitee'
-export const CRM_BASE_URL = 'https://regal-park-crm.web.app'
-export const TIME_ZONE = 'Asia/Kolkata'
+export const CRM_BASE_URL = DEFAULT_CRM_BASE_URL
+export const TIME_ZONE = SCHEDULING_TIME_ZONE
 const IST_OFFSET = '+05:30'
 const DAY_MS = 24 * 60 * 60 * 1000
 const MINUTE_MS = 60 * 1000
@@ -57,8 +58,15 @@ export const eventIdFor = (ref: string) => 'crm' + sha1(ref)
 const KINDS: CalKind[] = ['call', 'meeting', 'task']
 const VISIT_DONE = ['Completed', 'No-show']
 
-function statusOf(doc: CalDoc, raw: unknown): CalStatus {
+// Admin-defined visit statuses: open and done map directly; a cancelled status removes the event only when it says so, otherwise it is kept like a no-show.
+export type VisitStates = Record<string, { state: 'open' | 'done' | 'cancelled'; removeEvent: boolean }>
+
+function statusOf(doc: CalDoc, raw: unknown, visitStates?: VisitStates): CalStatus {
   const status = text(raw)
+  if (doc === 'visits' && visitStates?.[status]) {
+    const { state, removeEvent } = visitStates[status]
+    return state === 'open' ? 'open' : state === 'cancelled' && removeEvent ? 'cancelled' : 'done'
+  }
   if (status === 'Cancelled') return 'cancelled'
   if (doc === 'tasks') return status === 'Done' ? 'done' : 'open'
   return VISIT_DONE.includes(status) ? 'done' : 'open'
@@ -71,7 +79,7 @@ const addedRows = (stored: unknown): Record<string, unknown>[] => {
 }
 
 // Rows are the stored overlay documents ({doc: {added, removed}}); rows without a usable start are not schedulable.
-export function normaliseItems(stored: { tasks?: unknown; visits?: unknown }): CalItem[] {
+export function normaliseItems(stored: { tasks?: unknown; visits?: unknown }, visitStates?: VisitStates): CalItem[] {
   const items: CalItem[] = []
   for (const row of addedRows(stored.tasks)) {
     const kind = KINDS.find(candidate => candidate === row.kind)
@@ -82,7 +90,7 @@ export function normaliseItems(stored: { tasks?: unknown; visits?: unknown }): C
   for (const row of addedRows(stored.visits)) {
     const start = text(row.when)
     if (!start || Number.isNaN(instantOf(start)?.getTime() ?? Date.parse(start))) continue
-    items.push({ ref: `visits:${row.id}`, doc: 'visits', rowId: String(row.id), kind: 'site_visit', title: '', leadId: text(row.leadId), leadName: text(row.lead), project: text(row.project), exec: text(row.exec), start, end: text(row.end), notes: text(row.feedback), status: statusOf('visits', row.status), calSync: text(row.calSync) })
+    items.push({ ref: `visits:${row.id}`, doc: 'visits', rowId: String(row.id), kind: 'site_visit', title: '', leadId: text(row.leadId), leadName: text(row.lead), project: text(row.project), exec: text(row.exec), start, end: text(row.end), notes: text(row.feedback), status: statusOf('visits', row.status, visitStates), calSync: text(row.calSync) })
   }
   return items
 }
@@ -123,37 +131,45 @@ function instantOf(value: string): Date | null {
 
 const nextDay = (date: string) => new Date(Date.parse(date + 'T00:00:00Z') + DAY_MS).toISOString().slice(0, 10)
 
-function timesOf(item: CalItem): { start: CalEvent['start']; end: CalEvent['end'] } {
+function timesOf(item: CalItem, scheduling: SchedulingSettings): { start: CalEvent['start']; end: CalEvent['end'] } {
   const start = instantOf(item.start)
   if (!start) return { start: { date: item.start.slice(0, 10) }, end: { date: nextDay(item.start.slice(0, 10)) } }
   const given = item.end ? instantOf(item.end) : null
-  const end = given && given > start ? given : new Date(start.getTime() + (item.kind === 'site_visit' ? 60 : 30) * MINUTE_MS)
+  const end = given && given > start ? given : new Date(start.getTime() + scheduling.kinds[item.kind].fallbackMinutes * MINUTE_MS)
   return { start: { dateTime: start.toISOString(), timeZone: TIME_ZONE }, end: { dateTime: end.toISOString(), timeZone: TIME_ZONE } }
 }
 
-function summaryOf(item: CalItem): string {
-  if (item.kind === 'task') return `Task: ${item.title || item.leadName}`
-  const label = item.kind === 'site_visit' ? 'Site visit' : item.kind === 'call' ? 'Call' : 'Meeting'
-  return `${label}: ${item.leadName || item.title}`
+function summaryOf(item: CalItem, scheduling: SchedulingSettings): string {
+  const label = scheduling.kinds[item.kind].label
+  return item.kind === 'task' ? `${label}: ${item.title || item.leadName}` : `${label}: ${item.leadName || item.title}`
+}
+
+// Settings that change what is pushed (reminders, fallback length, link base) join the hash only when they differ from the defaults, so existing events are not re-sent.
+function settingsTag(kind: CalKind, scheduling: SchedulingSettings): unknown[] {
+  const current = scheduling.kinds[kind]
+  const base = DEFAULT_SCHEDULING.kinds[kind]
+  const same = current.fallbackMinutes === base.fallbackMinutes && current.reminders.join() === base.reminders.join() && scheduling.crmBaseUrl === DEFAULT_SCHEDULING.crmBaseUrl
+  return same ? [] : [current.fallbackMinutes, current.reminders, scheduling.crmBaseUrl]
 }
 
 // Phone is excluded: a lead's phone changing alone never triggers a push.
-export const syncHash = (item: CalItem) => sha1(JSON.stringify([summaryOf(item), item.start, item.end, item.exec.toLowerCase(), item.project, item.notes, item.leadId, item.kind]))
+export const syncHash = (item: CalItem, scheduling: SchedulingSettings = DEFAULT_SCHEDULING) =>
+  sha1(JSON.stringify([summaryOf(item, scheduling), item.start, item.end, item.exec.toLowerCase(), item.project, item.notes, item.leadId, item.kind, ...settingsTag(item.kind, scheduling)]))
 
-export function toEvent(item: CalItem, phone: string): CalEvent {
-  const lines = [item.leadName && `Lead: ${item.leadName}`, phone && `Phone: ${phone}`, item.notes && `Notes: ${item.notes}`, item.leadId && `CRM: ${CRM_BASE_URL}/#/leads/${item.leadId}`].filter(Boolean)
-  const minutes = item.kind === 'site_visit' ? [60, 15] : [10]
+export function toEvent(item: CalItem, phone: string, scheduling: SchedulingSettings = DEFAULT_SCHEDULING): CalEvent {
+  const lines = [item.leadName && `Lead: ${item.leadName}`, phone && `Phone: ${phone}`, item.notes && `Notes: ${item.notes}`, item.leadId && `CRM: ${scheduling.crmBaseUrl}/#/leads/${item.leadId}`].filter(Boolean)
+  const minutes = scheduling.kinds[item.kind].reminders
   return {
-    summary: summaryOf(item),
+    summary: summaryOf(item, scheduling),
     description: lines.join('\n'),
     ...(item.kind === 'site_visit' && item.project ? { location: item.project } : {}),
-    ...timesOf(item),
+    ...timesOf(item, scheduling),
     reminders: { useDefault: false, overrides: minutes.map(value => ({ method: 'popup' as const, minutes: value })) },
     extendedProperties: { private: { crmApp: CRM_APP, crmRef: item.ref } },
   }
 }
 
-export function planSync(items: CalItem[], links: Record<string, CalLink>, staff: Record<string, string | null>, now: number): SyncAction[] {
+export function planSync(items: CalItem[], links: Record<string, CalLink>, staff: Record<string, string | null>, now: number, scheduling: SchedulingSettings = DEFAULT_SCHEDULING): SyncAction[] {
   const actions: SyncAction[] = []
   const refs = new Set(items.map(item => item.ref))
   for (const [ref, link] of Object.entries(links)) if (!refs.has(ref)) actions.push({ type: 'delete', ref, calendarId: link.calendarId, eventId: link.eventId })
@@ -165,7 +181,7 @@ export function planSync(items: CalItem[], links: Record<string, CalLink>, staff
       continue
     }
     const email = staff[nameKey(item.exec)]
-    const hash = syncHash(item)
+    const hash = syncHash(item, scheduling)
     if (!link) {
       if (item.status === 'done') continue
       const started = instantOf(item.start)?.getTime() ?? Date.parse(item.start)

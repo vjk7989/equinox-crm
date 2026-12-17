@@ -10,6 +10,7 @@ const activity = vi.hoisted(() => ({ createActivity: vi.fn() }))
 vi.mock('../auth/leadActivities', () => activity)
 
 import { buildInventoryValue, costSheetSummary, whatsappShareUrl } from './inventoryActions'
+import { sanitizeCrmSettings, type CrmSettings } from './crmSettings'
 
 // Made-up rates; the real price list never lives in the repo.
 const RATES: Rates = {
@@ -30,7 +31,7 @@ const LEAD = { id: 'L1', name: 'Asha Rao', phone: '9876543210', email: 'asha@exa
 const role = (id: string) => ROLES.find(item => item.id === id) as Role
 
 type Harness = ReturnType<typeof setup>
-function setup(options: { role?: string; units?: Unit[]; rates?: Rates | null; server?: (docs: Record<string, unknown>) => void } = {}) {
+function setup(options: { role?: string; units?: Unit[]; rates?: Rates | null; server?: (docs: Record<string, unknown>) => void; crm?: CrmSettings } = {}) {
   const docs: Record<string, unknown> = {
     inventory: UNITS.fromRemote({ added: options.units ?? [unit('51'), unit('52'), unit('9'), unit('10')] }),
     deals: DEALS.empty,
@@ -50,6 +51,7 @@ function setup(options: { role?: string; units?: Unit[]; rates?: Rates | null; s
     user: { email: 'boss@sterlitee.com', name: 'Boss' },
     notify,
     changeLeadStatus,
+    ...(options.crm ? { crm: options.crm } : {}),
   })
   const units = () => UNITS.merge(docs.inventory as RecordsDoc) as unknown as Unit[]
   const deals = () => DEALS.merge(docs.deals as RecordsDoc) as unknown as Array<Record<string, unknown>>
@@ -327,5 +329,89 @@ describe('setStatus / patchPricing / saveRates (INV-7)', () => {
     expect(setup({ role: 'executive' }).value).toMatchObject({ canChangeStatus: true, canEditPricing: false, canBook: false })
     expect(setup({ role: 'manager' }).value).toMatchObject({ canChangeStatus: true, canEditPricing: false, canBook: true })
     expect(setup().value).toMatchObject({ canChangeStatus: true, canEditPricing: true, canBook: true })
+  })
+})
+
+describe('custom unit statuses and permissions (T15)', () => {
+  const crm = (raw: Record<string, unknown>) => sanitizeCrmSettings(raw)
+
+  it('a custom bookable status can be booked', () => {
+    const settings = crm({ lists: { unitStatuses: [{ id: 'c-reserve', label: 'Reserved', bookable: true }] } })
+    const harness = setup({ crm: settings, units: [unit('51', { status: 'c-reserve' as Unit['status'] })] })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Booked')
+    expect(harness.deals()).toHaveLength(1)
+  })
+
+  it('Hold made non-bookable can no longer be booked', () => {
+    const settings = crm({ lists: { unitStatuses: [{ id: 'Hold', label: 'Hold', bookable: false }] } })
+    const harness = setup({ crm: settings, units: [unit('51', { status: 'Hold' })] })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Hold')
+    expect(harness.deals()).toEqual([])
+  })
+
+  it('a booked unit creates its deal in the configured booking stage', () => {
+    const settings = crm({ lists: { dealStages: [{ id: 'c-blocking', label: 'Blocking amount' }], bookingStage: 'c-blocking' } })
+    const harness = setup({ crm: settings })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(harness.deals()[0]?.stage).toBe('c-blocking')
+  })
+
+  it('a custom locked status needs release permission to leave it', () => {
+    const settings = crm({ lists: { unitStatuses: [{ id: 'c-regd', label: 'Registered', locked: true }] } })
+    const manager = setup({ crm: settings, role: 'manager', units: [unit('51', { status: 'c-regd' as Unit['status'] })] })
+    manager.value.setStatus('U-RP-51', 'Available')
+    expect(unitIn(manager, 'U-RP-51')?.status).toBe('c-regd')
+    expect(manager.notify).toHaveBeenCalledWith('Only an admin can release a booked or sold villa')
+  })
+
+  it("releaseRoles ['manager'] lets a manager release a Sold villa; the executive is still refused with the permission message", () => {
+    const settings = crm({ permissions: { releaseRoles: ['manager'] } })
+    const manager = setup({ crm: settings, role: 'manager', units: [unit('51', { status: 'Sold' })] })
+    manager.value.setStatus('U-RP-51', 'Available')
+    expect(unitIn(manager, 'U-RP-51')?.status).toBe('Available')
+    const exec = setup({ crm: settings, role: 'executive', units: [unit('51', { status: 'Sold' })] })
+    exec.value.setStatus('U-RP-51', 'Available')
+    expect(unitIn(exec, 'U-RP-51')?.status).toBe('Sold')
+    expect(exec.notify).toHaveBeenCalledWith('You do not have permission to release a booked or sold villa')
+  })
+
+  it('Booked is still never set by hand, even when renamed', () => {
+    const settings = crm({ lists: { unitStatuses: [{ id: 'Booked', label: 'Token received' }] } })
+    const harness = setup({ crm: settings })
+    harness.value.setStatus('U-RP-51', 'Booked')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Available')
+  })
+
+  it('a status the list does not know is refused; a custom one it knows is accepted', () => {
+    const settings = crm({ lists: { unitStatuses: [{ id: 'c-blocked', label: 'Blocked' }] } })
+    const harness = setup({ crm: settings })
+    harness.value.setStatus('U-RP-51', 'c-unknown')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Available')
+    harness.value.setStatus('U-RP-51', 'c-blocked')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('c-blocked')
+  })
+
+  it('unitStatusRoles [] takes status changes away from manager and executive', () => {
+    const settings = crm({ permissions: { unitStatusRoles: [] } })
+    const harness = setup({ crm: settings, role: 'executive' })
+    harness.value.setStatus('U-RP-51', 'Hold')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Available')
+  })
+
+  it("bookingRoles ['executive'] lets an executive book", () => {
+    const harness = setup({ crm: crm({ permissions: { bookingRoles: ['executive'] } }), role: 'executive' })
+    harness.value.bookUnit('U-RP-51', 'L1')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Booked')
+  })
+
+  it('no crm settings = the built-in rules (same as passing the defaults)', () => {
+    const plain = setup({ role: 'manager', units: [unit('51', { status: 'Sold' })] })
+    const defaults = setup({ role: 'manager', units: [unit('51', { status: 'Sold' })], crm: crm({}) })
+    plain.value.setStatus('U-RP-51', 'Available')
+    defaults.value.setStatus('U-RP-51', 'Available')
+    expect(unitIn(plain, 'U-RP-51')?.status).toBe('Sold')
+    expect(unitIn(defaults, 'U-RP-51')?.status).toBe('Sold')
   })
 })

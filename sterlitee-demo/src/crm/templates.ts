@@ -1,3 +1,4 @@
+import { CUSTOM_ID } from '../../functions/src/crm/listsLib'
 import { SOURCES } from '../data'
 import { inrShort } from '../data/util'
 import { DEFAULT_PROJECT_INFO_TEMPLATE_ID, PAYMENT_REMINDER_TEMPLATE_ID, SITE_VISIT_TEMPLATE_ID } from './leadStatuses'
@@ -100,7 +101,7 @@ function cleanTrigger(raw: unknown): TemplateTrigger | null {
   if (!isRecord(raw)) return null
   const id = clipText(raw.id, 60)
   if (!id) return null
-  if (raw.kind === 'new_lead') return { id, kind: 'new_lead', source: (SOURCES as readonly string[]).includes(raw.source as string) ? (raw.source as string) : '' }
+  if (raw.kind === 'new_lead') return { id, kind: 'new_lead', source: (SOURCES as readonly string[]).includes(raw.source as string) || (typeof raw.source === 'string' && CUSTOM_ID.test(raw.source)) ? (raw.source as string) : '' }
   if (raw.kind === 'cp_registration') return { id, kind: 'cp_registration' }
   if (raw.kind === 'site_visit') {
     const reminderHours = clampInteger(raw.reminderHours, MIN_REMINDER_HOURS, MAX_REMINDER_HOURS)

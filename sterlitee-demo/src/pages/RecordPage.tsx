@@ -6,6 +6,9 @@ import { fmtDate, inr } from '../data/util'
 import { initials } from '../ui'
 import { CommitInput } from '../crm/fields'
 import { useCrm } from '../crm/context'
+import { useCrmSettings } from '../crm/crmSettings'
+import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings'
+import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
 import { useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
 import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
@@ -13,13 +16,18 @@ import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPro
 type Row = Record<string, any>
 type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; execOptions: string[]; onBack: () => void; onBookVilla?: () => void }
 
-function SelectField({ label, value, options, disabled, onChange }: { label: string; value: string; options: readonly string[]; disabled: boolean; onChange: (value: string) => void }) {
+function SelectField({ label, value, options, labels, disabled, onChange }: { label: string; value: string; options: readonly string[]; labels?: Record<string, string>; disabled: boolean; onChange: (value: string) => void }) {
   const list = options.includes(value) ? options : [value, ...options]
-  return <label className="in"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{list.map(option => <option key={option}>{option}</option>)}</select></label>
+  return <label className="in"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{list.map(option => <option key={option} value={option}>{labels?.[option] ?? option}</option>)}</select></label>
 }
+
+// Detail fields whose choices are an admin-editable list.
+const LIST_OF_FIELD: Record<string, keyof Pick<Lists, 'configs' | 'projects' | 'sources' | 'temperatures'>> = { config: 'configs', project: 'projects', source: 'sources', temperature: 'temperatures' }
 
 export function RecordPage({ record, config, canAssign, execOptions, onBack, onBookVilla }: RecordPageProps) {
   const { notify, role, user, staffNames, schedule } = useCrm()
+  const { lists, forms } = useCrmSettings()
+  const formModule = config.module as FormModule
   const [scheduling, setScheduling] = useState(false)
   const canSchedule = config.module === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))
   // Phones start with Details collapsed so the timeline composer is reachable without scrolling.
@@ -34,12 +42,17 @@ export function RecordPage({ record, config, canAssign, execOptions, onBack, onB
   const renderField = (field: DetailField) => {
     if (field.kind === 'status') return <label key="status" className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} disabled={!edit} onChange={changeStatus} /></label>
     if (field.kind === 'assignee') return canAssign ? <SelectField key="exec" label="Assigned to" value={String(record.exec)} options={execOptions} disabled={!edit} onChange={value => patch({ exec: value })} /> : null
+    if (!isFieldVisible(forms, formModule, field.key)) return null
+    const label = fieldLabel(forms, formModule, field.key, field.label)
     const value = record[field.key]
-    if (field.kind === 'readonly') return value ? <label key={field.key} className="in"><span>{field.label}</span><div className="ro">{String(value)}</div></label> : null
-    if (field.kind === 'select') return <SelectField key={field.key} label={field.label} value={String(value ?? '')} options={field.options} disabled={!edit} onChange={next => patch({ [field.key]: next })} />
-    if (field.kind === 'date') return <CommitInput key={field.key + value} label={field.label} type="date" disabled={!edit} value={String(value ?? '')} onCommit={next => patch({ [field.key]: next })} />
-    if (field.kind === 'number') return <CommitInput key={field.key + value} label={field.label} type="number" disabled={!edit} value={String(value ?? 0)} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
-    return <CommitInput key={field.key + value} label={field.label} maxLength={field.maxLength ?? 120} disabled={!edit} value={String(value ?? '')} onCommit={next => {
+    if (field.kind === 'readonly') return value ? <label key={field.key} className="in"><span>{label}</span><div className="ro">{String(value)}</div></label> : null
+    if (field.kind === 'select') {
+      const items = LIST_OF_FIELD[field.key] ? lists[LIST_OF_FIELD[field.key]] : null
+      return <SelectField key={field.key} label={label} value={String(value ?? '')} options={items ? activeItems(items).map(item => item.id) : field.options} labels={items ? Object.fromEntries(items.map(item => [item.id, item.label])) : undefined} disabled={!edit} onChange={next => patch({ [field.key]: next })} />
+    }
+    if (field.kind === 'date') return <CommitInput key={field.key + value} label={label} type="date" disabled={!edit} value={String(value ?? '')} onCommit={next => patch({ [field.key]: next })} />
+    if (field.kind === 'number') return <CommitInput key={field.key + value} label={label} type="number" disabled={!edit} value={String(value ?? 0)} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
+    return <CommitInput key={field.key + value} label={label} maxLength={field.maxLength ?? 120} disabled={!edit} value={String(value ?? '')} onCommit={next => {
       const clean = next.trim()
       if (!clean && field.required) return
       const problem = field.validate?.(clean)

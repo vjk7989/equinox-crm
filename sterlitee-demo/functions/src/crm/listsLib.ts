@@ -1,0 +1,165 @@
+// Admin-editable option lists (sources, projects, stages, statuses, ...). Pure and import-free so the client, the rules tests and the
+// functions can all share it. Ids never change: built-in ("system") items keep their legacy string id and can be renamed or hidden but not
+// removed; items the admin adds get a generated `c-xxxx` id. Hidden means `active: false`; nothing is ever deleted.
+export type ConfigItem = { id: string; label: string; active: boolean; color?: string; system?: boolean }
+export type DealStageItem = ConfigItem & { countsAsBooking: boolean }
+export type UnitStatusItem = ConfigItem & { bookable: boolean; locked: boolean; available: boolean; tile: boolean }
+export type VisitState = 'open' | 'done' | 'cancelled'
+export type VisitStatusItem = ConfigItem & { state: VisitState; removeEvent: boolean }
+
+export type Lists = {
+  sources: ConfigItem[]
+  configs: ConfigItem[]
+  projects: ConfigItem[]
+  temperatures: ConfigItem[]
+  dealStages: DealStageItem[]
+  bookingStage: string // the stage a deal moves to when a unit is booked
+  unitStatuses: UnitStatusItem[]
+  visitStatuses: VisitStatusItem[]
+  paymentModes: ConfigItem[]
+  milestones: ConfigItem[]
+}
+
+export type ListName = Exclude<keyof Lists, 'bookingStage'>
+
+export const CUSTOM_ID = /^c-[a-z0-9]{4,24}$/
+export const COLOR_NAMES = ['blue', 'purple', 'orange', 'turquoise', 'yellow', 'green', 'red', 'pink', 'gray'] as const
+export const MAX_ITEMS = 50
+export const MAX_LABEL = 60
+// A unit booked from a deal always moves to this status; it is fixed in code.
+export const BOOKED_UNIT_STATUS = 'Booked'
+
+const system = (id: string): ConfigItem => ({ id, label: id, active: true, system: true })
+const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
+
+const defaultLists = (): Lists => ({
+  sources: plain('Walk-in', 'IVR', 'Meta', 'Google Ads', 'Channel Partner'),
+  configs: plain('1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'),
+  projects: plain('Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'),
+  temperatures: plain('Hot', 'Warm', 'Cold'),
+  dealStages: ['Enquiry', 'Site Visit', 'Negotiation', 'Token Paid', 'Agreement', 'Registration', 'Possession'].map(id => ({ ...system(id), countsAsBooking: ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(id) })),
+  bookingStage: 'Token Paid',
+  unitStatuses: [
+    { ...system('Available'), bookable: true, locked: false, available: true, tile: true },
+    { ...system('Hold'), bookable: true, locked: false, available: false, tile: true },
+    { ...system('Booked'), bookable: false, locked: true, available: false, tile: true },
+    { ...system('Sold'), bookable: false, locked: true, available: false, tile: true },
+    { ...system('Not released'), bookable: false, locked: false, available: false, tile: false },
+  ],
+  visitStatuses: [
+    { ...system('Scheduled'), state: 'open', removeEvent: false },
+    { ...system('Completed'), state: 'done', removeEvent: false },
+    { ...system('No-show'), state: 'cancelled', removeEvent: false },
+    { ...system('Rescheduled'), state: 'open', removeEvent: false },
+    { ...system('Cancelled'), state: 'cancelled', removeEvent: true },
+  ],
+  paymentModes: plain('NEFT', 'RTGS', 'Cheque', 'UPI'),
+  milestones: plain('Booking amount', 'On agreement', 'Plinth', 'Slab 1', 'Slab 2', 'Slab 3', 'Slab 4', 'Possession'),
+})
+
+const deepFreeze = <TValue>(value: TValue): TValue => {
+  if (typeof value === 'object' && value !== null) {
+    Object.values(value).forEach(deepFreeze)
+    Object.freeze(value)
+  }
+  return value
+}
+
+// Read-only reference copy; use freshDefaultLists() when you need a list you can change.
+export const DEFAULT_LISTS: Lists = deepFreeze(defaultLists())
+export const freshDefaultLists = defaultLists
+
+// Items other code depends on stay visible whatever the admin does.
+const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
+  sources: ['Google Ads'],
+  dealStages: ['Enquiry'],
+  unitStatuses: ['Available', BOOKED_UNIT_STATUS],
+  visitStatuses: ['Scheduled', 'Cancelled'],
+}
+
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones']
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
+const clean = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+const colorOr = (value: unknown): string | undefined => (typeof value === 'string' && (COLOR_NAMES as readonly string[]).includes(value) ? value : undefined)
+
+type Flags<TItem extends ConfigItem> = (stored: Record<string, unknown>, base: TItem | undefined) => Omit<TItem, keyof ConfigItem>
+
+const FLAGS: { dealStages: Flags<DealStageItem>; unitStatuses: Flags<UnitStatusItem>; visitStatuses: Flags<VisitStatusItem> } = {
+  dealStages: (stored, base) => ({ countsAsBooking: flag(stored.countsAsBooking, base?.countsAsBooking ?? false) }),
+  unitStatuses: (stored, base) => ({ bookable: flag(stored.bookable, base?.bookable ?? false), locked: flag(stored.locked, base?.locked ?? false), available: flag(stored.available, base?.available ?? false), tile: flag(stored.tile, base?.tile ?? false) }),
+  visitStatuses: (stored, base) => ({
+    state: stored.state === 'open' || stored.state === 'done' || stored.state === 'cancelled' ? stored.state : base?.state ?? 'open',
+    removeEvent: flag(stored.removeEvent, base?.removeEvent ?? false),
+  }),
+}
+
+function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, defaults: TItem[]): TItem[] {
+  const stored = Array.isArray(raw) ? raw.filter(isRecord) : []
+  const flags = (FLAGS as unknown as Record<string, Flags<TItem> | undefined>)[name]
+  const byDefault = new Map(defaults.map(item => [item.id, item]))
+  const seen = new Set<string>()
+  const result: TItem[] = []
+  for (const entry of stored) {
+    const id = typeof entry.id === 'string' ? entry.id : ''
+    const base = byDefault.get(id)
+    if (seen.has(id) || (!base && !CUSTOM_ID.test(id)) || result.length >= MAX_ITEMS) continue
+    const label = clean(entry.label, MAX_LABEL) || base?.label || ''
+    if (!label) continue
+    seen.add(id)
+    const color = colorOr(entry.color)
+    result.push({ id, label, active: flag(entry.active, true), ...(color ? { color } : {}), ...(base ? { system: true } : {}), ...(flags ? flags(entry, base) : {}) } as TItem)
+  }
+  // Built-in items are never removed: any the stored list lacks come back at the end with their defaults.
+  for (const base of defaults) if (!seen.has(base.id)) result.push({ ...base })
+  // However many custom items were stored, the final list never exceeds the cap: extra custom items go, built-ins never do.
+  for (let index = result.length - 1; index >= 0 && result.length > MAX_ITEMS; index--) if (!byDefault.has(result[index].id)) result.splice(index, 1)
+  for (const id of REQUIRED_ACTIVE[name] ?? []) {
+    const item = result.find(entry => entry.id === id)
+    if (item) item.active = true
+  }
+  if (!result.some(item => item.active) && result[0]) result[0].active = true
+  return result
+}
+
+// Anything missing or invalid falls back to today's lists, so a damaged document can never break the CRM.
+export function sanitizeLists(raw: unknown): Lists {
+  const stored = isRecord(raw) ? raw : {}
+  const defaults = defaultLists()
+  const lists = Object.fromEntries(LIST_NAMES.map(name => [name, sanitizeList(name, stored[name], defaults[name] as ConfigItem[])])) as unknown as Lists
+  // Exactly one booking stage, and it has to be a real stage that counts as a booking.
+  const requested = typeof stored.bookingStage === 'string' ? stored.bookingStage : defaults.bookingStage
+  lists.bookingStage = lists.dealStages.some(stage => stage.id === requested) ? requested : defaults.bookingStage
+  const booking = lists.dealStages.find(stage => stage.id === lists.bookingStage)
+  if (booking) {
+    booking.countsAsBooking = true
+    booking.active = true
+  }
+  return lists
+}
+
+export const itemOf = <TItem extends ConfigItem>(items: readonly TItem[], id: string): TItem | undefined => items.find(item => item.id === id)
+
+// Labels and colours come from the list; an id the list does not know (an old record) shows as itself.
+export const labelOf = (items: readonly ConfigItem[], id: string): string => itemOf(items, id)?.label ?? id
+export const colorOf = (items: readonly ConfigItem[], id: string): string | undefined => itemOf(items, id)?.color
+export const activeItems = <TItem extends ConfigItem>(items: readonly TItem[]): TItem[] => items.filter(item => item.active)
+export const idsWhere = <TItem extends ConfigItem>(items: readonly TItem[], test: (item: TItem) => boolean): string[] => items.filter(test).map(item => item.id)
+
+// Record sanitizers cannot see the settings document, so they accept every built-in id plus any well-formed custom id.
+export const acceptsId = (defaultIds: readonly string[], id: string): boolean => defaultIds.includes(id) || CUSTOM_ID.test(id)
+
+export function newCustomId(taken: Iterable<string> = [], random: () => number = Math.random): string {
+  const used = new Set(taken)
+  const make = () => 'c-' + Array.from({ length: 6 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(random() * 36)]).join('')
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const id = make()
+    if (!used.has(id)) return id
+  }
+  // A stuck random source still has to produce an unused id.
+  for (let counter = 0; ; counter++) {
+    const id = `c-${Date.now().toString(36).slice(-6)}${counter.toString(36)}`.slice(0, 26)
+    if (!used.has(id)) return id
+  }
+}

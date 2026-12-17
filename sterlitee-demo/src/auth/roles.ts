@@ -1,10 +1,10 @@
-export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'rates' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings'
+export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings'
 export type Role = { id: string; label: string; person: string; email: string; description: string; home: PageId; view: PageId[]; create: PageId[]; ownOnly?: boolean; builtIn?: boolean }
 type Rows = Record<string, any>[]
 
 export const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard', leads: 'Leads', deals: 'Deals', inventory: 'Inventory', visits: 'Site Visits', payments: 'Collections', tasks: 'Tasks', team: 'Sales Team', settings: 'Settings',
-  'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', rates: 'Rates', templates: 'Templates', 'lead-statuses': 'Statuses & Stages',
+  'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', rates: 'Rates', 'crm-settings': 'CRM Settings', templates: 'Templates', 'lead-statuses': 'Statuses & Stages',
   'my-hr': 'My HR', 'hr-employees': 'Employees', 'hr-recruitment': 'Recruitment', 'hr-attendance': 'Attendance & Leave', 'hr-payroll': 'Payroll', 'hr-performance': 'Performance', 'hr-exits': 'Exits', 'hr-settings': 'HR Settings',
 }
 
@@ -16,7 +16,7 @@ const OWN_PAGES: PageId[] = ['leads', 'deals', 'visits', 'tasks']
 const ALL_DATA_PAGES: PageId[] = ['leads', 'deals', 'inventory', 'visits', 'payments', 'tasks']
 
 export const ROLES: Role[] = ([
-  { id: 'admin', label: 'Admin', person: '', email: '', home: 'admin-console', description: 'Full access to every module including Settings and Sales Team. Can create records.', view: ['admin-console', 'dashboard', ...ALL_DATA_PAGES, 'team', 'settings', 'templates', 'lead-statuses', 'rates', ...HR_PAGES], create: [...ALL_DATA_PAGES, 'templates', 'lead-statuses', 'rates', ...HR_PAGES] },
+  { id: 'admin', label: 'Admin', person: '', email: '', home: 'admin-console', description: 'Full access to every module including Settings and Sales Team. Can create records.', view: ['admin-console', 'dashboard', ...ALL_DATA_PAGES, 'team', 'settings', 'templates', 'lead-statuses', 'rates', 'crm-settings', ...HR_PAGES], create: [...ALL_DATA_PAGES, 'templates', 'lead-statuses', 'rates', 'crm-settings', ...HR_PAGES] },
   { id: 'manager', label: 'Sales Manager', person: '', email: '', home: 'dashboard', description: 'Team dashboard, pipeline, inventory and Sales Team. No Settings or Collections.', view: ['dashboard', 'leads', 'deals', 'inventory', 'visits', 'tasks', 'team', 'templates', 'lead-statuses'], create: ['leads', 'deals', 'inventory', 'visits', 'tasks', 'templates'] },
   { id: 'executive', label: 'Sales Executive', person: '', email: '', home: 'my-day', description: 'Own leads, deals, site visits and tasks only. Inventory is read-only. Can create leads, visits and tasks.', view: ['my-day', 'leads', 'deals', 'visits', 'tasks', 'inventory', 'templates'], create: ['leads', 'visits', 'tasks'] },
   { id: 'accounts', label: 'Accounts', person: '', email: '', home: 'collections-overview', description: 'CRM Finance. Records and manages Collections; dashboard, with read-only access to Deals and Inventory.', view: ['collections-overview', 'dashboard', 'payments', 'deals', 'inventory'], create: ['payments'] },
@@ -35,7 +35,35 @@ export function scopeRows(role: Role, page: PageId, rows: Rows): Rows {
 
 export const seesAllRecords = (role: Role, page: PageId) => !(role.ownOnly && OWN_PAGES.includes(page))
 
-// Prices and rates are admin-only; unit status is the sales team's; booking creates a deal, so only admin and manager.
-export const canEditPricing = (role: Role) => role.id === 'admin'
-export const canChangeUnitStatus = (role: Role) => ['admin', 'manager', 'executive'].includes(role.id)
-export const canBookUnit = (role: Role) => ['admin', 'manager'].includes(role.id)
+// Which roles may do what beyond admin (who always can). Defaults reproduce the fixed rules this replaced.
+export type RolePermissions = { pricingRoles: string[]; unitStatusRoles: string[]; bookingRoles: string[]; releaseRoles: string[]; ownOnlyRoles: string[] }
+export const DEFAULT_PERMISSIONS: RolePermissions = { pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'] }
+
+const idList = (value: unknown, fallback: string[]): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()))].slice(0, 100) : fallback
+
+export function sanitizePermissions(raw: unknown): RolePermissions {
+  const rec = (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
+  return {
+    pricingRoles: idList(rec.pricingRoles, DEFAULT_PERMISSIONS.pricingRoles),
+    unitStatusRoles: idList(rec.unitStatusRoles, DEFAULT_PERMISSIONS.unitStatusRoles),
+    bookingRoles: idList(rec.bookingRoles, DEFAULT_PERMISSIONS.bookingRoles),
+    releaseRoles: idList(rec.releaseRoles, DEFAULT_PERMISSIONS.releaseRoles),
+    // Admin is never limited to own records, and only built-in roles take this setting; custom roles keep their own flag.
+    ownOnlyRoles: idList(rec.ownOnlyRoles, DEFAULT_PERMISSIONS.ownOnlyRoles).filter(id => id !== 'admin'),
+  }
+}
+
+const allowed = (role: Role, roles: string[]) => role.id === 'admin' || roles.includes(role.id)
+
+// Releasing a booked or sold unit would orphan its deal, so it is its own permission.
+export const permissionChecks = (permissions: RolePermissions) => ({
+  canEditPricing: (role: Role) => allowed(role, permissions.pricingRoles),
+  canChangeUnitStatus: (role: Role) => allowed(role, permissions.unitStatusRoles),
+  canBookUnit: (role: Role) => allowed(role, permissions.bookingRoles),
+  canReleaseUnit: (role: Role) => allowed(role, permissions.releaseRoles),
+})
+export const { canEditPricing, canChangeUnitStatus, canBookUnit, canReleaseUnit } = permissionChecks(DEFAULT_PERMISSIONS)
+
+// Applies the configurable own-records rule to built-in roles.
+export const withPermissions = (role: Role, permissions: RolePermissions): Role => (role.builtIn ? { ...role, ownOnly: role.id !== 'admin' && permissions.ownOnlyRoles.includes(role.id) } : role)

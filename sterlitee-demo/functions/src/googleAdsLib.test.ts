@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { awayToday, istDate, mapColumns, normalisePhone, parsePayload, pickAssignee } from './googleAdsLib'
+import { awayToday, DEFAULT_COLUMN_MAP, DEFAULT_GOOGLE_ADS, istDate, mapColumns, normalisePhone, parsePayload, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
 
 const column = (column_id: string, string_value: unknown, column_name = '') => ({ column_id, column_name, string_value })
 
@@ -187,5 +187,104 @@ describe('awayToday', () => {
   it('staff without any name are ignored; empty inputs → empty set', () => {
     expect(awayToday(today, [leave('x@example.com')], [], [{ id: 'X', email: 'x@example.com' }]).size).toBe(0)
     expect(awayToday(today, [], [], []).size).toBe(0)
+  })
+})
+
+describe('sanitizeGoogleAds', () => {
+  it.each([undefined, null, 'x', 5, [], {}])('%j → defaults with no assignees key', raw => {
+    const result = sanitizeGoogleAds(raw)
+    expect(result).toEqual(DEFAULT_GOOGLE_ADS)
+    expect(result).not.toHaveProperty('assignees')
+  })
+
+  it('assignees: only an array counts; blanks and non-strings are removed; an empty array is kept', () => {
+    expect(sanitizeGoogleAds({ assignees: 'Ravi' })).not.toHaveProperty('assignees')
+    expect(sanitizeGoogleAds({ assignees: null })).not.toHaveProperty('assignees')
+    expect(sanitizeGoogleAds({ assignees: [' Ravi ', '', 7, 'Meera'] }).assignees).toEqual(['Ravi', 'Meera'])
+    expect(sanitizeGoogleAds({ assignees: [] }).assignees).toEqual([])
+  })
+
+  it('enabled and skipAway are true unless explicitly false', () => {
+    expect(sanitizeGoogleAds({ enabled: 'no', skipAway: 0 })).toMatchObject({ enabled: true, skipAway: true })
+    expect(sanitizeGoogleAds({ enabled: false, skipAway: false })).toMatchObject({ enabled: false, skipAway: false })
+  })
+
+  it('text fields: blank falls back, values trimmed', () => {
+    expect(sanitizeGoogleAds({ defaultProject: '  ', defaultStatus: ' pre-interested ' })).toMatchObject({ defaultProject: 'Sterlitee Regal Park', defaultStatus: 'pre-interested' })
+  })
+
+  it('countryCode: 1-4 digits only', () => {
+    expect(sanitizeGoogleAds({ countryCode: '44' }).countryCode).toBe('44')
+    expect(sanitizeGoogleAds({ countryCode: '+44' }).countryCode).toBe('91')
+    expect(sanitizeGoogleAds({ countryCode: '12345' }).countryCode).toBe('91')
+    expect(sanitizeGoogleAds({ countryCode: 44 }).countryCode).toBe('91')
+  })
+
+  it('phoneLength: integer 6..15, both ends', () => {
+    expect([6, 15, 5, 16, 10.5, '10'].map(phoneLength => sanitizeGoogleAds({ phoneLength }).phoneLength)).toEqual([6, 15, 10, 10, 10, 10])
+  })
+
+  it('columns: upper-cased, deduplicated, empty lists fall back per field', () => {
+    const result = sanitizeGoogleAds({ columns: { phone: ['mobile', 'MOBILE', ' work_phone '], email: [], name: 'FULL_NAME' } })
+    expect(result.columns).toEqual({ ...DEFAULT_COLUMN_MAP, phone: ['MOBILE', 'WORK_PHONE'] })
+  })
+
+  it('pausedBehaviour: only keepUnassigned is kept; anything else is refuse', () => {
+    expect(sanitizeGoogleAds({ pausedBehaviour: 'keepUnassigned' }).pausedBehaviour).toBe('keepUnassigned')
+    expect(sanitizeGoogleAds({ pausedBehaviour: 'drop' }).pausedBehaviour).toBe('refuse')
+  })
+})
+
+describe('mapColumns with a custom map', () => {
+  const map = { ...DEFAULT_COLUMN_MAP, phone: ['MOBILE', 'PHONE_NUMBER'], city: ['LOCALITY'] }
+
+  it('the first mapped id with a value wins; mapped columns are not repeated as custom answers', () => {
+    const result = mapColumns([
+      { id: 'FULL_NAME', name: '', value: 'Test Person' },
+      { id: 'PHONE_NUMBER', name: '', value: '9876500002' },
+      { id: 'MOBILE', name: '', value: '9876500001' },
+      { id: 'LOCALITY', name: '', value: 'Test Town' },
+      { id: 'BUDGET', name: 'Budget?', value: '1 cr' },
+    ], map)
+    expect(result).toMatchObject({ name: 'Test Person', phone: '9876500001', city: 'Test Town' })
+    expect(result.custom).toEqual([{ q: 'Budget?', a: '1 cr' }])
+  })
+
+  it('a mapped entry matches a custom question by its column name, case-insensitively', () => {
+    const result = mapColumns([
+      { id: '', name: 'Mobile', value: '9876500003' },
+      { id: '', name: 'Your Locality', value: 'Test Town' },
+    ], { ...DEFAULT_COLUMN_MAP, phone: ['MOBILE'], city: ['YOUR LOCALITY'] })
+    expect(result).toMatchObject({ phone: '9876500003', city: 'Test Town' })
+    expect(result.custom).toEqual([])
+  })
+
+  it('without a map the defaults apply (unchanged behaviour)', () => {
+    expect(mapColumns([{ id: 'PHONE_NUMBER', name: '', value: '+91 98765 00004' }]).phone).toBe('9876500004')
+  })
+
+  it('phone rules are passed through to normalisation', () => {
+    expect(mapColumns([{ id: 'PHONE_NUMBER', name: '', value: '+44 7700 900123' }], DEFAULT_COLUMN_MAP, { countryCode: '44', phoneLength: 10 }).phone).toBe('7700900123')
+  })
+})
+
+describe('normalisePhone with country rules', () => {
+  it.each([
+    ['+1 212 555 0100', '1', 10, '2125550100'],
+    ['0044 7700 900123', '44', 10, '7700900123'],
+    ['07700 900123', '44', 10, '7700900123'],
+    ['919876500001', '91', 10, '9876500001'],
+    ['91234567', '91', 8, '91234567'],
+    ['6591234567', '65', 8, '91234567'],
+  ])('%j (code %s, length %d) → %j', (raw, code, length, expected) => {
+    expect(normalisePhone(raw, code, length)).toBe(expected)
+  })
+
+  it('a number already at the national length is never stripped, even if it starts with the code', () => {
+    expect(normalisePhone('9123456789', '91', 10)).toBe('9123456789')
+  })
+
+  it('an empty country code strips only trunk prefixes', () => {
+    expect(normalisePhone('00919876500001', '', 10)).toBe('919876500001')
   })
 })

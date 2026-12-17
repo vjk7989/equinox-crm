@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_SCHEDULING, sanitizeScheduling } from './crm/schedulingLib'
+import { sanitizeLists } from './crm/listsLib'
 import { applyPulled, CRM_APP, CRM_BASE_URL, eventIdFor, normaliseItems, patchRows, planSync, staffEmails, syncHash, TIME_ZONE, toEvent, type CalItem, type CalLink } from './calendarLib'
 
 const OWNER = 'info@sterlitee.com'
@@ -381,5 +383,89 @@ describe('patchRows', () => {
 
   it.each([null, undefined, {}, { doc: 'x' }])('malformed stored %j → empty added, unchanged', input => {
     expect(patchRows(input, { 'T-1': { status: 'Done' } })).toEqual({ doc: { added: [] }, changed: false })
+  })
+})
+
+describe('admin scheduling settings', () => {
+  const custom = (raw: Record<string, unknown>) => sanitizeScheduling(raw)
+
+  it('defaults passed explicitly give exactly the same hash, event and plan as no settings', () => {
+    for (const kind of ['call', 'site_visit', 'meeting', 'task'] as const) {
+      const target = item({ kind })
+      expect(syncHash(target, DEFAULT_SCHEDULING)).toBe(syncHash(target))
+      expect(syncHash(target, sanitizeScheduling(undefined))).toBe(syncHash(target))
+      expect(toEvent(target, '9876500001', DEFAULT_SCHEDULING)).toEqual(toEvent(target, '9876500001'))
+    }
+    const target = item()
+    expect(planSync([target], { [target.ref]: linkFor(target) }, staff, NOW, sanitizeScheduling({}))).toEqual([])
+  })
+
+  it('custom reminders change the event reminders and the hash (so linked events are re-pushed)', () => {
+    const settings = custom({ kinds: { call: { reminders: [30, 5] } } })
+    expect(toEvent(item(), '', settings).reminders).toEqual({ useDefault: false, overrides: [{ method: 'popup', minutes: 30 }, { method: 'popup', minutes: 5 }] })
+    expect(syncHash(item(), settings)).not.toBe(syncHash(item()))
+    const target = item()
+    expect(planSync([target], { [target.ref]: linkFor(target) }, staff, NOW, settings)[0]).toMatchObject({ type: 'update' })
+  })
+
+  it('an empty reminder list sends no popup overrides', () => {
+    expect(toEvent(item(), '', custom({ kinds: { call: { reminders: [] } } })).reminders).toEqual({ useDefault: false, overrides: [] })
+  })
+
+  it('custom fallback length changes the default end and the hash', () => {
+    const settings = custom({ kinds: { call: { fallbackMinutes: 45 } } })
+    expect(toEvent(item(), '', settings).end).toEqual({ dateTime: '2026-12-17T10:15:00.000Z', timeZone: TIME_ZONE })
+    expect(syncHash(item(), settings)).not.toBe(syncHash(item()))
+  })
+
+  it('a given end still wins over the fallback', () => {
+    expect(toEvent(item({ end: '2026-12-17T16:00' }), '', custom({ kinds: { call: { fallbackMinutes: 45 } } })).end).toEqual({ dateTime: '2026-12-17T10:30:00.000Z', timeZone: TIME_ZONE })
+  })
+
+  it('custom CRM link base changes the description link and the hash', () => {
+    const settings = custom({ crmBaseUrl: 'https://crm.example.com' })
+    expect(toEvent(item(), '', settings).description).toContain('CRM: https://crm.example.com/#/leads/L-1')
+    expect(toEvent(item(), '', settings).description).not.toContain(CRM_BASE_URL)
+    expect(syncHash(item(), settings)).not.toBe(syncHash(item()))
+  })
+
+  it('a custom label changes the summary and the hash', () => {
+    const settings = custom({ kinds: { site_visit: { label: 'Property tour' } } })
+    expect(toEvent(item({ kind: 'site_visit' }), '', settings).summary).toBe('Property tour: Test Lead')
+    expect(syncHash(item({ kind: 'site_visit' }), settings)).not.toBe(syncHash(item({ kind: 'site_visit' })))
+  })
+
+  it("settings for another kind do not change this kind's hash", () => {
+    expect(syncHash(item({ kind: 'call' }), custom({ kinds: { meeting: { reminders: [99] } } }))).toBe(syncHash(item({ kind: 'call' })))
+  })
+})
+
+describe('admin visit statuses', () => {
+  const statesFrom = (lists: unknown) => Object.fromEntries(sanitizeLists(lists).visitStatuses.map(entry => [entry.id, { state: entry.state, removeEvent: entry.removeEvent }]))
+  const visitsDoc = (status: string) => ({ visits: { doc: { added: [{ id: 'V-1', when: '2026-12-17T11:00', status }] } } })
+  const statusOfVisit = (status: string, lists?: unknown) => normaliseItems(visitsDoc(status), lists === undefined ? undefined : statesFrom(lists))[0].status
+
+  it('built-in statuses map the same with or without the default list', () => {
+    for (const status of ['Scheduled', 'Rescheduled', 'Completed', 'No-show', 'Cancelled']) expect(statusOfVisit(status, {})).toBe(statusOfVisit(status))
+  })
+
+  it.each([
+    [{ state: 'open', removeEvent: false }, 'open'],
+    [{ state: 'done', removeEvent: false }, 'done'],
+    [{ state: 'cancelled', removeEvent: true }, 'cancelled'],
+    [{ state: 'cancelled', removeEvent: false }, 'done'],
+  ])('custom c- status %j → %s', (flags, expected) => {
+    const lists = { visitStatuses: [{ id: 'c-onhold01', label: 'On hold', active: true, ...flags }] }
+    expect(statusOfVisit('c-onhold01', lists)).toBe(expected)
+  })
+
+  it('an unknown custom status without settings stays open', () => {
+    expect(statusOfVisit('c-unknown99')).toBe('open')
+  })
+
+  it('a cancelled-and-remove custom status deletes the linked event', () => {
+    const lists = { visitStatuses: [{ id: 'c-dropped1', label: 'Dropped', active: true, state: 'cancelled', removeEvent: true }] }
+    const [visit] = normaliseItems(visitsDoc('c-dropped1'), statesFrom(lists))
+    expect(planSync([visit], { [visit.ref]: linkFor(visit) }, staff, NOW)).toEqual([{ type: 'delete', ref: visit.ref, calendarId: RAVI, eventId: eventIdFor(visit.ref) }])
   })
 })

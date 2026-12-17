@@ -1,0 +1,29 @@
+/* CRM Settings page. New class names (cset-*), theme tokens only. */
+.cset{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding-bottom:calc(var(--tabbar-h,0px) + 16px)}
+.cset-nav{display:flex;flex-direction:column;gap:2px;position:sticky;top:0;align-self:start}
+.cset-nav button{min-height:36px;text-align:left;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--tx-2);cursor:pointer;font:inherit}
+.cset-nav button.on{background:var(--tint);color:var(--primary-tx);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
+.cset-section{border:1px solid var(--line);border-radius:10px;background:var(--surface);display:flex;flex-direction:column}
+.cset-head{padding:14px 16px 0}.cset-head h2{margin:0;font-size:16px;color:var(--tx)}.cset-head p{margin:2px 0 0}
+.cset-body{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.cset-body h3{margin:0;font-size:13px;color:var(--primary-tx)}
+.cset-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:10px 16px;border-top:1px solid var(--line)}
+.cset-error{flex:1 1 100%;color:#b32d2d;font-size:12px;text-align:right}
+[data-mode=dark] .cset-error{color:#ff9a9a}
+.cset-list{display:flex;flex-direction:column;gap:6px}
+.cset-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cset-row.off input[aria-label$=name]{opacity:.55}
+.cset-row input[type=text],.cset-row input:not([type]),.cset-row select{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);min-width:0}
+.cset-row>input:first-child{flex:1 1 180px}
+.cset-move{display:inline-flex}
+.cset-tag{font-size:11px}
+.cset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.cset-grid label{display:flex;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px}
+.cset-grid input,.cset-grid select{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);min-width:0}
+@media(max-width:900px){.cset{grid-template-columns:1fr}.cset-nav{flex-direction:row;overflow-x:auto;position:static}.cset-nav button{flex:0 0 auto;min-height:44px}}
+@media(max-width:600px){
+.cset-row input,.cset-row select,.cset-grid input,.cset-grid select{height:44px;font-size:16px}
+.cset-actions .btn{flex:1}
+}
+.cset-field{display:flex;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px;max-width:360px}.cset-field select,.cset-field input{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx)}
+@media(max-width:600px){.cset-field select,.cset-field input{height:44px;font-size:16px}}

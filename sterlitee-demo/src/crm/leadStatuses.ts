@@ -1,3 +1,4 @@
+import { acceptsId } from '../../functions/src/crm/listsLib'
 import { DEAL_STAGES } from '../data'
 import { createSpec, isRecord } from './spec'
 import defaultsJson from './leadSettingsDefaults.json'
@@ -90,7 +91,8 @@ function cleanStageRule(raw: unknown): StageRule {
 function cleanStageRules(raw: unknown): DealStageRules {
   if (!isRecord(raw)) return DEFAULT_DEAL_STAGE_RULES
   const rules: DealStageRules = {}
-  for (const stage of DEAL_STAGES) {
+  // Built-in stages first, then any admin-added stage (a custom id) that has a rule.
+  for (const stage of [...DEAL_STAGES, ...Object.keys(raw).filter(key => !(DEAL_STAGES as readonly string[]).includes(key) && acceptsId(DEAL_STAGES, key))]) {
     const rule = cleanStageRule(raw[stage])
     if (rule.requiresRecording || rule.autoTemplateId) rules[stage] = rule
   }
@@ -209,7 +211,7 @@ export const renameGroup = (doc: LeadSettingsDoc, from: string, to: string): Lea
 export const removeGroup = (doc: LeadSettingsDoc, name: string): LeadSettingsDoc => (doc.statuses.some(status => status.group === name) ? doc : { ...doc, groups: groupNames(doc).filter(group => group !== name) })
 
 export const updateStageRule = (doc: LeadSettingsDoc, stage: string, changes: StageRule): LeadSettingsDoc => {
-  if (!(DEAL_STAGES as readonly string[]).includes(stage)) return doc
+  if (!acceptsId(DEAL_STAGES, stage)) return doc
   const rule = cleanStageRule({ ...doc.dealStageRules[stage], ...changes })
   const { [stage]: _removed, ...rest } = doc.dealStageRules
   return { ...doc, dealStageRules: rule.requiresRecording || rule.autoTemplateId ? { ...rest, [stage]: rule } : rest }
@@ -227,7 +229,8 @@ export function assignTemplateTriggers(doc: LeadSettingsDoc, templateId: string,
     return status
   })
   let next: LeadSettingsDoc = { ...doc, statuses }
-  for (const stage of DEAL_STAGES) {
+  const known = new Set<string>([...DEAL_STAGES, ...stages, ...Object.keys(doc.dealStageRules)])
+  for (const stage of known) {
     const current = next.dealStageRules[stage]?.autoTemplateId
     if (stages.includes(stage) && (!current || current === templateId)) next = updateStageRule(next, stage, { autoTemplateId: templateId })
     else if (current === templateId && !stages.includes(stage)) next = updateStageRule(next, stage, { autoTemplateId: undefined })

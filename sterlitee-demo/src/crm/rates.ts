@@ -1,4 +1,5 @@
 import { createSpec, isRecord } from './spec'
+import { sanitizeSchedule, sanitizeTerms } from './paymentSchedule'
 import type { Rates } from './pricing'
 
 export type RatesDoc = { rates: Rates | null }
@@ -20,11 +21,15 @@ export function sanitizeRates(raw: unknown): Rates | null {
   if (!far.every(row => text(row.dimension) && text(row.facing) && amount(row.bua))) return null
   if (!sizes.every(row => text(row.dimension) && amount(row.plotArea))) return null
   if (!plc.every(row => text(row.type) && amount(row.rate))) return null
+  // The schedule and terms are optional extras: a bad one is dropped (original text applies) instead of discarding every rate.
+  const schedule = sanitizeSchedule(raw.schedule), terms = sanitizeTerms(raw.terms)
   return {
     ...(Object.fromEntries(NUMBERS.map(key => [key, raw[key]])) as Pick<Rates, (typeof NUMBERS)[number]>),
     far: far.map(row => ({ dimension: String(row.dimension).trim(), facing: String(row.facing).trim(), bua: row.bua as number })),
     sizes: sizes.map(row => ({ dimension: String(row.dimension).trim(), plotArea: row.plotArea as number })),
     plc: plc.map(row => ({ type: String(row.type).trim(), rate: row.rate as number })),
+    ...(schedule ? { schedule } : {}),
+    ...(terms ? { terms } : {}),
   }
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fmtDT } from '../data/util'
-import { DEFAULT_MINUTES, MAX_MINUTES, MIN_MINUTES, buildScheduledRow, scheduleNote, type ScheduleInput, type ScheduleKind } from './schedule'
+import { DEFAULT_MINUTES, MAX_MINUTES, MIN_MINUTES, buildScheduledRow, kindLabel, kindMinutes, scheduleNote, type ScheduleInput, type ScheduleKind } from './schedule'
+import { DEFAULT_SCHEDULING, sanitizeScheduling } from '../../functions/src/crm/schedulingLib'
 
 const NOW = 1_765_000_000_000
 const START = '2026-12-18T05:30:00.000Z'
@@ -87,5 +88,46 @@ describe('scheduleNote (T12.6)', () => {
 
   it('omits the notes part when notes are blank', () => {
     expect(scheduleNote(input({ kind: 'meeting', notes: '   ' }))).toBe(`Scheduled meeting for Ravi on ${fmtDT(START)} (30 min)`)
+  })
+})
+
+describe('schedule with admin scheduling settings (T15)', () => {
+  const custom = sanitizeScheduling({ minMinutes: 10, maxMinutes: 120, kinds: { call: { label: 'Phone call', defaultMinutes: 20 }, meeting: { label: 'Client meeting' } } })
+
+  it('defaults are unchanged: 5..480, Call/Site visit/Meeting/Task, 15/60/30/15', () => {
+    expect([MIN_MINUTES, MAX_MINUTES]).toEqual([5, 480])
+    expect(DEFAULT_MINUTES).toEqual({ call: 15, site_visit: 60, meeting: 30, task: 15 })
+    expect((['call', 'site_visit', 'meeting', 'task'] as ScheduleKind[]).map(kind => kindLabel(kind))).toEqual(['Call', 'Site visit', 'Meeting', 'Task'])
+    expect(buildScheduledRow(input({ minutes: 5 }), NOW)).not.toHaveProperty('error')
+    expect(buildScheduledRow(input({ minutes: 480 }), NOW, DEFAULT_SCHEDULING)).not.toHaveProperty('error')
+  })
+
+  it('custom min/max bound the duration on both sides, with the error naming them', () => {
+    expect(buildScheduledRow(input({ minutes: 9 }), NOW, custom)).toEqual({ error: 'Duration must be 10 to 120 minutes' })
+    expect(buildScheduledRow(input({ minutes: 121 }), NOW, custom)).toEqual({ error: 'Duration must be 10 to 120 minutes' })
+    expect(ok(buildScheduledRow(input({ minutes: 10 }), NOW, custom)).row.end).toBe('2026-12-18T05:40:00.000Z')
+    expect(buildScheduledRow(input({ minutes: 120 }), NOW, custom)).not.toHaveProperty('error')
+  })
+
+  it('custom labels name the task and the timeline note', () => {
+    expect(ok(buildScheduledRow(input({ kind: 'call' }), NOW, custom)).row.title).toBe('Phone call: Asha Rao')
+    expect(ok(buildScheduledRow(input({ kind: 'meeting', leadName: '' }), NOW, custom)).row.title).toBe('Client meeting')
+    expect(scheduleNote(input({ kind: 'call' }), custom)).toBe(`Scheduled phone call for Ravi on ${fmtDT(START)} (30 min)`)
+  })
+
+  it('the kind id stored on the row stays the built-in id', () => {
+    expect(ok(buildScheduledRow(input({ kind: 'call' }), NOW, custom)).row.kind).toBe('call')
+  })
+
+  it('kindMinutes follows the settings', () => {
+    expect(kindMinutes('call', custom)).toBe(20)
+    expect(kindMinutes('site_visit', custom)).toBe(60)
+    expect(kindMinutes('call')).toBe(15)
+  })
+
+  it('site visits keep their status Scheduled and table regardless of labels', () => {
+    const result = ok(buildScheduledRow(input({ kind: 'site_visit', minutes: 60 }), NOW, sanitizeScheduling({ kinds: { site_visit: { label: 'Villa tour' } } })))
+    expect(result.table).toBe('visits')
+    expect(result.row.status).toBe('Scheduled')
   })
 })

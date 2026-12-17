@@ -8,12 +8,13 @@ type Ref = { path: string }
 const fake = vi.hoisted(() => {
   const docs = new Map<string, Data>()
   const writes: Array<{ op: 'set' | 'create'; path: string; data: Data }> = []
+  const reads: string[] = []
   let autoId = 0
   const snapshot = (path: string) => ({ exists: docs.has(path), data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) })
   const db = {
     fail: null as null | Error,
     queryFail: null as null | Error,
-    doc: (path: string): Ref & { get: () => Promise<ReturnType<typeof snapshot>> } => ({ path, get: async () => snapshot(path) }),
+    doc: (path: string): Ref & { get: () => Promise<ReturnType<typeof snapshot>> } => ({ path, get: async () => { reads.push(path); return snapshot(path) } }),
     collection: (name: string) => {
       // Minimal equality queries for the HR availability lookup.
       const query = (filters: [string, unknown][]): { where: (field: string, op: string, value: unknown) => unknown; get: () => Promise<unknown> } => ({
@@ -50,7 +51,7 @@ const fake = vi.hoisted(() => {
       return result
     },
   }
-  return { docs, writes, db, reset: () => { docs.clear(); writes.length = 0; autoId = 0; db.fail = null; db.queryFail = null } }
+  return { docs, writes, reads, db, reset: () => { docs.clear(); writes.length = 0; reads.length = 0; autoId = 0; db.fail = null; db.queryFail = null } }
 })
 
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db }))
@@ -310,5 +311,106 @@ describe('round robin skips staff who are away today', () => {
     fake.docs.set('hr_requests/R1', { type: 'leave', status: 'approved', employeeEmail: 'ravi@example.com', payload: { from: today, to: today } })
     expect((await call(payload())).statusCode).toBe(200)
     expect(execOfNewLead()).toBe('Ravi')
+  })
+})
+
+describe('CRM settings (crm_settings.googleAds)', () => {
+  const SETTINGS = 'shared_documents/crm_settings'
+  const setAds = (googleAds: unknown) => fake.docs.set(SETTINGS, { doc: { googleAds } })
+  const newLead = () => leadsDoc()?.doc.added.at(-1)
+
+  it('no crm_settings document → same lead as before', async () => {
+    expect((await call(payload())).statusCode).toBe(200)
+    expect(newLead()).toMatchObject({ exec: 'Ravi', project: 'Sterlitee Regal Park', status: 'pre-fresh', source: 'Google Ads', phone: '9876543210' })
+  })
+
+  it('the webhook key is checked before settings are read', async () => {
+    setAds({ enabled: false })
+    expect((await call(payload({ google_key: 'wrong-key-000000000' }))).statusCode).toBe(403)
+    expect(fake.reads).not.toContain(SETTINGS)
+  })
+
+  it('the key is never taken from crm_settings', async () => {
+    fake.docs.set(SETTINGS, { doc: { googleAds: { key: 'settings-key-0001' } }, key: 'settings-key-0001' })
+    fake.docs.set('integrations/googleAds', { assignees: ['Ravi'] })
+    expect((await call(payload({ google_key: 'settings-key-0001' }))).statusCode).toBe(403)
+    expect(fake.writes).toEqual([])
+  })
+
+  it('paused with refuse → 503 and nothing written', async () => {
+    setAds({ enabled: false, pausedBehaviour: 'refuse' })
+    expect(await call(payload())).toEqual({ statusCode: 503, body: { message: expect.any(String) } })
+    expect(fake.writes).toEqual([])
+  })
+
+  it('paused with an unknown behaviour defaults to refuse', async () => {
+    setAds({ enabled: false, pausedBehaviour: 'whatever' })
+    expect((await call(payload())).statusCode).toBe(503)
+  })
+
+  it('paused with keepUnassigned → lead created without an assignee; the rota pointer does not move', async () => {
+    setAds({ enabled: false, pausedBehaviour: 'keepUnassigned' })
+    expect((await call(payload())).statusCode).toBe(200)
+    expect(newLead()).toMatchObject({ exec: '', source: 'Google Ads' })
+    expect(fake.docs.get('integrations/googleAds')).toMatchObject({ nextIndex: 0 })
+  })
+
+  it('saved assignees override the legacy list', async () => {
+    setAds({ assignees: ['Arjun', 'Kavya'] })
+    await call(payload())
+    expect(newLead()?.exec).toBe('Arjun')
+  })
+
+  it('an empty saved list leaves new leads unassigned', async () => {
+    setAds({ assignees: [] })
+    await call(payload())
+    expect(newLead()?.exec).toBe('')
+  })
+
+  it('no saved list (undefined) keeps the legacy list beside the key', async () => {
+    setAds({ defaultProject: 'Test Project' })
+    await call(payload())
+    expect(newLead()?.exec).toBe('Ravi')
+  })
+
+  it('skipAway false never reads HR data', async () => {
+    setAds({ skipAway: false })
+    fake.docs.set('hr_requests/R1', { type: 'leave', status: 'approved', employeeEmail: 'ravi@example.com', payload: { from: '2026-12-16', to: '2026-12-16' } })
+    fake.docs.set('hr_employees/E1', { email: 'ravi@example.com', crmName: 'Ravi' })
+    fake.db.queryFail = new Error('HR collections must not be queried')
+    await call(payload())
+    expect(newLead()?.exec).toBe('Ravi')
+    expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('HR availability'), expect.anything())
+  })
+
+  it('default project and status come from settings; source stays Google Ads', async () => {
+    setAds({ defaultProject: 'Test Towers', defaultStatus: 'pre-interested', source: 'Meta' })
+    await call(payload())
+    expect(newLead()).toMatchObject({ project: 'Test Towers', status: 'pre-interested', source: 'Google Ads' })
+  })
+
+  it('custom column map and phone rules are applied', async () => {
+    setAds({ columns: { name: ['FULL_NAME'], phone: ['WORK_PHONE'] }, countryCode: '1', phoneLength: 10 })
+    await call(payload({ user_column_data: [{ column_id: 'FULL_NAME', string_value: 'Test Person' }, { column_id: 'WORK_PHONE', string_value: '+1 212 555 0100' }] }))
+    expect(newLead()).toMatchObject({ name: 'Test Person', phone: '2125550100' })
+  })
+
+  it('duplicate detection uses the configured phone rules', async () => {
+    setAds({ countryCode: '1', phoneLength: 10 })
+    seedLeads([{ id: 'L1', phone: '+1 (212) 555-0100', name: 'Existing' }])
+    await call(payload({ user_column_data: [{ column_id: 'PHONE_NUMBER', string_value: '12125550100' }] }))
+    expect(leadsDoc()?.doc.added).toHaveLength(1)
+    expect(activities()[0].data).toMatchObject({ lead_id: 'L1' })
+  })
+
+  it('unreadable settings fall back to defaults and the lead is still captured', async () => {
+    const original = fake.db.doc
+    fake.db.doc = ((path: string) => (path === SETTINGS ? { path, get: async () => { throw new Error('boom') } } : original(path))) as typeof original
+    try {
+      expect((await call(payload())).statusCode).toBe(200)
+      expect(newLead()).toMatchObject({ exec: 'Ravi', project: 'Sterlitee Regal Park' })
+    } finally {
+      fake.db.doc = original
+    }
   })
 })

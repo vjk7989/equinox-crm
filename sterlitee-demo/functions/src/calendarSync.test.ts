@@ -336,3 +336,62 @@ describe('calendarSync pull', () => {
     expect(state().lastPulledAt).toBe(NOW)
   })
 })
+
+describe('calendarSync uses CRM settings', () => {
+  const SETTINGS = 'shared_documents/crm_settings'
+
+  it('reads crm_settings every run', async () => {
+    setTasks([])
+    await run()
+    expect(fake.reads).toContain(SETTINGS)
+  })
+
+  it('missing settings → built-in reminders, length and link', async () => {
+    setTasks([task('T-1', { end: '' })])
+    await run()
+    const event = fake.api.upsertEvent.mock.calls[0][2]
+    expect(event.reminders.overrides).toEqual([{ method: 'popup', minutes: 10 }])
+    expect(event.end.dateTime).toBe('2026-12-17T10:00:00.000Z')
+    expect(event.description).toContain('https://regal-park-crm.web.app/#/leads/L-1')
+  })
+
+  it('malformed settings fall back to defaults', async () => {
+    fake.docs.set(SETTINGS, { doc: { scheduling: 'nope', lists: 42 } })
+    setTasks([task('T-1')])
+    await run()
+    expect(fake.api.upsertEvent.mock.calls[0][2].reminders.overrides).toEqual([{ method: 'popup', minutes: 10 }])
+  })
+
+  it('custom scheduling is pushed: reminders, fallback length, link base and label', async () => {
+    fake.docs.set(SETTINGS, { doc: { scheduling: { crmBaseUrl: 'https://crm.example.com', kinds: { call: { label: 'Phone', reminders: [20], fallbackMinutes: 50 } } } } })
+    setTasks([task('T-1', { end: '' })])
+    await run()
+    const event = fake.api.upsertEvent.mock.calls[0][2]
+    expect(event.summary).toBe('Phone: Test Lead')
+    expect(event.reminders.overrides).toEqual([{ method: 'popup', minutes: 20 }])
+    expect(event.end.dateTime).toBe('2026-12-17T10:20:00.000Z')
+    expect(event.description).toContain('https://crm.example.com/#/leads/L-1')
+  })
+
+  it('changing reminders re-pushes an already linked, unchanged row once', async () => {
+    const row = task('T-1', { calSync: 'synced' })
+    setTasks([row])
+    fake.docs.set(STATE, { lastPulledAt: EARLIER, links: { 'tasks:T-1': linkOf(row) } })
+    fake.docs.set(SETTINGS, { doc: { scheduling: { kinds: { call: { reminders: [25] } } } } })
+    await run()
+    expect(fake.api.upsertEvent).toHaveBeenCalledTimes(1)
+    await run()
+    expect(fake.api.upsertEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('a custom visit status marked cancelled + removeEvent deletes the linked event', async () => {
+    fake.docs.set(SETTINGS, { doc: { lists: { visitStatuses: [{ id: 'c-dropped1', label: 'Dropped', active: true, state: 'cancelled', removeEvent: true }] } } })
+    fake.docs.set('shared_documents/visits', { doc: { added: [{ id: 'V-1', when: '2026-12-17T15:00', status: 'c-dropped1', exec: 'Ravi', lead: 'Test Lead', leadId: 'L-1', project: 'P' }], removed: [] } })
+    setTasks([])
+    const link = { calendarId: RAVI, eventId: eventIdFor('visits:V-1'), hash: 'old', etag: '"e1"' }
+    fake.docs.set(STATE, { lastPulledAt: EARLIER, links: { 'visits:V-1': link } })
+    await run()
+    expect(fake.api.deleteEvent).toHaveBeenCalledWith(RAVI, eventIdFor('visits:V-1'))
+    expect(state().links).toEqual({})
+  })
+})

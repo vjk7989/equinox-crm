@@ -1,3 +1,4 @@
+import { DEFAULT_LISTS, acceptsId, labelOf, type Lists } from '../../functions/src/crm/listsLib'
 import { DEAL_STAGES } from '../data'
 import { createActivity } from '../auth/leadActivities'
 import { resolveStatus, statusName, type DealStageRules, type LeadStatus } from './leadStatuses'
@@ -69,21 +70,24 @@ export type StageChangeInput = {
   author: { email: string; name: string }
   patchDeal: (id: string, changes: Row) => void
   notify: (message: string) => void
+  // Stage names in notes come from the admin's list; the built-in names when it is omitted.
+  lists?: Lists
 }
 
 export async function applyStageChange(input: StageChangeInput): Promise<void> {
-  const { deal, nextStage, note, rules, templates, author, patchDeal, notify } = input
+  const { deal, nextStage, note, rules, templates, author, patchDeal, notify, lists = DEFAULT_LISTS } = input
   const before = String(deal.stage)
-  if (before === nextStage || !(DEAL_STAGES as readonly string[]).includes(nextStage)) return
+  const stageName = (id: string) => labelOf(lists.dealStages, id)
+  if (before === nextStage || !acceptsId(DEAL_STAGES, nextStage)) return
   patchDeal(deal.id, { stage: nextStage })
   const logged = await createActivity({
     leadId: deal.id,
     kind: 'status',
-    body: note.trim() || `Moved from ${before} to ${nextStage}`,
+    body: note.trim() || `Moved from ${stageName(before)} to ${stageName(nextStage)}`,
     authorEmail: author.email,
     authorName: author.name,
     meta: { from: before, to: nextStage },
   })
   if (!logged.ok) notify(`Stage saved, but the timeline entry failed: ${logged.error}`)
-  await sendAutoTemplate({ recordId: deal.id, templateId: rules[nextStage]?.autoTemplateId, context: dealContext(deal), templates, author, notify, event: 'deal_stage', triggerLabel: `Deal stage: ${nextStage}` })
+  await sendAutoTemplate({ recordId: deal.id, templateId: rules[nextStage]?.autoTemplateId, context: dealContext(deal), templates, author, notify, event: 'deal_stage', triggerLabel: `Deal stage: ${stageName(nextStage)}` })
 }

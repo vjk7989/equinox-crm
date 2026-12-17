@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HR_PAGES, MODULES, PAGE_LABELS, ROLES, canBookUnit, canChangeUnitStatus, canCreate, canEditPricing, canView, isPageId, scopeRows, seesAllRecords, type PageId, type Role } from './roles'
+import { DEFAULT_PERMISSIONS, HR_PAGES, MODULES, PAGE_LABELS, ROLES, canBookUnit, canChangeUnitStatus, canCreate, canEditPricing, canReleaseUnit, canView, isPageId, permissionChecks, sanitizePermissions, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './roles'
 
 const role = (id: string, person = '') => ({ ...(ROLES.find(item => item.id === id) as Role), person })
 const custom = (id: string): Role => ({ id, label: 'Custom', person: '', email: '', description: '', home: 'dashboard', view: ['dashboard', 'inventory', 'rates'], create: ['inventory', 'rates'] })
@@ -145,5 +145,97 @@ describe('HR pages and the hr role (HRMS phase 1)', () => {
     for (const item of ROLES) expect(canView(item, 'my-hr'), item.id).toBe(true)
     expect(canView(custom('site-lead'), 'my-hr')).toBe(true)
     expect(canCreate(custom('site-lead'), 'my-hr')).toBe(false)
+  })
+})
+
+describe('configurable permissions (T15)', () => {
+  // The fixed rules permissions replaced.
+  const OLD = {
+    canEditPricing: (item: Role) => item.id === 'admin',
+    canChangeUnitStatus: (item: Role) => ['admin', 'manager', 'executive'].includes(item.id),
+    canBookUnit: (item: Role) => ['admin', 'manager'].includes(item.id),
+  }
+  const everyone = [...ROLES, custom('site-lead'), custom('accounts-lead')]
+
+  it('defaults', () => {
+    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'] })
+  })
+
+  it.each(['canEditPricing', 'canChangeUnitStatus', 'canBookUnit'] as const)('%s under defaults matches the old rule for every built-in and custom role', check => {
+    const checks = permissionChecks(DEFAULT_PERMISSIONS)
+    for (const item of everyone) expect(checks[check](item), `${check} ${item.id}`).toBe(OLD[check](item))
+  })
+
+  it('the exported checks are the defaults', () => {
+    for (const item of everyone) {
+      expect(canEditPricing(item)).toBe(OLD.canEditPricing(item))
+      expect(canChangeUnitStatus(item)).toBe(OLD.canChangeUnitStatus(item))
+      expect(canBookUnit(item)).toBe(OLD.canBookUnit(item))
+    }
+  })
+
+  it('canReleaseUnit is admin-only by default', () => {
+    expect(everyone.filter(canReleaseUnit).map(item => item.id)).toEqual(['admin'])
+  })
+
+  it("releaseRoles ['manager'] lets a manager release, nobody else new", () => {
+    const checks = permissionChecks({ ...DEFAULT_PERMISSIONS, releaseRoles: ['manager'] })
+    expect(everyone.filter(checks.canReleaseUnit).map(item => item.id)).toEqual(['admin', 'manager'])
+  })
+
+  it('a custom role id can be granted a permission', () => {
+    const checks = permissionChecks({ ...DEFAULT_PERMISSIONS, pricingRoles: ['site-lead'] })
+    expect(checks.canEditPricing(custom('site-lead'))).toBe(true)
+    expect(checks.canEditPricing(role('manager'))).toBe(false)
+  })
+
+  it('admin is always allowed, even with every list empty', () => {
+    const checks = permissionChecks({ pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [] })
+    expect([checks.canEditPricing, checks.canChangeUnitStatus, checks.canBookUnit, checks.canReleaseUnit].every(check => check(role('admin')))).toBe(true)
+    expect(checks.canChangeUnitStatus(role('executive'))).toBe(false)
+  })
+
+  it('sanitizePermissions: bad input -> defaults; strings trimmed and de-duplicated; admin never own-only', () => {
+    expect(sanitizePermissions(undefined)).toEqual(DEFAULT_PERMISSIONS)
+    expect(sanitizePermissions([])).toEqual(DEFAULT_PERMISSIONS)
+    expect(sanitizePermissions({ bookingRoles: [' manager ', 'manager', '', 5, 'executive'], ownOnlyRoles: ['admin', 'executive', 'manager'], releaseRoles: 'manager' })).toEqual({
+      ...DEFAULT_PERMISSIONS, bookingRoles: ['manager', 'executive'], ownOnlyRoles: ['executive', 'manager'],
+    })
+    expect(sanitizePermissions({ unitStatusRoles: [] }).unitStatusRoles).toEqual([])
+  })
+})
+
+describe('withPermissions: own-records rule (T15)', () => {
+  it('defaults keep the old flags: executive own-only, others not', () => {
+    for (const item of ROLES) expect(withPermissions(item, DEFAULT_PERMISSIONS).ownOnly, item.id).toBe(item.id === 'executive')
+  })
+
+  it('applies to built-in roles: manager can be made own-only, executive freed', () => {
+    const permissions = { ...DEFAULT_PERMISSIONS, ownOnlyRoles: ['manager'] }
+    expect(withPermissions(role('manager'), permissions).ownOnly).toBe(true)
+    expect(withPermissions(role('executive'), permissions).ownOnly).toBe(false)
+  })
+
+  it('never applies to admin, even if listed (bypassing the sanitizer)', () => {
+    expect(withPermissions(role('admin'), { ...DEFAULT_PERMISSIONS, ownOnlyRoles: ['admin'] }).ownOnly).toBe(false)
+  })
+
+  it('custom roles keep their own flag whatever the list says', () => {
+    const own = { ...custom('site-lead'), ownOnly: true }
+    expect(withPermissions(own, { ...DEFAULT_PERMISSIONS, ownOnlyRoles: [] }).ownOnly).toBe(true)
+    expect(withPermissions(custom('site-lead'), { ...DEFAULT_PERMISSIONS, ownOnlyRoles: ['site-lead'] }).ownOnly).toBeUndefined()
+  })
+
+  it('does not mutate the role passed in', () => {
+    const manager = role('manager')
+    withPermissions(manager, { ...DEFAULT_PERMISSIONS, ownOnlyRoles: ['manager'] })
+    expect(manager.ownOnly).toBe(false)
+  })
+
+  it("'crm-settings' is an admin page, labelled, and not a grantable module", () => {
+    expect(isPageId('crm-settings')).toBe(true)
+    expect(PAGE_LABELS['crm-settings']).toBe('CRM Settings')
+    expect(ROLES.filter(item => canView(item, 'crm-settings')).map(item => item.id)).toEqual(['admin'])
+    expect(MODULES).not.toContain('crm-settings')
   })
 })

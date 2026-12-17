@@ -252,3 +252,52 @@ describe('schedule rows survive the stores', () => {
     }
   })
 })
+
+describe('admin-added list items (T15 custom ids)', () => {
+  const load = (store: keyof typeof RECORD_STORES, raw: Record<string, unknown>) => RECORD_STORES[store].fromRemote({ added: [raw] }).added[0] as Record<string, unknown> | undefined
+  const deal = (extra: Record<string, unknown> = {}) => ({ id: 'D1', unit: 'Villa 51', unitId: 'U-RP-51', customer: 'Asha', phone: '', email: '', value: 1e7, exec: 'Ravi', stage: 'Token Paid', project: 'Sterlitee Regal Park', created: '2026-12-01', ...extra })
+  const unit = (extra: Record<string, unknown> = {}) => ({ id: 'U1', project: 'Sterlitee Regal Park', tower: '', floor: 0, unitNo: '51', config: 'Villa', carpet: 0, sba: 0, facing: 'East', price: 0, rate: 0, status: 'Available', ...extra })
+  const visit = (extra: Record<string, unknown> = {}) => ({ id: 'V1', when: '2026-12-18T05:00:00.000Z', lead: 'Asha', project: 'Sterlitee Regal Park', exec: 'Ravi', status: 'Scheduled', ...extra })
+  const payment = (extra: Record<string, unknown> = {}) => ({ id: 'P1', booking: 'D1', customer: 'Asha', milestone: 'Plinth', due: '2026-12-20', amount: 100, paid: 0, status: 'Due', mode: 'UPI', ...extra })
+  const task = (extra: Record<string, unknown> = {}) => ({ id: 'T-1', title: 'Call: Asha', kind: 'call', leadId: '', lead: '', exec: 'Ravi', start: '2026-12-18T05:30:00.000Z', status: 'Open', ...extra })
+
+  it.each([
+    ['lead source', 'leads', () => lead({ source: 'c-newspaper' }), 'source'],
+    ['lead config', 'leads', () => lead({ config: 'c-duplex1' }), 'config'],
+    ['lead project', 'leads', () => lead({ project: 'c-phase2x' }), 'project'],
+    ['lead temperature', 'leads', () => lead({ temperature: 'c-boiling' }), 'temperature'],
+    ['deal stage', 'deals', () => deal({ stage: 'c-blocking' }), 'stage'],
+    ['unit status', 'inventory', () => unit({ status: 'c-blocked' }), 'status'],
+    ['visit status', 'visits', () => visit({ status: 'c-onhold' }), 'status'],
+    ['payment mode', 'payments', () => payment({ mode: 'c-cash01' }), 'mode'],
+    ['payment milestone', 'payments', () => payment({ milestone: 'c-slab05' }), 'milestone'],
+  ] as const)('%s accepts a custom id', (_name, store, make, field) => {
+    const raw = make() as Record<string, unknown>
+    expect(load(store, raw)?.[field]).toBe(raw[field])
+  })
+
+  it('old fallbacks are unchanged: unknown non-custom values still fall back', () => {
+    expect(load('leads', lead({ source: 'Newspaper' }))?.source).toBe('Walk-in')
+    expect(load('deals', deal({ stage: 'Booked!' }))?.stage).toBe('Enquiry')
+    expect(load('inventory', unit({ status: 'Blocked' }))?.status).toBe('Available')
+    expect(load('visits', visit({ status: 'Postponed' }))?.status).toBe('Scheduled')
+  })
+
+  it('malformed custom ids fall back like any unknown value', () => {
+    expect(load('leads', lead({ source: 'c-ab' }))?.source).toBe('Walk-in')
+    expect(load('leads', lead({ source: 'c-NEWSPAPER' }))?.source).toBe('Walk-in')
+  })
+
+  // Task kinds and statuses stay in code (plan D-d): the calendar and Tasks page only know call/meeting/task and Open/Done/Cancelled.
+  it('task kind stays closed: a custom id is not accepted', () => {
+    expect(load('tasks', task({ kind: 'c-webinar' }))?.kind).not.toBe('c-webinar')
+  })
+
+  it('task status stays closed: a custom id is not accepted', () => {
+    expect(load('tasks', task({ status: 'c-parked' }))?.status).not.toBe('c-parked')
+  })
+
+  it('payment status is not an editable list either: a custom id is not accepted', () => {
+    expect(load('payments', payment({ status: 'c-partial' }))?.status).not.toBe('c-partial')
+  })
+})

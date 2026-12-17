@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { CheckSquare, Filter, Plus, Search } from 'lucide-react'
 import { canCreate, type Role } from '../auth/roles'
 import { fmtDT } from '../data/util'
-import { KIND_LABELS, type ScheduleKind } from '../crm/schedule'
+import { useCrmSettings } from '../crm/crmSettings'
+import { kindLabel, type ScheduleKind } from '../crm/schedule'
 import { Chip, TopBar } from '../ui'
 
 type Row = Record<string, any>
@@ -26,6 +27,7 @@ function SyncBadge({ item }: { item: Item }) {
 }
 
 export function Tasks({ tasks, visits, role, actions }: TasksProps) {
+  const { scheduling } = useCrmSettings()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('Open')
   const search = q.trim().toLowerCase()
@@ -49,7 +51,7 @@ export function Tasks({ tasks, visits, role, actions }: TasksProps) {
         <label key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '')}>
           <input type="checkbox" checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
           <span className="tt">{item.title}</span>
-          <Chip v={KIND_LABELS[item.kind] ?? item.kind} />
+          <Chip v={kindLabel(item.kind, scheduling)} />
           <span className="muted">{item.exec}</span>
           <span className="muted">{item.start ? fmtDT(item.start) : '—'}</span>
           <SyncBadge item={item} />

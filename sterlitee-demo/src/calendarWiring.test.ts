@@ -39,7 +39,7 @@ describe('schedule() in App (T12.9)', () => {
   const at = (text: string) => body.indexOf(text)
 
   it('builds the row with buildScheduledRow', () => {
-    expect(body).toContain('buildScheduledRow(input)')
+    expect(body).toContain('buildScheduledRow(input, Date.now(), crmSettings.scheduling)')
   })
 
   it('notifies the error and returns before adding anything', () => {
@@ -52,7 +52,7 @@ describe('schedule() in App (T12.9)', () => {
   })
 
   it("writes a 'system' timeline note with scheduleNote only when leadId is set, after adding", () => {
-    expect(body).toMatch(/if \(input\.leadId\) void createActivity\(\{ leadId: input\.leadId, kind: 'system', body: scheduleNote\(input\)/)
+    expect(body).toMatch(/if \(input\.leadId\) void createActivity\(\{ leadId: input\.leadId, kind: 'system', body: scheduleNote\(input, crmSettings\.scheduling\)/)
     expect(at('createActivity')).toBeGreaterThan(at('.add('))
   })
 })

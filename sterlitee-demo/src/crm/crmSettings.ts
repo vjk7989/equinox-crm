@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../functions/src/websiteLib'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, sanitizeScheduling, type SchedulingSettings } from '../../functions/src/crm/schedulingLib'
@@ -14,6 +15,7 @@ export type CrmSettings = {
   lists: Lists
   scheduling: SchedulingSettings
   googleAds: GoogleAdsSettings
+  website: WebsiteSettings
   permissions: RolePermissions
   forms: FormSettings
   dashboard: DashboardSettings
@@ -25,6 +27,7 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   lists: freshDefaultLists(),
   scheduling: DEFAULT_SCHEDULING,
   googleAds: DEFAULT_GOOGLE_ADS,
+  website: DEFAULT_WEBSITE,
   permissions: DEFAULT_PERMISSIONS,
   forms: DEFAULT_FORMS,
   dashboard: DEFAULT_DASHBOARD,
@@ -40,6 +43,7 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     lists: sanitizeLists(stored.lists),
     scheduling: { ...scheduling, crmBaseUrl: system },
     googleAds: sanitizeGoogleAds(stored.googleAds),
+    website: sanitizeWebsite(stored.website),
     permissions: sanitizePermissions(stored.permissions),
     forms: sanitizeForms(stored.forms),
     dashboard: sanitizeDashboard(stored.dashboard),

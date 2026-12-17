@@ -33,7 +33,7 @@ const system = (id: string): ConfigItem => ({ id, label: id, active: true, syste
 const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
 
 const defaultLists = (): Lists => ({
-  sources: plain('Walk-in', 'IVR', 'Meta', 'Google Ads', 'Channel Partner'),
+  sources: plain('Walk-in', 'IVR', 'Meta', 'Google Ads', 'Website', 'Channel Partner'),
   configs: plain('1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'),
   projects: plain('Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'),
   temperatures: plain('Hot', 'Warm', 'Cold'),
@@ -71,7 +71,7 @@ export const freshDefaultLists = defaultLists
 
 // Items other code depends on stay visible whatever the admin does.
 const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
-  sources: ['Google Ads'],
+  sources: ['Google Ads', 'Website'],
   dealStages: ['Enquiry'],
   unitStatuses: ['Available', BOOKED_UNIT_STATUS],
   visitStatuses: ['Scheduled', 'Cancelled'],

@@ -5,7 +5,7 @@ const ids = (items: readonly { id: string }[]) => items.map(item => item.id)
 
 // The strings and order src/data/index.ts hard-coded before T15.
 const OLD = {
-  sources: ['Walk-in', 'IVR', 'Meta', 'Google Ads', 'Channel Partner'],
+  sources: ['Walk-in', 'IVR', 'Meta', 'Google Ads', 'Website', 'Channel Partner'],
   temperatures: ['Hot', 'Warm', 'Cold'],
   configs: ['1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'],
   projects: ['Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'],
@@ -92,7 +92,7 @@ describe('sanitizeLists', () => {
 
   it('unknown non-custom ids, wrong-case built-in ids and duplicates are dropped', () => {
     const result = sanitizeLists({ sources: [{ id: 'Newspaper', label: 'Newspaper' }, { id: 'google ads', label: 'g' }, { id: 'Meta', label: 'One' }, { id: 'Meta', label: 'Two' }, { id: 5, label: 'n' }, 'junk'] })
-    expect(ids(result.sources)).toEqual(['Meta', 'Walk-in', 'IVR', 'Google Ads', 'Channel Partner'])
+    expect(ids(result.sources)).toEqual(['Meta', 'Walk-in', 'IVR', 'Google Ads', 'Website', 'Channel Partner'])
     expect(result.sources[0].label).toBe('One')
   })
 
@@ -107,10 +107,10 @@ describe('sanitizeLists', () => {
     expect(OLD.configs.every(id => ids(result.configs).includes(id))).toBe(true)
   })
 
-  it('items other code depends on are always active: Google Ads, Enquiry, Available, Booked, Scheduled, Cancelled', () => {
+  it('items other code depends on are always active: Google Ads, Website, Enquiry, Available, Booked, Scheduled, Cancelled', () => {
     const hide = (list: string[]) => list.map(id => ({ id, label: id, active: false }))
     const result = sanitizeLists({ sources: hide(OLD.sources), dealStages: hide(OLD.dealStages), unitStatuses: hide(OLD.unitStatuses), visitStatuses: hide(OLD.visitStatuses) })
-    expect(ids(activeItems(result.sources))).toEqual(['Google Ads'])
+    expect(ids(activeItems(result.sources))).toEqual(['Google Ads', 'Website'])
     expect(ids(activeItems(result.dealStages))).toEqual(['Enquiry', 'Token Paid'])
     expect(ids(activeItems(result.unitStatuses))).toEqual(['Available', 'Booked'])
     expect(ids(activeItems(result.visitStatuses))).toEqual(['Scheduled', 'Cancelled'])

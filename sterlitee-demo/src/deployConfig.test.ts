@@ -60,7 +60,7 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard']
+const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard']
 
 describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   const path = join(REPO, 'cloudbuild-smart.yaml')
@@ -259,7 +259,7 @@ describe('functions global options (ADR-007)'
 , () => {
   const SRC = join(APP, 'functions', 'src')
   const firstImport = (file: string) => /^import\s+(?:[^'\n]*\s+from\s+)?'([^']+)'/m.exec(read(join(SRC, file)))?.[1]
-  const definers = ['index.ts', 'calendarSync.ts', 'googleAdsLead.ts', 'hr/daily.ts', 'hr/letters.ts', 'hr/offboard.ts', 'hr/payroll.ts', 'hr/requests.ts']
+  const definers = ['index.ts', 'calendarSync.ts', 'googleAdsLead.ts', 'websiteLead.ts', 'hr/daily.ts', 'hr/letters.ts', 'hr/offboard.ts', 'hr/payroll.ts', 'hr/requests.ts']
 
   it('options.ts sets invoker private in setGlobalOptions', () => {
     const options = /setGlobalOptions\(\{([^}]*)\}\)/.exec(read(join(SRC, 'options.ts')))?.[1] ?? ''
@@ -277,7 +277,7 @@ describe('functions global options (ADR-007)'
   })
 
   it('every module that defines a function is in the checked list', () => {
-    const modules = ['index.ts', 'calendarSync.ts', 'googleAdsLead.ts', ...['daily', 'letters', 'offboard', 'payroll', 'requests', 'auth', 'store', 'pdf'].map(name => `hr/${name}.ts`)]
+    const modules = ['index.ts', 'calendarSync.ts', 'googleAdsLead.ts', 'websiteLead.ts', ...['daily', 'letters', 'offboard', 'payroll', 'requests', 'auth', 'store', 'pdf'].map(name => `hr/${name}.ts`)]
     const defining = modules.filter(file => existsSync(join(SRC, file)) && /= on(?:Call|Request|Schedule)\(/.test(read(join(SRC, file))))
     expect(defining.sort()).toEqual([...definers].sort())
   })

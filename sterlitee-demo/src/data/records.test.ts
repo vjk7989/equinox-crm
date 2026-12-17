@@ -7,8 +7,8 @@ const firstAdded = (raw: Record<string, unknown>) => LEADS_STORE.fromRemote({ ad
 const many = (count: number) => Array.from({ length: count }, (_, index) => lead({ id: `l${index}` }))
 
 describe('lead options (B1)', () => {
-  it('SOURCES is exactly the five sources, Google Ads before Channel Partner', () => {
-    expect([...SOURCES]).toEqual(['Walk-in', 'IVR', 'Meta', 'Google Ads', 'Channel Partner'])
+  it('SOURCES is exactly the six sources, Google Ads and Website before Channel Partner', () => {
+    expect([...SOURCES]).toEqual(['Walk-in', 'IVR', 'Meta', 'Google Ads', 'Website', 'Channel Partner'])
   })
 
   it('TEMPERATURES is Hot, Warm, Cold', () => {

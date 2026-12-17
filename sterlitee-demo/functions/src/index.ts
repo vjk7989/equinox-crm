@@ -144,6 +144,7 @@ export const changeOwnPassword = onCall(async request => {
 })
 
 export { googleAdsLead } from './googleAdsLead'
+export { websiteLead } from './websiteLead'
 export { calendarSync } from './calendarSync'
 export { hrClear, hrDecide, hrSubmit } from './hr/requests'
 export { hrFnf, hrPayrollApprove, hrPayrollCompute } from './hr/payroll'

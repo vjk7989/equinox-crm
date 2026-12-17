@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import { CostSheetSection } from './crmSettings/CostSheetSection'
 import { GoogleAdsSection } from './crmSettings/GoogleAdsSection'
+import { WebsiteSection } from './crmSettings/WebsiteSection'
 import { PermissionsSection } from './crmSettings/PermissionsSection'
 import { DashboardSection } from './crmSettings/DashboardSection'
 import { FormsSection } from './crmSettings/FormsSection'
@@ -20,6 +21,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'scheduling', title: 'Site visits & tasks', component: SchedulingSection },
   { id: 'collections', title: 'Collections', component: CollectionsSection },
   { id: 'google-ads', title: 'Google Ads', component: GoogleAdsSection },
+  { id: 'website', title: 'Website', component: WebsiteSection },
   { id: 'permissions', title: 'Permissions', component: PermissionsSection },
   { id: 'forms', title: 'Forms', component: FormsSection },
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },

@@ -1,3 +1,4 @@
+import '../options'
 // One routine for every way an employee leaves: lock the account, remove access, hand over open CRM work, mark them exited.
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'

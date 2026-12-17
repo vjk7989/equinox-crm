@@ -1,3 +1,4 @@
+import '../options'
 // Payroll run callables: compute (draft, repeatable) -> approve (locks, PDFs, visible to staff). All HR only.
 import { FieldPath, getFirestore, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'

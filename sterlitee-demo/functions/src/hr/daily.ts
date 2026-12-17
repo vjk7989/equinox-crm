@@ -1,3 +1,4 @@
+import '../options'
 // Nightly HR job (23:30 IST). Every step is idempotent: re-running the same night changes nothing.
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'

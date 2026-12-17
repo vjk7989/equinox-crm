@@ -1,3 +1,4 @@
+import '../options'
 // Approval workflow callables. Clients never write hr_requests: every step goes through these functions.
 import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'

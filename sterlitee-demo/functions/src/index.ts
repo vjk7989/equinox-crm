@@ -1,15 +1,12 @@
+import { SERVICE_ACCOUNT } from './options'
 import { initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
-import { setGlobalOptions } from 'firebase-functions/v2'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
 import { setAccountDisabled } from './hr/offboard'
 import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
-const SERVICE_ACCOUNT = 'crm-functions@regal-park-crm.iam.gserviceaccount.com'
-// invoker 'private' avoids deploy binding allUsers (org policy); cloudbuild opens each service with --no-invoker-iam-check.
-// Every function runs as the dedicated account; the explicit id lets createCustomToken sign via IAM.
-setGlobalOptions({ region: 'asia-south1', serviceAccount: SERVICE_ACCOUNT, invoker: 'private' })
+// The explicit service account id lets createCustomToken sign via IAM.
 initializeApp({ serviceAccountId: SERVICE_ACCOUNT })
 const auth = getAuth()
 const db = getFirestore()

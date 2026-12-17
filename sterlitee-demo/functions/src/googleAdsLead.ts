@@ -1,3 +1,4 @@
+import './options'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'

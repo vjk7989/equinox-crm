@@ -1,3 +1,4 @@
+import './options'
 import { getFirestore, type Transaction } from 'firebase-admin/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { CalendarError, deleteEvent, listChanged, upsertEvent, type CalendarEvent } from './calendarApi'

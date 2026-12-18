@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { db } from '../../firebase'
 import leadDefaults from '../../crm/leadSettingsDefaults.json'
 import { activeItems } from '../../../functions/src/crm/listsLib'
-import { DEFAULT_META, FIELD_TARGETS, sanitizeMeta, type FieldTarget, type MetaSettings } from '../../../functions/src/metaLib'
+import { DEFAULT_META, FIELD_TARGETS, sanitizeMeta, type FieldTarget, type MetaSettings } from '../../../functions/src/metaSettings'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 const ENDPOINT = 'https://asia-south1-regal-park-crm.cloudfunctions.net/metaLead'

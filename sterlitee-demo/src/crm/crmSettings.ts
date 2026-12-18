@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../functions/src/websiteLib'
-import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaLib'
+import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaSettings'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, sanitizeScheduling, type SchedulingSettings } from '../../functions/src/crm/schedulingLib'

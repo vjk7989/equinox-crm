@@ -96,7 +96,8 @@ export function normaliseItems(stored: { tasks?: unknown; visits?: unknown }, vi
 }
 
 // name (lower-cased) -> email for active staff; a name shared by two people is null so nobody gets the wrong calendar.
-export function staffEmails(stored: unknown): Record<string, string | null> {
+// includeInvited also keeps not-yet-signed-in ('Invited') staff, for lead ownership.
+export function staffEmails(stored: unknown, options: { includeInvited?: boolean } = {}): Record<string, string | null> {
   const data = (stored as { doc?: { users?: unknown; overrides?: unknown; removed?: unknown } } | null)?.doc
   const removed = new Set(Array.isArray(data?.removed) ? data.removed.filter((email): email is string => typeof email === 'string').map(email => email.trim().toLowerCase()) : [])
   const overrides = isRecord(data?.overrides) ? data.overrides : {}
@@ -114,7 +115,7 @@ export function staffEmails(stored: unknown): Record<string, string | null> {
   }
   const result: Record<string, string | null> = {}
   for (const person of people) {
-    if (person.status !== 'Active') continue
+    if (person.status !== 'Active' && !(options.includeInvited && person.status === 'Invited')) continue
     const key = nameKey(person.name)
     result[key] = key in result && result[key] !== person.email ? null : person.email
   }

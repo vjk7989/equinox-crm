@@ -61,7 +61,7 @@ export const googleAdsLead = onRequest(async (req, res) => {
       const pick = paused ? { exec: '', nextIndex: Number(integSnap.data()?.nextIndex) || 0 } : pickAssignee(settings.assignees ?? integSnap.data()?.assignees, integSnap.data()?.nextIndex, away)
       const newLead = {
         id, name: (lead.isTest ? '[TEST] ' : '') + m.name, phone: m.phone, phoneKey: phoneKey(m.phone), email: m.email, source: 'Google Ads', budget: 0,
-        project: settings.defaultProject, status: settings.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec), ...(m.city ? { city: m.city } : {}), created: FieldValue.serverTimestamp(),
+        project: settings.defaultProject, status: settings.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), ...(m.city ? { city: m.city } : {}), created: FieldValue.serverTimestamp(),
       }
       tx.create(leadsCol.doc(id), newLead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })

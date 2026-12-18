@@ -29,4 +29,5 @@ export async function awayNames(db: Firestore, today: string, caller: string): P
 export const phoneKey = (raw: string): string => raw.replace(/\D/g, '').slice(-10)
 
 // Round-robin picks a display name; the row also carries the owner's email, which is what the security rules check.
-export const execEmailFor = (accessDoc: unknown, name: string): string => (name ? staffEmails(accessDoc)[name.trim().toLowerCase()] ?? '' : '')
+// includeInvited: new leads belong to staff who have not signed in yet; offboard reassignment keeps Active-only.
+export const execEmailFor = (accessDoc: unknown, name: string, includeInvited = false): string => (name ? staffEmails(accessDoc, { includeInvited })[name.trim().toLowerCase()] ?? '' : '')

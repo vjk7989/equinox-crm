@@ -52,7 +52,7 @@ export const websiteLead = onRequest(async (req, res) => {
       const paused = !website.enabled
       const nextIndex = Number(integSnap.data()?.nextIndex) || 0
       const pick = paused ? { exec: '', nextIndex } : pickAssignee(website.assignees ?? googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away)
-      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: website.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec), created: FieldValue.serverTimestamp() }
+      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: website.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), created: FieldValue.serverTimestamp() }
       tx.create(leadsCol.doc(id), lead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
       tx.create(db.collection('lead_activities').doc(), activity(id, enquiryNote('New website enquiry', enquiry)))

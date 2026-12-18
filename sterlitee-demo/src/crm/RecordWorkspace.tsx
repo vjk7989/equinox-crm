@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useCrmSettings } from './crmSettings'
 import { Info, Mail, MessageCircle, Mic, Pencil, Phone, RefreshCw, Square, StickyNote, Trash2, Video, X } from 'lucide-react'
 import { fmtDT, fmtRelative, toInputDateTime } from '../data/util'
 import { initials } from '../ui'
 import { createActivity, listActivities, isRepeatCallStart, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
-import { useCrm } from './context'
+import { CrmContext, useCrm } from './context'
+import { canHearRecordings, canUseMcube, mcubeCallSummary, readMcubeCall, startMcubeCall } from './mcube'
 import { RecordStatusChip } from './RecordStatus'
 import { AUDIO_ACCEPT, audioTypeOf, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
 import { useRecordControls, type RecordConfig } from './recordConfig'
@@ -19,6 +20,8 @@ type Entry = { id: string; at: string; kind: ActivityKind; authorName: string; a
 export type RecordActivityController = ReturnType<typeof useRecordActivity>
 
 const POLL_MS = 10000
+// The server refuses a second call within 30 s, so the button stays off at least that long after a click.
+const CALL_COOLDOWN_MS = 30000
 const CALL_OUTCOMES = ['Connected', 'RNR', 'Busy', 'Switched off', 'Wrong number']
 const MEETING_TYPES = ['Google Meet', 'On-site meeting', 'Site visit', 'Office meeting', 'Other']
 const TABS: { id: Tab; label: string }[] = [{ id: 'note', label: 'Note' }, { id: 'call', label: 'Call log' }, { id: 'meeting', label: 'Meeting' }, { id: 'recording', label: 'Recording' }]
@@ -112,38 +115,58 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
   return { config, canWrite, items, state, error, tab, setTab: openTab, compose, setCompose, composerRef, reload, log, edit, remove }
 }
 
-export function useStartCall(record: Row, ctl: RecordActivityController) {
+export type StartCall = ((event?: { preventDefault: () => void }) => void) & { mcube?: boolean; calling?: boolean }
+
+// With MCube on and an agent number for this user the server rings their phone and writes the call record; otherwise it is the plain tel: link.
+export function useStartCall(record: Row, ctl: RecordActivityController): StartCall {
   const tel = telNumber(String(record.phone ?? '').trim())
   const lastStart = useRef(0)
-  return () => {
+  const { telephony } = useCrmSettings()
+  const crm = useContext(CrmContext)
+  const [calling, setCalling] = useState(false)
+  const mcube = crm !== null && canUseMcube(telephony, crm.user.email)
+  const startCall = (event?: { preventDefault: () => void }) => {
+    if (mcube && crm) {
+      event?.preventDefault()
+      if (calling) return
+      setCalling(true)
+      const clickedAt = Date.now()
+      void startMcubeCall(String(record.id)).then(result => {
+        crm.notify(result.ok ? `MCube is calling your phone \u2014 pick up to connect to ${String(record.name ?? 'the lead')}` : result.error)
+      }).finally(() => { setTimeout(() => setCalling(false), Math.max(0, CALL_COOLDOWN_MS - (Date.now() - clickedAt))) })
+      ctl.setTab('call')
+      return
+    }
     const now = Date.now()
     if (!isRepeatCallStart(lastStart.current, now)) { lastStart.current = now; void ctl.log('call', 'Call started', { phone: tel, event: 'started' }) }
     ctl.setTab('call')
   }
+  return Object.assign(startCall, { mcube, calling })
 }
 
-export function PhoneLink({ record, ctl, startCall }: { record: Row; ctl: RecordActivityController; startCall: () => void }) {
+export function PhoneLink({ record, ctl, startCall }: { record: Row; ctl: RecordActivityController; startCall: StartCall }) {
   const phone = String(record.phone ?? '').trim()
   const tel = telNumber(phone)
   if (!phone) return null
   if (!tel || !ctl.canWrite) return <span className="lead-tel">{phone}</span>
+  if (startCall.mcube) return <button className="lead-tel" disabled={startCall.calling} onClick={startCall}><Phone size={14} />{startCall.calling ? 'Calling\u2026' : phone}</button>
   return <a className="lead-tel" href={'tel:' + tel} onClick={startCall}><Phone size={14} />{phone}</a>
 }
 
-export function CommButtons({ record, ctl, onCall }: { record: Row; ctl: RecordActivityController; onCall?: () => void }) {
+export function CommButtons({ record, ctl, onCall }: { record: Row; ctl: RecordActivityController; onCall?: StartCall }) {
   const noun = ctl.config.singular.toLowerCase()
   const phone = String(record.phone ?? '').trim()
   const email = String(record.email ?? '').trim()
   const tel = telNumber(phone)
   const ownStart = useStartCall(record, ctl)
-  const startCall = onCall ?? ownStart
+  const startCall: StartCall = onCall ?? ownStart
   const blocked = !ctl.canWrite ? `You have view-only access to ${ctl.config.plural.toLowerCase()}` : ''
   const callReason = blocked || (tel ? '' : `No phone number on this ${noun}`)
   const whatsappReason = blocked || (whatsappNumber(phone) ? '' : `No phone number on this ${noun}`)
   const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
   return (
     <div className="comm">
-      {callReason ? <button className="btn" disabled title={callReason}><Phone size={14} />Call</button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
+      {callReason ? <button className="btn" disabled title={callReason}><Phone size={14} />Call</button> : startCall.mcube ? <button className="btn" disabled={startCall.calling} title={'Call ' + phone + ' from your MCube number'} onClick={startCall}><Phone size={14} />{startCall.calling ? 'Calling\u2026' : 'Call'}</button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
       <button className="btn" disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')}><MessageCircle size={14} /><span>WhatsApp</span></button>
       <button className="btn" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')}><Mail size={14} /><span>Email</span></button>
     </div>
@@ -391,6 +414,22 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
   )
 }
 
+// MCube call recordings for this lead, newest first.
+function McubeRecordings({ ctl }: { ctl: RecordActivityController }) {
+  const { telephony } = useCrmSettings()
+  const { isAdmin, role } = useCrm()
+  const items = useMemo(() => ctl.items.flatMap(item => {
+    const call = item.kind === 'call' ? readMcubeCall(item.meta) : null
+    return call && call.recordingUrl ? [{ id: item.id, at: item.at, call }] : []
+  }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), [ctl.items])
+  if (!items.length || !canHearRecordings(telephony, isAdmin || role.id === 'manager')) return null
+  return (
+    <ul className="tl-list mcube-recs">
+      {items.map(({ id, at, call }) => <li key={id} className="tl-item k-recording"><div className="tl-main"><small className="muted">{fmtDT(at)} \u00b7 {mcubeCallSummary(call)}</small><div className="tl-audio"><audio controls preload="none" src={call.recordingUrl} /></div></div></li>)}
+    </ul>
+  )
+}
+
 export function RecordComposer({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   if (!ctl.canWrite) return <p className="muted">You have view-only access, so notes and calls cannot be added.</p>
   return (
@@ -400,7 +439,7 @@ export function RecordComposer({ record, ctl }: { record: Row; ctl: RecordActivi
         {ctl.tab === 'note' && <NoteForm ctl={ctl} />}
         {ctl.tab === 'call' && <CallForm ctl={ctl} />}
         {ctl.tab === 'meeting' && <MeetingForm ctl={ctl} />}
-        {ctl.tab === 'recording' && <RecordingForm record={record} ctl={ctl} />}
+        {ctl.tab === 'recording' && <><RecordingForm record={record} ctl={ctl} /><McubeRecordings ctl={ctl} /></>}
       </div>
     </div>
   )
@@ -417,6 +456,10 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const Icon = KIND_ICONS[entry.kind]
   const mine = entry.kind === 'note' && ctl.canWrite && (isAdmin || entry.authorEmail === user.email)
   const meta = entry.meta ?? {}
+  const { telephony } = useCrmSettings()
+  const { role: viewerRole } = useCrm()
+  const mcubeCall = entry.kind === 'call' ? readMcubeCall(meta) : null
+  const mcubeAudio = mcubeCall && mcubeCall.recordingUrl && canHearRecordings(telephony, isAdmin || viewerRole.id === 'manager') ? mcubeCall.recordingUrl : ''
   const url = entry.kind === 'recording' && typeof meta.url === 'string' ? meta.url : ''
   const save = async () => {
     if (draft.trim() && (await ctl.edit(entry.id, draft))) setEditing(false)
@@ -437,7 +480,8 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
         {editing ? <>
           <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={draft} onChange={event => setDraft(event.target.value)} />
           <div className="form-actions"><button className="btn" onClick={() => setEditing(false)}>Cancel</button><button className="btn pri" disabled={!draft.trim()} onClick={save}>Save</button></div>
-        </> : <p className="tl-body">{entry.body}</p>}
+        </> : <p className="tl-body">{mcubeCall ? mcubeCallSummary(mcubeCall) : entry.body}</p>}
+        {mcubeAudio && <div className="tl-audio"><audio controls preload="none" src={mcubeAudio} /></div>}
         {apiSummary && <small className="tl-api muted">{apiSummary}</small>}
         {url && <div className="tl-audio"><audio controls preload="none" src={url} /><small className="muted">{[typeof meta.fileName === 'string' ? meta.fileName : '', typeof meta.size === 'number' ? formatBytes(meta.size) : '', typeof meta.duration === 'number' ? formatElapsed(meta.duration) : ''].filter(Boolean).join(' · ')}</small></div>}
       </div>

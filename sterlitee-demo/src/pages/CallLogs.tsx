@@ -1,0 +1,125 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Download, ExternalLink, Mic, PhoneIncoming, PhoneOutgoing, Search } from 'lucide-react'
+import type { Role } from '../auth/roles'
+import { useCrmSettings } from '../crm/crmSettings'
+import { callColumns, callDuration, customerLabel, DEFAULT_FILTERS, fetchCalls, filterCalls, fmtCallTime, agentOptions, isMissedInbound, seesAllCalls, STATUS_COLOR, STATUS_FILTERS, type CallFilters, type CallLog, type RangeKey } from '../crm/callLogs'
+import { csvFilename, toCsv } from '../crm/csvExport'
+import { canHearRecordings } from '../crm/mcube'
+import { Chip, SkeletonRows, TopBar } from '../ui'
+import '../styles/call-logs.css'
+
+const RANGES: { id: RangeKey; label: string }[] = [{ id: 'today', label: 'Today' }, { id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: 'custom', label: 'Custom' }]
+
+function usePhone() {
+  const query = '(max-width:600px)'
+  const [phone, setPhone] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches)
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const media = matchMedia(query)
+    const update = () => setPhone(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return phone
+}
+
+function Recording({ call, playing, onPlay, canHear }: { call: CallLog; playing: string; onPlay: (id: string) => void; canHear: boolean }) {
+  if (!call.recordingUrl || !canHear) return <span className="muted">—</span>
+  if (playing === call.id) return <audio controls autoPlay preload="none" src={call.recordingUrl} onEnded={() => onPlay('')} />
+  return <button className="btn" aria-label={`Play recording of ${customerLabel(call)}`} onClick={() => onPlay(call.id)}><Mic size={14} />Play</button>
+}
+
+const Direction = ({ call }: { call: CallLog }) => call.direction === 'inbound'
+  ? <span className="cl-dir" title="Inbound"><PhoneIncoming size={14} />In</span>
+  : <span className="cl-dir" title="Outbound"><PhoneOutgoing size={14} />Out</span>
+
+const LeadLink = ({ call }: { call: CallLog }) => call.leadId ? <a className="btn" href={'#/leads/' + encodeURIComponent(call.leadId)} aria-label={`Open lead ${customerLabel(call)}`}><ExternalLink size={14} />Lead</a> : null
+
+export function CallLogs({ role, email }: { role: Role; email: string }) {
+  const { telephony } = useCrmSettings()
+  const phone = usePhone()
+  const all = seesAllCalls(role)
+  const canHear = canHearRecordings(telephony, all)
+  const [filters, setFilters] = useState<CallFilters>(DEFAULT_FILTERS)
+  const [pages, setPages] = useState(1)
+  const [visible, setVisible] = useState(50)
+  const [calls, setCalls] = useState<CallLog[]>([])
+  const [more, setMore] = useState(false)
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [playing, setPlaying] = useState('')
+  const set = (changes: Partial<CallFilters>) => { setFilters(current => ({ ...current, ...changes })); setVisible(50) }
+  // Only the date range reaches the server for admins; everything else filters what is already loaded.
+  const serverKey = all ? `${filters.range}|${filters.from}|${filters.to}` : 'own'
+  useEffect(() => { setPages(1) }, [serverKey])
+  useEffect(() => {
+    let alive = true
+    setState(current => (current === 'ready' ? current : 'loading'))
+    fetchCalls({ role, email, filters, pages }).then(result => { if (alive) { setCalls(result.calls); setMore(result.more); setState('ready') } }).catch(() => { if (alive) setState('error') })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverKey, pages, email, role.id])
+  const list = useMemo(() => filterCalls(calls, filters), [calls, filters])
+  const shown = list.slice(0, visible)
+  const agents = useMemo(() => agentOptions(calls), [calls])
+  const exportCsv = () => {
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(callColumns(canHear), list)], { type: 'text/csv;charset=utf-8' }))
+    const link = Object.assign(document.createElement('a'), { href: url, download: csvFilename('call-logs') })
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
+  const canLoadMore = visible < list.length || more
+  const loadMore = () => { if (visible < list.length) setVisible(visible + 50); else setPages(pages + 1) }
+  return (<>
+    <TopBar title="Call logs" icon={<PhoneIncoming size={16} />}>
+      <div className="search"><Search size={14} /><input placeholder="Search number or name…" aria-label="Search calls" value={filters.search} onChange={event => set({ search: event.target.value })} /></div>
+      {all && <button className="btn" disabled={!list.length} onClick={exportCsv}><Download size={14} />Export CSV</button>}
+    </TopBar>
+    <div className="pad">
+      <div className="cl-filters">
+        <div className="seg" role="group" aria-label="Date range">{RANGES.map(item => <button key={item.id} className={filters.range === item.id ? 'on' : ''} onClick={() => set({ range: item.id })}>{item.label}</button>)}</div>
+        {filters.range === 'custom' && <>
+          <label className="in"><span>From</span><input type="date" value={filters.from} onChange={event => set({ from: event.target.value })} /></label>
+          <label className="in"><span>To</span><input type="date" value={filters.to} onChange={event => set({ to: event.target.value })} /></label>
+        </>}
+        <label className="in"><span>Direction</span><select value={filters.direction} onChange={event => set({ direction: event.target.value as CallFilters['direction'] })}><option value="">All</option><option value="inbound">Inbound</option><option value="outbound">Outbound</option></select></label>
+        <label className="in"><span>Status</span><select value={filters.status} onChange={event => set({ status: event.target.value as CallFilters['status'] })}><option value="">All</option>{STATUS_FILTERS.map(item => <option key={item}>{item}</option>)}</select></label>
+        {all && <label className="in"><span>Agent</span><select value={filters.agent} onChange={event => set({ agent: event.target.value })}><option value="">All</option>{agents.map(item => <option key={item.email} value={item.email}>{item.name}</option>)}</select></label>}
+      </div>
+      {state === 'loading' && <SkeletonRows label="Loading calls" />}
+      {state === 'error' && <p className="login-err">Couldn't load the call logs. Try again in a moment.</p>}
+      {state === 'ready' && !list.length && <div className="empty">{calls.length ? 'No calls match these filters.' : 'No calls yet. Calls made or received through MCube appear here.'}</div>}
+      {state === 'ready' && list.length > 0 && (phone ? (
+        <ul className="rc-list cl-cards">
+          {shown.map(call => (
+            <li key={call.id} className={'rc' + (isMissedInbound(call) ? ' cl-missed' : '')}>
+              <div className="rc-h"><b>{customerLabel(call)}</b><Chip v={call.status} color={STATUS_COLOR[call.status]} /></div>
+              <div className="rc-m"><Direction call={call} /><span>{fmtCallTime(call.at)}</span><span>{callDuration(call)}</span>{call.agent && <span>{call.agent}</span>}</div>
+              <div className="cl-actions"><Recording call={call} playing={playing} onPlay={setPlaying} canHear={canHear} /><LeadLink call={call} /></div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="tbl-wrap">
+          <table className="tbl small">
+            <thead><tr><th>Date and time</th><th>Dir</th><th>Customer</th><th>Agent</th><th>Status</th><th>Duration</th><th>Recording</th><th /></tr></thead>
+            <tbody>{shown.map(call => (
+              <tr key={call.id} className={isMissedInbound(call) ? 'cl-missed' : ''}>
+                <td>{fmtCallTime(call.at)}</td>
+                <td><Direction call={call} /></td>
+                <td>{customerLabel(call)}{call.leadName && call.customerNumber && <small className="muted"> {call.customerNumber}</small>}</td>
+                <td>{call.agent || '—'}</td>
+                <td><Chip v={call.status} color={STATUS_COLOR[call.status]} /></td>
+                <td>{callDuration(call)}</td>
+                <td><Recording call={call} playing={playing} onPlay={setPlaying} canHear={canHear} /></td>
+                <td><LeadLink call={call} /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ))}
+      {state === 'ready' && canLoadMore && <div className="ph"><button className="btn" onClick={loadMore}>Load more</button></div>}
+    </div>
+  </>)
+}

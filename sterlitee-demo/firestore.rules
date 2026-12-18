@@ -308,6 +308,17 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
+    // MCube webhook key; the functions read it with the Admin SDK.
+    match /integrations/mcube {
+      allow read, write: if admin();
+    }
+
+    // Call records are written by the MCube functions only; admin/manager or the handling executive may read.
+    match /crm_calls/{id} {
+      allow read: if roleIn(['admin', 'manager']) || (listed() && resource.data.get('execEmail', '') == email());
+      allow write: if false;
+    }
+
     match /allowlist/{mail} {
       allow read: if admin() || (verified() && mail == email());
       allow write: if admin();

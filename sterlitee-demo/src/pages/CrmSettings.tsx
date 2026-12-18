@@ -3,6 +3,7 @@ import { CostSheetSection } from './crmSettings/CostSheetSection'
 import { GoogleAdsSection } from './crmSettings/GoogleAdsSection'
 import { WebsiteSection } from './crmSettings/WebsiteSection'
 import { MetaSection } from './crmSettings/MetaSection'
+import { TelephonySection } from './crmSettings/TelephonySection'
 import { PermissionsSection } from './crmSettings/PermissionsSection'
 import { DashboardSection } from './crmSettings/DashboardSection'
 import { FormsSection } from './crmSettings/FormsSection'
@@ -24,6 +25,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'google-ads', title: 'Google Ads', component: GoogleAdsSection },
   { id: 'website', title: 'Website', component: WebsiteSection },
   { id: 'meta', title: 'Meta lead ads', component: MetaSection },
+  { id: 'telephony', title: 'Telephony', component: TelephonySection },
   { id: 'permissions', title: 'Permissions', component: PermissionsSection },
   { id: 'forms', title: 'Forms', component: FormsSection },
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },

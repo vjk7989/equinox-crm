@@ -76,7 +76,7 @@ describe('meta-backfill dry run', () => {
     const { out } = run(['--form=123', '--since=2026-01-01'])
     const since = Math.floor(Date.parse('2026-01-01T00:00:00+05:30') / 1000)
     // The script keeps its own copy of the version; it must match the functions constant.
-    const lib = readFileSync(fileURLToPath(new URL('../../../functions/src/metaLib.ts', import.meta.url)), 'utf8')
+    const lib = readFileSync(fileURLToPath(new URL('../../../functions/src/metaSettings.ts', import.meta.url)), 'utf8')
     const version = lib.match(/GRAPH_VERSION = '([^']+)'/)?.[1]
     expect(version).toBeTruthy()
     expect(out).toContain(`FETCH /${version}/123/leads `)

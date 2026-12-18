@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
 import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../functions/src/websiteLib'
+import { DEFAULT_TELEPHONY, sanitizeTelephony, type Telephony } from '../../functions/src/mcubeLib'
 import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaSettings'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
@@ -30,7 +31,10 @@ export type CrmSettings = {
   leadViews: LeadViews
   inventory: { siteMapPath: string }
   support: SupportContact
+  telephony: TelephonySettings
 }
+export type TelephonySettings = Telephony
+export { DEFAULT_TELEPHONY, sanitizeTelephony }
 export type CrmSettingsDoc = CrmSettings
 
 export const DEFAULT_VALIDATION: ValidationSettings = { phoneLength: 10, countryCode: '91' }
@@ -85,6 +89,7 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   leadViews: DEFAULT_LEAD_VIEWS,
   inventory: { siteMapPath: '' },
   support: { email: '', phone: '' },
+  telephony: DEFAULT_TELEPHONY,
 }
 
 export function sanitizeCrmSettings(raw: unknown): CrmSettings {
@@ -106,6 +111,7 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     leadViews: sanitizeLeadViews(stored.leadViews),
     inventory: { siteMapPath: sanitizeSiteMapPath(isRecord(stored.inventory) ? stored.inventory.siteMapPath : '') },
     support: sanitizeSupport(stored.support),
+    telephony: sanitizeTelephony(stored.telephony),
   }
 }
 

@@ -3,7 +3,7 @@ import type { Deal, Lead, Payment } from '../data'
 import { resolveStatus, statusName, type LeadStatus } from './leadStatuses'
 
 export type CsvColumn<TRow> = { header: string; value: (row: TRow) => unknown }
-export type ExportKind = 'leads' | 'deals' | 'payments'
+export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs'
 export type ExportLabels = { lists: Lists; statuses: LeadStatus[] }
 
 // Spreadsheet apps run cells starting with these as formulas.

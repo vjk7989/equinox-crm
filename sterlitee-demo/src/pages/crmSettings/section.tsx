@@ -8,6 +8,8 @@ export type SectionProps = {
   save: (change: (current: CrmSettings) => CrmSettings) => void
   notify: (message: string) => void
   roles: { id: string; label: string }[]
+  // Active and invited people, for sections that map a setting to each user.
+  people?: { email: string; name: string }[]
   // Every lead status, including ones the admin added; sections that pick a status fall back to free text without it.
   leadStatuses?: { id: string; label: string }[]
   // The price list lives in its own document, so the cost sheet section edits it through these.

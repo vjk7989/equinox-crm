@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
+import { PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -51,6 +51,7 @@ import type { HrEnv } from './hr/env'
 import { TeamCard } from './hr/TeamCard'
 import { NoticesCard } from './hr/NoticesCard'
 import { Tasks } from './pages/Tasks'
+import { CallLogs } from './pages/CallLogs'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { buildScheduledRow, scheduleNote, type ScheduleInput } from './crm/schedule'
 import { createActivity } from './auth/leadActivities'
@@ -143,6 +144,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'visits', label: 'Site Visits', icon: CalendarCheck },
   { id: 'payments', label: 'Collections', icon: Wallet },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+  { id: 'call-logs', label: 'Call logs', icon: PhoneCall },
   { id: 'team', label: 'Sales Team', icon: UserCog },
   { id: 'templates', label: 'Templates', icon: FileText },
   { id: 'lead-statuses', label: 'Statuses & stages', icon: Tags },
@@ -228,7 +230,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team'])
+  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'call-logs', 'team'])
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
   const admin = role.home !== 'settings' && settingsTabs.length ? NAV.filter(n => n.id === 'settings') : []
   const homeNav = NAV.find(n => n.id === role.home)!
@@ -350,6 +352,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
+        {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
         {allowed && pageBase === 'settings' && <SettingsPage tabs={settingsTabs} active={settingsTab?.id ?? ''} onTab={id => go('settings/' + id)}>
           {!settingsTab && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
@@ -357,7 +360,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
           {settingsTab?.id === 'statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
           {settingsTab?.id === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} onSettingsChange={mutation => updateDocument('lead_settings', mutation)} />}
           {settingsTab?.id === 'rates' && <RatesPage value={inventory.ratesDoc} onSave={rates => void inventory.saveRates(rates)} />}
-          {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
+          {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} people={directory.users.filter(u => u.status !== 'Deactivated').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
           {settingsTab?.id === 'appearance' && <Settings directory={directory} appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
           {settingsTab?.id === 'activity' && <ActivityTab />}
           {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} />}

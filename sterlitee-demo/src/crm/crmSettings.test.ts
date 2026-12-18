@@ -4,7 +4,7 @@ import { DEFAULT_SCHEDULING } from '../../functions/src/crm/schedulingLib'
 import { DEFAULT_GOOGLE_ADS } from '../../functions/src/googleAdsLib'
 import { DEFAULT_WEBSITE } from '../../functions/src/websiteLib'
 import { DEFAULT_PERMISSIONS } from '../auth/roles'
-import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, sanitizeCrmSettings, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
+import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TELEPHONY, sanitizeCrmSettings, sanitizeTelephony, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
 import { DEFAULT_META } from '../../functions/src/metaLib'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
 import { DEFAULT_FORMS } from './formSettings'
@@ -14,7 +14,7 @@ describe('CRM settings aggregator', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
       lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, permissions: DEFAULT_PERMISSIONS,
       forms: DEFAULT_FORMS, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
-      validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' },
+      validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
     })
   })
 
@@ -111,5 +111,21 @@ describe('C4 settings: validation, lead views, site map, support, permissions', 
     expect(DEFAULT_CRM_SETTINGS.lists.cities.map(item => item.id)).toEqual(['Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'])
     expect(DEFAULT_CRM_SETTINGS.lists.budgetRanges.map(item => item.id)).toEqual(['Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'])
     expect(sanitizeCrmSettings({}).lists.cities).toHaveLength(9)
+  })
+})
+
+describe("sanitizeTelephony", () => {
+  it.each([undefined, null, "x", [], {}])("%p gives the defaults", raw => expect(sanitizeTelephony(raw)).toEqual(DEFAULT_TELEPHONY))
+  it("keeps valid 10-digit agents (normalising +91), lowercases emails, drops bad numbers", () => {
+    const result = sanitizeTelephony({ enabled: true, agents: { "A@x.com": "9876543210", "b@x.com": "9876543210", "c@x.com": "12345", "d@x.com": 9876543211, "e@x.com": "9000000001" } })
+    expect(result.enabled).toBe(true)
+    expect(result.agents).toEqual({ "a@x.com": "9876543210", "b@x.com": "9876543210", "d@x.com": "9876543211", "e@x.com": "9000000001" })
+  })
+  it("clamps options and falls back on junk", () => {
+    const result = sanitizeTelephony({ inbound: { createLeads: false, source: "  ", project: "P" }, missedCallTask: { enabled: false, dueInHours: 0 }, recordingsVisibleTo: "managers" })
+    expect(result.inbound).toEqual({ createLeads: false, source: "IVR", project: "P", status: "pre-fresh" })
+    expect(result.missedCallTask).toEqual({ enabled: false, dueInHours: 1 })
+    expect(result.recordingsVisibleTo).toBe("managers")
+    expect(sanitizeTelephony({ recordingsVisibleTo: "x" }).recordingsVisibleTo).toBe("team")
   })
 })

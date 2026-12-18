@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2 } from 'lucide-react'
 import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
@@ -92,6 +92,15 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
   </>)
 }
 
+// Hash links drive routing, so KPI tiles scroll to their panel instead of navigating.
+const jump = (event: { preventDefault: () => void; currentTarget: HTMLAnchorElement }) => {
+  event.preventDefault()
+  document.getElementById(event.currentTarget.getAttribute('href')!.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+const leadRow = (leadId: unknown, key: string, body: ReactNode) => leadId
+  ? <a className="mem" key={key} href={'#/leads/' + encodeURIComponent(String(leadId))}>{body}</a>
+  : <div className="mem" key={key}>{body}</div>
+
 export function MyDay({ store, role }: { store: Store; role: Role }) {
   const { statuses } = useCrm()
   const TODAY = istToday()
@@ -99,25 +108,25 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
   const overdueCount = overdueTasks.length + overdueLeads.length
   return (<>
     <TopBar title="My Day" icon={<Sun size={16} />}><span className="muted">{fmtDate(TODAY)}</span></TopBar>
-    <div className="pad">
+    <div className="pad myday">
       <div className="kpis">
-        <div className="kpi"><small>Visits today</small><b>{visits.length}</b><span>scheduled</span></div>
-        <div className="kpi"><small>Tasks today</small><b>{tasks.length}</b><span>open</span></div>
-        <div className="kpi"><small>New leads</small><b>{newLeads.length}</b><span>assigned today</span></div>
-        <div className="kpi"><small>Overdue</small><b>{overdueCount}</b><span>callbacks and follow-ups</span></div>
+        <a className="kpi" href="#md-visits" onClick={jump}><small>Visits today</small><b>{visits.length}</b><span>scheduled</span></a>
+        <a className="kpi" href="#md-tasks" onClick={jump}><small>Tasks today</small><b>{tasks.length}</b><span>open</span></a>
+        <a className="kpi" href="#md-new" onClick={jump}><small>New leads</small><b>{newLeads.length}</b><span>assigned today</span></a>
+        <a className="kpi" href="#md-overdue" onClick={jump}><small>Overdue</small><b>{overdueCount}</b><span>callbacks and follow-ups</span></a>
       </div>
       <div className="grid2">
-        <div className="panel"><h3>Today's site visits</h3>
-          {visits.length ? visits.map(v => <div className="mem" key={v.id}><div><b>{v.lead}</b><small>{v.project}</small></div><span className="muted">{fmtDT(v.when)}</span><Chip v={v.status} /></div>) : <div className="muted">No visits scheduled today.</div>}</div>
-        <div className="panel"><h3>Today's tasks</h3>
-          {tasks.length ? tasks.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></div>) : <div className="muted">No tasks today.</div>}</div>
+        <div className="panel" id="md-visits"><h3>Today's site visits</h3>
+          {visits.length ? visits.map(v => leadRow(v.leadId, v.id, <><div><b>{v.lead}</b><small>{v.project}</small></div><span className="muted">{fmtDT(v.when)}</span><Chip v={v.status} /></>)) : <div className="muted">No visits scheduled today.</div>}</div>
+        <div className="panel" id="md-tasks"><h3>Today's tasks</h3>
+          {tasks.length ? tasks.map(t => leadRow(t.leadId, t.id, <><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></>)) : <div className="muted">No tasks today.</div>}</div>
       </div>
       <div className="grid2">
-        <div className="panel"><h3>New leads</h3>
+        <div className="panel" id="md-new"><h3>New leads</h3>
           {newLeads.length ? newLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>{l.source}</small></div></a>) : <div className="muted">No new leads today.</div>}</div>
-        <div className="panel"><h3>Overdue callbacks and follow-ups</h3>
+        <div className="panel" id="md-overdue"><h3>Overdue callbacks and follow-ups</h3>
           {overdueCount ? <>
-            {overdueTasks.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></div>)}
+            {overdueTasks.map(t => leadRow(t.leadId, t.id, <><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></>))}
             {overdueLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>Follow-up due</small></div><span className="muted">{fmtDate(l.followUpDate)}</span></a>)}
           </> : <div className="muted">All caught up.</div>}</div>
       </div>

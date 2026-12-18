@@ -10,8 +10,9 @@ describe('Tasks page (T12.7)', () => {
     expect(source).not.toMatch(/\bprompt\(/)
   })
 
-  it('shows the three calendar sync badges', () => {
-    for (const text of ['"Synced"', '"Calendar not connected"', '"Pending"']) expect(source).toContain(text)
+  it('shows Synced/Pending badges and one admin-only calendar banner', () => {
+    for (const text of ['"Synced"', '"Pending"', "role.id === 'admin'", "Google Calendar isn't connected"]) expect(source).toContain(text)
+    expect(source).not.toContain('"Calendar not connected"')
   })
 
   it('hides the sync badge for cancelled items', () => {

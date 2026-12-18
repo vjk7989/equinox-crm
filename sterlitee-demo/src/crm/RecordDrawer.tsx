@@ -17,8 +17,8 @@ export function RecordDrawer({ record, config, manage, canAssign, staff, fields,
   return (
     <div className="drawer">
       <div className="dr-h"><span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small></div>
-        <button className="ico" title="Open full page" onClick={() => { location.hash = recordHash(config.module, record.id) }}><Maximize2 size={15} /></button>
-        <button className="ico solo" title="Close" onClick={onClose}><X size={16} /></button></div>
+        <button className="ico" title="Open full page" aria-label="Open full page" onClick={() => { location.hash = recordHash(config.module, record.id) }}><Maximize2 size={15} /></button>
+        <button className="ico solo" title="Close" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
       <div className="dr-comm"><CommButtons record={record} ctl={ctl} /></div>
       <div className="dr-b">
         <RecordingPrompt record={record} ctl={ctl} />

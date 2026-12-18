@@ -27,7 +27,13 @@ body{font-size:14px}
 .main .top-r{flex-wrap:wrap;min-width:0}
 }
 @media(max-width:600px){
-.main .top-r{width:100%}
+.main .top{padding:4px 12px;position:relative}
+.main .top-r{width:100%;gap:6px}
+.rc-over{color:#b32d2d;font-weight:600}
+[data-mode=dark] .rc-over{color:#ff9a9a}
+.main .top-r>.count{position:absolute;right:12px;top:10px}
+.views{flex-wrap:nowrap!important;overflow-x:auto;padding:6px 12px 0!important;gap:6px!important;-webkit-overflow-scrolling:touch}
+.views>.btn{flex:0 0 auto;white-space:nowrap}
 .main .top .search{flex:1 1 100%}
 .main .top .search input{width:100%}
 .main .top .sel{flex:1;min-width:0}
@@ -44,11 +50,11 @@ body{font-size:14px}
 .rc{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
 .rc-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .rc-h b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.rc-p{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--primary-tx);font-weight:500}
+.rc-p{margin-top:2px}
 .rc-m{display:flex;flex-wrap:wrap;gap:6px 10px;color:var(--mut)}
 @media(max-width:600px){
 .task{flex-wrap:wrap;gap:4px 10px;min-height:44px}
-.task .tt{flex:1 1 calc(100% - 40px)}
+.task .tt{flex:1 1 calc(100% - 56px)}
 .task input[type=checkbox]{width:20px;height:20px}
 .kpis{grid-template-columns:1fr 1fr;gap:8px}
 .kpi{padding:10px 12px}

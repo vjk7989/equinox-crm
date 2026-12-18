@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { ArrowLeft, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, MoreHorizontal, X } from 'lucide-react'
 import { canCreate } from '../auth/roles'
 import { ScheduleModal } from '../crm/ScheduleModal'
 import type { ScheduleKind } from '../crm/schedule'
@@ -16,7 +16,7 @@ import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings
 import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
 import { digitsOnly, findDuplicatePhone, isBlank, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
-import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
+import { CommButtons, ComposeModal, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
 type Row = Record<string, any>
 type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; staff: Staff[]; onBack: () => void; convert?: { units: { id: string; unitNo: string; project: string; price: number }[]; onBook: (unitId: string) => void | Promise<void> }; onDelete?: () => void | Promise<void>; leads?: Row[] }
@@ -29,6 +29,18 @@ function SelectField({ label, value, options, labels, disabled, onChange }: { la
 // Detail fields whose choices are an admin-editable list.
 const LIST_OF_FIELD: Record<string, keyof Pick<Lists, 'configs' | 'projects' | 'sources' | 'temperatures' | 'cities' | 'budgetRanges'>> = { config: 'configs', project: 'projects', source: 'sources', temperature: 'temperatures', city: 'cities', budgetRange: 'budgetRanges' }
 
+function usePhone() {
+  const query = useMemo(() => typeof matchMedia === 'function' ? matchMedia('(max-width:600px)') : null, [])
+  const [phone, setPhone] = useState(() => Boolean(query?.matches))
+  useEffect(() => {
+    if (!query) return
+    const sync = () => setPhone(query.matches)
+    query.addEventListener('change', sync)
+    return () => query.removeEventListener('change', sync)
+  }, [query])
+  return phone
+}
+
 export function RecordPage({ record, config, canAssign, staff, onBack, convert, onDelete, leads = [] }: RecordPageProps) {
   const { notify, role, user, staffNames, schedule } = useCrm()
   const { lists, forms, validation } = useCrmSettings()
@@ -38,6 +50,14 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const [converting, setConverting] = useState(false)
   const [unitId, setUnitId] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const phoneView = usePhone()
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    if (!more) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setMore(false) }
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [more])
   const [logging, setLogging] = useState(false)
   const [outcome, setOutcome] = useState<QuickCallOutcome>(QUICK_CALL_OUTCOMES[0])
   const [callNote, setCallNote] = useState('')
@@ -49,6 +69,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const [detailsOpen, setDetailsOpen] = useState(() => !(typeof matchMedia === 'function' && matchMedia('(max-width:600px)').matches))
   const controls = useRecordControls(config)
   const ctl = useRecordActivity(record, config)
+  const startCall = useStartCall(record, ctl)
   const edit = controls.canWrite
   const deal = config.module === 'deals'
   const lead = config.module === 'leads'
@@ -87,22 +108,39 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         <button className="btn" onClick={onBack}><ArrowLeft size={14} /><span className="back-l">Back to {config.plural.toLowerCase()}</span></button>
         <span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span>
         <div className="lead-id"><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small>{isPlaceholder(record) && <small className="muted">Placeholder — verify</small>}</div>
-        <RecordStatusChip config={config} value={record[config.statusKey]} />
+        {!(phoneView && edit) && <RecordStatusChip config={config} value={record[config.statusKey]} />}
         {deal && canAssign && edit
           ? <label className="inline-sel"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>
           : <span className="muted">Assigned to <b>{String(record.exec)}</b></span>}
         {deal && <span className="muted">Value <b>{inr(Number(record.value) || 0)}</b></span>}
         <div className="spacer" />
+        {phoneView && lead && <PhoneLink record={record} ctl={ctl} startCall={startCall} />}
+        {phoneView && edit && <label className="inline-sel lead-status"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
         <div className="lead-actions">
-          {edit && <label className="inline-sel"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
+          {edit && !phoneView && <label className="inline-sel"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
           {lead && <button className="btn log-call" disabled={!edit} onClick={() => { setOutcome(QUICK_CALL_OUTCOMES[0]); setCallNote(''); setLogging(true) }}>Log call</button>}
+          {!phoneView && <>
           {convert && <button className="btn" onClick={() => { setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
           {canSchedule && <button className="btn" onClick={() => setScheduling('site_visit')}>Schedule visit</button>}
           {canSchedule && <button className="btn" onClick={() => setScheduling('task')}>Add task</button>}
           {lead && <button className="btn" disabled={!edit} onClick={() => ctl.setCompose('whatsapp')}>Send template</button>}
           {lead && <button className="btn" disabled={!edit} onClick={() => { setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
           {onDelete && <button className="btn" onClick={() => setDeleting(true)}>Delete lead</button>}
-          <CommButtons record={record} ctl={ctl} />
+          </>}
+          {phoneView && <div className="more-wrap">
+            <button className="btn" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(open => !open)}><MoreHorizontal size={14} />More</button>
+            {more && <div className="more-bd" onClick={() => setMore(false)} />}
+            {more && <div className="menu" role="menu">
+              {canSchedule && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setScheduling('site_visit') }}>Schedule visit</button>}
+              {canSchedule && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setScheduling('task') }}>Add task</button>}
+              {lead && edit && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); ctl.setCompose('whatsapp') }}>Send template</button>}
+              {convert && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
+              {lead && edit && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
+              {edit && String(record.email ?? '').trim() && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); ctl.setCompose('email') }}>Email</button>}
+              {onDelete && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDeleting(true) }}>Delete lead</button>}
+            </div>}
+          </div>}
+          <CommButtons record={record} ctl={ctl} onCall={startCall} />
         </div>
       </div>
       <div className="lead-grid">
@@ -134,7 +172,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         <div className="modal" role="dialog" aria-label="Log call" onMouseDown={event => event.stopPropagation()}>
           <div className="mo-h">Log call<button className="ico" onClick={() => setLogging(false)}><X size={16} /></button></div>
           <div className="mo-b one">
-            <label className="in"><span>Outcome</span><select value={outcome} onChange={event => setOutcome(event.target.value as QuickCallOutcome)}>{QUICK_CALL_OUTCOMES.map(item => <option key={item}>{item}</option>)}</select></label>
+            <div className="in"><span>Outcome</span><div className="seg out-seg" role="group" aria-label="Outcome">{QUICK_CALL_OUTCOMES.map(item => <button type="button" key={item} aria-pressed={outcome === item} className={outcome === item ? 'on' : ''} onClick={() => setOutcome(item)}>{item}</button>)}</div></div>
             <label className="in"><span>Note (optional)</span><textarea rows={3} maxLength={1000} value={callNote} onChange={event => setCallNote(event.target.value)} /></label>
             {callSave.error && <em className="err">{callSave.error}</em>}
           </div>

@@ -20,7 +20,10 @@ export const fmtDate = (iso: string) => {
   const d = new Date(iso)
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 }
+// A date-only value (or exactly midnight UTC) carries no real time; showing it would read as 05:30 am in IST.
+const NO_TIME = /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/
 export const fmtDT = (iso: string) => {
+  if (NO_TIME.test(iso)) return fmtDate(iso)
   const d = new Date(iso)
   return fmtDate(iso) + ', ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
 }

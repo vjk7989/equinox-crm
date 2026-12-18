@@ -112,21 +112,35 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
   return { config, canWrite, items, state, error, tab, setTab: openTab, compose, setCompose, composerRef, reload, log, edit, remove }
 }
 
-export function CommButtons({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
-  const noun = ctl.config.singular.toLowerCase()
-  const phone = String(record.phone ?? '').trim()
-  const email = String(record.email ?? '').trim()
-  const tel = telNumber(phone)
+export function useStartCall(record: Row, ctl: RecordActivityController) {
+  const tel = telNumber(String(record.phone ?? '').trim())
   const lastStart = useRef(0)
-  const blocked = !ctl.canWrite ? `You have view-only access to ${ctl.config.plural.toLowerCase()}` : ''
-  const callReason = blocked || (tel ? '' : `No phone number on this ${noun}`)
-  const whatsappReason = blocked || (whatsappNumber(phone) ? '' : `No phone number on this ${noun}`)
-  const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
-  const startCall = () => {
+  return () => {
     const now = Date.now()
     if (!isRepeatCallStart(lastStart.current, now)) { lastStart.current = now; void ctl.log('call', 'Call started', { phone: tel, event: 'started' }) }
     ctl.setTab('call')
   }
+}
+
+export function PhoneLink({ record, ctl, startCall }: { record: Row; ctl: RecordActivityController; startCall: () => void }) {
+  const phone = String(record.phone ?? '').trim()
+  const tel = telNumber(phone)
+  if (!phone) return null
+  if (!tel || !ctl.canWrite) return <span className="lead-tel">{phone}</span>
+  return <a className="lead-tel" href={'tel:' + tel} onClick={startCall}><Phone size={14} />{phone}</a>
+}
+
+export function CommButtons({ record, ctl, onCall }: { record: Row; ctl: RecordActivityController; onCall?: () => void }) {
+  const noun = ctl.config.singular.toLowerCase()
+  const phone = String(record.phone ?? '').trim()
+  const email = String(record.email ?? '').trim()
+  const tel = telNumber(phone)
+  const ownStart = useStartCall(record, ctl)
+  const startCall = onCall ?? ownStart
+  const blocked = !ctl.canWrite ? `You have view-only access to ${ctl.config.plural.toLowerCase()}` : ''
+  const callReason = blocked || (tel ? '' : `No phone number on this ${noun}`)
+  const whatsappReason = blocked || (whatsappNumber(phone) ? '' : `No phone number on this ${noun}`)
+  const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
   return (
     <div className="comm">
       {callReason ? <button className="btn" disabled title={callReason}><Phone size={14} />Call</button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}

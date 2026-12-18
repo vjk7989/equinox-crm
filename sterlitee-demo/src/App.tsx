@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { Menu, Phone, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
+import { Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -9,7 +9,7 @@ import { useSubmit } from './crm/useSubmit'
 import type { LeadViewId } from './crm/crmSettings'
 import { buildLeadViewContext, matchesLeadView, visibleLeadViews } from './crm/leadViews'
 import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
-import { istToday } from './pages/myDay'
+import { istDate, istToday } from './pages/myDay'
 import { NoAccess } from './auth/Login'
 import { PAGE_LABELS, canCreate, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
 import { buildDirectory, findUser, roleForUser, type Directory } from './auth/directory'
@@ -110,6 +110,7 @@ function show(c: Col, row: Row) {
   if (c.kind === 'datetime') return fmtDT(v)
   return String(v ?? '')
 }
+const dayIst = (v: unknown) => (typeof v === 'string' && v !== '' && !Number.isNaN(new Date(v).getTime()) ? istDate(v) : '')
 function cell(c: Col, row: Row) {
   if (c.kind === 'chip') {
     if (isBlank(row[c.key])) return <span className="muted">–</span>
@@ -363,7 +364,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         </SettingsPage>}
       </main>
       <nav className="tabbar">
-        {[{ ...homeNav, label: 'Home' }, ...tabItems].map(n => <a key={n.id} href={'#/' + n.id} className={pageBase === n.id ? 'on' : ''} onClick={() => setNavOpen(false)}><n.icon size={20} />{n.label}</a>)}
+        {[{ ...homeNav, label: 'Home' }, ...tabItems].map(n => <a key={n.id} href={'#/' + n.id} className={!navOpen && pageBase === n.id ? 'on' : ''} onClick={() => setNavOpen(false)}><n.icon size={20} />{n.label}</a>)}
         <button className={navOpen || !tabIds.includes(pageBase) ? 'on' : ''} onClick={() => setNavOpen(o => !o)}><Menu size={20} />More</button>
       </nav>
     </div>
@@ -401,8 +402,14 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, act
     const s = q.toLowerCase()
     let out = viewRows.filter(r => (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
     if (sort) out = [...out].sort((a, b) => (a[sort.k] > b[sort.k] ? 1 : a[sort.k] < b[sort.k] ? -1 : 0) * sort.d)
+    if (!sort && phone && cfg.id === 'visits') {
+      const today = istToday()
+      const open = new Set(idsWhere(lists.visitStatuses, item => item.state === 'open'))
+      const upcoming = (r: Row) => open.has(String(r.status)) && dayIst(r.when) >= today
+      out = [...out.filter(upcoming).sort((a, b) => (a.when > b.when ? 1 : a.when < b.when ? -1 : 0)), ...out.filter(r => !upcoming(r)).sort((a, b) => (Date.parse(b.when) || 0) - (Date.parse(a.when) || 0))]
+    }
     return out
-  }, [viewRows, q, status, sort, cfg, statuses])
+  }, [viewRows, q, status, sort, cfg, statuses, phone, lists.visitStatuses])
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
   const forcedValues: Row = role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues)
@@ -473,8 +480,8 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, act
             return (
               <li key={r.id} className="rc" onClick={() => { if (isRecordModule(cfg.id)) location.hash = recordHash(cfg.id, r.id); else setOpen(r) }}>
                 <div className="rc-h"><b>{r[cfg.titleKey]}</b>{statusCol && r[statusCol.key] !== undefined && r[statusCol.key] !== '' && cell(statusCol, r)}</div>
-                {extras.filter(c => c.kind === 'phone').map(c => <div key={c.key} className="rc-p"><Phone size={14} />{show(c, r)}</div>)}
-                <div className="rc-m">{extras.filter(c => c.kind !== 'phone').map(c => c.kind === 'chip' ? <span key={c.key}>{cell(c, r)}</span> : <span key={c.key}>{c.key === 'exec' ? '' : c.label + ' '}{show(c, r)}</span>)}</div>
+                {extras.filter(c => c.kind === 'phone').map(c => <div key={c.key} className="rc-p">{show(c, r)}</div>)}
+                <div className="rc-m">{extras.filter(c => c.kind !== 'phone').map(c => c.kind === 'chip' ? <span key={c.key}>{cell(c, r)}</span> : c.key === 'followUpDate' && dayIst(r[c.key]) !== '' && dayIst(r[c.key]) < istToday() ? <span key={c.key} className="rc-over">{c.label} {show(c, r)} · Overdue</span> : <span key={c.key}>{c.key === 'exec' || cfg.id === 'visits' ? '' : c.label + ' '}{show(c, r)}</span>)}</div>
               </li>
             )
           })}
@@ -525,7 +532,7 @@ function Drawer({ cfg, staff, row, manage, canAssign, actions, onClose }: { cfg:
     onClose()
   }
   const extras: ReactNode = cfg.id === 'visits' ? <>
-    <CommitInput key={'w' + row.when} label={named('when', 'Date & time')} type="datetime-local" value={toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
+    <CommitInput key={'w' + row.when} label={named('when', 'Date & time')} type={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? 'date' : 'datetime-local'} value={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? toInputDate(row.when) : toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
     {shown('feedback') && <CommitInput key={'f' + row.feedback} label={named('feedback', 'Feedback')} maxLength={120} value={row.feedback === '—' ? '' : String(row.feedback ?? '')} onCommit={value => { if (!value.trim() && mustFill('feedback')) return; patch({ feedback: value.trim() }) }} />}
   </> : cfg.id === 'payments' ? <>
     {row.status !== 'Paid' && <>
@@ -537,7 +544,7 @@ function Drawer({ cfg, staff, row, manage, canAssign, actions, onClose }: { cfg:
   </> : null
   return (
     <div className="drawer">
-      <div className="dr-h"><span className="av lg">{initials(String(row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{String(row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" onClick={onClose}><X size={16} /></button></div>
+      <div className="dr-h"><span className="av lg">{initials(String(row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{String(row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
       <div className="dr-b">
         {manage && <>
           <div className="sec">Manage</div>
@@ -618,7 +625,7 @@ function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; h
         <div className="mo-b">{fields.map(f => (
           <label key={f.key} className="in"><span>{fieldLabel(forms, cfg.id as FormModule, f.key, f.label)}</span>
             {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
-              : <input type={INPUT_TYPES[f.type ?? 'text']} maxLength={f.key === 'phone' && cfg.id === 'leads' ? validation.phoneLength : f.type === 'text' || !f.type ? 120 : undefined} inputMode={f.key === 'phone' && cfg.id === 'leads' ? 'numeric' : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : f.key === 'phone' && cfg.id === 'leads' ? digitsOnly(e.target.value, validation.phoneLength) : e.target.value })} />}
+              : <input type={f.key === 'phone' ? 'tel' : f.key === 'email' ? 'email' : INPUT_TYPES[f.type ?? 'text']} enterKeyHint="next" autoCapitalize={f.key === 'email' ? 'off' : (f.key === 'name' || f.key === 'customer' || f.key === 'lead') ? 'words' : undefined} autoCorrect={f.key === 'email' ? 'off' : undefined} maxLength={f.key === 'phone' && cfg.id === 'leads' ? validation.phoneLength : f.type === 'text' || !f.type ? 120 : undefined} inputMode={f.key === 'phone' ? 'tel' : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : f.key === 'phone' && cfg.id === 'leads' ? digitsOnly(e.target.value, validation.phoneLength) : e.target.value })} />}
             {f.key === 'phone' && cfg.id === 'leads' && String(v.phone) !== '' && (phoneProblem(String(v.phone), validation.phoneLength) ? <em className="err">{phoneProblem(String(v.phone), validation.phoneLength)}</em> : findDuplicatePhone(String(v.phone), existing) && <em className="muted">Another lead ({findDuplicatePhone(String(v.phone), existing)?.name}) has this number</em>)}
           </label>))}{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>

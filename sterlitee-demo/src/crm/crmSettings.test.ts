@@ -5,13 +5,14 @@ import { DEFAULT_GOOGLE_ADS } from '../../functions/src/googleAdsLib'
 import { DEFAULT_WEBSITE } from '../../functions/src/websiteLib'
 import { DEFAULT_PERMISSIONS } from '../auth/roles'
 import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, sanitizeCrmSettings, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
+import { DEFAULT_META } from '../../functions/src/metaLib'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
 import { DEFAULT_FORMS } from './formSettings'
 
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
-      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, permissions: DEFAULT_PERMISSIONS,
+      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, permissions: DEFAULT_PERMISSIONS,
       forms: DEFAULT_FORMS, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' },
     })

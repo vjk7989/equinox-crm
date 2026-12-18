@@ -5,7 +5,7 @@ const ids = (items: readonly { id: string }[]) => items.map(item => item.id)
 
 // The strings and order src/data/index.ts hard-coded before T15.
 const OLD = {
-  sources: ['Walk-in', 'IVR', 'Meta', 'Google Ads', 'Website', 'Channel Partner'],
+  sources: ['Walk-in', 'IVR', 'Meta', 'Meta Lead Ad', 'Instagram Lead Ad', 'Google Ads', 'Website', 'Channel Partner'],
   temperatures: ['Hot', 'Warm', 'Cold'],
   configs: ['1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'],
   projects: ['Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'],
@@ -92,7 +92,7 @@ describe('sanitizeLists', () => {
 
   it('unknown non-custom ids, wrong-case built-in ids and duplicates are dropped', () => {
     const result = sanitizeLists({ sources: [{ id: 'Newspaper', label: 'Newspaper' }, { id: 'google ads', label: 'g' }, { id: 'Meta', label: 'One' }, { id: 'Meta', label: 'Two' }, { id: 5, label: 'n' }, 'junk'] })
-    expect(ids(result.sources)).toEqual(['Meta', 'Walk-in', 'IVR', 'Google Ads', 'Website', 'Channel Partner'])
+    expect(ids(result.sources)).toEqual(['Meta', 'Walk-in', 'IVR', 'Meta Lead Ad', 'Instagram Lead Ad', 'Google Ads', 'Website', 'Channel Partner'])
     expect(result.sources[0].label).toBe('One')
   })
 

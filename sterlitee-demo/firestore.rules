@@ -303,6 +303,11 @@ service cloud.firestore {
       allow write: if hrStaff();
     }
 
+    // Meta webhook verify token; the functions read it with the Admin SDK. Other integration docs stay closed to clients.
+    match /integrations/meta {
+      allow read, write: if admin();
+    }
+
     match /allowlist/{mail} {
       allow read: if admin() || (verified() && mail == email());
       allow write: if admin();

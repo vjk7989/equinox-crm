@@ -35,7 +35,7 @@ const system = (id: string): ConfigItem => ({ id, label: id, active: true, syste
 const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
 
 const defaultLists = (): Lists => ({
-  sources: plain('Walk-in', 'IVR', 'Meta', 'Google Ads', 'Website', 'Channel Partner'),
+  sources: plain('Walk-in', 'IVR', 'Meta', 'Meta Lead Ad', 'Instagram Lead Ad', 'Google Ads', 'Website', 'Channel Partner'),
   configs: plain('1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'),
   projects: plain('Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'),
   temperatures: plain('Hot', 'Warm', 'Cold'),

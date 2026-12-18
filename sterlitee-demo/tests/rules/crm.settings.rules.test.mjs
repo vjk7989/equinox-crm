@@ -73,3 +73,20 @@ describe('integrations/googleAds stays server-only', () => {
     await assertFails(setDoc(doc(as(email), 'integrations/googleAds'), { key: 'mine' }))
   })
 })
+
+describe('integrations/meta (verify token) is admin-only', () => {
+  it.each([['admin', ADMIN], ['owner', OWNER]])('%s reads and writes it', async (_label, email) => {
+    await assertSucceeds(setDoc(doc(as(email), 'integrations/meta'), { verifyToken: 'abc' }, { merge: true }))
+    await assertSucceeds(getDoc(doc(as(email), 'integrations/meta')))
+  })
+
+  it.each([...ROLES, ['unlisted', STRANGER]])('%s cannot read or write it', async (_label, email) => {
+    await assertFails(getDoc(doc(as(email), 'integrations/meta')))
+    await assertFails(setDoc(doc(as(email), 'integrations/meta'), { verifyToken: 'mine' }))
+  })
+
+  it('signed-out users cannot read it, and meta_leads stays server-only', async () => {
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'integrations/meta')))
+    await assertFails(getDoc(doc(as(ADMIN), 'meta_leads/LG-1')))
+  })
+})

@@ -1,7 +1,12 @@
-import { useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowLeft, X } from 'lucide-react'
 import { canCreate } from '../auth/roles'
 import { ScheduleModal } from '../crm/ScheduleModal'
+import type { ScheduleKind } from '../crm/schedule'
+import { useSubmit } from '../crm/useSubmit'
+import { isPlaceholder } from './siteMapSvg'
+import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from '../crm/staff'
+import { QUICK_CALL_OUTCOMES, quickCallEntry, type QuickCallOutcome } from '../auth/leadActivities'
 import { fmtDate, inr } from '../data/util'
 import { initials } from '../ui'
 import { CommitInput } from '../crm/fields'
@@ -9,26 +14,36 @@ import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings'
 import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
-import { useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
+import { digitsOnly, findDuplicatePhone, isBlank, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
 import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
 type Row = Record<string, any>
-type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; execOptions: string[]; onBack: () => void; onBookVilla?: () => void }
+type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; staff: Staff[]; onBack: () => void; convert?: { units: { id: string; unitNo: string; project: string; price: number }[]; onBook: (unitId: string) => void | Promise<void> }; onDelete?: () => void | Promise<void>; leads?: Row[] }
 
 function SelectField({ label, value, options, labels, disabled, onChange }: { label: string; value: string; options: readonly string[]; labels?: Record<string, string>; disabled: boolean; onChange: (value: string) => void }) {
-  const list = options.includes(value) ? options : [value, ...options]
-  return <label className="in"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{list.map(option => <option key={option} value={option}>{labels?.[option] ?? option}</option>)}</select></label>
+  const list = options.includes(value) ? options : [isBlank(value) ? '' : value, ...options]
+  return <label className="in"><span>{label}</span><select value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{list.map(option => <option key={option} value={option}>{option === '' ? '–' : labels?.[option] ?? option}</option>)}</select></label>
 }
 
 // Detail fields whose choices are an admin-editable list.
-const LIST_OF_FIELD: Record<string, keyof Pick<Lists, 'configs' | 'projects' | 'sources' | 'temperatures'>> = { config: 'configs', project: 'projects', source: 'sources', temperature: 'temperatures' }
+const LIST_OF_FIELD: Record<string, keyof Pick<Lists, 'configs' | 'projects' | 'sources' | 'temperatures' | 'cities' | 'budgetRanges'>> = { config: 'configs', project: 'projects', source: 'sources', temperature: 'temperatures', city: 'cities', budgetRange: 'budgetRanges' }
 
-export function RecordPage({ record, config, canAssign, execOptions, onBack, onBookVilla }: RecordPageProps) {
+export function RecordPage({ record, config, canAssign, staff, onBack, convert, onDelete, leads = [] }: RecordPageProps) {
   const { notify, role, user, staffNames, schedule } = useCrm()
-  const { lists, forms } = useCrmSettings()
+  const { lists, forms, validation } = useCrmSettings()
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const formModule = config.module as FormModule
-  const [scheduling, setScheduling] = useState(false)
+  const [scheduling, setScheduling] = useState<ScheduleKind | null>(null)
+  const [converting, setConverting] = useState(false)
+  const [unitId, setUnitId] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [logging, setLogging] = useState(false)
+  const [outcome, setOutcome] = useState<QuickCallOutcome>(QUICK_CALL_OUTCOMES[0])
+  const [callNote, setCallNote] = useState('')
+  const convertSave = useSubmit()
+  const deleteSave = useSubmit()
+  const callSave = useSubmit()
   const canSchedule = config.module === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))
   // Phones start with Details collapsed so the timeline composer is reachable without scrolling.
   const [detailsOpen, setDetailsOpen] = useState(() => !(typeof matchMedia === 'function' && matchMedia('(max-width:600px)').matches))
@@ -36,27 +51,33 @@ export function RecordPage({ record, config, canAssign, execOptions, onBack, onB
   const ctl = useRecordActivity(record, config)
   const edit = controls.canWrite
   const deal = config.module === 'deals'
+  const lead = config.module === 'leads'
+  const detailsRef = useRef<HTMLDetailsElement>(null)
   const title = String(record[config.titleKey])
   const patch = (changes: Row) => controls.patch(record.id, changes)
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
   const renderField = (field: DetailField) => {
     if (field.kind === 'status') return <label key="status" className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} disabled={!edit} onChange={changeStatus} /></label>
-    if (field.kind === 'assignee') return canAssign ? <SelectField key="exec" label="Assigned to" value={String(record.exec)} options={execOptions} disabled={!edit} onChange={value => patch({ exec: value })} /> : null
+    if (field.kind === 'assignee') return canAssign ? <label key="exec" className="in"><span>Assigned to</span><select value={assigneeValue(record, staff)} disabled={!edit} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label> : null
     if (!isFieldVisible(forms, formModule, field.key)) return null
     const label = fieldLabel(forms, formModule, field.key, field.label)
     const value = record[field.key]
+    if (field.key === 'budget' && field.kind === 'readonly') return Number(value) > 0 && isBlank(record.budgetRange) ? <label key={field.key} className="in"><span>{label}</span><div className="ro">{inr(Number(value))}</div></label> : null
     if (field.kind === 'readonly') return value ? <label key={field.key} className="in"><span>{label}</span><div className="ro">{String(value)}</div></label> : null
     if (field.kind === 'select') {
       const items = LIST_OF_FIELD[field.key] ? lists[LIST_OF_FIELD[field.key]] : null
       return <SelectField key={field.key} label={label} value={String(value ?? '')} options={items ? activeItems(items).map(item => item.id) : field.options} labels={items ? Object.fromEntries(items.map(item => [item.id, item.label])) : undefined} disabled={!edit} onChange={next => patch({ [field.key]: next })} />
     }
     if (field.kind === 'date') return <CommitInput key={field.key + value} label={label} type="date" disabled={!edit} value={String(value ?? '')} onCommit={next => patch({ [field.key]: next })} />
-    if (field.kind === 'number') return <CommitInput key={field.key + value} label={label} type="number" disabled={!edit} value={String(value ?? 0)} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
-    return <CommitInput key={field.key + value} label={label} maxLength={field.maxLength ?? 120} disabled={!edit} value={String(value ?? '')} onCommit={next => {
+    if (field.kind === 'number') return <CommitInput key={field.key + value} label={label} type="number" disabled={!edit} placeholder="–" value={Number(value) > 0 ? String(value) : ''} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
+    const isPhone = field.key === 'phone' || field.key === 'altPhone'
+    const duplicate = isPhone && lead ? findDuplicatePhone(String(value ?? '').replace(/\D/g, ''), leads, record.id) : undefined
+    return <CommitInput key={field.key + value} label={label} maxLength={isPhone ? validation.phoneLength : field.maxLength ?? 120} disabled={!edit} placeholder="–" inputMode={isPhone ? 'numeric' : undefined} normalize={isPhone ? next => digitsOnly(next, validation.phoneLength) : undefined} error={fieldErrors[field.key]} warning={duplicate ? `Another lead (${duplicate.name}) has this number` : undefined} value={isBlank(value) ? '' : String(value)} onCommit={next => {
       const clean = next.trim()
       if (!clean && field.required) return
-      const problem = field.validate?.(clean)
-      if (problem) return notify(problem)
+      const problem = isPhone ? phoneProblem(clean, validation.phoneLength) : field.validate?.(clean)
+      setFieldErrors(current => ({ ...current, [field.key]: problem ?? '' }))
+      if (problem) return
       patch({ [field.key]: clean })
     }} />
   }
@@ -65,23 +86,28 @@ export function RecordPage({ record, config, canAssign, execOptions, onBack, onB
       <div className="lead-head">
         <button className="btn" onClick={onBack}><ArrowLeft size={14} /><span className="back-l">Back to {config.plural.toLowerCase()}</span></button>
         <span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span>
-        <div className="lead-id"><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small></div>
+        <div className="lead-id"><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small>{isPlaceholder(record) && <small className="muted">Placeholder — verify</small>}</div>
         <RecordStatusChip config={config} value={record[config.statusKey]} />
         {deal && canAssign && edit
-          ? <label className="inline-sel"><span>Assigned to</span><select value={String(record.exec)} onChange={event => patch({ exec: event.target.value })}>{execOptions.map(option => <option key={option}>{option}</option>)}</select></label>
+          ? <label className="inline-sel"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>
           : <span className="muted">Assigned to <b>{String(record.exec)}</b></span>}
         {deal && <span className="muted">Value <b>{inr(Number(record.value) || 0)}</b></span>}
         <div className="spacer" />
         <div className="lead-actions">
           {edit && <label className="inline-sel"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
-          {onBookVilla && <button className="btn" onClick={onBookVilla}>Book a villa</button>}
-          {canSchedule && <button className="btn" onClick={() => setScheduling(true)}>Schedule</button>}
+          {lead && <button className="btn log-call" disabled={!edit} onClick={() => { setOutcome(QUICK_CALL_OUTCOMES[0]); setCallNote(''); setLogging(true) }}>Log call</button>}
+          {convert && <button className="btn" onClick={() => { setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
+          {canSchedule && <button className="btn" onClick={() => setScheduling('site_visit')}>Schedule visit</button>}
+          {canSchedule && <button className="btn" onClick={() => setScheduling('task')}>Add task</button>}
+          {lead && <button className="btn" disabled={!edit} onClick={() => ctl.setCompose('whatsapp')}>Send template</button>}
+          {lead && <button className="btn" disabled={!edit} onClick={() => { setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
+          {onDelete && <button className="btn" onClick={() => setDeleting(true)}>Delete lead</button>}
           <CommButtons record={record} ctl={ctl} />
         </div>
       </div>
       <div className="lead-grid">
         <div className="lead-col">
-          <details className="panel det" open={detailsOpen} onToggle={event => setDetailsOpen(event.currentTarget.open)}>
+          <details ref={detailsRef} className="panel det" open={detailsOpen} onToggle={event => setDetailsOpen(event.currentTarget.open)}>
             <summary><h3>Details</h3></summary>
             {config.details.map(renderField)}
             <div className="fr"><label>Created</label><div>{record.created ? fmtDate(record.created) : '—'}</div></div>
@@ -93,7 +119,35 @@ export function RecordPage({ record, config, canAssign, execOptions, onBack, onB
         </div>
       </div>
       {ctl.compose && <ComposeModal key={ctl.compose} record={record} ctl={ctl} />}
-      {scheduling && <ScheduleModal lead={{ id: String(record.id), name: String(record.name), project: String(record.project ?? ''), exec: String(record.exec ?? '') }} staffNames={staffNames} lockExec={role.ownOnly ? user.name : undefined} onClose={() => setScheduling(false)} onSave={input => { setScheduling(false); schedule(input) }} />}
+      {scheduling && <ScheduleModal initialKind={scheduling} lead={{ id: String(record.id), name: String(record.name), project: String(record.project ?? ''), exec: String(record.exec ?? '') }} staffNames={staffNames} lockExec={role.ownOnly ? user.name : undefined} onClose={() => setScheduling(null)} onSave={input => { setScheduling(null); schedule(input) }} />}
+      {converting && convert && <div className="ov" onMouseDown={() => setConverting(false)}>
+        <div className="modal" role="dialog" aria-label="Convert to deal" onMouseDown={event => event.stopPropagation()}>
+          <div className="mo-h">Convert to deal<button className="ico" onClick={() => setConverting(false)}><X size={16} /></button></div>
+          <div className="mo-b one">
+            {convert.units.length ? <label className="in"><span>Villa</span><select value={unitId} onChange={event => setUnitId(event.target.value)}>{convert.units.map(item => <option key={item.id} value={item.id}>Villa {item.unitNo} · {item.project} · {inr(item.price)}</option>)}</select></label> : <p className="muted">No villas are available to book.</p>}
+            {convertSave.error && <em className="err">{convertSave.error}</em>}
+          </div>
+          <div className="mo-f"><button className="btn" disabled={convertSave.busy} onClick={() => setConverting(false)}>Cancel</button><button className="btn pri" disabled={!unitId || convertSave.busy} onClick={() => { void convertSave.submit(() => convert.onBook(unitId)).then(ok => { if (ok) setConverting(false) }) }}>{convertSave.busy ? 'Saving…' : convertSave.error ? 'Retry' : 'Convert'}</button></div>
+        </div>
+      </div>}
+      {logging && <div className="ov" onMouseDown={() => setLogging(false)}>
+        <div className="modal" role="dialog" aria-label="Log call" onMouseDown={event => event.stopPropagation()}>
+          <div className="mo-h">Log call<button className="ico" onClick={() => setLogging(false)}><X size={16} /></button></div>
+          <div className="mo-b one">
+            <label className="in"><span>Outcome</span><select value={outcome} onChange={event => setOutcome(event.target.value as QuickCallOutcome)}>{QUICK_CALL_OUTCOMES.map(item => <option key={item}>{item}</option>)}</select></label>
+            <label className="in"><span>Note (optional)</span><textarea rows={3} maxLength={1000} value={callNote} onChange={event => setCallNote(event.target.value)} /></label>
+            {callSave.error && <em className="err">{callSave.error}</em>}
+          </div>
+          <div className="mo-f"><button className="btn" disabled={callSave.busy} onClick={() => setLogging(false)}>Cancel</button><button className="btn pri" disabled={callSave.busy} onClick={() => { const entry = quickCallEntry(outcome, callNote); void callSave.submit(async () => { if (!(await ctl.log('call', entry.body, entry.meta))) throw new Error('log failed') }).then(ok => { if (ok) setLogging(false) }) }}>{callSave.busy ? 'Saving…' : callSave.error ? 'Retry' : 'Save call'}</button></div>
+        </div>
+      </div>}
+      {deleting && onDelete && <div className="ov" onMouseDown={() => setDeleting(false)}>
+        <div className="modal" role="dialog" aria-label="Delete lead" onMouseDown={event => event.stopPropagation()}>
+          <div className="mo-h">Delete lead<button className="ico" onClick={() => setDeleting(false)}><X size={16} /></button></div>
+          <div className="mo-b one"><p>Delete lead "{title}"? This cannot be undone.</p>{deleteSave.error && <em className="err">{deleteSave.error}</em>}</div>
+          <div className="mo-f"><button className="btn" disabled={deleteSave.busy} onClick={() => setDeleting(false)}>Cancel</button><button className="btn pri" disabled={deleteSave.busy} onClick={() => { void deleteSave.submit(onDelete).then(ok => { if (ok) setDeleting(false) }) }}>{deleteSave.busy ? 'Saving…' : deleteSave.error ? 'Retry' : 'Delete'}</button></div>
+        </div>
+      </div>}
     </>
   )
 }

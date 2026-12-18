@@ -6,6 +6,7 @@ import { inr } from '../data/util'
 import { priceVilla, type Rates } from '../crm/pricing'
 import { costSheetSummary, whatsappShareUrl, type PricingPatch } from '../crm/inventoryActions'
 import { StatusPill, unitPricingInput } from './Inventory'
+import { isPlaceholder } from './siteMapSvg'
 import '../inventory.css'
 
 type UnitCostSheetProps = {
@@ -55,17 +56,17 @@ function ClubModal({ candidates, onClub, onCancel }: { candidates: Unit[]; onClu
   return (
     <div className="ov" onMouseDown={onCancel}>
       <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Club with another plot</span><button className="ico" onClick={onCancel}><X size={16} /></button></div>
+        <div className="mo-h"><span style={{ flex: 1 }}>Club with another villa</span><button className="ico" onClick={onCancel}><X size={16} /></button></div>
         <div className="mo-b one">
-          <label className="in"><span>Second plot</span>
+          <label className="in"><span>Second villa</span>
             <select value={otherId} onChange={event => setOtherId(event.target.value)}>
-              <option value="">Select a plot</option>
-              {candidates.map(item => <option key={item.id} value={item.id}>Plot {item.unitNo} · {item.plotArea} sq ft</option>)}
+              <option value="">Select a villa</option>
+              {candidates.map(item => <option key={item.id} value={item.id}>Villa {item.unitNo} · {item.plotArea} sq ft</option>)}
             </select>
           </label>
-          <p className="muted">The two plots become one villa. The originals are removed.</p>
+          <p className="muted">The two villas become one villa. The originals are removed.</p>
         </div>
-        <div className="mo-f"><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!otherId} onClick={() => onClub(otherId)}>Club plots</button></div>
+        <div className="mo-f"><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!otherId} onClick={() => onClub(otherId)}>Club villas</button></div>
       </div>
     </div>
   )
@@ -84,7 +85,7 @@ function PricingEditor({ unit, onPricing }: { unit: Unit; onPricing: (patch: Pri
     <div className="panel no-print">
       <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>Pricing inputs</h3>
       <div className="cs-edit">
-        <label>Plot area (sq ft)<input inputMode="decimal" value={plotArea} onChange={event => setPlotArea(event.target.value)} /></label>
+        <label>Villa area (sq ft)<input inputMode="decimal" value={plotArea} onChange={event => setPlotArea(event.target.value)} /></label>
         <label>Facing<input value={facing} onChange={event => setFacing(event.target.value)} /></label>
         <label>BUA override (0 = none)<input inputMode="decimal" value={buaOverride} onChange={event => setBuaOverride(event.target.value)} /></label>
         <label>Dimension (optional)<input value={dimension} onChange={event => setDimension(event.target.value)} /></label>
@@ -113,7 +114,7 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
         <span className="sp" />
         {canChangeStatus && (
           <select className="sel" aria-label="Unit status" value={unit.status} onChange={event => onStatus(event.target.value)}>
-            {[...statuses.filter(item => item.active || item.id === unit.status)].map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {[...statuses.filter(item => item.active || item.id === unit.status)].map(item => <option key={item.id} value={item.id} disabled={item.locked && item.id !== unit.status}>{item.label}</option>)}
           </select>
         )}
         {sheet && <button className="btn" onClick={() => window.print()}><Printer size={14} />Print</button>}
@@ -125,15 +126,15 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
       {canEditPricing && <PricingEditor key={unit.id + unit.plotArea + unit.buaOverride} unit={unit} onPricing={onPricing} />}
 
       <div className="cost-sheet">
-        <h2>Villa Cost Sheet — Villa No. {unit.unitNo}</h2>
+        <h2>Villa Cost Sheet — Villa No. {unit.unitNo}{isPlaceholder(unit) && <small className="muted"> · Placeholder — verify</small>}</h2>
         <p className="sub">Sterlitee Regal Park · <StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></p>
         {!sheet ? (
           <p className="inv-empty">{rates ? 'No cost sheet: the built-up area could not be determined.' : 'Rates are not set yet.'}</p>
         ) : (
           <>
             <table className="cs-tbl"><tbody>
-              <Row label="Plot dimension" value={sheet.dimension} />
-              <Row label="Plot area (sq ft)" value={unit.plotArea} />
+              <Row label="Villa dimension" value={sheet.dimension} />
+              <Row label="Villa area (sq ft)" value={unit.plotArea} />
               <Row label="Facing" value={unit.facing} />
               <Row label={`Built-up area (sq ft) · ${sheet.basis}`} value={sheet.bua} />
               <Row label="Base sale price" value={inr(sheet.baseSalePrice)} />

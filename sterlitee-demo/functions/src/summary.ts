@@ -1,0 +1,36 @@
+import './options'
+import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { onDocumentWritten } from 'firebase-functions/v2/firestore'
+import { onSchedule } from 'firebase-functions/v2/scheduler'
+import { sanitizeLists } from './crm/listsLib'
+import { computeKpis, sanitizeDashboard } from './crm/summaryLib'
+
+const SUMMARY_PATH = 'shared_documents/dashboard_summary'
+
+// Timestamps (created) become ISO strings so computeKpis sees the same shapes the app does.
+const plain = (data: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value && typeof (value as { toDate?: unknown }).toDate === 'function' ? (value as { toDate: () => Date }).toDate().toISOString() : value]))
+
+// Full recompute from the collections: cheap at a few hundred rows, and it cannot drift from the app's own figures.
+export async function recomputeSummary(db: Firestore, options: { reconcile?: boolean } = {}): Promise<void> {
+  const [leads, deals, units, visits, settings, current] = await Promise.all([
+    db.collection('crm_leads').get(), db.collection('crm_deals').get(), db.collection('crm_units').get(), db.collection('crm_visits').get(),
+    db.doc('shared_documents/crm_settings').get(), db.doc(SUMMARY_PATH).get(),
+  ])
+  const rows = (snapshot: typeof leads) => snapshot.docs.map(row => ({ ...plain(row.data()), id: row.id }))
+  const config = (settings.data() as { doc?: { lists?: unknown; dashboard?: unknown } } | undefined)?.doc
+  const result = computeKpis({ leads: rows(leads), deals: rows(deals), inventory: rows(units), visits: rows(visits) }, sanitizeLists(config?.lists), sanitizeDashboard(config?.dashboard), new Date(), 'Asia/Kolkata')
+  const previous = (current.data() as { doc?: { kpis?: unknown; stageCounts?: unknown; reconciledAt?: string } } | undefined)?.doc
+  const unchanged = JSON.stringify(previous?.kpis) === JSON.stringify(result.kpis) && JSON.stringify(previous?.stageCounts) === JSON.stringify(result.stageCounts)
+  if (unchanged && !options.reconcile) return
+  const now = new Date().toISOString()
+  await db.doc(SUMMARY_PATH).set({ doc: { kpis: result.kpis, stageCounts: result.stageCounts, updatedAt: now, reconciledAt: options.reconcile ? now : previous?.reconciledAt ?? '' }, updatedAt: now })
+}
+
+const onChange = (path: string) => onDocumentWritten(path, async () => recomputeSummary(getFirestore()))
+export const summaryOnLead = onChange('crm_leads/{id}')
+export const summaryOnDeal = onChange('crm_deals/{id}')
+export const summaryOnUnit = onChange('crm_units/{id}')
+export const summaryOnVisit = onChange('crm_visits/{id}')
+
+export const summaryNightly = onSchedule({ schedule: '30 2 * * *', timeZone: 'Asia/Kolkata', retryCount: 0 }, async () => recomputeSummary(getFirestore(), { reconcile: true }))

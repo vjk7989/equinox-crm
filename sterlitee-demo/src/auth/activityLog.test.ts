@@ -10,9 +10,10 @@ const store = vi.hoisted(() => ({
   addDoc: vi.fn(),
 }))
 vi.mock('firebase/firestore', () => store)
-vi.mock('../firebase', () => ({ db: { name: 'db' } }))
+const fb = vi.hoisted(() => ({ db: { name: 'db' }, auth: { currentUser: { email: 'Ravi@Sterlitee.com', displayName: 'Ravi' } as { email: string; displayName: string } | null } }))
+vi.mock('../firebase', () => fb)
 
-const { fetchLog, flushQueuedEvents, logEvent } = await import('./activityLog')
+const { fetchLog, flushQueuedEvents, logAudit, logEvent } = await import('./activityLog')
 
 const QUEUE_KEY = 'sterlitee.activityQueue'
 const NOW = '2026-12-16T09:30:00.000Z'
@@ -129,5 +130,20 @@ describe('logEvent / flushQueuedEvents (A3)', () => {
     memory.set(QUEUE_KEY, '{not json')
     await expect(flushQueuedEvents()).resolves.toBeUndefined()
     expect(store.addDoc).not.toHaveBeenCalled()
+  })
+})
+
+describe('logAudit', () => {
+  it('writes an audit event as the signed-in user with detail capped at 200 chars', async () => {
+    logAudit('export', 'x'.repeat(250))
+    await vi.waitFor(() => expect(store.addDoc).toHaveBeenCalled())
+    expect(store.addDoc).toHaveBeenCalledWith({ collection: 'activity_log' }, { event: 'export', email: 'ravi@sterlitee.com', name: 'Ravi', role: '', detail: 'x'.repeat(200), at: NOW })
+  })
+
+  it('does nothing when nobody is signed in', () => {
+    fb.auth.currentUser = null
+    logAudit('settings_saved', 'x')
+    expect(store.addDoc).not.toHaveBeenCalled()
+    fb.auth.currentUser = { email: 'Ravi@Sterlitee.com', displayName: 'Ravi' }
   })
 })

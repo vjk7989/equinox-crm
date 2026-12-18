@@ -1,6 +1,6 @@
 import { Chip } from '../ui'
 import { useCrm } from './context'
-import { resolveStatus, statusName, UNKNOWN_STATUS_LABEL } from './leadStatuses'
+import { handSelectableStatuses, resolveStatus, statusName, UNKNOWN_STATUS_LABEL } from './leadStatuses'
 
 export function StatusChip({ value }: { value: unknown }) {
   const { statuses } = useCrm()
@@ -8,17 +8,19 @@ export function StatusChip({ value }: { value: unknown }) {
   return <Chip v={status ? status.label : UNKNOWN_STATUS_LABEL} color={status ? status.color : 'gray'} />
 }
 
-export function StatusOptions({ exclude }: { exclude?: string }) {
+// handOnly hides deal-driven statuses, except the one the lead is already in.
+export function StatusOptions({ exclude, handOnly, current }: { exclude?: string; handOnly?: boolean; current?: string }) {
   const { groups } = useCrm()
   return <>{groups.map(group => {
-    const options = group.statuses.filter(status => status.id !== exclude)
+    const pickable = new Set(handSelectableStatuses(group.statuses).map(status => status.id))
+    const options = group.statuses.filter(status => status.id !== exclude && (!handOnly || pickable.has(status.id) || status.id === current))
     return options.length ? <optgroup key={group.name} label={group.name}>{options.map(status => <option key={status.id} value={status.id}>{status.label}</option>)}</optgroup> : null
   })}</>
 }
 
-type StatusSelectProps = { value: unknown; onChange: (statusId: string) => void; allLabel?: string; disabled?: boolean; exclude?: string }
+type StatusSelectProps = { value: unknown; onChange: (statusId: string) => void; allLabel?: string; disabled?: boolean; exclude?: string; handOnly?: boolean }
 
-export function StatusSelect({ value, onChange, allLabel, disabled, exclude }: StatusSelectProps) {
+export function StatusSelect({ value, onChange, allLabel, disabled, exclude, handOnly = allLabel === undefined }: StatusSelectProps) {
   const { statuses } = useCrm()
   const resolved = resolveStatus(value, statuses)
   const raw = allLabel !== undefined && value === '' ? '' : resolved.id
@@ -26,7 +28,7 @@ export function StatusSelect({ value, onChange, allLabel, disabled, exclude }: S
     <select value={raw} disabled={disabled} onChange={event => onChange(event.target.value)}>
       {allLabel !== undefined && <option value="">{allLabel}</option>}
       {!resolved.status && raw !== '' && <option value={raw}>{UNKNOWN_STATUS_LABEL}</option>}
-      <StatusOptions exclude={exclude} />
+      <StatusOptions exclude={exclude} handOnly={handOnly} current={resolved.id} />
     </select>
   )
 }

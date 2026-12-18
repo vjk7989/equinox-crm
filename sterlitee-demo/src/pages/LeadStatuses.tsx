@@ -7,7 +7,7 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { activeItems } from '../../functions/src/crm/listsLib'
 import { StatusSelect } from '../crm/StatusSelect'
 import type { Template } from '../crm/templates'
-import { addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStageRule, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
+import { FOLLOW_UP_KINDS, MAX_FOLLOW_UP_HOURS, MIN_FOLLOW_UP_HOURS, addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStageRule, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
 
 type Row = Record<string, any>
 type LeadStatusesProps = { leads: Row[]; onChange: (mutation: (doc: LeadSettingsDoc) => LeadSettingsDoc) => void; onReassign: (fromId: string, toId: string) => void }
@@ -85,6 +85,12 @@ function StatusRow({ status, index, size, count, canEdit, groupNames, total, onC
         {status.autoTemplateId && <select className="mini" aria-label={`Template to send for ${status.label} (${status.group})`} disabled={!canEdit} value={status.autoTemplateId} onChange={event => change({ autoTemplateId: event.target.value })}>{!whatsapp.some(template => template.id === status.autoTemplateId) && <option value={status.autoTemplateId}>Missing template</option>}{whatsapp.map(template => <option key={template.id} value={template.id}>{templateOptionLabel(template)}</option>)}</select>}
         {status.autoTemplateId && <TemplateApiHint templateId={status.autoTemplateId} />}
         <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(status.isFinal)} onChange={event => change({ isFinal: event.target.checked })} />Final status</label>
+        <label className="chk-inline"><input type="checkbox" disabled={!canEdit} checked={Boolean(status.dealDriven)} onChange={event => change({ dealDriven: event.target.checked })} />Deal-driven (set by deals, not by hand)</label>
+        <label className="chk-inline"><input type="checkbox" aria-label={`Create follow-up for ${status.label} (${status.group})`} disabled={!canEdit} checked={Boolean(status.followUp)} onChange={event => change({ followUp: event.target.checked ? { kind: 'call', dueInHours: 24 } : undefined })} />Create follow-up</label>
+        {status.followUp && <>
+          <select className="mini" aria-label={`Follow-up kind for ${status.label} (${status.group})`} disabled={!canEdit} value={status.followUp.kind} onChange={event => change({ followUp: { ...status.followUp!, kind: event.target.value as 'call' | 'task' } })}>{FOLLOW_UP_KINDS.map(kind => <option key={kind} value={kind}>{kind === 'call' ? 'Call' : 'Task'}</option>)}</select>
+          <input className="mini" type="number" min={MIN_FOLLOW_UP_HOURS} max={MAX_FOLLOW_UP_HOURS} aria-label={`Follow-up due in hours for ${status.label} (${status.group})`} disabled={!canEdit} value={status.followUp.dueInHours} onChange={event => change({ followUp: { ...status.followUp!, dueInHours: Math.min(MAX_FOLLOW_UP_HOURS, Math.max(MIN_FOLLOW_UP_HOURS, Math.round(Number(event.target.value)) || MIN_FOLLOW_UP_HOURS)) } })} /> hours
+        </>}
       </div>
     </div>
   )

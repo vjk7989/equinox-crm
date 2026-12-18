@@ -23,7 +23,7 @@ describe('formSettings', () => {
 
   it('locked fields cannot be hidden or made optional; only the label sticks', () => {
     const forms = sanitizeForms({ leads: { phone: { visible: false, required: false, label: ' Mobile ' }, name: { visible: false } } })
-    expect(forms.leads).toEqual({ phone: { label: 'Mobile' } })
+    expect(forms.leads).toEqual({ ...DEFAULT_FORMS.leads, phone: { label: 'Mobile' } })
     expect(isFieldVisible(forms, 'leads', 'phone')).toBe(true)
     expect(isFieldRequired(forms, 'leads', 'phone', true)).toBe(true)
     expect(fieldLabel(forms, 'leads', 'phone', 'Phone')).toBe('Mobile')
@@ -31,7 +31,7 @@ describe('formSettings', () => {
 
   it.each(FORM_MODULES)('%s: every locked field ignores visible/required', module => {
     const raw = Object.fromEntries(LOCKED_FIELDS[module].map(field => [field, { visible: false, required: false }]))
-    expect(sanitizeForms({ [module]: raw })[module]).toEqual({})
+    expect(sanitizeForms({ [module]: raw })[module]).toEqual(DEFAULT_FORMS[module])
   })
 
   it('a locked field keeps its built-in required flag even if a rule says otherwise (rules are ignored)', () => {
@@ -52,7 +52,7 @@ describe('formSettings', () => {
 
   it('bad field names, non-object rules and empty rules are dropped; labels clipped to 40', () => {
     const forms = sanitizeForms({ leads: { '1bad': { visible: false }, 'bad-name': { visible: false }, city: 'hide', budget: {}, notes: { label: 'x'.repeat(50) }, email: { visible: 'no' } } })
-    expect(Object.keys(forms.leads)).toEqual(['notes'])
+    expect(Object.keys(forms.leads)).toEqual(['config', 'notes'])
     expect(forms.leads.notes.label).toHaveLength(40)
   })
 
@@ -63,5 +63,16 @@ describe('formSettings', () => {
   it('at most 60 field rules per module', () => {
     const raw = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`f${i}`, { visible: false }]))
     expect(Object.keys(sanitizeForms({ leads: raw }).leads)).toHaveLength(60)
+  })
+})
+
+describe('lead form defaults (C4)', () => {
+  it('configuration is required by default and the admin can relax it', () => {
+    expect(isFieldRequired(sanitizeForms(undefined), 'leads', 'config', false)).toBe(true)
+    expect(isFieldRequired(sanitizeForms({ leads: { config: { required: false } } }), 'leads', 'config', false)).toBe(false)
+  })
+
+  it('Assigned to is a locked field: required whenever the form asks for it', () => {
+    expect(isFieldRequired(sanitizeForms({ leads: { exec: { required: false } } }), 'leads', 'exec', true)).toBe(true)
   })
 })

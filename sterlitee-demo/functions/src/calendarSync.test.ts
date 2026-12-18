@@ -6,18 +6,22 @@ type Ref = { path: string }
 // In-memory Firestore: transactions buffer writes and commit them only when the callback resolves.
 const fake = vi.hoisted(() => {
   const docs = new Map<string, Data>()
-  const writes: Array<{ op: 'set' | 'create'; path: string; data: Data }> = []
+  const writes: Array<{ op: 'set' | 'create' | 'update'; path: string; data: Data }> = []
   const reads: string[] = []
   let autoId = 0
   const snapshot = (path: string) => ({ exists: docs.has(path), ref: { path }, data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) })
   const db = {
     doc: (path: string) => ({ path, get: async () => { reads.push(path); return snapshot(path) } }),
-    collection: (name: string) => ({ doc: () => ({ path: `${name}/auto-${++autoId}` }) }),
+    collection: (name: string) => ({
+      doc: (id?: string) => ({ path: `${name}/${id ?? `auto-${++autoId}`}` }),
+      get: async () => { reads.push(name); return { docs: [...docs.entries()].filter(([path]) => path.startsWith(`${name}/`)).map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => structuredClone(data) })) } },
+    }),
     runTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
       const pending: Array<() => void> = []
       const tx = {
         get: async (ref: Ref) => snapshot(ref.path),
         set: (ref: Ref, data: Data) => pending.push(() => { docs.set(ref.path, structuredClone(data)); writes.push({ op: 'set', path: ref.path, data }) }),
+        update: (ref: Ref, data: Data) => pending.push(() => { docs.set(ref.path, { ...docs.get(ref.path), ...structuredClone(data) }); writes.push({ op: 'update', path: ref.path, data }) }),
         create: (ref: Ref, data: Data) => pending.push(() => {
           if (docs.has(ref.path)) throw new Error('ALREADY_EXISTS')
           docs.set(ref.path, data)
@@ -53,19 +57,23 @@ const EARLIER = NOW - 60_000
 const RAVI = 'ravi@example.com'
 const PRIYA = 'priya@example.com'
 const STATE = 'calendar_sync/state'
-const TASKS = 'shared_documents/tasks'
-const VISITS = 'shared_documents/visits'
-const LEADS = 'shared_documents/leads'
+const TASKS = 'crm_tasks'
+const VISITS = 'crm_visits'
+const LEADS = 'crm_leads/L-1'
 
 type Row = Data & { id: string }
 const task = (id: string, extra: Data = {}): Row => ({ id, kind: 'call', title: 'Call: Test Lead', lead: 'Test Lead', leadId: 'L-1', exec: 'Ravi', start: '2026-12-17T15:00', end: '2026-12-17T15:30', status: 'Open', ...extra })
-const setTasks = (rows: Row[]) => fake.docs.set(TASKS, { doc: { added: rows, removed: [] }, updatedAt: 'old' })
-const tasksRows = () => (fake.docs.get(TASKS)?.doc as { added: Row[] }).added
+const setRows = (collection: string, rows: Row[]) => {
+  for (const path of [...fake.docs.keys()]) if (path.startsWith(`${collection}/`)) fake.docs.delete(path)
+  for (const { id, ...rest } of rows) fake.docs.set(`${collection}/${id}`, rest)
+}
+const setTasks = (rows: Row[]) => setRows(TASKS, rows)
+const tasksRows = (): Row[] => [...fake.docs.entries()].filter(([path]) => path.startsWith(`${TASKS}/`)).map(([path, data]) => ({ ...data, id: path.slice(TASKS.length + 1) }))
 const rowOf = (id: string) => tasksRows().find(row => row.id === id)!
 const state = () => fake.docs.get(STATE) as { lastPulledAt: number; links: Record<string, Data> }
 const itemOf = (row: Row) => normaliseItems({ tasks: { doc: { added: [row] } } })[0]
 const linkOf = (row: Row, extra: Data = {}) => ({ calendarId: RAVI, eventId: eventIdFor(`tasks:${row.id}`), hash: syncHash(itemOf(row)), etag: '"e1"', ...extra })
-const writesTo = (path: string) => fake.writes.filter(write => write.path === path)
+const writesTo = (collection: string) => fake.writes.filter(write => write.path.startsWith(`${collection}/`))
 const notes = () => fake.writes.filter(write => write.path.startsWith('lead_activities/')).map(write => write.data)
 const transient = () => new CalendarError('Creating the event: backend error', false, 503)
 const permanent = () => new CalendarError('Calendar access denied for x: not delegated', true, 401)
@@ -79,7 +87,7 @@ beforeEach(() => {
   fake.api.deleteEvent.mockReset().mockResolvedValue(undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   fake.docs.set('shared_documents/access', { doc: { users: [{ name: 'Ravi', email: RAVI, status: 'Active' }, { name: 'Priya', email: PRIYA, status: 'Active' }] } })
-  fake.docs.set(LEADS, { doc: { added: [{ id: 'L-1', phone: '9876500001' }] } })
+  fake.docs.set(LEADS, { phone: '9876500001' })
 })
 
 afterEach(() => {
@@ -88,7 +96,7 @@ afterEach(() => {
 })
 
 describe('calendarSync push', () => {
-  it('inserts a new task, records link + calSync synced, bumps updatedAt, reads leads for the phone', async () => {
+  it('inserts a new task, records link + calSync synced, writes only that row, reads that lead for the phone', async () => {
     const row = task('T-1')
     setTasks([row])
     await run()
@@ -98,7 +106,7 @@ describe('calendarSync push', () => {
     expect(event.description).toContain('Phone: 9876500001')
     expect(state().links['tasks:T-1']).toEqual({ calendarId: RAVI, eventId: eventIdFor('tasks:T-1'), hash: syncHash(itemOf(row)), etag: '"new"' })
     expect(rowOf('T-1').calSync).toBe('synced')
-    expect(fake.docs.get(TASKS)?.updatedAt).toBe(new Date(NOW).toISOString())
+    expect(writesTo(TASKS).map(write => write.path)).toEqual(['crm_tasks/T-1'])
     expect(fake.reads).toContain(LEADS)
   })
 
@@ -236,7 +244,7 @@ describe('calendarSync pull', () => {
     await run()
     expect(rowOf('T-1')).toMatchObject({ start: '2026-12-18T04:30:00.000Z', end: '2026-12-18T05:00:00.000Z' })
     expect(notes()).toEqual([expect.objectContaining({ lead_id: 'L-1', body: 'Rescheduled in Google Calendar', author_email: 'calendar@sterlitee.com', kind: 'system' })])
-    expect(fake.docs.get(TASKS)?.updatedAt).toBe(new Date(NOW).toISOString())
+    expect(writesTo(TASKS).map(write => write.path)).toEqual(['crm_tasks/T-1'])
   })
 
   it('cancelled in Google → row Cancelled, note, then the link is cleaned up', async () => {
@@ -386,7 +394,7 @@ describe('calendarSync uses CRM settings', () => {
 
   it('a custom visit status marked cancelled + removeEvent deletes the linked event', async () => {
     fake.docs.set(SETTINGS, { doc: { lists: { visitStatuses: [{ id: 'c-dropped1', label: 'Dropped', active: true, state: 'cancelled', removeEvent: true }] } } })
-    fake.docs.set('shared_documents/visits', { doc: { added: [{ id: 'V-1', when: '2026-12-17T15:00', status: 'c-dropped1', exec: 'Ravi', lead: 'Test Lead', leadId: 'L-1', project: 'P' }], removed: [] } })
+    setRows(VISITS, [{ id: 'V-1', when: '2026-12-17T15:00', status: 'c-dropped1', exec: 'Ravi', lead: 'Test Lead', leadId: 'L-1', project: 'P' }])
     setTasks([])
     const link = { calendarId: RAVI, eventId: eventIdFor('visits:V-1'), hash: 'old', etag: '"e1"' }
     fake.docs.set(STATE, { lastPulledAt: EARLIER, links: { 'visits:V-1': link } })

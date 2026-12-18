@@ -1,8 +1,8 @@
 import { addDoc, collection, getDocs, limit, orderBy, query, where, type QueryConstraint } from 'firebase/firestore'
-import { db } from '../firebase'
+import { auth, db } from '../firebase'
 import { withTimeout } from './sharedStore'
 
-export type LogEvent = 'login' | 'logout'
+export type LogEvent = 'login' | 'logout' | 'settings_saved' | 'export' | 'record_deleted' | 'bulk_update'
 export type LogEntry = { id: string; at: string; event: string; email: string; name: string; role: string; detail: string }
 type LogInput = { email: string; name?: string; role?: string; detail?: string }
 type Payload = { event: LogEvent; email: string; name: string; role: string; detail: string; at?: string }
@@ -11,7 +11,7 @@ export type FetchLogResult = { ok: true; rows: LogEntry[] } | { ok: false }
 const QUEUE_KEY = 'sterlitee.activityQueue'
 const TIMEOUT_MS = 8000
 const MAX_QUEUED = 50
-const LIMITS = { email: 100, name: 60, role: 60, detail: 200 }
+const LIMITS = { name: 60, role: 60, detail: 200 }
 let flushing = false
 
 const clip = (value: string | undefined, max: number) => (value ?? '').trim().slice(0, max)
@@ -45,13 +45,18 @@ function writeQueue(items: Payload[]) {
 
 export function logEvent(event: LogEvent, input: LogInput): void {
   try {
-    const payload: Payload = { at: new Date().toISOString(), event, email: clip(input.email.toLowerCase(), LIMITS.email), name: clip(input.name, LIMITS.name), role: clip(input.role, LIMITS.role), detail: clip(input.detail, LIMITS.detail) }
+    const payload: Payload = { at: new Date().toISOString(), event, email: input.email.trim().toLowerCase(), name: clip(input.name, LIMITS.name), role: clip(input.role, LIMITS.role), detail: clip(input.detail, LIMITS.detail) }
     void post(payload).then(ok => {
       if (!ok) writeQueue([...readQueue(), payload])
     }).catch(() => undefined)
   } catch {
     return
   }
+}
+
+export function logAudit(event: Exclude<LogEvent, 'login' | 'logout'>, detail?: string): void {
+  const email = auth.currentUser?.email
+  if (email) logEvent(event, { email, name: auth.currentUser?.displayName ?? '', detail })
 }
 
 export async function flushQueuedEvents(): Promise<void> {

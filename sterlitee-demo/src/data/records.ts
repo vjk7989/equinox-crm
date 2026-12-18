@@ -5,11 +5,11 @@ import { validEmail, validPhone } from './util'
 
 type Row = Record<string, string | number>
 export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
-type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number' } | { type: 'date'; optional?: boolean }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean } | { type: 'date'; optional?: boolean }
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
-const MAX_ADDED = 2000
+const MAX_ADDED = 10000
 const MAX_TOUCHED = 5000
 const MAX_NUMBER = 1e12
 const EPOCH = new Date(0).toISOString()
@@ -17,6 +17,7 @@ const EPOCH = new Date(0).toISOString()
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const text = (options?: readonly string[], optional?: boolean): FieldSpec => ({ type: 'text', options, optional })
 const NUMBER: FieldSpec = { type: 'number' }
+const OPTIONAL_NUMBER: FieldSpec = { type: 'number', optional: true }
 const DATE: FieldSpec = { type: 'date' }
 const OPTIONAL_DATE: FieldSpec = { type: 'date', optional: true }
 // An option list an admin can extend: besides the built-in options it accepts generated custom ids. Other option fields stay closed.
@@ -24,14 +25,16 @@ const list = (options: readonly string[], optional?: boolean): FieldSpec => ({ t
 const optionalText = text(undefined, true)
 const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text', optional: true, valid })
 
-const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText }
-const UNIT_SCHEMA: Schema = { project: list(D.PROJECTS), tower: text(), floor: NUMBER, unitNo: text(), config: text(), carpet: NUMBER, sba: NUMBER, facing: text(), price: NUMBER, rate: NUMBER, status: list(D.UNIT_STATUS), rera: optionalText, soldBy: optionalText, plotArea: NUMBER, buaOverride: NUMBER, dimension: optionalText, plc: optionalText, plot1: optionalText, plot2: optionalText, note: optionalText, leadId: optionalText, dealId: optionalText }
-const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: list(D.PROJECTS), exec: text(), status: list(D.VISIT_STATUS), feedback: optionalText, leadId: optionalText, end: OPTIONAL_DATE, calSync: optionalText }
-const TASK_SCHEMA: Schema = { title: text(), kind: text(D.TASK_KINDS), leadId: optionalText, lead: optionalText, exec: text(), start: DATE, end: OPTIONAL_DATE, status: text(D.TASK_STATUS), notes: optionalText, calSync: optionalText }
-const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: list(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: list(D.PAYMENT_MODES), paidOn: optionalText }
-const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: list(D.DEAL_STAGES), project: list(D.PROJECTS), created: DATE }
+const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText, execEmail: optionalText, budgetRange: optionalText, needsVerification: OPTIONAL_NUMBER }
+const UNIT_SCHEMA: Schema = { project: list(D.PROJECTS), tower: text(), floor: NUMBER, unitNo: text(), config: text(), carpet: NUMBER, sba: NUMBER, facing: text(), price: NUMBER, rate: NUMBER, status: list(D.UNIT_STATUS), rera: optionalText, soldBy: optionalText, plotArea: NUMBER, buaOverride: NUMBER, dimension: optionalText, plc: optionalText, plot1: optionalText, plot2: optionalText, note: optionalText, leadId: optionalText, dealId: optionalText, execEmail: optionalText, placeholder: OPTIONAL_NUMBER }
+const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: list(D.PROJECTS), exec: text(), status: list(D.VISIT_STATUS), feedback: optionalText, leadId: optionalText, end: OPTIONAL_DATE, calSync: optionalText, execEmail: optionalText }
+const TASK_SCHEMA: Schema = { title: text(), kind: text(D.TASK_KINDS), leadId: optionalText, lead: optionalText, exec: text(), start: DATE, end: OPTIONAL_DATE, status: text(D.TASK_STATUS), notes: optionalText, calSync: optionalText, execEmail: optionalText }
+const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: list(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: list(D.PAYMENT_MODES), paidOn: optionalText, execEmail: optionalText }
+const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: list(D.DEAL_STAGES), project: list(D.PROJECTS), created: DATE, execEmail: optionalText, needsVerification: OPTIONAL_NUMBER, legacy: OPTIONAL_NUMBER, placeholder: OPTIONAL_NUMBER }
 
 function readField(spec: FieldSpec, value: unknown): string | number | undefined {
+  // Collections may store booleans (needsVerification); rows carry 0/1.
+  if (spec.type === 'number' && typeof value === 'boolean') return value ? 1 : 0
   if (spec.type === 'number') return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_NUMBER) : undefined
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim().slice(0, MAX_TEXT).trim()

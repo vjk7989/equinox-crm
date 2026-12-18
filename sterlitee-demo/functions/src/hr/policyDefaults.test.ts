@@ -16,7 +16,7 @@ describe('defaults', () => {
   })
 
   it('incentives: paid through payroll, in ESI/PT/TDS, not in PF', () => {
-    expect(DEFAULT_INCENTIVES).toEqual({ enabled: true, label: 'Incentive', inEsi: true, inPt: true, inTds: true, inPf: false })
+    expect(DEFAULT_INCENTIVES).toEqual({ enabled: true, label: 'Incentive', inEsi: true, inPt: true, inTds: true, inPf: false, defaultPerBooking: 10000, defaultPercent: 0 })
   })
 })
 
@@ -94,7 +94,15 @@ describe('sanitizeIncentives', () => {
   })
 
   it('statutory flags kept when boolean, defaults otherwise', () => {
-    expect(sanitizeIncentives({ enabled: false, inEsi: false, inPt: false, inTds: false, inPf: true })).toEqual({ enabled: false, label: 'Incentive', inEsi: false, inPt: false, inTds: false, inPf: true })
+    expect(sanitizeIncentives({ enabled: false, inEsi: false, inPt: false, inTds: false, inPf: true })).toEqual({ enabled: false, label: 'Incentive', inEsi: false, inPt: false, inTds: false, inPf: true, defaultPerBooking: 10000, defaultPercent: 0 })
     expect(sanitizeIncentives({ inPf: 'yes', inTds: 0 })).toEqual(DEFAULT_INCENTIVES)
+  })
+})
+
+describe('sanitizeIncentives default rule', () => {
+  it('keeps valid default amounts, including 0, and falls back for invalid ones', () => {
+    expect(sanitizeIncentives({ defaultPerBooking: 0, defaultPercent: 2.5 })).toMatchObject({ defaultPerBooking: 0, defaultPercent: 2.5 })
+    expect(sanitizeIncentives({ defaultPerBooking: -1, defaultPercent: 101 })).toMatchObject({ defaultPerBooking: 10000, defaultPercent: 0 })
+    expect(sanitizeIncentives({ defaultPerBooking: '5000', defaultPercent: NaN })).toMatchObject({ defaultPerBooking: 10000, defaultPercent: 0 })
   })
 })

@@ -40,8 +40,112 @@ service cloud.firestore {
     match /shared_documents/{id} {
       allow read: if listed();
       allow write: if listed()
+        && id != 'dashboard_summary'
         && (!(id in ['access', 'rates', 'crm_settings']) || admin())
         && (id != 'hr_settings' || hrStaff());
+    }
+
+    // ---- Per-record CRM collections (ADR: plan-coo-fixes.md "Headline"). Not yet used by the app; shared_documents rules above are unchanged. ----
+    function crmDoc() { return get(/databases/$(database)/documents/shared_documents/crm_settings).data.get('doc', {}); }
+    function crmReady() { return exists(/databases/$(database)/documents/shared_documents/crm_settings); }
+    // Caller's allowlist role; the owner counts as admin.
+    function myRole() {
+      return owner() ? 'admin' : get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '');
+    }
+    function roleIn(roles) { return listed() && myRole() in roles; }
+    // crm_settings.doc.permissions.ownOnlyRoles; defaults to ['executive'] when settings or the list are absent.
+    function ownOnlyRoles() {
+      return crmReady() ? crmDoc().get('permissions', {}).get('ownOnlyRoles', ['executive']) : ['executive'];
+    }
+    function ownOnly() { return !owner() && myRole() in ownOnlyRoles(); }
+    function phoneLength() { return crmReady() ? crmDoc().get('validation', {}).get('phoneLength', 10) : 10; }
+    // crm_settings.doc.permissions.crmReadRoles gates leads/deals/visits/tasks reads; the owner always reads.
+    function crmReadRoles() {
+      return crmReady() ? crmDoc().get('permissions', {}).get('crmReadRoles', ['admin', 'manager', 'executive', 'accounts']) : ['admin', 'manager', 'executive', 'accounts'];
+    }
+    function readsRow(data) {
+      return listed() && (owner() || myRole() in crmReadRoles()) && (!ownOnly() || data.get('execEmail', '') == email());
+    }
+    // Own-only roles may only create/update rows assigned to themselves.
+    function ownsTarget(data) { return !ownOnly() || data.get('execEmail', '') == email(); }
+    function isNonEmptyString(v) { return v is string && v.size() > 0; }
+    function createOk(data) { return data.created == request.time && data.execEmail is string; }
+    function updateOk(before, after) { return after.created == before.created; }
+    function crmWriter() { return roleIn(['admin', 'manager', 'executive']); }
+
+    function leadFieldsOk(data) {
+      return isNonEmptyString(data.get('config', null)) && isNonEmptyString(data.get('exec', null))
+        && (data.get('phone', '') == '' || (data.phone is string && data.phone.matches('^[0-9]{' + string(phoneLength()) + '}$')));
+    }
+
+    match /crm_leads/{id} {
+      allow read: if readsRow(resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && leadFieldsOk(request.resource.data);
+      // Legacy rows with a bad phone stay editable as long as the phone itself is untouched.
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data)
+        && updateOk(resource.data, request.resource.data)
+        && isNonEmptyString(request.resource.data.get('config', null)) && isNonEmptyString(request.resource.data.get('exec', null))
+        && (request.resource.data.get('phone', '') == resource.data.get('phone', '') || leadFieldsOk(request.resource.data));
+      allow delete: if admin();
+    }
+
+    match /crm_deals/{id} {
+      allow read: if readsRow(resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data);
+      allow delete: if crmWriter() && ownsTarget(resource.data);
+    }
+    match /crm_visits/{id} {
+      allow read: if readsRow(resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data);
+      allow delete: if crmWriter() && ownsTarget(resource.data);
+    }
+    match /crm_tasks/{id} {
+      allow read: if readsRow(resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data);
+      allow delete: if crmWriter() && ownsTarget(resource.data);
+    }
+
+    // Payments: admin, accounts and manager only (read and write).
+    match /crm_payments/{id} {
+      allow read: if roleIn(['admin', 'accounts', 'manager']);
+      allow create: if roleIn(['admin', 'accounts', 'manager']) && createOk(request.resource.data);
+      allow update: if roleIn(['admin', 'accounts', 'manager']) && updateOk(resource.data, request.resource.data);
+      allow delete: if roleIn(['admin', 'accounts']);
+    }
+
+    // Units: doc id is the normalised villa number = lower-case, spaces removed, '/' and '&' replaced by '-'.
+    // Booked/Sold needs a dealId (admin may override).
+    function normUnit(v) { return v.lower().replace('[ ]', '').replace('/', '-').replace('&', '-'); }
+    function unitOk(id, data) {
+      return data.unitNo is string && id == normUnit(data.unitNo)
+        && (data.plotArea is int || data.plotArea is float) && data.plotArea > 0
+        && (!(data.get('status', '') in ['Booked', 'Sold']) || admin() || isNonEmptyString(data.get('dealId', null)));
+    }
+    match /crm_units/{id} {
+      allow read: if listed();
+      allow create: if crmWriter() && createOk(request.resource.data) && unitOk(id, request.resource.data);
+      allow update: if crmWriter() && updateOk(resource.data, request.resource.data) && unitOk(id, request.resource.data);
+      allow delete: if admin();
+    }
+
+    // Server-only bookkeeping for migrations.
+    match /migrations/{id} {
+      allow read, write: if false;
+    }
+    // Login-page copy (support contact etc.) is public; admins edit it.
+    match /shared_public/{id} {
+      allow read: if id == 'login';
+      allow write: if id == 'login' && admin();
+    }
+    // Notifications are written by Cloud Functions; recipients read, mark read and delete their own.
+    match /notifications/{id} {
+      allow read, delete: if verified() && resource.data.toEmail == email();
+      allow update: if verified() && resource.data.toEmail == email()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create: if false;
     }
 
     match /lead_activities/{id} {

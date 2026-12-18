@@ -6,6 +6,15 @@ import { dealContext, leadContext, type TemplateContext } from './templates'
 
 type Row = Record<string, any>
 
+// Phones are digits only, with the length the admin set; anything else is dropped as it is typed.
+export const digitsOnly = (value: string, length: number) => value.replace(/\D/g, '').slice(0, length)
+export const phoneProblem = (value: string, length: number) => (value && !(/^\d+$/.test(value) && value.length === length) ? `Phone must be ${length} digits` : '')
+// +91 and 0 prefixes and spaces must not hide a duplicate, so numbers are compared by their last 10 digits.
+const phoneKey = (value: unknown) => String(value ?? '').replace(/\D/g, '').slice(-10)
+export const findDuplicatePhone = (phone: string, leads: Row[], selfId?: string): Row | undefined => (phoneKey(phone) ? leads.find(lead => lead.id !== selfId && phoneKey(lead.phone) === phoneKey(phone)) : undefined)
+// 'undefined' and 'null' are leftovers from old records; they read as empty.
+export const isBlank = (value: unknown) => value == null || value === '' || value === 'undefined' || value === 'null'
+
 export type RecordModule = 'leads' | 'deals'
 
 export type DetailField =
@@ -25,7 +34,7 @@ export type RecordConfig = {
   statusKey: string
   statusLabel: string
   subtitle: (record: Row) => string
-  templateContext: (record: Row, visits: Row[]) => TemplateContext
+  templateContext: (record: Row, visits: Row[], rangeLabels?: Record<string, string>) => TemplateContext
   recordingLabel: (record: Row, crm: Pick<CrmValue, 'statuses' | 'dealStageRules'>) => string | null
   details: DetailField[]
 }
@@ -50,10 +59,11 @@ export const LEAD_CONFIG: RecordConfig = {
     { kind: 'text', key: 'name', label: 'Name', maxLength: 120, required: true },
     { kind: 'text', key: 'phone', label: 'Phone' },
     { kind: 'text', key: 'email', label: 'Email' },
-    { kind: 'number', key: 'budget', label: 'Budget (₹)' },
+    { kind: 'select', key: 'budgetRange', label: 'Budget', options: [] },
+    { kind: 'readonly', key: 'budget', label: 'Budget (earlier entry)' },
     { kind: 'select', key: 'config', label: 'Config', options: D.CONFIGS },
     { kind: 'select', key: 'project', label: 'Project', options: D.PROJECTS },
-    { kind: 'text', key: 'city', label: 'Location' },
+    { kind: 'select', key: 'city', label: 'Location', options: [] },
     { kind: 'select', key: 'source', label: 'Source', options: D.SOURCES },
     { kind: 'readonly', key: 'partner', label: 'CP company' },
     { kind: 'select', key: 'temperature', label: 'Temperature', options: D.TEMPERATURES },

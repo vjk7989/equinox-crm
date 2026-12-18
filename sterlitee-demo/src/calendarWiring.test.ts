@@ -30,7 +30,8 @@ describe('CrmValue (T12.9)', () => {
   })
 
   it('staffNames are the active directory users', () => {
-    expect(app).toMatch(/const EN = directory\.users\.filter\(u => u\.status === 'Active'\)\.map\(u => u\.name\)/)
+    expect(app).toMatch(/const staff: Staff\[\] = directory\.users\.filter\(u => u\.status === 'Active'\)\.map\(u => \(\{ email: u\.email\.trim\(\)\.toLowerCase\(\), name: u\.name \}\)\)/)
+    expect(app).toContain('const EN = staff.map(person => person.name)')
   })
 })
 
@@ -64,14 +65,14 @@ describe('Tasks wiring (T12.9)', () => {
   })
 
   it('renders the Tasks page with scoped tasks and visits', () => {
-    expect(app).toMatch(/<Tasks tasks=\{scopeRows\(role, 'tasks', store\.tasks\)\} visits=\{scopeRows\(role, 'visits', store\.visits\)\}/)
+    expect(app).toMatch(/<Tasks loading=\{Boolean\(recordsLoading\)\} tasks=\{scopeRows\(role, 'tasks', store\.tasks\)\} visits=\{scopeRows\(role, 'visits', store\.visits\)\}/)
   })
 })
 
 describe('Schedule entry points (T12.9)', () => {
   it('RecordPage shows Schedule only for leads when the role can create tasks or visits', () => {
     expect(recordPage).toContain("const canSchedule = config.module === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))")
-    expect(recordPage).toContain('{canSchedule && <button className="btn" onClick={() => setScheduling(true)}>Schedule</button>}')
+    expect(recordPage).toContain('{canSchedule && <button className="btn" onClick={() => setScheduling(\'site_visit\')}>Schedule visit</button>}')
   })
 
   it.each([['RecordPage', recordPage], ['App', app]])('%s locks the assignee for ownOnly roles', (_name, source) => {
@@ -88,7 +89,7 @@ describe('Schedule entry points (T12.9)', () => {
   })
 
   it('Cancel closes the modal without scheduling; Save closes then schedules', () => {
-    expect(modal).toMatch(/<button className="btn" onClick=\{onClose\}>Cancel<\/button>/)
+    expect(modal).toMatch(/<button className="btn" disabled=\{busy\} onClick=\{onClose\}>Cancel<\/button>/)
     expect(app).toContain('onClose={() => setScheduling(null)}')
     expect(app).toContain('onSave={input => { setScheduling(null); schedule(input) }}')
   })

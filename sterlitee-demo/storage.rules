@@ -17,6 +17,20 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/hr_employees/$(empId)).data.get('email', '').lower() == email();
     }
 
+    function crmAdmin() {
+      return verified() && (email() == 'info@sterlitee.com'
+        || firestore.get(/databases/(default)/documents/allowlist/$(email())).data.role == 'admin');
+    }
+
+    // Villa site map / layout images (admin uploads, staff view).
+    match /inventory/{file} {
+      allow read: if listed();
+      allow write: if crmAdmin()
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if crmAdmin();
+    }
+
     match /call-recordings/{leadId}/{file} {
       allow read: if listed();
       allow create: if listed()

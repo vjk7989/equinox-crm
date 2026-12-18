@@ -33,13 +33,13 @@ export type LoadResult = { ok: true; docs: Record<DocumentId, RemoteDocument> } 
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
 
-export async function loadAll(): Promise<LoadResult> {
+export async function loadAll(ids: readonly DocumentId[] = DOCUMENT_IDS): Promise<LoadResult> {
   try {
-    const snapshot = await withTimeout(getDocs(query(collection(db, 'shared_documents'), where(documentId(), 'in', [...DOCUMENT_IDS]))))
+    const snapshot = await withTimeout(getDocs(query(collection(db, 'shared_documents'), where(documentId(), 'in', [...ids]))))
     const rows = new Map(snapshot.docs.map(row => [row.id, row.data() as { doc?: unknown; updatedAt?: unknown }]))
     const problems: string[] = []
     const docs = {} as Record<DocumentId, RemoteDocument>
-    for (const id of DOCUMENT_IDS) {
+    for (const id of ids) {
       const row = rows.get(id)
       if (!row) docs[id] = { ok: true, doc: null, version: '' }
       else if (bytes(row.doc ?? null) > MAX_DOCUMENT_BYTES) {

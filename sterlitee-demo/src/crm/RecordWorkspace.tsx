@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCrmSettings } from './crmSettings'
 import { Info, Mail, MessageCircle, Mic, Pencil, Phone, RefreshCw, Square, StickyNote, Trash2, Video, X } from 'lucide-react'
 import { fmtDT, fmtRelative, toInputDateTime } from '../data/util'
 import { initials } from '../ui'
-import { createActivity, listActivities, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
+import { createActivity, listActivities, isRepeatCallStart, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
 import { useCrm } from './context'
 import { RecordStatusChip } from './RecordStatus'
 import { AUDIO_ACCEPT, audioTypeOf, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
 import { useRecordControls, type RecordConfig } from './recordConfig'
 import { renderTemplate, type TemplateChannel } from './templates'
+import { SkeletonRows } from '../ui'
 
 type Row = Record<string, any>
 type Tab = 'note' | 'call' | 'meeting' | 'recording'
@@ -115,12 +117,14 @@ export function CommButtons({ record, ctl }: { record: Row; ctl: RecordActivityC
   const phone = String(record.phone ?? '').trim()
   const email = String(record.email ?? '').trim()
   const tel = telNumber(phone)
+  const lastStart = useRef(0)
   const blocked = !ctl.canWrite ? `You have view-only access to ${ctl.config.plural.toLowerCase()}` : ''
   const callReason = blocked || (tel ? '' : `No phone number on this ${noun}`)
   const whatsappReason = blocked || (whatsappNumber(phone) ? '' : `No phone number on this ${noun}`)
   const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
   const startCall = () => {
-    void ctl.log('call', 'Call started', { phone: tel, event: 'started' })
+    const now = Date.now()
+    if (!isRepeatCallStart(lastStart.current, now)) { lastStart.current = now; void ctl.log('call', 'Call started', { phone: tel, event: 'started' }) }
     ctl.setTab('call')
   }
   return (
@@ -135,7 +139,8 @@ export function CommButtons({ record, ctl }: { record: Row; ctl: RecordActivityC
 export function ComposeModal({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
   const { templates, visits } = useCrm()
   const channel = ctl.compose
-  const context = useMemo(() => ctl.config.templateContext(record, visits), [ctl.config, record, visits])
+  const { lists } = useCrmSettings()
+  const context = useMemo(() => ctl.config.templateContext(record, visits, Object.fromEntries(lists.budgetRanges.map(item => [item.id, item.label]))), [ctl.config, record, visits, lists.budgetRanges])
   const options = templates.filter(template => template.channel === channel)
   const first = options[0]
   const [templateId, setTemplateId] = useState(first?.id ?? '')
@@ -433,6 +438,7 @@ export function RecordTimeline({ record, ctl }: { record: Row; ctl: RecordActivi
   )
   return (
     <>
+      {ctl.state === 'loading' && <SkeletonRows rows={3} label="Loading timeline" />}
       {ctl.state === 'unavailable' && <p className="muted inline-note">Timeline not available</p>}
       {ctl.state === 'error' && <p className="login-err">Couldn't load the latest timeline entries: {ctl.error}</p>}
       <ul className="tl-list">{entries.map(entry => <TimelineItem key={entry.id} entry={entry} ctl={ctl} />)}</ul>

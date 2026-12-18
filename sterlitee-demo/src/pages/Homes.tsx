@@ -10,7 +10,9 @@ import { ADMIN_EMAIL, MIN_PASSWORD, addUser, deleteRole, removeUser, saveRole, s
 import { offlineText, formatTime } from '../auth/SyncNotice'
 import type { SyncStatus } from '../auth/useSharedDocuments'
 import { RoleModal, UserModal } from './AccessModals'
-import { SignInActivity, useSignInSummary } from './SignInActivity'
+import { useEmployees } from '../hr/store'
+import { istToday, myDayItems } from './myDay'
+import { useSignInSummary } from './SignInActivity'
 import { useCrm } from '../crm/context'
 import { StatusChip } from '../crm/StatusSelect'
 import { isBookedValue, resolveStatus } from '../crm/leadStatuses'
@@ -18,7 +20,6 @@ import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '
 
 type Row = Record<string, any>
 type Store = Record<string, Row[]>
-const TODAY = new Date().toISOString().slice(0, 10)
 
 export function AdminConsole({ store, directory, currentEmail, onChange, sync }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void; sync: SyncStatus }) {
   const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
@@ -26,7 +27,9 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
   const [offboarding, setOffboarding] = useState<User | null>(null)
   const [notice, setNotice] = useState('')
   const { roles, users } = directory
-  const { summary, reload } = useSignInSummary()
+  const { summary } = useSignInSummary()
+  const { rows: employees } = useEmployees()
+  const employeeOf = (email: string) => employees.find(item => item.email?.toLowerCase() === email.toLowerCase())
   const stats = [['Users', users.length], ['Roles', roles.length], ['Leads', store.leads.length], ['Deals', store.deals.length], ['Units', store.inventory.length]]
   const roleLabel = (id: string) => roles.find(role => role.id === id)?.label ?? id
   // The invite list gates sign-in, so every step must succeed before the directory changes.
@@ -60,14 +63,14 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
     <div className="pad">
       <div className="kpis">{stats.map(s => <div className="kpi" key={s[0]}><small>{s[0]}</small><b>{s[1]}</b><span>workspace total</span></div>)}</div>
-      <p className="sync-line">{sync.offline ? offlineText() : `Shared with all visitors · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>
+      <p className="sync-line">{sync.offline ? offlineText() : `Visible to signed-in staff only · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>
       {notice && <div className="note">{notice}<button className="ico" onClick={() => setNotice('')}><X size={14} /></button></div>}
       <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
-        <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Actions</th></tr></thead>
+        <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Employee record</th><th>Last sign-in</th><th>Actions</th></tr></thead>
           <tbody>{users.map(user => {
             const protectedUser = user.email === ADMIN_EMAIL
             const self = user.email === currentEmail
-            return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td><td>{summary?.lastLogin[user.email] ? fmtStamp(summary.lastLogin[user.email]) : '—'}</td>
+            return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td><td>{employeeOf(user.email)?.name ?? <span className="muted">No employee record</span>}</td><td>{summary?.lastLogin[user.email] ? fmtStamp(summary.lastLogin[user.email]) : '—'}</td>
               <td><div className="acts">
                 <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => void run(user.status === 'Deactivated' ? [] : [() => setAllowlistEntry(user.email, e.target.value)], () => onChange(data => setUserRole(data, user, e.target.value)))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
                 <button className="btn" disabled={protectedUser} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
@@ -82,7 +85,6 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
             <td className="mx">{role.builtIn
               ? <span title={role.id === 'admin' ? 'Admin cannot be edited or deleted' : 'Built-in role is read-only'}><Lock size={14} className="lock" /></span>
               : <div className="acts"><button className="ico" aria-label={`Edit ${role.label}`} title="Edit role" onClick={() => setRoleModal({ editing: role })}><Pencil size={14} /></button><button className="ico" aria-label={`Delete ${role.label}`} title="Delete role" onClick={() => removeRole(role)}><Trash2 size={14} /></button></div>}</td></tr>)}</tbody></table></div></div>
-      <SignInActivity summary={summary} reloadSummary={reload} />
     </div>
     {roleModal && <RoleModal roles={roles} editing={roleModal.editing} onClose={() => setRoleModal(null)} onSave={role => { onChange(data => saveRole(data, role)); setRoleModal(null) }} />}
     {offboarding && <OffboardModal user={offboarding} users={users} onClose={() => setOffboarding(null)} onDone={message => { setOffboarding(null); setNotice(message) }} />}
@@ -92,22 +94,32 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
 
 export function MyDay({ store, role }: { store: Store; role: Role }) {
   const { statuses } = useCrm()
-  const visits = store.visits.filter(v => v.exec === role.person && v.status !== 'Cancelled' && v.when.startsWith(TODAY))
-  const followUps = store.tasks.filter(t => t.exec === role.person && t.status === 'Open' && t.start.slice(0, 10) <= TODAY)
-  const leads = store.leads.filter(l => l.exec === role.person)
+  const TODAY = istToday()
+  const { visits, tasks, newLeads, overdueTasks, overdueLeads, leads } = myDayItems(store, role.person, statuses, TODAY)
+  const overdueCount = overdueTasks.length + overdueLeads.length
   return (<>
     <TopBar title="My Day" icon={<Sun size={16} />}><span className="muted">{fmtDate(TODAY)}</span></TopBar>
     <div className="pad">
       <div className="kpis">
         <div className="kpi"><small>Visits today</small><b>{visits.length}</b><span>scheduled</span></div>
-        <div className="kpi"><small>Follow-ups due</small><b>{followUps.length}</b><span>today or overdue</span></div>
-        <div className="kpi"><small>My leads</small><b>{leads.length}</b><span>assigned to you</span></div>
+        <div className="kpi"><small>Tasks today</small><b>{tasks.length}</b><span>open</span></div>
+        <div className="kpi"><small>New leads</small><b>{newLeads.length}</b><span>assigned today</span></div>
+        <div className="kpi"><small>Overdue</small><b>{overdueCount}</b><span>callbacks and follow-ups</span></div>
       </div>
       <div className="grid2">
         <div className="panel"><h3>Today's site visits</h3>
           {visits.length ? visits.map(v => <div className="mem" key={v.id}><div><b>{v.lead}</b><small>{v.project}</small></div><span className="muted">{fmtDT(v.when)}</span><Chip v={v.status} /></div>) : <div className="muted">No visits scheduled today.</div>}</div>
-        <div className="panel"><h3>Follow-ups</h3>
-          {followUps.length ? followUps.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></div>) : <div className="muted">All caught up.</div>}</div>
+        <div className="panel"><h3>Today's tasks</h3>
+          {tasks.length ? tasks.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></div>) : <div className="muted">No tasks today.</div>}</div>
+      </div>
+      <div className="grid2">
+        <div className="panel"><h3>New leads</h3>
+          {newLeads.length ? newLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>{l.source}</small></div></a>) : <div className="muted">No new leads today.</div>}</div>
+        <div className="panel"><h3>Overdue callbacks and follow-ups</h3>
+          {overdueCount ? <>
+            {overdueTasks.map(t => <div className="mem" key={t.id}><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></div>)}
+            {overdueLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>Follow-up due</small></div><span className="muted">{fmtDate(l.followUpDate)}</span></a>)}
+          </> : <div className="muted">All caught up.</div>}</div>
       </div>
       <div className="grid2">
         <div className="panel"><h3>My leads pipeline</h3>

@@ -3,7 +3,7 @@ import type { ApprovalChains, ChainStepSpec, CompOffSettings, IncentiveSettings,
 
 export const DEFAULT_COMPOFF: CompOffSettings = { enabled: true, claimWindowDays: 30, expiryDays: 0, halfDayAllowed: true }
 export const DEFAULT_REGULARIZE: RegularizeSettings = { enabled: true, maxDaysBack: 30 }
-export const DEFAULT_INCENTIVES: IncentiveSettings = { enabled: true, label: 'Incentive', inEsi: true, inPt: true, inTds: true, inPf: false }
+export const DEFAULT_INCENTIVES: IncentiveSettings = { enabled: true, label: 'Incentive', inEsi: true, inPt: true, inTds: true, inPf: false, defaultPerBooking: 10000, defaultPercent: 0 }
 
 const MANAGER_THEN_HR: ChainStepSpec[] = ['manager', 'hr']
 export const DEFAULT_CHAINS: Record<RequestType, ChainStepSpec[]> = {
@@ -47,8 +47,11 @@ export function sanitizeRegularize(raw: unknown): RegularizeSettings {
   return { enabled: flag(value.enabled, DEFAULT_REGULARIZE.enabled), maxDaysBack: count(value.maxDaysBack, DEFAULT_REGULARIZE.maxDaysBack, 365) }
 }
 
+// A missing or invalid figure falls back to the default; 0 is a valid choice.
+const amount = (value: unknown, fallback: number, max: number) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max ? value : fallback)
+
 export function sanitizeIncentives(raw: unknown): IncentiveSettings {
   const value = record(raw)
   const label = typeof value.label === 'string' && value.label.trim() ? value.label.trim().slice(0, 40) : DEFAULT_INCENTIVES.label
-  return { enabled: flag(value.enabled, DEFAULT_INCENTIVES.enabled), label, inEsi: flag(value.inEsi, DEFAULT_INCENTIVES.inEsi), inPt: flag(value.inPt, DEFAULT_INCENTIVES.inPt), inTds: flag(value.inTds, DEFAULT_INCENTIVES.inTds), inPf: flag(value.inPf, DEFAULT_INCENTIVES.inPf) }
+  return { enabled: flag(value.enabled, DEFAULT_INCENTIVES.enabled), label, inEsi: flag(value.inEsi, DEFAULT_INCENTIVES.inEsi), inPt: flag(value.inPt, DEFAULT_INCENTIVES.inPt), inTds: flag(value.inTds, DEFAULT_INCENTIVES.inTds), inPf: flag(value.inPf, DEFAULT_INCENTIVES.inPf), defaultPerBooking: amount(value.defaultPerBooking, DEFAULT_INCENTIVES.defaultPerBooking, 10_000_000), defaultPercent: amount(value.defaultPercent, DEFAULT_INCENTIVES.defaultPercent, 100) }
 }

@@ -1,12 +1,11 @@
 import './options'
 import { randomUUID } from 'node:crypto'
-import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
-import { istDate, normalisePhone, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
-import { awayNames, sameKey } from './leadIntake'
+import { istDate, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
+import { awayNames, execEmailFor, phoneKey, sameKey } from './leadIntake'
 import { DEFAULT_WEBSITE, enquiryNote, parseEnquiry, sanitizeWebsite, type WebsiteSettings } from './websiteLib'
 
-const MAX_LEADS = 2000
 const AUTHOR = 'website@sterlitee.com'
 const SOURCE = 'Website'
 
@@ -36,7 +35,7 @@ export const websiteLead = onRequest(async (req, res) => {
     const { website, googleAdsAssignees } = await loadSettings(db)
     if (!website.enabled && website.pausedBehaviour === 'refuse') { res.status(503).json({ message: 'Enquiries are paused' }); return }
     const away = website.skipAway ? await awayNames(db, istDate(new Date()), 'websiteLead') : new Set<string>()
-    const leadsRef = db.doc('shared_documents/leads')
+    const leadsCol = db.collection('crm_leads')
     const now = new Date().toISOString()
     const id = 'L-WS-' + randomUUID().replace(/-/g, '').slice(0, 10)
     const activity = (leadId: string, body: string) => ({
@@ -44,30 +43,21 @@ export const websiteLead = onRequest(async (req, res) => {
     })
 
     const leadId = await db.runTransaction(async tx => {
-      const [snap, integSnap, adsSnap] = await Promise.all([tx.get(leadsRef), tx.get(integRef), tx.get(db.doc('integrations/googleAds'))])
-      const data = snap.data() ?? {}
-      const doc = (data.doc ?? {}) as Record<string, unknown>
-      const added = Array.isArray(doc.added) ? (doc.added as Record<string, unknown>[]) : []
-      const overlay = { version: 1, updated: {}, removed: [], ...doc, added }
-      // Numbers are stored with the default country code stripped, so compare under both the sender's code and 91.
-      const forms = (raw: string) => new Set([normalisePhone(raw, enquiry.countryCode), normalisePhone(raw, '91')])
-      const incoming = forms(enquiry.rawMobile)
-      const dup = added.find(l => [...forms(String(l.phone ?? ''))].some(form => incoming.has(form)))
+      const [dupSnap, integSnap, adsSnap, accessSnap] = await Promise.all([tx.get(leadsCol.where('phoneKey', '==', phoneKey(enquiry.rawMobile))), tx.get(integRef), tx.get(db.doc('integrations/googleAds')), tx.get(db.doc('shared_documents/access'))])
+      const dup = dupSnap.docs[0]
       if (dup) {
-        tx.create(db.collection('lead_activities').doc(), activity(String(dup.id), enquiryNote('Website enquiry again', enquiry)))
-        return String(dup.id)
+        tx.create(db.collection('lead_activities').doc(), activity(dup.id, enquiryNote('Website enquiry again', enquiry)))
+        return dup.id
       }
-      if (added.length >= MAX_LEADS) { console.warn('websiteLead: lead cap reached, refusing'); return null }
       const paused = !website.enabled
       const nextIndex = Number(integSnap.data()?.nextIndex) || 0
       const pick = paused ? { exec: '', nextIndex } : pickAssignee(website.assignees ?? googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away)
-      const lead = { id, name: enquiry.name, phone: enquiry.phone, email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: website.defaultStatus, exec: pick.exec, created: istDate(new Date()) }
-      tx.set(leadsRef, { ...data, doc: { ...overlay, added: [...added, lead], updatedAt: now }, updatedAt: now })
+      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: website.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec), created: FieldValue.serverTimestamp() }
+      tx.create(leadsCol.doc(id), lead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
       tx.create(db.collection('lead_activities').doc(), activity(id, enquiryNote('New website enquiry', enquiry)))
       return id
     })
-    if (!leadId) { res.status(503).json({ message: 'Lead list is full' }); return }
     res.status(200).json({ ok: true, leadId })
   } catch (error) {
     console.error('websiteLead failed', error)

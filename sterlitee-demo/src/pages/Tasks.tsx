@@ -4,12 +4,12 @@ import { canCreate, type Role } from '../auth/roles'
 import { fmtDT } from '../data/util'
 import { useCrmSettings } from '../crm/crmSettings'
 import { kindLabel, type ScheduleKind } from '../crm/schedule'
-import { Chip, TopBar } from '../ui'
+import { Chip, SkeletonRows, TopBar } from '../ui'
 
 type Row = Record<string, any>
 type Filter = 'Open' | 'Done' | 'All'
 type Item = { id: string; source: 'task' | 'visit'; title: string; kind: ScheduleKind; lead: string; exec: string; start: string; state: 'Open' | 'Done' | 'Cancelled'; calSync: string }
-type TasksProps = { tasks: Row[]; visits: Row[]; role: Role; actions: { patchTask: (id: string, changes: Row) => void; patchVisit: (id: string, changes: Row) => void; onNew?: () => void } }
+type TasksProps = { loading?: boolean; tasks: Row[]; visits: Row[]; role: Role; actions: { patchTask: (id: string, changes: Row) => void; patchVisit: (id: string, changes: Row) => void; onNew?: () => void } }
 
 const VISIT_STATE: Record<string, Item['state']> = { Scheduled: 'Open', Rescheduled: 'Open', Completed: 'Done', 'No-show': 'Cancelled', Cancelled: 'Cancelled' }
 
@@ -26,7 +26,7 @@ function SyncBadge({ item }: { item: Item }) {
   return <Chip v="Pending" color="gray" />
 }
 
-export function Tasks({ tasks, visits, role, actions }: TasksProps) {
+export function Tasks({ tasks, visits, role, actions, loading = false }: TasksProps) {
   const { scheduling } = useCrmSettings()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('Open')
@@ -47,6 +47,7 @@ export function Tasks({ tasks, visits, role, actions }: TasksProps) {
       {actions.onNew && canCreate(role, 'tasks') && <button className="btn pri" onClick={actions.onNew}><Plus size={14} />New</button>}
     </TopBar>
     <div className="pad"><div className="panel tasks">
+      {loading && !tasks.length && !visits.length && <SkeletonRows />}
       {list.map(item => (
         <label key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '')}>
           <input type="checkbox" checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
@@ -57,7 +58,7 @@ export function Tasks({ tasks, visits, role, actions }: TasksProps) {
           <SyncBadge item={item} />
         </label>
       ))}
-      {!list.length && <div className="empty">Nothing here.</div>}
+      {!list.length && !(loading && !tasks.length && !visits.length) && <div className="empty">Nothing here.</div>}
     </div></div>
   </>)
 }

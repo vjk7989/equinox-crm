@@ -144,3 +144,22 @@ describe('error mapping (A3)', () => {
     expect(await pending).toEqual({ ok: false, error: 'Request timed out', unavailable: false })
   })
 })
+
+describe('quick call log and call-start debounce (#49)', async () => {
+  const { quickCallEntry, isRepeatCallStart, QUICK_CALL_OUTCOMES, CALL_START_DEBOUNCE_MS } = await import('./leadActivities')
+
+  it('offers connected, no answer, busy and wrong number', () => {
+    expect([...QUICK_CALL_OUTCOMES]).toEqual(['Connected', 'No answer', 'Busy', 'Wrong number'])
+  })
+
+  it('writes the outcome with an optional trimmed note', () => {
+    expect(quickCallEntry('Busy', '')).toEqual({ body: 'Call: Busy', meta: { outcome: 'Busy', notes: '' } })
+    expect(quickCallEntry('Connected', '  Wants a visit  ')).toEqual({ body: 'Call: Connected\nWants a visit', meta: { outcome: 'Connected', notes: 'Wants a visit' } })
+  })
+
+  it('treats a second tap inside the window as a repeat, and one after it as new', () => {
+    expect(isRepeatCallStart(1000, 1000 + CALL_START_DEBOUNCE_MS - 1)).toBe(true)
+    expect(isRepeatCallStart(1000, 1000 + CALL_START_DEBOUNCE_MS)).toBe(false)
+    expect(isRepeatCallStart(0, 100000)).toBe(false)
+  })
+})

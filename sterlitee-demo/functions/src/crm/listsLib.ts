@@ -18,6 +18,8 @@ export type Lists = {
   visitStatuses: VisitStatusItem[]
   paymentModes: ConfigItem[]
   milestones: ConfigItem[]
+  cities: ConfigItem[]
+  budgetRanges: ConfigItem[]
 }
 
 export type ListName = Exclude<keyof Lists, 'bookingStage'>
@@ -55,6 +57,8 @@ const defaultLists = (): Lists => ({
   ],
   paymentModes: plain('NEFT', 'RTGS', 'Cheque', 'UPI'),
   milestones: plain('Booking amount', 'On agreement', 'Plinth', 'Slab 1', 'Slab 2', 'Slab 3', 'Slab 4', 'Possession'),
+  cities: plain('Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'),
+  budgetRanges: plain('Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'),
 })
 
 const deepFreeze = <TValue>(value: TValue): TValue => {
@@ -77,7 +81,7 @@ const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   visitStatuses: ['Scheduled', 'Cancelled'],
 }
 
-const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones']
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)

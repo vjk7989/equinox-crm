@@ -14,19 +14,21 @@ export const LOCKED_FIELDS: Record<FormModule, string[]> = {
   payments: ['customer', 'amount', 'due'],
 }
 
-export const DEFAULT_FORMS: FormSettings = { leads: {}, deals: {}, visits: {}, payments: {} }
+// Configuration is required on a new lead unless the admin relaxes it (Assigned to is a locked field, required by the form itself).
+export const DEFAULT_FORMS: FormSettings = { leads: { config: { required: true } }, deals: {}, visits: {}, payments: {} }
 
 const MAX_FIELDS = 60
 const MAX_LABEL = 40
 
 export function sanitizeForms(raw: unknown): FormSettings {
-  const forms: FormSettings = { leads: {}, deals: {}, visits: {}, payments: {} }
+  const forms: FormSettings = { leads: { ...DEFAULT_FORMS.leads }, deals: {}, visits: {}, payments: {} }
   if (!isRecord(raw)) return forms
   for (const module of FORM_MODULES) {
     const source = raw[module]
     if (!isRecord(source)) continue
     for (const [field, value] of Object.entries(source).slice(0, MAX_FIELDS)) {
       if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(field) || !isRecord(value)) continue
+      if (!(field in forms[module]) && Object.keys(forms[module]).length >= MAX_FIELDS) continue
       const locked = LOCKED_FIELDS[module].includes(field)
       const label = typeof value.label === 'string' ? value.label.trim().slice(0, MAX_LABEL) : ''
       const rule: FieldRule = {
@@ -34,7 +36,7 @@ export function sanitizeForms(raw: unknown): FormSettings {
         ...(!locked && typeof value.required === 'boolean' ? { required: value.required } : {}),
         ...(label ? { label } : {}),
       }
-      if (Object.keys(rule).length) forms[module][field] = rule
+      if (Object.keys(rule).length) forms[module][field] = { ...forms[module][field], ...rule }
     }
   }
   return forms

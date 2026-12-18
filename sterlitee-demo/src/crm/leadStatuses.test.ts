@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import defaults from './leadSettingsDefaults.json'
-import { BOOKED_STATUS_ID, DEFAULT_STATUSES, DEFAULT_STATUS_ID, LEAD_SETTINGS_SPEC, assignTemplateTriggers, buildGroups, isBookedValue, resolveStatus, updateStageRule } from './leadStatuses'
+import { BOOKED_STATUS_ID, DEFAULT_STATUSES, DEFAULT_STATUS_ID, LEAD_SETTINGS_SPEC, assignTemplateTriggers, buildGroups, isBookedValue, handSelectableStatuses, resolveStatus, updateStageRule, updateStatus } from './leadStatuses'
 import { DEFAULT_TEMPLATES } from './templates'
 
 const EXPECTED = [
@@ -174,5 +174,45 @@ describe('deal stage rules with admin-added stages (T15)', () => {
   it('a custom stage already claimed by another template is not taken over', () => {
     const doc = assignTemplateTriggers(LEAD_SETTINGS_SPEC.empty, 'tpl-1', [], ['c-blocking'])
     expect(assignTemplateTriggers(doc, 'tpl-2', [], ['c-blocking']).dealStageRules['c-blocking']).toEqual({ autoTemplateId: 'tpl-1' })
+  })
+})
+
+describe('status follow-up and deal-driven (B3)', () => {
+  const parse = (statuses: unknown[]) => LEAD_SETTINGS_SPEC.fromRemote({ statuses, groups: ['G'] })
+  const base = { label: 'A', group: 'G', color: 'blue', order: 0 }
+  const byId = (id: string) => DEFAULT_STATUSES.find(status => status.id === id)
+
+  it('ships the default follow-ups, deal-driven and final flags', () => {
+    for (const id of ['pre-rnr', 'pre-not-reachable', 'pre-callback']) expect(byId(id)?.followUp).toEqual({ kind: 'call', dueInHours: 24 })
+    expect(DEFAULT_STATUSES.filter(status => status.dealDriven).map(status => status.id)).toEqual(['sm-negotiation', 'sm-sold'])
+    expect(DEFAULT_STATUSES.filter(status => status.isFinal).map(status => status.label)).toEqual(['False enquiry', 'Not interested', 'Sold', 'Lost'])
+  })
+
+  it('hand-selectable statuses exclude deal-driven ones', () => {
+    const ids = handSelectableStatuses(DEFAULT_STATUSES).map(status => status.id)
+    expect(ids).not.toContain('sm-negotiation')
+    expect(ids).not.toContain('sm-sold')
+    expect(ids).toContain('sm-lost')
+  })
+
+  it('sanitises followUp and dealDriven', () => {
+    const doc = parse([
+      { id: 'a', ...base, followUp: { kind: 'task', dueInHours: 48.4 }, dealDriven: true },
+      { id: 'b', ...base, label: 'B', followUp: { kind: 'visit', dueInHours: 5 } },
+      { id: 'c', ...base, label: 'C', followUp: { kind: 'call', dueInHours: 0 }, dealDriven: 'yes' },
+      { id: 'd', ...base, label: 'D', followUp: { kind: 'call', dueInHours: 721 } },
+    ])
+    const get = (id: string) => doc.statuses.find(status => status.id === id)
+    expect(get('a')).toMatchObject({ followUp: { kind: 'task', dueInHours: 48 }, dealDriven: true })
+    for (const id of ['b', 'c', 'd']) expect(get(id)).not.toHaveProperty('followUp')
+    expect(get('c')).not.toHaveProperty('dealDriven')
+  })
+
+  it('updateStatus sets and clears followUp and dealDriven', () => {
+    let doc = updateStatus(LEAD_SETTINGS_SPEC.fromRemote(null), 'pre-fresh', { followUp: { kind: 'task', dueInHours: 720 }, dealDriven: true })
+    expect(doc.statuses.find(status => status.id === 'pre-fresh')).toMatchObject({ followUp: { kind: 'task', dueInHours: 720 }, dealDriven: true })
+    doc = updateStatus(doc, 'pre-fresh', { followUp: { kind: 'task', dueInHours: 9999 }, dealDriven: false })
+    expect(doc.statuses.find(status => status.id === 'pre-fresh')).not.toHaveProperty('followUp')
+    expect(doc.statuses.find(status => status.id === 'pre-fresh')).not.toHaveProperty('dealDriven')
   })
 })

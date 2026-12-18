@@ -4,7 +4,9 @@ import { permissionChecks, type Role } from '../auth/roles'
 import type { DocumentId } from '../config'
 import { BOOKED_UNIT_STATUS, idsWhere } from '../../functions/src/crm/listsLib'
 import type { Unit } from '../data'
+import { bookUnitTransaction } from '../data/crmCollections'
 import { RECORD_STORES } from '../data/records'
+import { BOOKED_STATUS_ID } from './leadStatuses'
 import { inr } from '../data/util'
 import { priceVilla, type CostSheet, type PricingInput, type Rates } from './pricing'
 import { DEFAULT_CRM_SETTINGS, type CrmSettings } from './crmSettings'
@@ -20,7 +22,6 @@ type BuildArgs = {
   role: Role
   user: { email: string; name: string }
   notify: (message: string) => void
-  changeLeadStatus: (lead: Row, statusId: string) => Promise<void>
   crm?: CrmSettings // admin-editable status flags and role permissions; missing means the built-in rules
 }
 
@@ -32,14 +33,14 @@ export const whatsappShareUrl = (text: string) => `https://wa.me/?text=${encodeU
 export function costSheetSummary(unit: Unit, sheet: CostSheet): string {
   return [
     `${unit.project} - Villa ${unit.unitNo}`,
-    `Plot area: ${unit.plotArea} sq ft | Facing: ${unit.facing} | Built-up: ${sheet.bua} sq ft`,
+    `Villa area: ${unit.plotArea} sq ft | Facing: ${unit.facing} | Built-up: ${sheet.bua} sq ft`,
     `Total villa cost: ${inr(sheet.totalVillaCost)} (${inr(sheet.perSqft)} per sq ft)`,
     `GST and legal: ${inr(sheet.gstLegalTotal)}`,
     `Grand total: ${inr(sheet.grandTotal)}`,
   ].join('\n')
 }
 
-export function buildInventoryValue({ documents, updateDocument, store, role, user, notify, changeLeadStatus, crm = DEFAULT_CRM_SETTINGS }: BuildArgs) {
+export function buildInventoryValue({ documents, updateDocument, store, role, user, notify, crm = DEFAULT_CRM_SETTINGS }: BuildArgs) {
   const { lists } = crm
   const checks = permissionChecks(crm.permissions)
   const BOOKABLE = idsWhere(lists.unitStatuses, item => item.bookable)
@@ -61,10 +62,14 @@ export function buildInventoryValue({ documents, updateDocument, store, role, us
     canChangeStatus,
     canEditPricing: canPrice,
     canBook,
+    // Villas a lead can be converted into a deal on, with the rate-card total villa cost.
+    bookableUnits: rates ? units.filter(unit => BOOKABLE.includes(unit.status) && !unit.plot1).flatMap(unit => { const sheet = priceVilla(pricingInput(unit), rates); return sheet ? [{ id: unit.id, unitNo: unit.unitNo, project: unit.project, price: sheet.totalVillaCost }] : [] }) : [],
 
     // Booking has its own flow (deal, lead status), so it is not a plain status change.
     setStatus: (unitId: string, status: string) => {
       if (!canChangeStatus || !lists.unitStatuses.some(item => item.id === status) || status === BOOKED_UNIT_STATUS) return
+      // Locked statuses (Booked, Sold) are reached only through booking a villa for a lead, never by hand.
+      if (LOCKED.includes(status) && unitOf(unitId)?.status !== status) return notify('Booked and sold villas come from booking a villa for a lead')
       // Leaving Booked or Sold would orphan the deal and leave the lead marked Sold, so only an admin may.
       const releasing = (unit?: Unit) => Boolean(unit) && LOCKED.includes(unit!.status) && unit!.status !== status && !canRelease
       if (releasing(unitOf(unitId))) return notify(releaseDenied)
@@ -93,27 +98,21 @@ export function buildInventoryValue({ documents, updateDocument, store, role, us
         if (!single(current.find(unit => unit.id === a.id)) || !single(current.find(unit => unit.id === b.id))) return doc
         return UNITS.remove(UNITS.remove(UNITS.add(doc, merged), a.id), b.id)
       })
-      notify(`Clubbed plots ${merged.unitNo}`)
+      notify(`Clubbed villas ${merged.unitNo}`)
     },
 
-    bookUnit: (unitId: string, leadId: string) => {
+    // Unit, deal and lead change in one transaction; a rejection reaches the caller so the form can show it.
+    bookUnit: async (unitId: string, leadId: string): Promise<void> => {
       const unit = unitOf(unitId)
       const lead = store.leads.find(item => item.id === leadId)
       const sheet = unit && rates ? priceVilla(pricingInput(unit), rates) : null
       if (!canBook || !unit || !lead || !sheet || !BOOKABLE.includes(unit.status)) return
       const dealId = `D-${unit.id}-${leadId}`
       const body = `Booked villa ${unit.unitNo} (${unit.project}) at ${inr(sheet.totalVillaCost)} total villa cost.`
-      // The updater may replay, so it only reports a lost race; the pre-check above covers a lazily run updater.
-      let lost = false
-      updateDocument('inventory', doc => {
-        const current = (UNITS.merge(doc) as unknown as Unit[]).find(item => item.id === unit.id)
-        lost = !(current && BOOKABLE.includes(current.status))
-        return lost ? doc : UNITS.patch(doc, unit.id, { status: BOOKED_UNIT_STATUS, leadId, dealId })
-      })
-      if (lost) return notify('This villa was just booked by someone else')
-      updateDocument('deals', doc => RECORD_STORES.deals.add(doc, { id: dealId, unit: `Villa ${unit.unitNo}`, unitId: unit.id, customer: lead.name, phone: lead.phone, email: lead.email, value: sheet.totalVillaCost, exec: lead.exec, stage: lists.bookingStage, project: unit.project, created: new Date().toISOString() }))
+      const deal = { id: dealId, unit: `Villa ${unit.unitNo}`, unitId: unit.id, customer: lead.name, phone: lead.phone, email: lead.email, value: sheet.totalVillaCost, exec: lead.exec, stage: lists.bookingStage, project: unit.project, created: new Date().toISOString() }
+      const outcome = await bookUnitTransaction({ unitId: unit.id, bookable: BOOKABLE, unitPatch: { status: BOOKED_UNIT_STATUS, leadId, dealId }, dealId, deal, leadId, leadPatch: { status: BOOKED_STATUS_ID } })
+      if (outcome === 'lost') return notify('This villa was just booked by someone else')
       void createActivity({ leadId, kind: 'system', body, authorEmail: user.email, authorName: user.name }).then(result => { if (!result.ok) notify("Couldn't add the booking note to the timeline") })
-      void changeLeadStatus(lead, 'sm-sold')
       notify(`Villa ${unit.unitNo} booked`)
     },
 

@@ -1,12 +1,13 @@
-import { DEFAULT_PERMISSIONS, ROLES, sanitizePermissions, type RolePermissions } from '../../auth/roles'
+import { DEFAULT_PERMISSIONS, PAGE_LABELS, ROLES, sanitizePermissions, type PageId, type RolePermissions } from '../../auth/roles'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
-type Key = keyof RolePermissions
+type Key = Exclude<keyof RolePermissions, 'landing'>
 const GROUPS: { key: Key; title: string; hint: string; builtInOnly?: boolean }[] = [
   { key: 'pricingRoles', title: 'Edit prices and rates', hint: 'Change a unit’s pricing inputs.' },
   { key: 'unitStatusRoles', title: 'Change unit status', hint: 'Put a unit on hold or make it available again.' },
   { key: 'bookingRoles', title: 'Book a villa', hint: 'Book a unit for a lead, which moves the lead and creates the deal.' },
   { key: 'releaseRoles', title: 'Release a booked or sold unit', hint: 'Releasing a unit would orphan its deal, so it is a separate permission.' },
+  { key: 'crmReadRoles', title: 'Read CRM records', hint: 'Roles that can read leads, deals, visits, tasks, payments and inventory at all. Admin always can; HR is separate.' },
   { key: 'ownOnlyRoles', title: 'See only their own records', hint: 'Limits leads, deals, visits and tasks to the person’s own. Applies to built-in roles; custom roles have their own switch in the Admin Console.', builtInOnly: true },
 ]
 const BUILT_IN = new Set(ROLES.map(role => role.id))
@@ -31,6 +32,17 @@ export function PermissionsSection({ settings, save, notify, roles }: SectionPro
           </div>
         </div>
       ))}
+      <div>
+        <h3>Landing page</h3>
+        <p className="hr-muted">The page each built-in role sees after signing in. Only pages the role can already view are offered; it never grants access.</p>
+        {ROLES.map(role => (
+          <label key={role.id} className="in"><span>{role.label}</span>
+            <select value={draft.landing[role.id] ?? role.home} onChange={event => setDraft({ ...draft, landing: { ...draft.landing, [role.id]: event.target.value as PageId } })}>
+              {role.view.map(page => <option key={page} value={page}>{PAGE_LABELS[page]}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
     </SectionFrame>
   )
 }

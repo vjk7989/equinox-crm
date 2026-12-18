@@ -4,7 +4,7 @@ import { DEFAULT_SCHEDULING } from '../../functions/src/crm/schedulingLib'
 import { DEFAULT_GOOGLE_ADS } from '../../functions/src/googleAdsLib'
 import { DEFAULT_WEBSITE } from '../../functions/src/websiteLib'
 import { DEFAULT_PERMISSIONS } from '../auth/roles'
-import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, sanitizeCrmSettings } from './crmSettings'
+import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, sanitizeCrmSettings, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
 import { DEFAULT_FORMS } from './formSettings'
 
@@ -13,6 +13,7 @@ describe('CRM settings aggregator', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
       lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, permissions: DEFAULT_PERMISSIONS,
       forms: DEFAULT_FORMS, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
+      validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' },
     })
   })
 
@@ -63,5 +64,51 @@ describe('CRM settings aggregator', () => {
     const result = sanitizeCrmSettings({ googleAds: { key: 'secret-key', nextIndex: 3 } }) as unknown as { googleAds: Record<string, unknown> }
     expect(result.googleAds).not.toHaveProperty('key')
     expect(result.googleAds).not.toHaveProperty('nextIndex')
+  })
+})
+
+describe('C4 settings: validation, lead views, site map, support, permissions', () => {
+  it('phone validation falls back to 10 digits and 91', () => {
+    expect(sanitizeValidation(undefined)).toEqual({ phoneLength: 10, countryCode: '91' })
+    expect(sanitizeValidation({ phoneLength: 12, countryCode: '+44' })).toEqual({ phoneLength: 12, countryCode: '44' })
+    expect(sanitizeValidation({ phoneLength: 2, countryCode: 'abc' })).toEqual({ phoneLength: 10, countryCode: '91' })
+  })
+
+  it('lead views keep the four built-ins, clip labels and default to visible', () => {
+    expect(sanitizeLeadViews(undefined)).toEqual(DEFAULT_LEAD_VIEWS)
+    const views = sanitizeLeadViews({ overdue: { label: 'x'.repeat(60), visible: false }, ghost: { label: 'no' } })
+    expect(views.overdue).toEqual({ label: 'x'.repeat(40), visible: false })
+    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week'])
+  })
+
+  it('site map path must be a safe Storage path', () => {
+    expect(sanitizeSiteMapPath('inventory/sitemap.png')).toBe('inventory/sitemap.png')
+    expect(sanitizeSiteMapPath('../secret')).toBe('')
+    expect(sanitizeSiteMapPath('/abs')).toBe('')
+    expect(sanitizeSiteMapPath('a b')).toBe('')
+  })
+
+  it('support contact drops an invalid email or phone', () => {
+    expect(sanitizeSupport({ email: 'help@x.com', phone: '+91 80 1234' })).toEqual({ email: 'help@x.com', phone: '+91 80 1234' })
+    expect(sanitizeSupport({ email: 'nope', phone: 'call me' })).toEqual({ email: '', phone: '' })
+  })
+
+  it('the settings document carries the new sections and falls back when missing', () => {
+    const settings = sanitizeCrmSettings({ validation: { phoneLength: 11 }, support: { email: 'a@b.co' } })
+    expect(settings.validation.phoneLength).toBe(11)
+    expect(settings.support.email).toBe('a@b.co')
+    expect(settings.inventory.siteMapPath).toBe('')
+    expect(settings.permissions.ownOnlyRoles).toEqual(['executive'])
+    expect(settings.permissions.crmReadRoles).toEqual(['admin', 'manager', 'executive', 'accounts'])
+  })
+
+  it('admin always stays in crmReadRoles', () => {
+    expect(sanitizeCrmSettings({ permissions: { crmReadRoles: ['manager'] } }).permissions.crmReadRoles).toEqual(['admin', 'manager'])
+  })
+
+  it('cities and budget ranges are seeded lists', () => {
+    expect(DEFAULT_CRM_SETTINGS.lists.cities.map(item => item.id)).toEqual(['Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'])
+    expect(DEFAULT_CRM_SETTINGS.lists.budgetRanges.map(item => item.id)).toEqual(['Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'])
+    expect(sanitizeCrmSettings({}).lists.cities).toHaveLength(9)
   })
 })

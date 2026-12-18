@@ -36,6 +36,13 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('loadAll ids (C3)', () => {
+  it('queries only the ids it is given', async () => {
+    await loadAll(['rates', 'access'])
+    expect(store.where).toHaveBeenCalledWith('__id__', 'in', ['rates', 'access'])
+  })
+})
+
 describe('loadAll (A2)', () => {
   it('queries shared_documents by documentId in DOCUMENT_IDS', async () => {
     await loadAll()

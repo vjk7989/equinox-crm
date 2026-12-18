@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { PAGE_LABELS, ROLES, type PageId, type Role } from './auth/roles'
-import { tabsFor } from './nav'
+import { resolveLegacyPage, settingsTabsFor, tabsFor } from './nav'
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
 const SRC = join(APP, 'src')
@@ -252,8 +252,8 @@ describe('tab bar selection (A2)', () => {
   it('built-in roles get their expected tabs', () => {
     expect(labels(builtIn('admin'))).toEqual(['Home', 'Leads', 'Site Visits', 'Tasks', 'More'])
     expect(labels(builtIn('accounts'))).toEqual(['Home', 'Deals', 'Collections', 'Inventory', 'More'])
-    expect(tabsFor(builtIn('hr'))).toEqual(['hr-employees', 'my-hr', 'hr-attendance', 'hr-payroll'])
-    expect(labels(builtIn('hr'))).toEqual(['Home', 'My HR', 'Attendance & Leave', 'Payroll', 'More'])
+    expect(tabsFor(builtIn('hr'))).toEqual(['hr-attendance', 'my-hr', 'hr-payroll'])
+    expect(labels(builtIn('hr'))).toEqual(['Home', 'My HR', 'Payroll', 'More'])
   })
 
   // App looks tabs up in NAV with a non-null assertion, so every page tabsFor can return must have an entry.
@@ -285,5 +285,52 @@ describe('decisions (user)', () => {
     const login = read(SRC, 'auth', 'Login.tsx')
     const input = /<span>Username or email<\/span>(<input[^>]*>)/.exec(login)?.[1] ?? ''
     expect(input).toContain('autoCapitalize="none"')
+  })
+})
+
+describe('More menu and sidebar dropdown (#8, #1-3)', () => {
+  const app = read(SRC, 'App.tsx')
+
+  it('the More menu closes on every navigation, not only on link clicks', () => {
+    expect(app).toMatch(/useEffect\(\(\) => \{ setNavOpen\(false\);[^}]*\}, \[hash\]\)/)
+    expect(app).toContain('<nav onClick={() => setNavOpen(false)}>')
+  })
+
+  it('the workspace header is an accessible dropdown with profile, settings and sign out', () => {
+    expect(app).toMatch(/<button type="button" className="ws" aria-haspopup="menu" aria-expanded=\{wsOpen\}/)
+    expect(app).toContain('role="menu"')
+    expect(app).toContain("go('my-hr')")
+    expect(app).toContain("canView(role, 'settings') && <button")
+    expect(app).toContain("event.key === 'Escape'")
+  })
+})
+
+describe('one Settings entry with tabs (#35)', () => {
+  const app = read(SRC, 'App.tsx')
+
+  it('legacy page ids open the matching tab and keep the rest of the hash', () => {
+    expect(resolveLegacyPage('templates')).toBe('settings/templates')
+    expect(resolveLegacyPage('lead-statuses')).toBe('settings/statuses')
+    expect(resolveLegacyPage('rates')).toBe('settings/rates')
+    expect(resolveLegacyPage('crm-settings/permissions')).toBe('settings/crm/permissions')
+    expect(resolveLegacyPage('admin-console')).toBe('settings/users')
+    expect(resolveLegacyPage('leads/L1')).toBe('leads/L1')
+    expect(resolveLegacyPage('settings/templates')).toBe('settings/templates')
+  })
+
+  it('tabs follow the page permissions each tab always had', () => {
+    expect(settingsTabsFor(ROLES.find(item => item.id === 'admin') as Role).map(tab => tab.id)).toEqual(['users', 'statuses', 'templates', 'rates', 'crm', 'appearance', 'activity', 'data'])
+    expect(settingsTabsFor(ROLES.find(item => item.id === 'manager') as Role).map(tab => tab.id)).toEqual(['statuses', 'templates'])
+    expect(settingsTabsFor(ROLES.find(item => item.id === 'executive') as Role).map(tab => tab.id)).toEqual(['templates'])
+    expect(settingsTabsFor(ROLES.find(item => item.id === 'hr') as Role)).toEqual([])
+  })
+
+  it('the sidebar lists Settings once and no longer lists its tab pages', () => {
+    expect(app).toContain("NAV.filter(n => n.id === 'settings')")
+    expect(app).not.toMatch(/navItems\(\[[^\]]*'(templates|lead-statuses|rates|crm-settings)'/)
+  })
+
+  it('the route guard for settings checks the tabs, not a bare page', () => {
+    expect(app).toContain("settingsTabs.length > 0")
   })
 })

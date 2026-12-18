@@ -4,10 +4,11 @@ import { SCHEDULE_KINDS } from '../../functions/src/crm/schedulingLib'
 import { activeItems } from '../../functions/src/crm/listsLib'
 import { useCrmSettings } from './crmSettings'
 import { fromInput, toInputDateTime } from '../data/util'
+import { useSubmit } from './useSubmit'
 import { buildScheduledRow, kindLabel, kindMinutes, type ScheduleInput, type ScheduleKind } from './schedule'
 
 type ScheduleLead = { id: string; name: string; project?: string; exec?: string }
-type ScheduleModalProps = { lead?: ScheduleLead; staffNames: string[]; lockExec?: string; onClose: () => void; onSave: (input: ScheduleInput) => void }
+type ScheduleModalProps = { lead?: ScheduleLead; initialKind?: ScheduleKind; staffNames: string[]; lockExec?: string; onClose: () => void; onSave: (input: ScheduleInput) => void | Promise<void> }
 
 const KINDS: readonly ScheduleKind[] = SCHEDULE_KINDS
 const MAX_NOTES = 120
@@ -19,23 +20,24 @@ const nextHour = () => {
   return toInputDateTime(d.toISOString())
 }
 
-export function ScheduleModal({ lead, staffNames, lockExec, onClose, onSave }: ScheduleModalProps) {
+export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec, onClose, onSave }: ScheduleModalProps) {
   const { scheduling, lists } = useCrmSettings()
   const projects = activeItems(lists.projects)
-  const [kind, setKind] = useState<ScheduleKind>('call')
+  const [kind, setKind] = useState<ScheduleKind>(initialKind)
   const [start, setStart] = useState(nextHour)
-  const [minutes, setMinutes] = useState(kindMinutes('call', scheduling))
+  const [minutes, setMinutes] = useState(kindMinutes(initialKind, scheduling))
   const [exec, setExec] = useState(lockExec ?? lead?.exec ?? staffNames[0] ?? '')
   const [project, setProject] = useState(lead?.project && projects.some(item => item.id === lead.project) ? lead.project : projects[0]?.id ?? '')
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
+  const { busy, error: saveError, submit } = useSubmit()
   const execOptions = staffNames.includes(exec) || !exec ? staffNames : [exec, ...staffNames]
   const pickKind = (next: ScheduleKind) => { setKind(next); setMinutes(kindMinutes(next, scheduling)) }
   const save = () => {
     const input: ScheduleInput = { kind, leadId: lead?.id ?? '', leadName: lead?.name ?? '', project: kind === 'site_visit' ? project : '', start: fromInput(start), minutes, exec, notes }
     const built = buildScheduledRow(input, Date.now(), scheduling)
     if ('error' in built) return setError(built.error)
-    onSave(input)
+    void submit(() => onSave(input))
   }
   return (
     <div className="ov" onMouseDown={onClose}>
@@ -48,9 +50,9 @@ export function ScheduleModal({ lead, staffNames, lockExec, onClose, onSave }: S
           <label className="in"><span>For</span><select value={exec} disabled={Boolean(lockExec)} onChange={event => setExec(event.target.value)}>{execOptions.map(name => <option key={name}>{name}</option>)}</select></label>
           {kind === 'site_visit' && <label className="in"><span>Project</span><select value={project} onChange={event => setProject(event.target.value)}>{projects.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
           <label className="in"><span>Notes (optional)</span><textarea rows={3} maxLength={MAX_NOTES} value={notes} onChange={event => setNotes(event.target.value)} /></label>
-          {error && <em className="err">{error}</em>}
+          {(error || saveError) && <em className="err">{error || saveError}</em>}
         </div>
-        <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Schedule</button></div>
+        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : saveError ? 'Retry' : 'Schedule'}</button></div>
       </div>
     </div>
   )

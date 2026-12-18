@@ -1,0 +1,147 @@
+// Pure payment-schedule logic shared by the app (src/crm/paymentSchedule.ts re-exports it) and the booking trigger.
+// Only the Rates fields the terms need, so this file does not depend on the app's pricing module.
+type TermsRates = { maintenanceMonths: number; maintenanceRate: number; constructionRate: number; plc: { type: string; rate: number }[] }
+
+// The construction-linked part of the payment schedule and the printed terms. Defaults reproduce the original cost sheet exactly.
+export type ConstructionRow = { particulars: string; percent: number; timeline: string; prePossessionPercent: number }
+export type PaymentScheduleSettings = { atsLandPercent: number; construction: ConstructionRow[] }
+
+const MILESTONE = 'On Milestone completion'
+export const DEFAULT_SCHEDULE: PaymentScheduleSettings = {
+  atsLandPercent: 25,
+  construction: [
+    { particulars: 'On Execution of ATB', percent: 15, timeline: '15 Days from Booking', prePossessionPercent: 0 },
+    { particulars: 'On Completion of Plinth Beam', percent: 15, timeline: MILESTONE, prePossessionPercent: 0 },
+    { particulars: 'On Completion of 1st Floor Slab', percent: 20, timeline: MILESTONE, prePossessionPercent: 0 },
+    { particulars: 'On Completion of 2nd Floor Slab', percent: 20, timeline: MILESTONE, prePossessionPercent: 0 },
+    { particulars: 'On Completion of Brickwork', percent: 10, timeline: MILESTONE, prePossessionPercent: 0 },
+    { particulars: 'On Completion of Plastering', percent: 10, timeline: MILESTONE, prePossessionPercent: 50 },
+    { particulars: 'On Completion of Flooring', percent: 5, timeline: MILESTONE, prePossessionPercent: 50 },
+    // The last row's percent is whatever remains, so the rows always add up to the construction cost.
+    { particulars: 'On Completion (Before Possession)', percent: 5, timeline: 'Before Possession', prePossessionPercent: 0 },
+  ],
+}
+
+// Tokens: {maintenanceRate} {maintenancePeriod} {constructionRate}; a line that is exactly {plcList} becomes one line per PLC type.
+export const DEFAULT_TERMS: string[] = [
+  '1. Applicable GST must be paid along with each installment.',
+  '2. Advance Maintenance Charges of ₹{maintenanceRate} per sq. ft. for {maintenancePeriod}, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.',
+  '3. E-Stamping charges of 0.5% of the sale consideration value shall be applicable at the time of execution of the ATS.',
+  '4. Sale Deed registration charges are payable as per actuals.',
+  '5. TDS at 1% of the total land cost shall be deducted and paid directly to the Government through the online process using the builder’s PAN.',
+  '6. GST, Stamp Duty, and other statutory charges are subject to change from time to time as per Government norms, without prior notice.',
+  '7. PLC (Preferred Location Charges) – Applicable as follows:',
+  '{plcList}',
+  '8. Legal charges are payable at the time of ATS execution.',
+  '9. Maintenance and Corpus Fund must be paid before villa possession.',
+  '10. To calculate Construction cost, multiply BUA x {constructionRate}/- psf',
+]
+
+const MAX_ROWS = 20
+const MAX_TERM_LINES = 40
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const percent = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+const clip = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+
+// Anything invalid gives null, which means "use the defaults": a bad schedule must never break pricing.
+export function sanitizeSchedule(raw: unknown): PaymentScheduleSettings | null {
+  if (!isRecord(raw) || !percent(raw.atsLandPercent) || !Array.isArray(raw.construction)) return null
+  if (raw.construction.length < 2 || raw.construction.length > MAX_ROWS) return null
+  const rows: ConstructionRow[] = []
+  for (const item of raw.construction) {
+    if (!isRecord(item) || !percent(item.percent) || !percent(item.prePossessionPercent)) return null
+    const particulars = clip(item.particulars, 120)
+    if (!particulars) return null
+    rows.push({ particulars, percent: item.percent, timeline: clip(item.timeline, 60), prePossessionPercent: item.prePossessionPercent })
+  }
+  const lead = rows.slice(0, -1).reduce((sum, row) => sum + row.percent, 0)
+  const pre = rows.reduce((sum, row) => sum + row.prePossessionPercent, 0)
+  // Pre-possession charges must be fully placed or the schedule would not add up to the grand total.
+  if (lead > 100 || Math.abs(pre - 100) > 1e-9) return null
+  return { atsLandPercent: raw.atsLandPercent, construction: rows }
+}
+
+export function sanitizeTerms(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_TERM_LINES) return null
+  const lines = raw.map(line => clip(line, 400))
+  return lines.some(line => line === '') ? null : lines
+}
+
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+
+export function renderTerms(lines: string[], rates: TermsRates): string[] {
+  const years = rates.maintenanceMonths / 12
+  const period = Number.isInteger(years) ? `${NUMBER_WORDS[years] ?? years} (${years}) ${years === 1 ? 'year' : 'years'}` : `${rates.maintenanceMonths} months`
+  const plcLines = rates.plc.map((item, index) => `     ${String.fromCharCode(97 + index)}. ${item.type}: ₹${item.rate}/sft`)
+  return lines.flatMap(line => {
+    if (line === '{plcList}') return plcLines
+    return line.split('{maintenanceRate}').join(rates.maintenanceRate.toFixed(2)).split('{maintenancePeriod}').join(period).split('{constructionRate}').join(rates.constructionRate.toLocaleString('en-US'))
+  })
+}
+
+// "15%", or "10% (add 50% of pre-possession charges)".
+export const percentText = (row: Pick<ConstructionRow, 'prePossessionPercent'>, percentValue: number) =>
+  `${percentValue}%${row.prePossessionPercent > 0 ? ` (add ${row.prePossessionPercent}% of pre-possession charges)` : ''}`
+
+export type DealForPayments = { id: string; unit?: unknown; customer?: unknown; value?: unknown; execEmail?: unknown; exec?: unknown }
+export type PlannedPayment = { id: string; data: Record<string, unknown> }
+
+// "15 Days from Booking" is the only timeline with a date; milestone-linked rows have no due date yet.
+const dueFromBooking = (timeline: string, bookedOn: string): string => {
+  const days = /^(\d+)\s*days?\s+from\s+booking$/i.exec(timeline.trim())
+  if (!days) return ''
+  const due = new Date(`${bookedOn}T00:00:00.000Z`)
+  due.setUTCDate(due.getUTCDate() + Number(days[1]))
+  return due.toISOString().slice(0, 10)
+}
+
+// Without a priced unit: one payment per construction row, split by the row's percent of the deal value (the last row takes the remainder so the amounts add up exactly).
+export type CostSheetRow = { particulars: string; timeline: string; amount: number | null; header?: boolean }
+
+// With a cost sheet the payments are exactly its priced rows (land/ATS, sale deed, construction, before possession), so they add up to the sheet's grand total.
+export function planPayments(deal: DealForPayments, settings: PaymentScheduleSettings | null, bookedOn: string, costSheet?: CostSheetRow[] | null): PlannedPayment[] {
+  const priced = (costSheet ?? []).filter(row => !row.header && typeof row.amount === 'number' && row.amount > 0)
+  if (priced.length) {
+    const sheetTotal = priced.reduce((sum, row) => sum + (row.amount as number), 0)
+    const agreed = typeof deal.value === 'number' && Number.isFinite(deal.value) && deal.value > 0 ? Math.round(deal.value) : 0
+    // A negotiated price scales every row by the same factor; the last row takes the rounding remainder so the total is exact.
+    let cumulative = 0
+    let allocated = 0
+    return priced.map((row, index) => {
+      cumulative += row.amount as number
+      // Cumulative rounding keeps every share non-negative and the total exact.
+      const upTo = index === priced.length - 1 ? agreed : Math.round((cumulative * agreed) / sheetTotal)
+      const scaled = !agreed || agreed === sheetTotal ? (row.amount as number) : upTo - allocated
+      allocated = upTo
+      return {
+        id: `${deal.id}-m${index + 1}`,
+        data: {
+          dealId: deal.id, booking: typeof deal.unit === 'string' && deal.unit ? deal.unit : deal.id, customer: typeof deal.customer === 'string' ? deal.customer : '',
+          milestone: row.particulars, due: dueFromBooking(row.timeline, bookedOn), amount: scaled, paid: 0, status: 'Due', mode: '',
+          execEmail: typeof deal.execEmail === 'string' ? deal.execEmail.trim().toLowerCase() : '',
+        },
+      }
+    })
+  }
+  const value = typeof deal.value === 'number' && Number.isFinite(deal.value) && deal.value > 0 ? Math.round(deal.value) : 0
+  if (!value) return []
+  const rows = (settings ?? DEFAULT_SCHEDULE).construction
+  let cumulative = 0
+  let allocated = 0
+  return rows.map((row, index) => {
+    cumulative = Math.min(100, cumulative + row.percent)
+    // Cumulative rounding: row n = round(cum% n of total) - round(cum% n-1 of total); the last row closes at the whole value.
+    const upTo = index === rows.length - 1 ? value : Math.round((value * cumulative) / 100)
+    const amount = upTo - allocated
+    allocated = upTo
+    return {
+      id: `${deal.id}-m${index + 1}`,
+      data: {
+        dealId: deal.id, booking: typeof deal.unit === 'string' && deal.unit ? deal.unit : deal.id, customer: typeof deal.customer === 'string' ? deal.customer : '',
+        milestone: row.particulars, due: dueFromBooking(row.timeline, bookedOn), amount, paid: 0, status: 'Due', mode: '',
+        execEmail: typeof deal.execEmail === 'string' ? deal.execEmail.trim().toLowerCase() : '',
+      },
+    }
+  })
+}

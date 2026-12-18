@@ -9,7 +9,7 @@ const SUMMARY_LIMIT = 500
 const REFRESH_MS = 15000
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const EVENT_LABELS: Record<string, string> = { login: 'Sign in', logout: 'Sign out' }
+export const EVENT_LABELS: Record<string, string> = { login: 'Sign in', logout: 'Sign out', settings_saved: 'Settings saved', export: 'Export', record_deleted: 'Record deleted', bulk_update: 'Bulk update' }
 
 type Summary = { lastLogin: Record<string, string>; signInsToday: number; activeToday: number; failed: boolean }
 
@@ -90,14 +90,14 @@ export function SignInActivity({ summary, reloadSummary }: { summary: Summary | 
   const cards = [['Sign-ins today', summary?.signInsToday ?? '—'], ['Active users today', summary?.activeToday ?? '—']]
 
   return (
-    <div className="panel"><div className="ph"><h3>Sign-in activity</h3>
+    <div className="panel"><div className="ph"><h3>Activity log</h3>
       <div className="acts">
-        <div className="search"><input placeholder="Search user or email…" aria-label="Search sign-in activity by user" value={search} onChange={e => setSearch(e.target.value)} /></div>
+        <div className="search"><input placeholder="Search user or email…" aria-label="Search activity log by user" value={search} onChange={e => setSearch(e.target.value)} /></div>
         <select className="mini" aria-label="Filter by event" value={event} onChange={e => setEvent(e.target.value)}><option value="">All events</option>{Object.entries(EVENT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
-        <button className="ico" aria-label="Refresh sign-in activity" title="Refresh" onClick={() => { void refresh(); void reloadSummary() }}><RefreshCw size={14} /></button>
+        <button className="ico" aria-label="Refresh activity log" title="Refresh" onClick={() => { void refresh(); void reloadSummary() }}><RefreshCw size={14} /></button>
       </div></div>
       <div className="kpis">{cards.map(card => <div className="kpi" key={card[0]}><small>{card[0]}</small><b>{card[1]}</b><span>{summary?.failed ? 'summary unavailable' : 'today'}</span></div>)}</div>
-      {failed && <div className="note">Could not load sign-in activity. Check the connection and try again.</div>}
+      {failed && <div className="note">Could not load the activity log. Check the connection and try again.</div>}
       <div className="scroll"><table className="tbl small"><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Event</th><th>Details</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><td>{fmtStamp(row.at)}</td><td>{row.name && <b>{row.name}</b>}{row.name && <br />}<small className="muted">{row.email}</small></td><td>{row.role || '—'}</td><td><Chip v={EVENT_LABELS[row.event] ?? row.event} /></td><td>{row.detail || '—'}</td></tr>)}</tbody></table></div>
       {!visible.length && !loading && !failed && <div className="empty">No activity recorded yet.</div>}

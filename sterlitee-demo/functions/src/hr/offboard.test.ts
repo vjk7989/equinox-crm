@@ -162,9 +162,11 @@ const HR = 'hr@example.com'
 const EMP = 'emp@example.com'
 const MGR = 'mgr@example.com'
 
-const overlay = (added: Record<string, unknown>[]) => ({ doc: { version: 1, added, updated: {}, removed: [] }, updatedAt: 'old' })
-const rows = (name: string) => (get(`shared_documents/${name}`)!.doc.added as Record<string, unknown>[])
-const execOf = (name: string, id: string) => rows(name).find(row => row.id === id)!.exec
+const EXEC_EMAILS: Record<string, string> = { Emp: EMP, Mgr: MGR, Other: 'other@example.com' }
+// Rows live in per-record crm_* collections and are owned by execEmail; exec stays as the display name.
+const seed = (collection: string, rows: Record<string, unknown>[]) => rows.forEach(({ id, ...rest }) => put(`${collection}/${String(id)}`, { ...rest, execEmail: EXEC_EMAILS[String(rest.exec)] }))
+const execOf = (name: string, id: string) => get(`crm_${name}/${id}`)!.exec
+const emailOf = (name: string, id: string) => get(`crm_${name}/${id}`)!.execEmail
 const sharedWrites = () => fake.writes.filter(write => write.path.startsWith('shared_documents/'))
 
 beforeEach(() => {
@@ -177,10 +179,10 @@ beforeEach(() => {
   put('hr_employees/M1', { name: 'Mgr One', crmName: 'Mgr', email: MGR, joinDate: '2024-01-01', status: 'confirmed' })
   put('hr_exits/E1', { empId: 'E1', status: 'notice', clearances: { hr: { by: HR } } })
   put('shared_documents/access', { doc: { users: [{ email: EMP, roleId: 'sales' }], overrides: { [EMP]: { roleId: 'sales', note: 'keep' } } }, updatedAt: 'old' })
-  put('shared_documents/leads', overlay([{ id: 'L1', exec: 'Emp', status: 'pre-fresh' }, { id: 'L2', exec: 'Emp', status: 'sm-sold' }, { id: 'L3', exec: 'Other', status: 'pre-fresh' }, { id: 'L4', exec: 'Emp', status: 'pre-false-enquiry' }]))
-  put('shared_documents/deals', overlay([{ id: 'D1', exec: 'Emp', stage: 'Negotiation' }, { id: 'D2', exec: 'Emp', stage: 'Possession' }]))
-  put('shared_documents/visits', overlay([{ id: 'V1', exec: 'Emp', status: 'Scheduled' }, { id: 'V2', exec: 'Emp', status: 'Rescheduled' }, { id: 'V3', exec: 'Emp', status: 'Completed' }]))
-  put('shared_documents/tasks', overlay([{ id: 'T1', exec: 'Emp', status: 'Open' }, { id: 'T2', exec: 'Emp' }, { id: 'T3', exec: 'Emp', status: 'Done' }]))
+  seed('crm_leads', ([{ id: 'L1', exec: 'Emp', status: 'pre-fresh' }, { id: 'L2', exec: 'Emp', status: 'sm-sold' }, { id: 'L3', exec: 'Other', status: 'pre-fresh' }, { id: 'L4', exec: 'Emp', status: 'pre-false-enquiry' }]))
+  seed('crm_deals', ([{ id: 'D1', exec: 'Emp', stage: 'Negotiation' }, { id: 'D2', exec: 'Emp', stage: 'Possession' }]))
+  seed('crm_visits', ([{ id: 'V1', exec: 'Emp', status: 'Scheduled' }, { id: 'V2', exec: 'Emp', status: 'Rescheduled' }, { id: 'V3', exec: 'Emp', status: 'Completed' }]))
+  seed('crm_tasks', ([{ id: 'T1', exec: 'Emp', status: 'Open' }, { id: 'T2', exec: 'Emp' }, { id: 'T3', exec: 'Emp', status: 'Done' }]))
   fake.auth.users.set(EMP, { uid: 'u1', disabled: false })
 })
 
@@ -235,14 +237,15 @@ describe('offboardEmployee', () => {
     expect([execOf('deals', 'D1'), execOf('deals', 'D2')]).toEqual(['Mgr', 'Emp'])
     expect([execOf('visits', 'V1'), execOf('visits', 'V2'), execOf('visits', 'V3')]).toEqual(['Mgr', 'Mgr', 'Emp'])
     expect([execOf('tasks', 'T1'), execOf('tasks', 'T2'), execOf('tasks', 'T3')]).toEqual(['Mgr', 'Mgr', 'Emp'])
-    expect(get('shared_documents/leads')!.updatedAt).not.toBe('old')
-    expect(get('shared_documents/leads')!.doc.removed).toEqual([])
+    expect([emailOf('leads', 'L1'), emailOf('leads', 'L2'), emailOf('leads', 'L3')]).toEqual([MGR, EMP, 'other@example.com'])
   })
 
   it('an explicit reassignTo wins over the manager', async () => {
+    put('shared_documents/access', { doc: { users: [{ name: 'Someone', email: 'someone@example.com', roleId: 'sales', status: 'Active' }], overrides: {} }, updatedAt: 'old' })
     const result = await offboardEmployee(fake.db as never, { email: EMP, reassignTo: ' Someone ' })
     expect(result.reassignedTo).toBe('Someone')
     expect(execOf('leads', 'L1')).toBe('Someone')
+    expect(emailOf('leads', 'L1')).toBe('someone@example.com')
   })
 
   it('final lead statuses come from lead_settings when configured', async () => {

@@ -116,7 +116,7 @@ describe('HR pages and the hr role (HRMS phase 1)', () => {
 
   it('the hr role lands on hr-employees and can view and create every hr-* page', () => {
     const hr = role('hr')
-    expect(hr.home).toBe('hr-employees')
+    expect(hr.home).toBe('hr-attendance')
     for (const page of HR) {
       expect(canView(hr, page), page).toBe(true)
       expect(canCreate(hr, page), page).toBe(true)
@@ -158,7 +158,7 @@ describe('configurable permissions (T15)', () => {
   const everyone = [...ROLES, custom('site-lead'), custom('accounts-lead')]
 
   it('defaults', () => {
-    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'] })
+    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance' } })
   })
 
   it.each(['canEditPricing', 'canChangeUnitStatus', 'canBookUnit'] as const)('%s under defaults matches the old rule for every built-in and custom role', check => {
@@ -190,7 +190,7 @@ describe('configurable permissions (T15)', () => {
   })
 
   it('admin is always allowed, even with every list empty', () => {
-    const checks = permissionChecks({ pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [] })
+    const checks = permissionChecks({ pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [], crmReadRoles: [], landing: {} })
     expect([checks.canEditPricing, checks.canChangeUnitStatus, checks.canBookUnit, checks.canReleaseUnit].every(check => check(role('admin')))).toBe(true)
     expect(checks.canChangeUnitStatus(role('executive'))).toBe(false)
   })
@@ -237,5 +237,39 @@ describe('withPermissions: own-records rule (T15)', () => {
     expect(PAGE_LABELS['crm-settings']).toBe('CRM Settings')
     expect(ROLES.filter(item => canView(item, 'crm-settings')).map(item => item.id)).toEqual(['admin'])
     expect(MODULES).not.toContain('crm-settings')
+  })
+})
+
+describe('admin can edit dashboard, team and settings (#33)', () => {
+  it('admin create covers every page it can view', () => {
+    const admin = role('admin')
+    for (const page of ['dashboard', 'team', 'settings'] as PageId[]) expect([page, canCreate(admin, page)]).toEqual([page, true])
+  })
+
+  it('other built-in roles do not gain create on them', () => {
+    for (const id of ['manager', 'executive', 'accounts', 'hr']) for (const page of ['dashboard', 'team', 'settings'] as PageId[]) expect(canCreate(role(id), page)).toBe(false)
+  })
+})
+
+describe('landing pages (#41)', () => {
+  it('built-in homes', () => {
+    expect(Object.fromEntries(ROLES.map(item => [item.id, item.home]))).toEqual({ admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance' })
+    expect(DEFAULT_PERMISSIONS.landing).toEqual(Object.fromEntries(ROLES.map(item => [item.id, item.home])))
+  })
+
+  it('sanitizePermissions keeps only built-in roles and real page ids', () => {
+    expect(sanitizePermissions({ landing: { manager: 'leads', ghost: 'leads', executive: 'nope', hr: 5 } }).landing).toEqual({ ...DEFAULT_PERMISSIONS.landing, manager: 'leads' })
+    expect(sanitizePermissions({ landing: 'x' }).landing).toEqual(DEFAULT_PERMISSIONS.landing)
+  })
+
+  it('withPermissions applies a landing page the role can view', () => {
+    expect(withPermissions(role('manager'), { ...DEFAULT_PERMISSIONS, landing: { manager: 'leads' } }).home).toBe('leads')
+  })
+
+  it('a landing page never grants access: unviewable pages fall back to the built-in home', () => {
+    const permissions = { ...DEFAULT_PERMISSIONS, landing: { executive: 'settings' as PageId } }
+    const applied = withPermissions(role('executive'), permissions)
+    expect(applied.home).toBe('my-day')
+    expect(canView(applied, 'settings')).toBe(false)
   })
 })

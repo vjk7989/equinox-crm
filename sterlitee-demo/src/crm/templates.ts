@@ -54,13 +54,13 @@ const DEFAULT_TRIGGERS: Record<string, TemplateTrigger[]> = {
 const preset = (id: string, name: string, channel: TemplateChannel, body: string, subject?: string): Template => ({ id, name, channel, body, ...(subject ? { subject } : {}), updatedBy: 'System', updatedAt: 0, ...(channel === 'whatsapp' ? { api: DEFAULT_APIS[id] ?? BLANK_API, triggers: DEFAULT_TRIGGERS[id] ?? [] } : {}) })
 
 export const DEFAULT_TEMPLATES: Template[] = [
-  preset(DEFAULT_PROJECT_INFO_TEMPLATE_ID, 'Project info', 'whatsapp', 'Hi {{first_name}}, thank you for your interest in {{project}}. We have {{config}} homes that fit a budget of {{budget}}. I am {{executive}} from Sterlitee and will share the brochure, pricing and floor plans here. Would you like to visit the site?'),
+  preset(DEFAULT_PROJECT_INFO_TEMPLATE_ID, 'Project info', 'whatsapp', 'Hi {{first_name}}, thank you for your interest in {{project}}. I am {{executive}} from Sterlitee and will share the brochure, pricing and floor plans here. Would you like to visit the site?'),
   preset('tpl-wa-site-visit', 'Site visit confirmation', 'whatsapp', 'Hi {{first_name}}, your site visit to {{project}} is confirmed for {{site_visit_date}}. {{executive}} will receive you at the sales gallery. Call {{executive}} if you need to reschedule.'),
-  preset('tpl-wa-follow-up', 'Follow-up after call', 'whatsapp', 'Hi {{first_name}}, it was good speaking with you today about {{project}}. As discussed, I will share the details for the {{config}} options. Please let me know a good time to talk again. - {{executive}}'),
+  preset('tpl-wa-follow-up', 'Follow-up after call', 'whatsapp', 'Hi {{first_name}}, it was good speaking with you today about {{project}}. As discussed, I will share the details of the options we discussed. Please let me know a good time to talk again. - {{executive}}'),
   preset('tpl-wa-payment-reminder', 'Payment reminder', 'whatsapp', 'Hi {{first_name}}, this is a gentle reminder that your next payment for {{project}} is due. Please contact {{executive}} if you need the payment details or any help.'),
-  preset('tpl-em-brochure', 'Project brochure', 'email', 'Dear {{name}},\n\nThank you for your interest in {{project}}. Please find the project brochure with {{config}} layouts, amenities and location details.\n\nIf you would like to see the property, I will be happy to arrange a site visit.\n\nRegards,\n{{executive}}\nSterlitee', 'Brochure for {{project}}'),
+  preset('tpl-em-brochure', 'Project brochure', 'email', 'Dear {{name}},\n\nThank you for your interest in {{project}}. Please find the project brochure with layouts, amenities and location details.\n\nIf you would like to see the property, I will be happy to arrange a site visit.\n\nRegards,\n{{executive}}\nSterlitee', 'Brochure for {{project}}'),
   preset('tpl-em-site-visit', 'Site visit confirmation', 'email', 'Dear {{name}},\n\nThis is to confirm your site visit to {{project}} on {{site_visit_date}}. {{executive}} will be at the sales gallery to receive you.\n\nPlease reply to this email if you need to change the time.\n\nRegards,\n{{executive}}\nSterlitee', 'Your site visit to {{project}}'),
-  preset('tpl-em-cost-sheet', 'Cost sheet', 'email', 'Dear {{name}},\n\nAs discussed, here is the cost sheet for a {{config}} home at {{project}}, in line with your budget of {{budget}}. It includes the base price, charges and payment schedule.\n\nPlease call me on your convenience to go through it.\n\nRegards,\n{{executive}}\nSterlitee', 'Cost sheet for {{project}}'),
+  preset('tpl-em-cost-sheet', 'Cost sheet', 'email', 'Dear {{name}},\n\nAs discussed, here is the cost sheet for your home at {{project}}. It includes the base price, charges and payment schedule.\n\nPlease call me on your convenience to go through it.\n\nRegards,\n{{executive}}\nSterlitee', 'Cost sheet for {{project}}'),
 ]
 
 const EMPTY: TemplatesDoc = { templates: DEFAULT_TEMPLATES, whatsapp: DEFAULT_WHATSAPP_CONFIG }
@@ -246,11 +246,17 @@ export function apiBody(body: string): string {
 
 export const apiVariableValues = (body: string, context: TemplateContext): string[] => apiVariables(body).map(variable => renderTemplate(`{{${variable.placeholder}}}`, context))
 
-export type TemplateContext = { name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
+export type TemplateContext = { budgetRange?: string; name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
 
-export function leadContext(lead: Record<string, any>, visits: Record<string, any>[]): TemplateContext {
+// Older records may hold the literal text 'undefined' or 'null'; neither is ever shown.
+const clean = (value: unknown): string => (value == null || value === 'undefined' || value === 'null' ? '' : String(value))
+
+// A built-in range's id is its label; an admin-added range needs the label map, and without one it is left out rather than shown as an id.
+const rangeLabel = (id: string, labels: Record<string, string>) => labels[id] ?? (/^c-[a-z0-9]{4,24}$/.test(id) ? '' : id)
+
+export function leadContext(lead: Record<string, any>, visits: Record<string, any>[], rangeLabels: Record<string, string> = {}): TemplateContext {
   const upcoming = visits.filter(visit => visit.lead === lead.name && (visit.status === 'Scheduled' || visit.status === 'Rescheduled')).sort((a, b) => String(a.when).localeCompare(String(b.when)))[0]
-  return { name: String(lead.name ?? ''), phone: String(lead.phone ?? ''), project: String(lead.project ?? ''), config: String(lead.config ?? ''), budget: Number(lead.budget) || 0, exec: String(lead.exec ?? ''), city: String(lead.city ?? ''), siteVisitDate: upcoming ? formatVisit(String(upcoming.when)) : '', unit: '', value: 0 }
+  return { name: String(lead.name ?? ''), phone: String(lead.phone ?? ''), project: String(lead.project ?? ''), config: clean(lead.config), budget: Number(lead.budget) || 0, budgetRange: rangeLabel(clean(lead.budgetRange), rangeLabels), exec: String(lead.exec ?? ''), city: clean(lead.city), siteVisitDate: upcoming ? formatVisit(String(upcoming.when)) : '', unit: '', value: 0 }
 }
 
 export const blankContext = (overrides: Partial<TemplateContext>): TemplateContext => ({ name: '', phone: '', project: '', config: '', budget: 0, exec: '', city: '', siteVisitDate: '', unit: '', value: 0, ...overrides })
@@ -268,7 +274,7 @@ export function renderTemplate(text: string, context: TemplateContext): string {
     first_name: context.name.trim().split(/\s+/)[0] ?? '',
     project: context.project,
     config: context.config,
-    budget: context.budget ? inrShort(context.budget) : '',
+    budget: context.budgetRange || (context.budget > 0 ? inrShort(context.budget) : ''),
     executive: context.exec,
     phone: context.phone,
     city: context.city,
@@ -276,7 +282,15 @@ export function renderTemplate(text: string, context: TemplateContext): string {
     unit: context.unit,
     value: context.value ? inrShort(context.value) : '',
   }
-  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) => (key in values ? values[key] : match))
+  let emptied = false
+  const out = text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) => {
+    if (!(key in values)) return match
+    const value = values[key]
+    if (value === '' || value === 'undefined' || value === 'null' || value === 'NaN') { emptied = true; return '' }
+    return value
+  })
+  // A missing value must leave tidy text: no doubled spaces, no space before punctuation.
+  return emptied ? out.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([,.;:!?])/g, '$1').replace(/[ \t]+\n/g, '\n').trim() : out
 }
 
 export const SAMPLE_CONTEXT: TemplateContext = { name: 'Rohan Mehta', phone: '+91 98765 43210', project: 'Sterlitee Regal Park', config: '2BHK', budget: 8500000, exec: 'Shruti Phadke', city: 'Pune', siteVisitDate: '28 Nov 2026, 11:00 AM', unit: 'Tower A · 1204 · 3BHK', value: 12500000 }

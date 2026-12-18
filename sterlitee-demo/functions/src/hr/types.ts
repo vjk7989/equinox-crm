@@ -32,7 +32,8 @@ export type ChainStepSpec = 'manager' | 'managersManager' | 'hr' | 'admin' | `ro
 export type ApprovalChains = Partial<Record<RequestType, ChainStepSpec[]>>
 export type CompOffSettings = { enabled: boolean; claimWindowDays: number; expiryDays: number; halfDayAllowed: boolean } // expiryDays 0 = never
 export type RegularizeSettings = { enabled: boolean; maxDaysBack: number }
-export type IncentiveSettings = { enabled: boolean; label: string; inEsi: boolean; inPt: boolean; inTds: boolean; inPf: boolean }
+// defaultPerBooking (Rs.) and defaultPercent (% of booked value) are the suggestion rule for people with no rule of their own.
+export type IncentiveSettings = { enabled: boolean; label: string; inEsi: boolean; inPt: boolean; inTds: boolean; inPf: boolean; defaultPerBooking: number; defaultPercent: number }
 export type StepStatus = 'pending' | 'approved' | 'rejected'
 export type ApprovalStep = { approver: StepApprover; status: StepStatus; actedBy?: string; actedAt?: number; note?: string }
 export type RequestStatus = 'pending' | 'approved' | 'rejected'

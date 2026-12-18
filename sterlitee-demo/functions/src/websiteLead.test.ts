@@ -19,18 +19,18 @@ const fake = vi.hoisted(() => {
       const query = (filters: [string, unknown][]): { where: (field: string, op: string, value: unknown) => unknown; get: () => Promise<unknown> } => ({
         where: (field: string, _op: string, value: unknown) => query([...filters, [field, value]]),
         get: async () => {
-          if (db.queryFail) throw db.queryFail
+          if (db.queryFail && name.startsWith('hr_')) throw db.queryFail
           const found = [...docs.entries()].filter(([path, data]) => path.startsWith(`${name}/`) && filters.every(([field, value]) => data[field] === value))
           return { docs: found.map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => structuredClone(data) })) }
         },
       })
-      return { doc: () => ({ path: `${name}/auto-${++autoId}` }), ...query([]) }
+      return { doc: (id?: string) => ({ path: `${name}/${id ?? `auto-${++autoId}`}` }), ...query([]) }
     },
     runTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
       if (db.fail) throw db.fail
       const pending: Array<() => void> = []
       const tx = {
-        get: async (ref: Ref) => snapshot(ref.path),
+        get: async (ref: Ref & { get?: () => Promise<unknown> }) => (ref.get && !ref.path ? ref.get() : snapshot(ref.path)),
         set: (ref: Ref, data: Data, options?: { merge?: boolean }) => {
           pending.push(() => {
             docs.set(ref.path, options?.merge ? { ...(docs.get(ref.path) ?? {}), ...data } : data)
@@ -54,7 +54,7 @@ const fake = vi.hoisted(() => {
 })
 
 
-vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME' } }))
 vi.mock('firebase-functions/v2/https', () => ({ onRequest: (handler: unknown) => handler }))
 vi.mock('node:crypto', async importOriginal => {
   const real = await importOriginal<typeof import('node:crypto')>()
@@ -78,7 +78,8 @@ const call = async (body: unknown, options: { method?: string; key?: string | nu
   await (websiteLead as unknown as (req: unknown, res: unknown) => Promise<void>)(req, res)
   return response
 }
-const leads = () => ((fake.docs.get('shared_documents/leads') as { doc?: { added?: Data[] } } | undefined)?.doc?.added ?? [])
+const leads = () => [...fake.docs.entries()].filter(([path]) => path.startsWith('crm_leads/')).map(([, data]) => data)
+const seedLeads = (added: Data[]) => added.forEach(lead => fake.docs.set(`crm_leads/${String(lead.id)}`, { ...lead, phoneKey: String(lead.phone ?? '').replace(/\D/g, '').slice(-10) }))
 const activities = () => fake.writes.filter(write => write.path.startsWith('lead_activities/'))
 const setWebsite = (website: unknown, googleAds?: unknown) => fake.docs.set('shared_documents/crm_settings', { doc: { website, ...(googleAds ? { googleAds } : {}) } })
 
@@ -90,6 +91,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   fake.docs.set('integrations/website', { key: KEY, nextIndex: 0 })
+  fake.docs.set('shared_documents/access', { doc: { users: ['Ravi', 'Meera', 'Kavya', 'Arjun'].map(name => ({ name, email: `${name.toLowerCase()}@sterlitee.com`, status: 'Active' })) } })
   fake.docs.set('integrations/googleAds', { key: 'ads-key', assignees: ['Ravi', 'Meera'], nextIndex: 5 })
 })
 
@@ -141,7 +143,7 @@ describe('new enquiry', () => {
   it('creates a Website lead with defaults, round robin from the Google Ads list, a note and the new id', async () => {
     const response = await call(enquiry())
     expect(response).toEqual({ statusCode: 200, body: { ok: true, leadId: expect.stringMatching(/^L-WS-[0-9a-f]{10}$/) } })
-    expect(leads()).toEqual([{ id: response.body.leadId, name: 'Test Person', phone: '9876500001', email: 'test@example.com', source: 'Website', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', created: TODAY }])
+    expect(leads()).toEqual([{ id: response.body.leadId, name: 'Test Person', phone: '9876500001', email: 'test@example.com', source: 'Website', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', phoneKey: '9876500001', created: 'SERVER_TIME' }])
     expect(fake.docs.get('integrations/website')).toMatchObject({ key: KEY, nextIndex: 1 })
     expect(fake.docs.get('integrations/googleAds')).toMatchObject({ nextIndex: 5 })
     const [note] = activities()
@@ -209,18 +211,17 @@ describe('new enquiry', () => {
     }
   })
 
-  it('keeps existing overlay fields of the leads document', async () => {
-    fake.docs.set('shared_documents/leads', { doc: { version: 1, added: [{ id: 'L1', phone: '9876500099' }], updated: { L1: { status: 'x' } }, removed: ['L9'] }, updatedAt: 'old' })
+  it('adds the lead as its own crm_leads document and never touches shared_documents/leads', async () => {
+    seedLeads([{ id: 'L1', phone: '9876500099' }])
     await call(enquiry())
-    const stored = fake.docs.get('shared_documents/leads') as { doc: Data }
-    expect(stored.doc).toMatchObject({ updated: { L1: { status: 'x' } }, removed: ['L9'], updatedAt: NOW.toISOString() })
     expect(leads()).toHaveLength(2)
+    expect(fake.writes.some(write => write.path === 'shared_documents/leads')).toBe(false)
   })
 })
 
 describe('duplicates and pausing', () => {
   it('same phone (any format) → no new lead; a "Website enquiry again" note on the existing lead; returns its id', async () => {
-    fake.docs.set('shared_documents/leads', { doc: { added: [{ id: 'L-EXIST', phone: '+91 98765-00001', name: 'Old' }] } })
+    seedLeads([{ id: 'L-EXIST', phone: '+91 98765-00001', name: 'Old' }])
     const response = await call(enquiry({ mobile: '09876500001', message: 'Second try' }))
     expect(response).toEqual({ statusCode: 200, body: { ok: true, leadId: 'L-EXIST' } })
     expect(leads()).toHaveLength(1)
@@ -232,7 +233,7 @@ describe('duplicates and pausing', () => {
   })
 
   it('a duplicate of a Google Ads lead is also caught', async () => {
-    fake.docs.set('shared_documents/leads', { doc: { added: [{ id: 'L-GA-1', phone: '9876500001', source: 'Google Ads' }] } })
+    seedLeads([{ id: 'L-GA-1', phone: '9876500001', source: 'Google Ads' }])
     expect((await call(enquiry())).body.leadId).toBe('L-GA-1')
   })
 
@@ -248,12 +249,6 @@ describe('duplicates and pausing', () => {
     expect((await call(enquiry())).statusCode).toBe(200)
     expect(leads()[0]).toMatchObject({ exec: '', source: 'Website' })
     expect(fake.docs.get('integrations/website')).toMatchObject({ nextIndex: 3 })
-  })
-
-  it('a full lead list → 503 without writing', async () => {
-    fake.docs.set('shared_documents/leads', { doc: { added: Array.from({ length: 2000 }, (_, index) => ({ id: `L${index}`, phone: String(9000000000 + index) })) } })
-    expect((await call(enquiry())).statusCode).toBe(503)
-    expect(fake.writes).toEqual([])
   })
 
   it('a Firestore failure → 500 with a generic message', async () => {

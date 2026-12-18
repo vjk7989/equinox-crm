@@ -300,6 +300,11 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
         <b>Incentives and bonuses</b>
         <label className="hr-check"><input type="checkbox" checked={draft.incentives.enabled} onChange={event => set({ incentives: { ...draft.incentives, enabled: event.target.checked } })} />Pay incentives through payroll</label>
         <div className="hr-form"><label className="in"><span>Payslip label</span><input value={draft.incentives.label} maxLength={40} onChange={event => set({ incentives: { ...draft.incentives, label: event.target.value } })} /></label></div>
+        <div className="hr-form">
+          <Num label="Default incentive per booking (Rs.)" value={draft.incentives.defaultPerBooking} onChange={value => set({ incentives: { ...draft.incentives, defaultPerBooking: value } })} />
+          <Num label="Default incentive % of booked value" value={draft.incentives.defaultPercent} onChange={value => set({ incentives: { ...draft.incentives, defaultPercent: value } })} />
+        </div>
+        <p className="hr-muted">Used in Performance suggestions for anyone without their own rule in Targets.</p>
         <div className="hr-checks">
           {([['inEsi', 'Counts for ESI'], ['inPt', 'Counts for professional tax'], ['inTds', 'Counts for TDS'], ['inPf', 'Counts for PF']] as const).map(([key, label]) => (
             <label className="hr-check" key={key}><input type="checkbox" checked={draft.incentives[key]} onChange={event => set({ incentives: { ...draft.incentives, [key]: event.target.checked } })} />{label}</label>

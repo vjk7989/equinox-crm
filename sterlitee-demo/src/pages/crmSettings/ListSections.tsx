@@ -3,7 +3,7 @@ import { freshDefaultLists, sanitizeLists, type ConfigItem, type DealStageItem, 
 import { ListEditor, listErrors } from './ListEditor'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
-type SimpleName = 'sources' | 'configs' | 'projects' | 'temperatures' | 'paymentModes' | 'milestones'
+type SimpleName = 'sources' | 'configs' | 'projects' | 'temperatures' | 'paymentModes' | 'milestones' | 'cities' | 'budgetRanges'
 const plain = (id: string): ConfigItem => ({ id, label: '', active: true })
 
 // Saves some lists of the document, normalised once more so flags stay consistent (for example the booking stage stays active).
@@ -38,7 +38,7 @@ function SimpleLists({ props, title, hint, lists }: { props: SectionProps; title
 
 export const LeadOptionsSection = (props: SectionProps) => (
   <SimpleLists props={props} title="Lead options" hint="The choices offered when a lead is created or edited. Built-in items can be renamed or hidden but not removed; Google Ads leads always use the Google Ads source."
-    lists={[{ name: 'sources', title: 'Lead sources', noun: 'Source' }, { name: 'projects', title: 'Projects', noun: 'Project' }, { name: 'configs', title: 'Configurations', noun: 'Configuration' }, { name: 'temperatures', title: 'Temperatures', noun: 'Temperature' }]} />
+    lists={[{ name: 'sources', title: 'Lead sources', noun: 'Source' }, { name: 'projects', title: 'Projects', noun: 'Project' }, { name: 'configs', title: 'Configurations', noun: 'Configuration' }, { name: 'temperatures', title: 'Temperatures', noun: 'Temperature' }, { name: 'cities', title: 'Cities and areas', noun: 'City' }, { name: 'budgetRanges', title: 'Budget ranges', noun: 'Budget range' }]} />
 )
 
 export const CollectionsSection = (props: SectionProps) => (

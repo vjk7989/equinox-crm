@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { Firestore } from 'firebase-admin/firestore'
 import { awayToday } from './googleAdsLib'
+import { staffEmails } from './calendarLib'
 
 export const sameKey = (a: string, b: string) => {
   const x = Buffer.from(a)
@@ -23,3 +24,9 @@ export async function awayNames(db: Firestore, today: string, caller: string): P
   }
 }
 
+
+// Duplicate lookups match on the last 10 digits so '+91 98765-00001' and '9876500001' are the same person.
+export const phoneKey = (raw: string): string => raw.replace(/\D/g, '').slice(-10)
+
+// Round-robin picks a display name; the row also carries the owner's email, which is what the security rules check.
+export const execEmailFor = (accessDoc: unknown, name: string): string => (name ? staffEmails(accessDoc)[name.trim().toLowerCase()] ?? '' : '')

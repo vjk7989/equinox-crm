@@ -5,7 +5,8 @@ import { db } from '../../firebase'
 import { canCreate, type Role } from '../../auth/roles'
 import { Chip, TopBar } from '../../ui'
 import { fmtDate, inr } from '../../data/util'
-import { behindPlan, computeMetrics, kpiLabel, periodRange, rollDown, weightedScore, type KpiDef, type KpiPeriodKind } from '../kpi'
+import { behindPlan, computeMetrics, kpiLabel, periodRange, effectiveRule, rollDown, suggestIncentive, weightedScore, type IncentiveRule, type KpiDef, type KpiPeriodKind } from '../kpi'
+import { useCrmSettings } from '../../crm/crmSettings'
 import { hrIssueLetter, hrSubmit } from '../api'
 import type { HrSettings } from '../settings'
 import { useApprovalsForMe, useCollection, useDocument, useEmployees, type EmployeeRecord, type WithId } from '../store'
@@ -15,7 +16,7 @@ type Row = Record<string, any>
 type Employee = WithId<EmployeeRecord>
 type Props = { role: Role; user: { email: string; name: string }; settings: HrSettings; crm: { visits: Row[]; deals: Row[]; payments: Row[] }; notify: (message: string) => void }
 type Tab = 'tracking' | 'targets' | 'appraisals' | 'probation'
-type Targets = { scope: 'employee' | 'dept'; scopeId: string; period: KpiPeriodKind; targets: Record<string, number>; weights?: Record<string, number> }
+type Targets = { scope: 'employee' | 'dept'; scopeId: string; period: KpiPeriodKind; targets: Record<string, number>; weights?: Record<string, number>; incentive?: Partial<IncentiveRule> }
 
 const PERIODS: KpiPeriodKind[] = ['daily', 'weekly', 'monthly']
 const KPI_DEFS: KpiDef[] = [
@@ -31,7 +32,8 @@ const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10
 const money = (key: string, value: number) => (key === 'collections' ? inr(value) : String(value))
 const targetId = (scope: string, scopeId: string, period: string) => `${scope}_${scopeId}_${period}`
 
-function Tracking({ subject, canEditManual, crm, notify }: { subject: Employee; canEditManual: boolean; crm: Props['crm']; notify: Props['notify'] }) {
+function Tracking({ subject, canEditManual, canApplyIncentive, settings, crm, notify }: { subject: Employee; canEditManual: boolean; canApplyIncentive: boolean; settings: HrSettings; crm: Props['crm']; notify: Props['notify'] }) {
+  const { lists } = useCrmSettings()
   const [period, setPeriod] = useState<KpiPeriodKind>('monthly')
   const range = periodRange(period, today())
   const email = (subject.email ?? '').toLowerCase()
@@ -44,6 +46,13 @@ function Tracking({ subject, canEditManual, crm, notify }: { subject: Employee; 
   const targets = target.data?.targets ?? {}
   const defs = KPI_DEFS.map(def => ({ ...def, weight: target.data?.weights?.[def.key] ?? def.weight }))
   const score = weightedScore(defs, targets, actuals)
+  const { rule, isDefault } = effectiveRule(target.data?.incentive, settings.incentives)
+  const bookingStages = lists.dealStages.filter(stage => stage.countsAsBooking).map(stage => stage.id)
+  const suggestion = suggestIncentive(crm.deals, email, range, bookingStages, rule)
+  const applyIncentive = async () => {
+    const result = await hrSubmit({ type: 'incentive', payload: { empId: subject.id, month: range.start.slice(0, 7), amount: suggestion.amount, label: '', note: `Suggested from ${suggestion.deals} deals, ${range.start} to ${range.end}` } })
+    notify(result.ok ? `${settings.incentives.label} sent to admin for approval` : result.error)
+  }
   const saveManual = async (key: string, value: number) => {
     try { await setDoc(doc(db, 'hr_kpi_actuals', `${subject.id}_${key}_${period}_${range.start}`), { empId: subject.id, key, period, start: range.start, value }) } catch { notify('Could not save') }
   }
@@ -53,6 +62,12 @@ function Tracking({ subject, canEditManual, crm, notify }: { subject: Employee; 
       <span className="muted">{fmtDate(range.start)} to {fmtDate(range.end)}</span>
       <span className="pf-score">Score <b>{score}%</b></span>
     </div>
+    {settings.incentives.enabled && suggestion.amount > 0 && (
+      <div className="pf-bar">
+        <span>Suggested {inr(suggestion.amount)} ({suggestion.deals} {suggestion.deals === 1 ? 'deal' : 'deals'}){isDefault ? ' (default rule)' : ''}</span>
+        {canApplyIncentive && <button className="btn" onClick={() => void applyIncentive()}>Apply</button>}
+      </div>
+    )}
     <ul className="pf-list">
       {defs.map(def => {
         const goal = targets[def.key] ?? 0
@@ -81,16 +96,16 @@ function Targets({ employees, notify }: { employees: Employee[]; notify: Props['
   const departments = [...new Set(employees.map(item => item.department).filter((value): value is string => Boolean(value)))]
   const id = scopeId
   const current = useDocument<Targets>('hr_kpis', id ? targetId(scope, id, period) : '', Boolean(id))
-  const [draft, setDraft] = useState<{ key: string; targets: Record<string, string>; weights: Record<string, string> } | null>(null)
+  const [draft, setDraft] = useState<{ key: string; targets: Record<string, string>; weights: Record<string, string>; incentive: Record<string, string> } | null>(null)
   const key = `${scope}_${id}_${period}`
-  const values = draft?.key === key ? draft : { key, targets: Object.fromEntries(KPI_DEFS.map(def => [def.key, String(current.data?.targets?.[def.key] ?? '')])), weights: Object.fromEntries(KPI_DEFS.map(def => [def.key, String(current.data?.weights?.[def.key] ?? def.weight)])) }
-  const edit = (kind: 'targets' | 'weights', name: string, value: string) => setDraft({ ...values, [kind]: { ...values[kind], [name]: value } })
+  const values = draft?.key === key ? draft : { key, targets: Object.fromEntries(KPI_DEFS.map(def => [def.key, String(current.data?.targets?.[def.key] ?? '')])), weights: Object.fromEntries(KPI_DEFS.map(def => [def.key, String(current.data?.weights?.[def.key] ?? def.weight)])), incentive: { perDeal: String(current.data?.incentive?.perDeal ?? ''), percentOfValue: String(current.data?.incentive?.percentOfValue ?? '') } }
+  const edit = (kind: 'targets' | 'weights' | 'incentive', name: string, value: string) => setDraft({ ...values, [kind]: { ...values[kind], [name]: value } })
   const numbers = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [name, Math.max(0, Number(value) || 0)]))
   const totalWeight = Object.values(numbers(values.weights)).reduce((sum, value) => sum + value, 0)
   const save = async () => {
     if (scope === 'employee' && totalWeight !== 100) return notify('Weights must add up to 100%')
     try {
-      await setDoc(doc(db, 'hr_kpis', targetId(scope, id, period)), { scope, scopeId: id, period, targets: numbers(values.targets), ...(scope === 'employee' ? { weights: numbers(values.weights) } : {}), updatedAt: Date.now() })
+      await setDoc(doc(db, 'hr_kpis', targetId(scope, id, period)), { scope, scopeId: id, period, targets: numbers(values.targets), ...(scope === 'employee' ? { weights: numbers(values.weights), incentive: numbers(values.incentive) } : {}), updatedAt: Date.now() })
       notify('Targets saved')
     } catch { notify('Could not save') }
   }
@@ -100,7 +115,7 @@ function Targets({ employees, notify }: { employees: Employee[]; notify: Props['
       const shares = Object.fromEntries(KPI_DEFS.map(def => [def.key, rollDown(numbers(values.targets)[def.key], team.map(item => item.id))]))
       for (const member of team) {
         const existing = await getDoc(doc(db, 'hr_kpis', targetId('employee', member.id, period)))
-        await setDoc(doc(db, 'hr_kpis', targetId('employee', member.id, period)), { scope: 'employee', scopeId: member.id, period, targets: Object.fromEntries(KPI_DEFS.map(def => [def.key, shares[def.key][member.id]])), weights: existing.data()?.weights ?? Object.fromEntries(KPI_DEFS.map(def => [def.key, def.weight])), updatedAt: Date.now() })
+        await setDoc(doc(db, 'hr_kpis', targetId('employee', member.id, period)), { scope: 'employee', scopeId: member.id, period, targets: Object.fromEntries(KPI_DEFS.map(def => [def.key, shares[def.key][member.id]])), ...(existing.data()?.incentive ? { incentive: existing.data()?.incentive } : {}), weights: existing.data()?.weights ?? Object.fromEntries(KPI_DEFS.map(def => [def.key, def.weight])), updatedAt: Date.now() })
       }
       notify(`Rolled down to ${team.length} people`)
     } catch { notify('Could not roll down') }
@@ -119,6 +134,12 @@ function Targets({ employees, notify }: { employees: Employee[]; notify: Props['
           {scope === 'employee' && <label className="in"><span>Weight %</span><input type="number" min={0} max={100} value={values.weights[def.key]} onChange={event => edit('weights', def.key, event.target.value)} /></label>}
         </div>
       ))}
+      {id && scope === 'employee' && (
+        <div className="two-col">
+          <label className="in"><span>Incentive per booking (Rs.)</span><input type="number" min={0} value={values.incentive.perDeal} onChange={event => edit('incentive', 'perDeal', event.target.value)} /></label>
+          <label className="in"><span>Incentive % of booked value</span><input type="number" min={0} max={100} value={values.incentive.percentOfValue} onChange={event => edit('incentive', 'percentOfValue', event.target.value)} /></label>
+        </div>
+      )}
       {id && scope === 'employee' && <div className={totalWeight === 100 ? 'muted' : 'err'}>Weights total {totalWeight}%</div>}
       {id && <div className="pf-actions"><button className="btn pri" onClick={() => void save()}>Save targets</button>{scope === 'dept' && <button className="btn" onClick={() => void roll()}>Roll down to employees</button>}</div>}
     </div>
@@ -258,7 +279,7 @@ export function Performance({ role, user, settings, crm, notify }: Props) {
     <div className="pad">
       {tab === 'tracking' && (<>
         {subjects.length > 1 && <label className="in"><span>Person</span><select value={subject?.id ?? ''} onChange={event => setSubjectId(event.target.value)}>{subjects.map(item => <option key={item.id} value={item.id}>{item.id === me?.id ? `${item.name} (me)` : item.name}</option>)}</select></label>}
-        {subject ? <Tracking key={subject.id} subject={subject} canEditManual={isHr || (subject.managerEmail ?? '').toLowerCase() === email} crm={crm} notify={notify} /> : <div className="empty">No employee record is linked to your login.</div>}
+        {subject ? <Tracking key={subject.id} subject={subject} canEditManual={isHr || (subject.managerEmail ?? '').toLowerCase() === email} canApplyIncentive={canCreate(role, 'hr-payroll')} settings={settings} crm={crm} notify={notify} /> : <div className="empty">No employee record is linked to your login.</div>}
       </>)}
       {tab === 'targets' && isHr && <Targets employees={employees.rows} notify={notify} />}
       {tab === 'appraisals' && <Appraisals me={me} employees={employees.rows} isHr={isHr} user={user} settings={settings} notify={notify} />}

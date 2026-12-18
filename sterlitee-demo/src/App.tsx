@@ -2,11 +2,18 @@ import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
 import { Menu, Phone, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
-import { Chip, TopBar, Logo, chipColor, initials } from './ui'
+import { Chip, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
+import { assignChanges, auditDetail, bulkStatusOptions, canBulkAssign, confirmText, selectedRows, toggleAll, toggleId, type BulkKind } from './crm/bulkActions'
+import { loadChoices, saveChoices, visibleColumns, type ColumnChoices } from './crm/columns'
+import { useSubmit } from './crm/useSubmit'
+import type { LeadViewId } from './crm/crmSettings'
+import { buildLeadViewContext, matchesLeadView, visibleLeadViews } from './crm/leadViews'
+import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
+import { istToday } from './pages/myDay'
 import { NoAccess } from './auth/Login'
 import { PAGE_LABELS, canCreate, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
 import { buildDirectory, findUser, roleForUser, type Directory } from './auth/directory'
-import { logEvent } from './auth/activityLog'
+import { logAudit, logEvent } from './auth/activityLog'
 import { useSharedDocuments } from './auth/useSharedDocuments'
 import { RECORD_IDS, RECORD_STORES, isRecordId } from './data/records'
 import { SyncNotice } from './auth/SyncNotice'
@@ -15,14 +22,20 @@ import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
 import { RecordDrawer } from './crm/RecordDrawer'
 import { StatusChangeModal } from './crm/StatusChangeModal'
-import { tabsFor } from './nav'
+import { resolveLegacyPage, settingsTabsFor, tabsFor } from './nav'
+import { SettingsPage } from './pages/SettingsPage'
+import { DataSection } from './pages/crmSettings/DataSection'
+import { SignInActivity, useSignInSummary } from './pages/SignInActivity'
 import { Inventory } from './pages/Inventory'
 import { UnitCostSheet } from './pages/UnitCostSheet'
 import { RatesPage } from './pages/Rates'
 import { CrmSettingsPage } from './pages/CrmSettings'
 import { buildInventoryValue } from './crm/inventoryActions'
-import type { Lead } from './data'
-import { RECORD_CONFIGS, isRecordModule, recordHash } from './crm/recordConfig'
+import type { Deal, Lead, Payment } from './data'
+import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from './crm/staff'
+import { NotificationBell } from './crm/NotificationBell'
+import { updatedLabel, useDashboardSummary } from './crm/dashboardSummary'
+import { RECORD_CONFIGS, digitsOnly, findDuplicatePhone, isBlank, isRecordModule, phoneProblem, recordHash } from './crm/recordConfig'
 import { applyStageChange, applyStatusChange } from './crm/statusFlow'
 import { announceRecordAdded } from './crm/whatsappTriggers'
 import { useWhatsAppReminders } from './crm/useWhatsAppReminders'
@@ -48,8 +61,8 @@ import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } fro
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay } from './pages/Homes'
 
 type Row = Record<string, any>
-type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void }
-type Col = { key: string; label: string; w?: number; list?: readonly ConfigItem[]; kind?: 'chip' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
+type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void; patchMany?: (ids: string[], changes: Row) => void | Promise<void> }
+type Col = { key: string; label: string; hasValue?: (row: Row) => boolean; w?: number; list?: readonly ConfigItem[]; kind?: 'chip' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
 type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus'; options?: readonly string[]; labels?: Record<string, string>; def?: any; optional?: boolean }
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; statusLabels?: Record<string, string>; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
 
@@ -60,15 +73,15 @@ const listSel = (key: string, label: string, items: readonly ConfigItem[], optio
 const txt = (key: string, label: string): Field => ({ key, label })
 const num = (key: string, label: string): Field => ({ key, label, type: 'number' })
 const when = (key: string, label: string, type: 'date' | 'datetime'): Field => ({ key, label, type })
-const withExecs = (cfg: Cfg, names: string[]): Cfg => ({ ...cfg, fields: cfg.fields.map(f => (f.key === 'exec' ? { ...f, options: names } : f)) })
+const withExecs = (cfg: Cfg, staff: Staff[]): Cfg => ({ ...cfg, fields: cfg.fields.map(f => (f.key === 'exec' ? { ...f, options: staff.map(person => person.email), labels: Object.fromEntries(staff.map(person => [person.email, person.name])) } : f)) })
 const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID().replace(/-/g, '').slice(0, 12) : Date.now().toString(36) + Math.random().toString(36).slice(2, 8))
 
 // Option lists come from CRM settings; with no settings document they are the built-in lists, so nothing changes until an admin edits them.
 function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
   const cfgs: Cfg[] = [
   { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: [], card: [{ key: 'phone', label: 'Phone', kind: 'phone' }, { key: 'temperature', label: 'Temperature', kind: 'chip', list: lists.temperatures }, { key: 'exec', label: 'Assigned to' }, { key: 'followUpDate', label: 'Follow-up', kind: 'date' }], statusKey: 'status', statusOpts: D.LEAD_STATUS,
-    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190 }, { key: 'budget', label: 'Budget', w: 100, kind: 'money' }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
-    fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), listSel('source', 'Source', lists.sources), num('budget', 'Budget (₹)'), listSel('config', 'Config', lists.configs, true), listSel('project', 'Project', lists.projects), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', []), txt('city', 'City')] },
+    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190 }, { key: 'budget', label: 'Budget', w: 120, fmt: (v, row) => (row.budgetRange ? labelOf(lists.budgetRanges, row.budgetRange) : Number(v) > 0 ? inrShort(v) : '–'), hasValue: row => Boolean(row.budgetRange) || Number(row.budget) > 0 }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+    fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), listSel('source', 'Source', lists.sources), listSel('budgetRange', 'Budget', lists.budgetRanges, true), listSel('config', 'Config', lists.configs, true), listSel('project', 'Project', lists.projects), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', []), listSel('city', 'City', lists.cities, true)] },
   { id: 'visits', label: 'Site Visits', singular: 'Site Visit', kind: 'visit', prefix: 'V-', titleKey: 'lead', seed: [], statusKey: 'status', statusOpts: ids(lists.visitStatuses), statusLabels: labelMap(lists.visitStatuses),
     cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
     fields: [txt('lead', 'Lead'), listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
@@ -87,6 +100,9 @@ const DEALS = DEFAULT_CFGS.deals
 
 function show(c: Col, row: Row) {
   const v = row[c.key]
+  if (c.key === 'budget' && c.fmt) return c.fmt(v, row)
+  // Config and budget read '–' when nobody filled them in (a zero budget is 'not set').
+  if ((c.key === 'config' && isBlank(v)) || (c.kind === 'money' && !Number(v))) return '–'
   if (v === undefined || (v === '' && !c.fmt)) return '—'
   if (c.fmt) return c.fmt(v, row)
   if (c.kind === 'money') return inrShort(v)
@@ -96,6 +112,7 @@ function show(c: Col, row: Row) {
 }
 function cell(c: Col, row: Row) {
   if (c.kind === 'chip') {
+    if (isBlank(row[c.key])) return <span className="muted">–</span>
     const id = String(row[c.key])
     // Admin-chosen colours win; otherwise the colour a status always had, keyed by its id so renaming a label does not change it.
     return <Chip v={labelOf(c.list ?? [], id)} color={c.list ? colorOf(c.list, id) ?? chipColor(id) : undefined} />
@@ -152,12 +169,13 @@ const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App({ email, onSignOut, onLinkGoogle }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null }) {
   const hash = useHash()
-  const { data: documents, update: updateDocument, status: syncStatus, toast, notify } = useSharedDocuments()
+  const { data: documents, update: updateDocument, status: syncStatus, toast, notify, recordsLoading } = useSharedDocuments()
   const accessData = documents.access
   const [menu, setMenu] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
+  const [wsOpen, setWsOpen] = useState(false)
+  const wsRef = useRef<HTMLDivElement>(null)
   const [newOn, setNewOn] = useState<string | null>(null)
-  const [bookingLead, setBookingLead] = useState<Row | null>(null)
   const [scheduling, setScheduling] = useState<{ lead?: Row } | null>(null)
   const [pending, setPending] = useState<{ kind: 'lead' | 'deal'; record: Row; to: string; done: () => void } | null>(null)
   const [localStore, setLocalStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
@@ -167,6 +185,16 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   }, [localStore, documents])
   const { mode: colorMode, setMode: setColorMode } = useColorMode()
   useEffect(() => { applyAppearance(documents.appearance) }, [documents.appearance])
+  // Any navigation, however triggered, closes the mobile More menu.
+  useEffect(() => { setNavOpen(false); setWsOpen(false) }, [hash])
+  useEffect(() => {
+    if (!wsOpen) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setWsOpen(false) }
+    const onDown = (event: MouseEvent) => { if (!wsRef.current?.contains(event.target as Node)) setWsOpen(false) }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown) }
+  }, [wsOpen])
   const updateAccess = useMemo(() => (change: (data: typeof accessData) => typeof accessData) => updateDocument('access', change), [updateDocument])
   const directory = useMemo(() => buildDirectory(accessData), [accessData])
   const user = directory.users.find(u => u.email === email && u.status !== 'Deactivated') ?? null
@@ -189,17 +217,19 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   }
   const awaitingFirstSync = syncStatus.lastSynced === null
   if (!user || !role) return <><NoAccess email={email} loading={awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} /></>
-  const page = hash && hash !== 'login' ? hash : role.home
-  const EN = directory.users.filter(u => u.status === 'Active').map(u => u.name)
+  const page = resolveLegacyPage(hash && hash !== 'login' ? hash : role.home)
+  const settingsTabs = settingsTabsFor(role)
+  const staff: Staff[] = directory.users.filter(u => u.status === 'Active').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))
+  const EN = staff.map(person => person.name)
   const baseCfg = [...built.cfgs, built.deals].find(c => c.id === page.split('/')[0])
-  const cfg = baseCfg && withExecs(baseCfg, EN)
+  const cfg = baseCfg && withExecs(baseCfg, staff)
   const known = isPageId(page.split('/')[0])
-  const allowed = known && canView(role, page.split('/')[0] as PageId)
+  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team', 'templates'])
+  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team'])
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
-  const admin = navItems(['lead-statuses', 'rates', 'crm-settings', 'settings'])
+  const admin = role.home !== 'settings' && settingsTabs.length ? NAV.filter(n => n.id === 'settings') : []
   const homeNav = NAV.find(n => n.id === role.home)!
   const tabIds: string[] = tabsFor(role)
   const tabItems = tabIds.slice(1).map(id => NAV.find(n => n.id === id)!)
@@ -207,12 +237,13 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const actionsFor = (id: string): RowActions => {
     if (isRecordId(id)) {
       const recordStore = RECORD_STORES[id]
-      return { add: row => { updateDocument(id, doc => recordStore.add(doc, row)); if (id === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))) setScheduling({ lead: row }); void announceRecordAdded(id, row, { templates: documents.templates.templates, leads: store.leads, visits: store.visits, author: { email: user.email, name: user.name }, notify }) }, patch: (rowId, changes) => updateDocument(id, doc => recordStore.patch(doc, rowId, changes)), remove: rowId => updateDocument(id, doc => recordStore.remove(doc, rowId)) }
+      return { add: row => { updateDocument(id, doc => recordStore.add(doc, row)); if (id === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))) setScheduling({ lead: row }); void announceRecordAdded(id, row, { templates: documents.templates.templates, leads: store.leads, visits: store.visits, author: { email: user.email, name: user.name }, notify }) }, patch: (rowId, changes) => updateDocument(id, doc => recordStore.patch(doc, rowId, changes)), remove: rowId => updateDocument(id, doc => recordStore.remove(doc, rowId)), patchMany: (ids, changes) => updateDocument(id, doc => ids.reduce((next, rowId) => recordStore.patch(next, rowId, changes), doc)) }
     }
     const update = (f: (rows: Row[]) => Row[]) => setLocalStore(s => ({ ...s, [id]: f(s[id]) }))
     return { add: row => update(rows => [row, ...rows]), patch: (rowId, changes) => update(rows => rows.map(r => r.id === rowId ? { ...r, ...changes } : r)), remove: rowId => update(rows => rows.filter(r => r.id !== rowId)) }
   }
-  const [pageBase, pageParam] = page.split('/')
+  const [pageBase, pageParam, settingsSub] = page.split('/')
+  const settingsTab = pageBase === 'settings' ? (pageParam ? settingsTabs.find(tab => tab.id === pageParam) : settingsTabs[0]) : undefined
   const leadsDocument = documents.lead_settings
   const orderedStatuses = orderStatuses(leadsDocument.statuses, groupNames(leadsDocument))
   const patchLead = (id: string, changes: Row) => updateDocument('leads', doc => RECORD_STORES.leads.patch(doc, id, changes))
@@ -261,14 +292,22 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     schedule,
     staffNames: EN,
   }
-  const inventory = buildInventoryValue({ documents, updateDocument, store, role, user: author, notify, changeLeadStatus, crm: crmSettings })
+  const inventory = buildInventoryValue({ documents, updateDocument, store, role, user: author, notify, crm: crmSettings })
   const reassignLeads = (fromId: string, toId: string) => updateDocument('leads', doc => RECORD_STORES.leads.merge(doc).filter(lead => resolveStatus((lead as Row).status, orderedStatuses).id === fromId).reduce((next, lead) => RECORD_STORES.leads.patch(next, (lead as Row).id, { status: toId }), doc))
   const recordConfig = isRecordModule(pageBase) ? RECORD_CONFIGS[pageBase] : undefined
   const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, store[recordConfig.module]).find(row => row.id === decodeURIComponent(pageParam)) : undefined
   return (<CrmSettingsContext.Provider value={crmSettings}><CrmContext.Provider value={crm}>
     <div className={'app' + (openRecord ? ' in-record' : '')}>
       <aside className={'side' + (navOpen ? ' open' : '')}>
-        <div className="ws"><Logo /><span>{documents.appearance.workspaceName}</span><ChevronDown size={14} /></div>
+        <div className="ws-wrap" ref={wsRef} style={{ position: 'relative' }}>
+          <button type="button" className="ws" aria-haspopup="menu" aria-expanded={wsOpen} onClick={() => setWsOpen(o => !o)} style={{ width: '100%', border: 0, background: 'transparent', cursor: 'pointer', font: 'inherit' }}><Logo /><span style={{ textAlign: 'left' }}>{documents.appearance.workspaceName}</span><ChevronDown size={14} /></button>
+          {wsOpen && <div className="menu" role="menu" style={{ top: '100%', bottom: 'auto', margin: '4px 0 0' }}>
+            <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); go('my-hr') }}><span>My profile</span></button>
+            {canView(role, 'settings') && <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); go('settings') }}><span>Settings</span></button>}
+            <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); signOut() }}><span>Sign out</span></button>
+          </div>}
+        </div>
+        <NotificationBell email={email} notify={notify} onOpen={() => setNavOpen(false)} />
         <nav onClick={() => setNavOpen(false)}>
           <div className="nav-h">Home</div>
           {link(homeNav)}
@@ -296,27 +335,32 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
       <main className="main">
         {!known && <div className="pad">Not found</div>}
         {known && !allowed && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
-        {allowed && page === 'admin-console' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} sync={syncStatus} />}
         {allowed && page === 'my-day' && <MyDay store={store} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} notify={notify} />}
         {allowed && recordConfig && pageParam && !openRecord && (store[recordConfig.module].some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
-        {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} statuses={crmSettings.lists.unitStatuses} bookingFor={bookingLead && { name: bookingLead.name }} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
+        {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} statuses={crmSettings.lists.unitStatuses} siteMapPath={crmSettings.inventory.siteMapPath} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
         {allowed && pageBase === 'inventory' && pageParam && (() => {
           const unit = inventory.units.find(item => item.id === decodeURIComponent(pageParam))
           if (!unit) return <div className="pad">Not found</div>
-          return <UnitCostSheet key={unit.id} unit={unit} rates={inventory.rates} leads={store.leads as Lead[]} clubCandidates={inventory.units.filter(other => other.id !== unit.id && other.project === unit.project && !other.plot1 && idsWhere(crmSettings.lists.unitStatuses, item => item.bookable).includes(other.status))} statuses={crmSettings.lists.unitStatuses} canChangeStatus={inventory.canChangeStatus} canEditPricing={inventory.canEditPricing} canBook={inventory.canBook} defaultLeadId={bookingLead?.id} onStatus={status => inventory.setStatus(unit.id, status)} onPricing={patch => inventory.patchPricing(unit.id, patch)} onBook={leadId => { inventory.bookUnit(unit.id, leadId); setBookingLead(null) }} onClub={otherId => { inventory.clubPlots(unit.id, otherId); go('inventory') }} onBack={() => go('inventory')} />
+          return <UnitCostSheet key={unit.id} unit={unit} rates={inventory.rates} leads={store.leads as Lead[]} clubCandidates={inventory.units.filter(other => other.id !== unit.id && other.project === unit.project && !other.plot1 && idsWhere(crmSettings.lists.unitStatuses, item => item.bookable).includes(other.status))} statuses={crmSettings.lists.unitStatuses} canChangeStatus={inventory.canChangeStatus} canEditPricing={inventory.canEditPricing} canBook={inventory.canBook} onStatus={status => inventory.setStatus(unit.id, status)} onPricing={patch => inventory.patchPricing(unit.id, patch)} onBook={leadId => { inventory.bookUnit(unit.id, leadId).catch(() => notify("Couldn't book the villa. Check your connection and try again.")) }} onClub={otherId => { inventory.clubPlots(unit.id, otherId); go('inventory') }} onBack={() => go('inventory')} />
         })()}
-        {allowed && pageBase === 'crm-settings' && <CrmSettingsPage section={pageParam ?? ''} onSection={id => go('crm-settings/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
-        {allowed && page === 'rates' && <RatesPage value={inventory.ratesDoc} onSave={rates => void inventory.saveRates(rates)} />}
-        {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} execOptions={EN.includes(openRecord.exec) ? EN : [openRecord.exec, ...EN]} onBack={() => go(recordConfig.module)} onBookVilla={recordConfig.module === 'leads' && inventory.canBook ? () => { setBookingLead(openRecord); go('inventory') } : undefined} />}
-        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} execNames={EN} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
-        {allowed && page === 'tasks' && <Tasks tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
+        {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} staff={staff} onBack={() => go(recordConfig.module)} convert={recordConfig.module === 'leads' && inventory.canBook ? { units: inventory.bookableUnits, onBook: unitId => inventory.bookUnit(unitId, openRecord.id) } : undefined} leads={store.leads} onDelete={recordConfig.module === 'leads' && role.id === 'admin' ? async () => { await actionsFor('leads').remove(openRecord.id); logAudit('record_deleted', `lead ${openRecord.id} ${openRecord.name}`); go('leads') } : undefined} />}
+        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
+        {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
-        {allowed && page === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} onSettingsChange={mutation => updateDocument('lead_settings', mutation)} />}
-        {allowed && page === 'lead-statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
-        {allowed && page === 'settings' && <Settings directory={directory} appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
+        {allowed && pageBase === 'settings' && <SettingsPage tabs={settingsTabs} active={settingsTab?.id ?? ''} onTab={id => go('settings/' + id)}>
+          {!settingsTab && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
+          {settingsTab?.id === 'users' && <AdminConsole store={store} directory={directory} currentEmail={user.email} onChange={updateAccess} sync={syncStatus} />}
+          {settingsTab?.id === 'statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
+          {settingsTab?.id === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} onSettingsChange={mutation => updateDocument('lead_settings', mutation)} />}
+          {settingsTab?.id === 'rates' && <RatesPage value={inventory.ratesDoc} onSave={rates => void inventory.saveRates(rates)} />}
+          {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
+          {settingsTab?.id === 'appearance' && <Settings directory={directory} appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
+          {settingsTab?.id === 'activity' && <ActivityTab />}
+          {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} />}
+        </SettingsPage>}
       </main>
       <nav className="tabbar">
         {[{ ...homeNav, label: 'Home' }, ...tabItems].map(n => <a key={n.id} href={'#/' + n.id} className={pageBase === n.id ? 'on' : ''} onClick={() => setNavOpen(false)}><n.icon size={20} />{n.label}</a>)}
@@ -329,27 +373,54 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 
-function ObjectView({ cfg, execNames, role, rows, actions, startOpen, onModalClosed }: { cfg: Cfg; execNames: string[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
-  const { lists } = useCrmSettings()
+function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, actions, startOpen, onModalClosed }: { cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
+  const { lists, leadViews } = useCrmSettings()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
   const [open, setOpen] = useState<Row | null>(null)
-  const { statuses, changeDealStage } = useCrm()
+  const { statuses, changeDealStage, changeLeadStatus } = useCrm()
   const [modal, setModal] = useState(startOpen)
   const editable = canCreate(role, cfg.id as PageId)
   const closeModal = () => { setModal(false); onModalClosed() }
   const [mode, setMode] = useState<'table' | 'board'>(cfg.id === 'deals' ? 'board' : 'table')
   const phone = usePhone()
+  const isLeads = cfg.id === 'leads'
+  const [view, setView] = useState<LeadViewId | ''>('')
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const [choices, setChoices] = useState<ColumnChoices>(() => loadChoices(email, cfg.id))
+  const [pickColumns, setPickColumns] = useState(false)
+  const [bulk, setBulk] = useState<{ kind: BulkKind; detail: string; run: () => void | Promise<void> } | null>(null)
+  const bulkSave = useSubmit()
+  const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true }), [email, tasks, visits, lists.visitStatuses, statuses])
+  const viewRows = useMemo(() => (isLeads && view ? rows.filter(row => matchesLeadView(view, row, viewContext)) : rows), [isLeads, view, rows, viewContext])
+  const keep = [cfg.titleKey, ...(cfg.statusKey ? [cfg.statusKey] : [])]
+  const columns = useMemo(() => visibleColumns(cfg.cols, rows, choices, keep), [cfg.cols, rows, choices])
+  const setColumn = (key: string, shown: boolean) => { const next = { ...choices, [key]: shown }; setChoices(next); saveChoices(email, cfg.id, next) }
   const list = useMemo(() => {
     const s = q.toLowerCase()
-    let out = rows.filter(r => (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
+    let out = viewRows.filter(r => (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
     if (sort) out = [...out].sort((a, b) => (a[sort.k] > b[sort.k] ? 1 : a[sort.k] < b[sort.k] ? -1 : 0) * sort.d)
     return out
-  }, [rows, q, status, sort, cfg, statuses])
+  }, [viewRows, q, status, sort, cfg, statuses])
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
   const forcedValues: Row = role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues)
+  const chosenIds = () => selectedRows(list, selected).map(row => String(row.id))
+  const askBulk = (kind: BulkKind, detail: string, act: (ids: string[]) => void | Promise<void>) => setBulk({ kind, detail, run: async () => {
+    const ids = chosenIds()
+    await act(ids)
+    const { event, detail: entry } = auditDetail(kind, ids.length)
+    logAudit(event, entry)
+    setSelected(new Set())
+  } })
+  const exportLeads = (ids: string[]) => {
+    const chosen = rows.filter(row => ids.includes(String(row.id)))
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(leadColumns({ lists, statuses }), chosen as never[])], { type: 'text/csv;charset=utf-8' }))
+    const link = Object.assign(document.createElement('a'), { href: url, download: csvFilename('leads') })
+    link.click()
+    URL.revokeObjectURL(url)
+  }
   const move = (id: string, stage: string) => { const deal = rows.find(r => r.id === id); if (deal) void changeDealStage(deal, stage) }
   return (
     <>
@@ -360,9 +431,23 @@ function ObjectView({ cfg, execNames, role, rows, actions, startOpen, onModalClo
         {cfg.id === 'leads' && <label className="sel"><Filter size={14} /><StatusSelect value={status} allLabel="All statuses" onChange={setStatus} /></label>}
         {cfg.statusKey && cfg.id !== 'leads' && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>}
         <label className="sel"><ArrowUpDown size={14} /><select value={sort ? sort.k + '|' + sort.d : ''} onChange={e => { const [k, d] = e.target.value.split('|'); setSort(k ? { k, d: Number(d) as 1 | -1 } : null) }}><option value="">Sort</option>{cfg.cols.flatMap(c => [<option key={c.key + 1} value={c.key + '|1'}>{c.label} ↑</option>, <option key={c.key + 2} value={c.key + '|-1'}>{c.label} ↓</option>])}</select></label>
+        {mode === 'table' && !phone && <div style={{ position: 'relative' }}>
+          <button className="btn" aria-haspopup="menu" aria-expanded={pickColumns} onClick={() => setPickColumns(open => !open)}>Columns</button>
+          {pickColumns && <div className="menu" role="menu" style={{ top: '100%', bottom: 'auto', left: 'auto', right: 0, minWidth: 180, margin: '4px 0 0' }}>{cfg.cols.map(c => <label key={c.key} className="hr-check" style={{ padding: '4px 8px' }}><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
+        </div>}
         {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
-      {cfg.id === 'deals' && mode === 'board' ? (
+      {isLeads && <div className="views" role="group" aria-label="Saved views" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '8px 16px 0' }}>
+        {visibleLeadViews(leadViews).map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span></button>)}
+      </div>}
+      {isLeads && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 16px' }}>
+        <b>{selectedRows(list, selected).length} selected</b>
+        {canBulkAssign(role) && <select aria-label="Assign to" value="" onChange={e => { const person = staff.find(item => item.email === e.target.value); if (person) askBulk('assign', person.name, ids => actions.patchMany?.(ids, assignChanges(person))) }}><option value="">Assign to…</option>{staff.map(person => <option key={person.email} value={person.email}>{person.name}</option>)}</select>}
+        <select aria-label="Change status" value="" onChange={e => { const next = bulkStatusOptions(statuses).find(item => item.id === e.target.value); if (next) askBulk('status', next.label, ids => actions.patchMany?.(ids, { status: next.id })) }}><option value="">Change status…</option>{bulkStatusOptions(statuses).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+        <button className="btn" onClick={() => askBulk('export', '', ids => exportLeads(ids))}>Export CSV</button>
+        <button className="btn" onClick={() => setSelected(new Set())}>Clear</button>
+      </div>}
+      {loading && rows.length === 0 ? (phone || (cfg.id === 'deals' && mode === 'board') ? <SkeletonCards /> : <SkeletonRows />) : cfg.id === 'deals' && mode === 'board' ? (
         <div className="board">
           {lists.dealStages.filter(item => item.active || list.some(r => r.stage === item.id)).map(({ id: st, label: stLabel, color: stColor }) => {
             const cards = list.filter(r => r.stage === st)
@@ -398,20 +483,27 @@ function ObjectView({ cfg, execNames, role, rows, actions, startOpen, onModalClo
       ) : (
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th className="chk"><input type="checkbox" /></th>{cfg.cols.map(c => <th key={c.key} style={{ minWidth: c.w }} onClick={() => setSort(s => s?.k === c.key ? (s.d === 1 ? { k: c.key, d: -1 } : null) : { k: c.key, d: 1 })}>{c.label}{sort?.k === c.key && (sort.d === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</th>)}</tr></thead>
-            <tbody>{list.map(r => <tr key={r.id} onClick={() => setOpen(r)} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" /></td>{cfg.cols.map(c => <td key={c.key}>{cell(c, r)}</td>)}</tr>)}</tbody>
+            <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={list.length > 0 && list.every(r => selected.has(r.id))} onChange={() => setSelected(toggleAll(selected, list.map(r => r.id)))} /></th>{columns.map(c => <th key={c.key} style={{ minWidth: c.w }} onClick={() => setSort(s => s?.k === c.key ? (s.d === 1 ? { k: c.key, d: -1 } : null) : { k: c.key, d: 1 })}>{c.label}{sort?.k === c.key && (sort.d === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</th>)}</tr></thead>
+            <tbody>{list.map(r => <tr key={r.id} onClick={() => setOpen(r)} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r[cfg.titleKey]}`} checked={selected.has(r.id)} onChange={() => setSelected(toggleId(selected, r.id))} /></td>{columns.map(c => <td key={c.key}>{isLeads && editable && c.kind === 'status' ? <span onClick={e => e.stopPropagation()}><StatusSelect value={r.status} onChange={id => void changeLeadStatus(r, id)} handOnly /></span> : cell(c, r)}</td>)}</tr>)}</tbody>
           </table>
           {!list.length && <div className="empty">No records match.</div>}
         </div>
       )}
-      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} execOptions={execNames.includes(open.exec) ? execNames : [open.exec, ...execNames]} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={() => { if (confirm(`Delete ${cfg.singular.toLowerCase()} "${open[cfg.titleKey]}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
-      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} cfg={cfg} execNames={execNames} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
-      {modal && editable && <NewModal cfg={cfg} hidden={forced} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
+      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={() => { if (confirm(`Delete ${cfg.singular.toLowerCase()} "${open[cfg.titleKey]}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
+      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
+      {bulk && <div className="ov" onMouseDown={() => { if (!bulkSave.busy) setBulk(null) }}>
+        <div className="modal" role="dialog" aria-label="Confirm bulk action" onMouseDown={e => e.stopPropagation()}>
+          <div className="mo-h">Confirm<button className="ico" disabled={bulkSave.busy} onClick={() => setBulk(null)}><X size={16} /></button></div>
+          <div className="mo-b one"><p>{confirmText(bulk.kind, chosenIds().length, bulk.detail)}</p>{bulkSave.error && <em className="err">{bulkSave.error}</em>}</div>
+          <div className="mo-f"><button className="btn" disabled={bulkSave.busy} onClick={() => setBulk(null)}>Cancel</button><button className="btn pri" disabled={bulkSave.busy} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.busy ? 'Saving…' : bulkSave.error ? 'Retry' : 'Confirm'}</button></div>
+        </div>
+      </div>}
+      {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
 }
 
-function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { cfg: Cfg; execNames: string[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
+function Drawer({ cfg, staff, row, manage, canAssign, actions, onClose }: { cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
   const { lists, forms } = useCrmSettings()
   // The drawer follows the same form rules as the New form; modules without form settings (inventory) are left alone.
   const formModule = (FORM_MODULES as readonly string[]).includes(cfg.id) ? (cfg.id as FormModule) : null
@@ -419,7 +511,6 @@ function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { 
   const named = (key: string, fallback: string) => (formModule ? fieldLabel(forms, formModule, key, fallback) : fallback)
   const mustFill = (key: string) => formModule !== null && isFieldRequired(forms, formModule, key, false)
   
-  const execOptions = execNames.includes(row.exec) ? execNames : [row.exec, ...execNames]
   const [mode, setMode] = useState<string>(String(row.mode ?? activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0]))
   const patch = (changes: Row) => actions.patch(row.id, changes)
   const recordPayment = () => patch({ status: 'Paid', paid: row.amount, mode, paidOn: new Date().toISOString() })
@@ -452,7 +543,7 @@ function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { 
           <div className="sec">Manage</div>
           <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} onChange={e => changeStatus(e.target.value)}>{(cfg.statusOpts!.includes(row[cfg.statusKey!]) ? cfg.statusOpts! : [row[cfg.statusKey!], ...cfg.statusOpts!]).map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>
           {extras}
-          {canAssign && <label className="in"><span>Assigned to</span><select value={row.exec} onChange={e => patch({ exec: e.target.value })}>{execOptions.map(o => <option key={o}>{o}</option>)}</select></label>}
+          {canAssign && <label className="in"><span>Assigned to</span><select value={assigneeValue(row, staff)} onChange={e => patch(assigneePatch(staff, e.target.value))}><AssigneeOptions record={row} staff={staff} /></select></label>}
           <button className="btn" onClick={remove}><Trash2 size={14} />Delete {cfg.singular.toLowerCase()}</button>
         </>}
         <div className="sec">Fields</div>
@@ -464,13 +555,16 @@ function Drawer({ cfg, execNames, row, manage, canAssign, actions, onClose }: { 
 
 // Required-ness of the built-in checks follows the admin's form settings (a hidden field is never required); fields the admin made required
 // that the checks above do not cover are checked last.
-function validate(cfg: Cfg, v: Row, forms: FormSettings) {
+function validate(cfg: Cfg, v: Row, forms: FormSettings, phoneLength = 10) {
   const filled = (key: string) => String(v[key] ?? '').trim() !== ''
   const module = cfg.id as FormModule
   const need = (key: string, builtIn: boolean) => isFieldRequired(forms, module, key, builtIn) && !filled(key)
   if (cfg.id === 'leads') {
     if (need('name', true)) return 'Name is required'
     if (!filled('phone') && !filled('email')) return 'Enter a phone number or an email'
+    if (filled('phone') && phoneProblem(String(v.phone).trim(), phoneLength)) return phoneProblem(String(v.phone).trim(), phoneLength)
+    if (need('config', false)) return 'Config is required'
+    if (need('exec', true)) return 'Assigned to is required'
   }
   if (cfg.id === 'deals') {
     if (need('unit', true)) return 'Unit is required'
@@ -497,17 +591,20 @@ function validate(cfg: Cfg, v: Row, forms: FormSettings) {
 
 const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local', text: 'text' }
 
-function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]; onClose: () => void; onSave: (r: Row) => void }) {
-  const { lists, forms } = useCrmSettings()
+function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; hidden: string[]; existing?: Row[]; onClose: () => void; onSave: (r: Row) => void }) {
+  const { lists, forms, validation } = useCrmSettings()
   const fields = cfg.fields.filter(f => !hidden.includes(f.key) && isFieldVisible(forms, cfg.id as FormModule, f.key))
   const { statuses } = useCrm()
   const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'leadStatus' ? statuses[0]?.id ?? DEFAULT_STATUS_ID : f.type === 'select' ? (f.optional ? '' : f.options![0] ?? '') : f.type === 'number' ? 0 : ''])))
   const [error, setError] = useState('')
   const save = () => {
-    const problem = validate(cfg, v, forms)
+    const problem = validate(cfg, v, forms, validation.phoneLength)
     if (problem) return setError(problem)
     if (isRecordId(cfg.id)) {
       const clean = Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'date' || f.type === 'datetime' ? fromInput(String(v[f.key])) : typeof v[f.key] === 'string' ? v[f.key].trim() : v[f.key]]))
+      // The assignee is picked by email; the record keeps the name and the email.
+      const execLabels = cfg.fields.find(f => f.key === 'exec')?.labels
+      if (execLabels?.[String(clean.exec)]) Object.assign(clean, { exec: execLabels[String(clean.exec)], execEmail: String(clean.exec) })
       const extra: Row = cfg.id === 'deals' ? { unitId: '' } : cfg.id === 'payments' ? { paid: 0, mode: activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0], status: new Date(clean.due) < new Date() ? 'Overdue' : 'Due' } : {}
       return onSave({ ...clean, ...extra, created: new Date().toISOString() })
     }
@@ -521,7 +618,8 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
         <div className="mo-b">{fields.map(f => (
           <label key={f.key} className="in"><span>{fieldLabel(forms, cfg.id as FormModule, f.key, f.label)}</span>
             {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
-              : <input type={INPUT_TYPES[f.type ?? 'text']} maxLength={f.type === 'text' || !f.type ? 120 : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : e.target.value })} />}
+              : <input type={INPUT_TYPES[f.type ?? 'text']} maxLength={f.key === 'phone' && cfg.id === 'leads' ? validation.phoneLength : f.type === 'text' || !f.type ? 120 : undefined} inputMode={f.key === 'phone' && cfg.id === 'leads' ? 'numeric' : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : f.key === 'phone' && cfg.id === 'leads' ? digitsOnly(e.target.value, validation.phoneLength) : e.target.value })} />}
+            {f.key === 'phone' && cfg.id === 'leads' && String(v.phone) !== '' && (phoneProblem(String(v.phone), validation.phoneLength) ? <em className="err">{phoneProblem(String(v.phone), validation.phoneLength)}</em> : findDuplicatePhone(String(v.phone), existing) && <em className="muted">Another lead ({findDuplicatePhone(String(v.phone), existing)?.name}) has this number</em>)}
           </label>))}{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>
       </div>
@@ -531,14 +629,18 @@ function NewModal({ cfg, hidden, onClose, onSave }: { cfg: Cfg; hidden: string[]
 
 function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; showTeam: boolean; notify: (message: string) => void }) {
   const { lists, dashboard } = useCrmSettings()
-  const { kpis, bookings, stageCounts, monthKeys } = computeKpis(store, lists, dashboard)
+  const live = computeKpis(store, lists, dashboard)
+  const summary = useDashboardSummary()
+  const { bookings, monthKeys } = live
+  const kpis = summary?.kpis ?? live.kpis
+  const stageCounts = summary?.stageCounts ?? live.stageCounts
   const months = monthKeys.map(k => new Date(k + '-01T00:00').toLocaleString('en', { month: 'short' }))
   const mv = monthKeys.map(k => bookings.filter(d => String(d.created).startsWith(k)).length)
   const mx = Math.max(1, ...mv)
   const smax = Math.max(1, ...stageCounts.map(x => x.count))
   return (
     <>
-      <TopBar title="Dashboard" icon={<LayoutDashboard size={16} />} />
+      <TopBar title="Dashboard" icon={<LayoutDashboard size={16} />}>{summary && <span className="muted">{updatedLabel(summary)}</span>}</TopBar>
       <div className="pad">
         <NoticesCard notify={notify} />
         {showTeam && <TeamCard store={store} />}
@@ -563,9 +665,13 @@ function Team({ store, names }: { store: Record<string, Row[]>; names: string[] 
 
 type SettingsProps = { directory: Directory; appearance: AppearanceDoc; onAppearanceChange: (changes: Partial<AppearanceDoc>) => void; mode: ColorMode; onModeChange: (mode: ColorMode) => void }
 
+function ActivityTab() {
+  const { summary, reload } = useSignInSummary()
+  return <div className="pad narrow"><SignInActivity summary={summary} reloadSummary={reload} /></div>
+}
+
 function Settings({ directory, appearance, onAppearanceChange, mode, onModeChange }: SettingsProps) {
   return (<>
-    <TopBar title="Settings" icon={<SettingsIcon size={16} />} />
     <div className="pad narrow">
       <AppearanceSettings appearance={appearance} onChange={onAppearanceChange} mode={mode} onModeChange={onModeChange} />
       <WorkspaceSettings appearance={appearance} onChange={onAppearanceChange} />

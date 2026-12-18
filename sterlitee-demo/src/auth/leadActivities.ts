@@ -79,3 +79,16 @@ export async function removeActivity(id: string): Promise<ActivityResult<true>> 
     return firestoreFailure(error)
   }
 }
+
+export const QUICK_CALL_OUTCOMES = ['Connected', 'No answer', 'Busy', 'Wrong number'] as const
+export type QuickCallOutcome = (typeof QUICK_CALL_OUTCOMES)[number]
+
+export function quickCallEntry(outcome: QuickCallOutcome, note: string): { body: string; meta: ActivityMeta } {
+  const clean = note.trim().slice(0, 1000)
+  const summary = `Call: ${outcome}`
+  return { body: clean ? `${summary}\n${clean}` : summary, meta: { outcome, notes: clean } }
+}
+
+// A double tap on a tel: link must write one "call started" entry, not two.
+export const CALL_START_DEBOUNCE_MS = 5000
+export const isRepeatCallStart = (lastAt: number, now: number) => now - lastAt < CALL_START_DEBOUNCE_MS

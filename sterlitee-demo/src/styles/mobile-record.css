@@ -24,6 +24,9 @@
 .lead-head .spacer{display:none}
 .lead-actions{display:flex;gap:8px;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
 .lead-actions .comm{flex:2;flex-wrap:nowrap;margin:0}
+.lead-actions{overflow-x:auto}
+.lead-actions>.btn{flex:0 0 auto;height:44px}
+.lead-actions>.log-call{order:-1;background:var(--primary);color:var(--on-primary)}
 .comm .btn{flex:1;justify-content:center;height:44px}
 .comm>:first-child:not(:disabled){background:var(--primary);color:var(--on-primary)}
 .comm>:nth-child(3){flex:0 0 44px;padding:0}

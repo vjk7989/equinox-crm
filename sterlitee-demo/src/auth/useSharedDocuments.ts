@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DOCUMENT_IDS, type DocumentId } from '../config'
+import { DATA_SOURCE, DOCUMENT_IDS, type DocumentId } from '../config'
+import { auth } from '../firebase'
+import { RECORD_STORES, isRecordId, type RecordId, type RecordsDoc } from '../data/records'
+import { StaleRecordError, hasChanges, ownEmailOf, planChanges, subscribeRecords, subscriptionsFor, watchAccess, writePlan, type Access } from '../data/crmCollections'
 import { DOCUMENT_SPECS, type Documents } from './documents'
 import { flushQueuedEvents } from './activityLog'
-import { loadAll, saveDocument, type RemoteDocument, type SaveResult } from './sharedStore'
+import { loadAll, saveDocument, withTimeout, type RemoteDocument, type SaveResult } from './sharedStore'
 
 export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K]
 type Pending = { [K in DocumentId]: Mutation<K>[] }
@@ -16,9 +19,14 @@ const TOAST_MS = 5000
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
 
+const COLLECTIONS = DATA_SOURCE === 'collections'
+// Record stores live in crm_* collections; only the rest still sync through shared_documents.
+const SYNCED_IDS: readonly DocumentId[] = COLLECTIONS ? DOCUMENT_IDS.filter(id => !isRecordId(id)) : DOCUMENT_IDS
+const isCollectionId = (id: DocumentId): id is RecordId => COLLECTIONS && isRecordId(id)
+
 const mapIds = <TValue,>(build: (id: DocumentId) => TValue) => Object.fromEntries(DOCUMENT_IDS.map(id => [id, build(id)]))
 const emptyPending = () => mapIds(() => []) as unknown as Pending
-const readAll = () => mapIds(id => DOCUMENT_SPECS[id].readLocal()) as Documents
+const readAll = () => mapIds(id => (isCollectionId(id) ? RECORD_STORES[id].empty : DOCUMENT_SPECS[id].readLocal())) as Documents
 
 export function useSharedDocuments() {
   const [data, setData] = useState<Documents>(readAll)
@@ -28,10 +36,20 @@ export function useSharedDocuments() {
   const pending = useRef<Pending>(emptyPending())
   const queue = useRef<Promise<void>>(Promise.resolve())
   const alive = useRef(true)
+  const dataRef = useRef(data)
+  const accessRef = useRef<Access | null>(null)
+  const lastServer = useRef<Partial<Record<RecordId, RecordsDoc>>>({})
+  const [access, setAccess] = useState<Access | null>(null)
+  const [firstSnapshot, setFirstSnapshot] = useState<Set<RecordId>>(new Set())
   const toastTimer = useRef<ReturnType<typeof setTimeout>>()
 
   const show = useCallback(<K extends DocumentId>(id: K, next: Documents[K]) => {
     DOCUMENT_SPECS[id].writeLocal(next)
+    setData(previous => ({ ...previous, [id]: next }))
+  }, [])
+
+  const showRecords = useCallback((id: RecordId, next: RecordsDoc) => {
+    dataRef.current = { ...dataRef.current, [id]: next }
     setData(previous => ({ ...previous, [id]: next }))
   }, [])
 
@@ -41,8 +59,11 @@ export function useSharedDocuments() {
     toastTimer.current = setTimeout(() => setToast(''), TOAST_MS)
   }, [])
 
-  const enqueue = useCallback((job: () => Promise<void>) => {
-    queue.current = queue.current.then(job).catch(() => undefined)
+  // The chain survives failures; the returned promise carries this job's own result.
+  const enqueue = useCallback((job: () => Promise<void>): Promise<void> => {
+    const run = queue.current.then(job)
+    queue.current = run.catch(() => undefined)
+    return run
   }, [])
 
   const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<SaveResult> => {
@@ -72,10 +93,10 @@ export function useSharedDocuments() {
   }, [notify, show])
 
   const sync = useCallback(async (target: Target | null, attempt = 0): Promise<void> => {
-    const remote = await loadAll()
+    const remote = await loadAll(SYNCED_IDS)
     if (!alive.current) return
     if (remote.ok) void flushQueuedEvents()
-    const results = await Promise.all(DOCUMENT_IDS.map(id => settle(id, remote.ok ? remote.docs[id] : UNAVAILABLE, target?.id === id ? (target.mutation as Mutation<typeof id>) : null)))
+    const results = await Promise.all(SYNCED_IDS.map(id => settle(id, remote.ok ? remote.docs[id] : UNAVAILABLE, target?.id === id ? (target.mutation as Mutation<typeof id>) : null)))
     if (!alive.current) return
     if (results.includes('conflict') && attempt < MAX_CONFLICT_RETRIES) {
       await new Promise(resolve => setTimeout(resolve, 150 + Math.random() * 350))
@@ -87,17 +108,37 @@ export function useSharedDocuments() {
   }, [settle])
 
   const refresh = useCallback(() => {
-    enqueue(() => sync(null))
+    void enqueue(() => sync(null)).catch(() => undefined)
   }, [enqueue, sync])
 
-  const update = useCallback(<K extends DocumentId>(id: K, mutation: Mutation<K>) => {
+  const updateRecords = useCallback((id: RecordId, mutation: Mutation<RecordId>): Promise<void> => {
+    const before = dataRef.current[id]
+    const after = mutation(before)
+    if (after === before) return Promise.resolve()
+    showRecords(id, after)
+    const plan = planChanges(id, before, after, ownEmailOf(accessRef.current))
+    if (!hasChanges(plan)) return Promise.resolve()
+    return enqueue(async () => {
+      try {
+        await withTimeout(writePlan(id, plan))
+      } catch (error) {
+        const server = lastServer.current[id]
+        if (alive.current && server) showRecords(id, server)
+        notify(error instanceof StaleRecordError ? 'This villa was just booked by someone else' : SAVE_FAILED)
+        throw error
+      }
+    })
+  }, [enqueue, notify, showRecords])
+
+  const update = useCallback(<K extends DocumentId>(id: K, mutation: Mutation<K>): Promise<void> => {
+    if (isCollectionId(id)) return updateRecords(id, mutation as unknown as Mutation<RecordId>)
     setData(previous => {
       const next = mutation(previous[id])
       DOCUMENT_SPECS[id].writeLocal(next)
       return { ...previous, [id]: next }
     })
-    enqueue(() => sync({ id, mutation } as unknown as Target))
-  }, [enqueue, sync])
+    return enqueue(() => sync({ id, mutation } as unknown as Target))
+  }, [enqueue, sync, updateRecords])
 
   useEffect(() => {
     alive.current = true
@@ -106,7 +147,7 @@ export function useSharedDocuments() {
     const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
     const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh() }, POLL_MS)
     const onStorage = (event: StorageEvent) => {
-      if (DOCUMENT_IDS.some(id => DOCUMENT_SPECS[id].isLocalKey(event.key))) setData(readAll())
+      if (SYNCED_IDS.some(id => DOCUMENT_SPECS[id].isLocalKey(event.key))) setData(readAll())
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
@@ -121,6 +162,38 @@ export function useSharedDocuments() {
     }
   }, [refresh])
 
+  useEffect(() => {
+    const email = COLLECTIONS ? auth.currentUser?.email : null
+    if (!email) return
+    let last = ''
+    return watchAccess(email, next => {
+      const key = JSON.stringify(next)
+      if (key === last) return
+      last = key
+      accessRef.current = next
+      setAccess(next)
+    })
+  }, [])
+
+  // Re-subscribe only when the set of collections or an own-only filter changes.
+  const subscriptions = access ? subscriptionsFor(access) : []
+  const subscriptionKey = JSON.stringify(subscriptions)
+  useEffect(() => {
+    setFirstSnapshot(new Set())
+    const seen = (id: RecordId) => setFirstSnapshot(previous => (previous.has(id) ? previous : new Set(previous).add(id)))
+    const offs = (JSON.parse(subscriptionKey) as ReturnType<typeof subscriptionsFor>).map(subscription =>
+      subscribeRecords(subscription, recordsDoc => {
+        lastServer.current[subscription.id] = recordsDoc
+        showRecords(subscription.id, recordsDoc)
+        seen(subscription.id)
+        setLastSynced(Date.now())
+      }, () => { setOffline(true); seen(subscription.id) }),
+    )
+    return () => offs.forEach(off => off())
+  }, [subscriptionKey, showRecords])
+
+  // True until every subscribed collection has delivered its first snapshot (never in 'shared' mode).
+  const recordsLoading = COLLECTIONS && (!access || subscriptions.some(subscription => !firstSnapshot.has(subscription.id)))
   const status: SyncStatus = { offline, lastSynced }
-  return { data, update, status, toast, notify }
+  return { data, update, status, toast, notify, recordsLoading }
 }

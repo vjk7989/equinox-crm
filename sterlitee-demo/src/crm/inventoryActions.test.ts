@@ -8,6 +8,8 @@ import { priceVilla } from './pricing'
 
 const activity = vi.hoisted(() => ({ createActivity: vi.fn() }))
 vi.mock('../auth/leadActivities', () => activity)
+const transaction = vi.hoisted(() => ({ bookUnitTransaction: vi.fn() }))
+vi.mock('../data/crmCollections', () => transaction)
 
 import { buildInventoryValue, costSheetSummary, whatsappShareUrl } from './inventoryActions'
 import { sanitizeCrmSettings, type CrmSettings } from './crmSettings'
@@ -42,7 +44,14 @@ function setup(options: { role?: string; units?: Unit[]; rates?: Rates | null; s
   options.server?.(docs)
   const updateDocument = vi.fn((id: string, mutation: (doc: unknown) => unknown) => { docs[id] = mutation(docs[id]) })
   const notify = vi.fn()
-  const changeLeadStatus = vi.fn(async () => undefined)
+  // Stands in for the Firestore transaction: it applies the booking to the harness documents unless the unit is no longer bookable.
+  transaction.bookUnitTransaction.mockImplementation(async (input: { unitId: string; bookable: string[]; unitPatch: Record<string, unknown>; deal: Record<string, unknown> }) => {
+    const current = (UNITS.merge(docs.inventory as RecordsDoc) as unknown as Unit[]).find(item => item.id === input.unitId)
+    if (!current || !input.bookable.includes(current.status)) return 'lost' as const
+    docs.inventory = UNITS.patch(docs.inventory as RecordsDoc, input.unitId, input.unitPatch)
+    docs.deals = DEALS.add(docs.deals as RecordsDoc, input.deal)
+    return 'booked' as const
+  })
   const value = buildInventoryValue({
     documents: snapshot,
     updateDocument: updateDocument as never,
@@ -50,12 +59,11 @@ function setup(options: { role?: string; units?: Unit[]; rates?: Rates | null; s
     role: role(options.role ?? 'admin'),
     user: { email: 'boss@sterlitee.com', name: 'Boss' },
     notify,
-    changeLeadStatus,
     ...(options.crm ? { crm: options.crm } : {}),
   })
   const units = () => UNITS.merge(docs.inventory as RecordsDoc) as unknown as Unit[]
   const deals = () => DEALS.merge(docs.deals as RecordsDoc) as unknown as Array<Record<string, unknown>>
-  return { value, docs, updateDocument, notify, changeLeadStatus, units, deals }
+  return { value, docs, updateDocument, notify, units, deals }
 }
 const unitIn = (harness: Harness, id: string) => harness.units().find(item => item.id === id)
 
@@ -70,7 +78,7 @@ describe('costSheetSummary / whatsappShareUrl (INV-7)', () => {
   it('formats amounts in Indian digit grouping with ₹', () => {
     expect(costSheetSummary(unit('51 & 52', { plotArea: 2984 }), sheet).split('\n')).toEqual([
       'Sterlitee Regal Park - Villa 51 & 52',
-      'Plot area: 2984 sq ft | Facing: East | Built-up: 3282.4 sq ft',
+      'Villa area: 2984 sq ft | Facing: East | Built-up: 3282.4 sq ft',
       'Total villa cost: ₹4,29,32,480 (₹13,080 per sq ft)',
       'GST and legal: ₹11,65,986',
       'Grand total: ₹4,47,27,374',
@@ -99,89 +107,96 @@ describe('costSheetSummary / whatsappShareUrl (INV-7)', () => {
 })
 
 describe('bookUnit (INV-7)', () => {
-  it.each(['admin', 'manager'])('%s books an Available unit: unit Booked, Token Paid deal at total villa cost, lead Sold', roleId => {
+  it.each(['admin', 'manager'])('%s books an Available unit: unit Booked, Token Paid deal at total villa cost, lead Sold', async roleId => {
     const harness = setup({ role: roleId })
     const sheet = priceVilla({ plotArea: 1500, facing: 'East' }, RATES)
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     expect(unitIn(harness, 'U-RP-51')).toMatchObject({ status: 'Booked', leadId: 'L1', dealId: 'D-U-RP-51-L1' })
     expect(harness.deals()).toEqual([expect.objectContaining({
       id: 'D-U-RP-51-L1', unit: 'Villa 51', unitId: 'U-RP-51', customer: 'Asha Rao', phone: '9876543210', email: 'asha@example.com',
       value: sheet?.totalVillaCost, exec: 'Ravi', stage: 'Token Paid', project: 'Sterlitee Regal Park',
     })])
     expect(harness.deals()[0].value).not.toBe(sheet?.grandTotal)
-    expect(harness.changeLeadStatus).toHaveBeenCalledWith(LEAD, 'sm-sold')
+    expect(transaction.bookUnitTransaction).toHaveBeenCalledWith(expect.objectContaining({ unitId: 'U-RP-51', leadId: 'L1', dealId: 'D-U-RP-51-L1', leadPatch: { status: 'sm-sold' }, unitPatch: { status: 'Booked', leadId: 'L1', dealId: 'D-U-RP-51-L1' } }))
     expect(activity.createActivity).toHaveBeenCalledWith(expect.objectContaining({ leadId: 'L1', kind: 'system', authorEmail: 'boss@sterlitee.com' }))
   })
 
-  it('books a unit on Hold', () => {
+  it('books a unit on Hold', async () => {
     const harness = setup({ units: [unit('51', { status: 'Hold' })] })
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     expect(unitIn(harness, 'U-RP-51')?.status).toBe('Booked')
   })
 
-  it('uses a deterministic deal id per unit and lead', () => {
+  it('uses a deterministic deal id per unit and lead', async () => {
     const first = setup()
+    await first.value.bookUnit('U-RP-51', 'L1')
     const second = setup()
-    first.value.bookUnit('U-RP-51', 'L1')
-    second.value.bookUnit('U-RP-51', 'L1')
+    await second.value.bookUnit('U-RP-51', 'L1')
     expect(first.deals()[0].id).toBe(second.deals()[0].id)
   })
 
   const refused = (harness: Harness) => {
     expect(harness.updateDocument).not.toHaveBeenCalled()
-    expect(harness.changeLeadStatus).not.toHaveBeenCalled()
+    expect(transaction.bookUnitTransaction).not.toHaveBeenCalled()
     expect(activity.createActivity).not.toHaveBeenCalled()
   }
 
-  it.each(['Booked', 'Sold', 'Not released'])('refuses a %s unit', status => {
+  it.each(['Booked', 'Sold', 'Not released'])('refuses a %s unit', async status => {
     const harness = setup({ units: [unit('51', { status })] })
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     refused(harness)
   })
 
-  it.each(['executive', 'accounts'])('refuses %s', roleId => {
+  it.each(['executive', 'accounts'])('refuses %s', async roleId => {
     const harness = setup({ role: roleId })
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     refused(harness)
   })
 
-  it('refuses when rates are not set', () => {
+  it('refuses when rates are not set', async () => {
     const harness = setup({ rates: null })
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     refused(harness)
   })
 
-  it('refuses when there is no cost sheet (no built-up area)', () => {
+  it('refuses when there is no cost sheet (no built-up area)', async () => {
     const harness = setup({ units: [unit('51', { plotArea: 0 })] })
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     refused(harness)
   })
 
-  it('refuses an unknown unit or lead', () => {
+  it('refuses an unknown unit or lead', async () => {
     const harness = setup()
-    harness.value.bookUnit('U-RP-404', 'L1')
-    harness.value.bookUnit('U-RP-51', 'L404')
+    await harness.value.bookUnit('U-RP-404', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L404')
     refused(harness)
   })
 
   // Two managers booking the same villa: the stored unit is re-checked inside the mutation, so the second
   // booking must not leave a second deal or mark a second lead Sold.
-  it('a unit booked by someone else in the meantime creates no deal and leaves the lead alone', () => {
+  it('a unit booked by someone else in the meantime creates no deal and leaves the lead alone', async () => {
     const harness = setup({
       server: docs => { docs.inventory = UNITS.patch(docs.inventory as RecordsDoc, 'U-RP-51', { status: 'Booked', leadId: 'L-OTHER' }) },
     })
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     expect(unitIn(harness, 'U-RP-51')).toMatchObject({ status: 'Booked', leadId: 'L-OTHER' })
     expect(harness.deals()).toEqual([])
-    expect(harness.changeLeadStatus).not.toHaveBeenCalled()
     expect(activity.createActivity).not.toHaveBeenCalled()
     expect(harness.notify).toHaveBeenCalledWith('This villa was just booked by someone else')
+  })
+
+  it('a rejected transaction reaches the caller and creates nothing', async () => {
+    const harness = setup()
+    transaction.bookUnitTransaction.mockRejectedValueOnce(new Error('offline'))
+    await expect(harness.value.bookUnit('U-RP-51', 'L1')).rejects.toThrow('offline')
+    expect(harness.deals()).toEqual([])
+    expect(activity.createActivity).not.toHaveBeenCalled()
   })
 
   it('reports a failed timeline note', async () => {
     activity.createActivity.mockResolvedValue({ ok: false, error: 'x', unavailable: false })
     const harness = setup()
-    harness.value.bookUnit('U-RP-51', 'L1')
+    await harness.value.bookUnit('U-RP-51', 'L1')
     await vi.waitFor(() => expect(harness.notify).toHaveBeenCalledWith("Couldn't add the booking note to the timeline"))
   })
 })
@@ -193,7 +208,7 @@ describe('clubPlots (INV-7)', () => {
     expect(harness.units()).toEqual([expect.objectContaining({
       id: 'U-RP-51-52', unitNo: '51 & 52', config: 'Villa', plotArea: 2982, facing: 'East', plot1: '51', plot2: '52', status: 'Available', buaOverride: 0, price: 0, rate: 0,
     })])
-    expect(harness.notify).toHaveBeenCalledWith('Clubbed plots 51 & 52')
+    expect(harness.notify).toHaveBeenCalledWith('Clubbed villas 51 & 52')
   })
 
   it('orders plot numbers numerically', () => {
@@ -240,9 +255,43 @@ describe('clubPlots (INV-7)', () => {
   })
 })
 
+describe('locked statuses and the villa picker (#18)', () => {
+  it.each(['admin', 'manager', 'executive'])('%s cannot set a locked status by hand', roleId => {
+    for (const status of ['Booked', 'Sold']) {
+      const harness = setup({ role: roleId })
+      harness.value.setStatus('U-RP-51', status)
+      expect(unitIn(harness, 'U-RP-51')?.status).toBe('Available')
+    }
+  })
+
+  it('a custom locked status cannot be set by hand either', () => {
+    const settings = sanitizeCrmSettings({ lists: { unitStatuses: [{ id: 'c-regd', label: 'Registered', locked: true }] } })
+    const harness = setup({ crm: settings })
+    harness.value.setStatus('U-RP-51', 'c-regd')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Available')
+    expect(harness.notify).toHaveBeenCalled()
+  })
+
+  it('release stays gated: leaving a locked status still needs release permission', () => {
+    const harness = setup({ role: 'manager', units: [unit('51', { status: 'Sold' })] })
+    harness.value.setStatus('U-RP-51', 'Available')
+    expect(unitIn(harness, 'U-RP-51')?.status).toBe('Sold')
+  })
+
+  it('bookableUnits lists only bookable villas with the rate-card total villa cost', () => {
+    const harness = setup({ units: [unit('51'), unit('52', { status: 'Sold' }), unit('9', { status: 'Hold' }), unit('10', { status: 'Not released' })] })
+    expect(harness.value.bookableUnits.map(item => item.id).sort()).toEqual(['U-RP-51', 'U-RP-9'])
+    expect(harness.value.bookableUnits.find(item => item.id === 'U-RP-51')?.price).toBe(priceVilla({ plotArea: 1500, facing: 'East', dimension: undefined, buaOverride: 0 } as never, RATES)?.totalVillaCost)
+  })
+
+  it('bookableUnits is empty without a rate card', () => {
+    expect(setup({ rates: null }).value.bookableUnits).toEqual([])
+  })
+})
+
 describe('setStatus / patchPricing / saveRates (INV-7)', () => {
-  it.each(['admin', 'manager', 'executive'])('%s can set Hold, Sold and Not released', roleId => {
-    for (const status of ['Hold', 'Sold', 'Not released', 'Available']) {
+  it.each(['admin', 'manager', 'executive'])('%s can set Hold and Not released', roleId => {
+    for (const status of ['Hold', 'Not released', 'Available']) {
       const harness = setup({ role: roleId })
       harness.value.setStatus('U-RP-51', status)
       expect(unitIn(harness, 'U-RP-51')?.status).toBe(status)

@@ -20,18 +20,18 @@ const fake = vi.hoisted(() => {
       const query = (filters: [string, unknown][]): { where: (field: string, op: string, value: unknown) => unknown; get: () => Promise<unknown> } => ({
         where: (field: string, _op: string, value: unknown) => query([...filters, [field, value]]),
         get: async () => {
-          if (db.queryFail) throw db.queryFail
+          if (db.queryFail && name.startsWith('hr_')) throw db.queryFail
           const found = [...docs.entries()].filter(([path, data]) => path.startsWith(`${name}/`) && filters.every(([field, value]) => data[field] === value))
           return { docs: found.map(([path, data]) => ({ id: path.slice(name.length + 1), data: () => structuredClone(data) })) }
         },
       })
-      return { doc: () => ({ path: `${name}/auto-${++autoId}` }), ...query([]) }
+      return { doc: (id?: string) => ({ path: `${name}/${id ?? `auto-${++autoId}`}` }), ...query([]) }
     },
     runTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
       if (db.fail) throw db.fail
       const pending: Array<() => void> = []
       const tx = {
-        get: async (ref: Ref) => snapshot(ref.path),
+        get: async (ref: Ref & { get?: () => Promise<unknown> }) => (ref.get && !ref.path ? ref.get() : snapshot(ref.path)),
         set: (ref: Ref, data: Data, options?: { merge?: boolean }) => {
           pending.push(() => {
             docs.set(ref.path, options?.merge ? { ...(docs.get(ref.path) ?? {}), ...data } : data)
@@ -54,7 +54,7 @@ const fake = vi.hoisted(() => {
   return { docs, writes, reads, db, reset: () => { docs.clear(); writes.length = 0; reads.length = 0; autoId = 0; db.fail = null; db.queryFail = null } }
 })
 
-vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME' } }))
 vi.mock('firebase-functions/v2/https', () => ({ onRequest: (handler: unknown) => handler }))
 
 import { googleAdsLead } from './googleAdsLead'
@@ -86,9 +86,11 @@ const payload = (extra: Data = {}): Data => ({
   ],
   ...extra,
 })
-const leadsDoc = () => fake.docs.get('shared_documents/leads') as { doc: { added: Data[]; updatedAt: string; version?: number; updated?: Data; removed?: unknown[] }; updatedAt: string } | undefined
+// crm_leads docs viewed as the old overlay's `added` list so assertions on the lead rows stay readable.
+const crmLeads = () => [...fake.docs.entries()].filter(([path]) => path.startsWith('crm_leads/')).map(([, data]) => data)
+const leadsDoc = () => ({ doc: { added: crmLeads() } })
 const activities = () => fake.writes.filter(write => write.path.startsWith('lead_activities/'))
-const seedLeads = (added: Data[], extra: Data = {}) => fake.docs.set('shared_documents/leads', { doc: { version: 1, added, updated: { L1: { status: 'x' } }, removed: ['L9'], ...extra }, updatedAt: 'old' })
+const seedLeads = (added: Data[]) => added.forEach(lead => fake.docs.set(`crm_leads/${String(lead.id)}`, { ...lead, phoneKey: String(lead.phone ?? '').replace(/\D/g, '').slice(-10) }))
 
 beforeEach(() => {
   fake.reset()
@@ -96,6 +98,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  fake.docs.set('shared_documents/access', { doc: { users: ['Ravi', 'Meera', 'Kavya', 'Arjun'].map(name => ({ name, email: `${name.toLowerCase()}@sterlitee.com`, status: 'Active' })) } })
   fake.docs.set('integrations/googleAds', { key: KEY, assignees: ['Ravi', 'Meera'], nextIndex: 0 })
 })
 
@@ -136,7 +139,7 @@ describe('new lead', () => {
     const id = leadIdFor('TEST-LEAD-1')
     expect(leadsDoc()?.doc.added).toEqual([{
       id, name: 'Asha Rao', phone: '9876543210', email: 'asha@example.com', source: 'Google Ads', budget: 0,
-      project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', city: 'Pune', created: '2026-12-17',
+      project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', city: 'Pune', created: 'SERVER_TIME', phoneKey: '9876543210',
     }])
     expect(leadsDoc()?.doc.added[0]).not.toHaveProperty('config')
     expect(fake.docs.get('integrations/googleAds')).toMatchObject({ key: KEY, assignees: ['Ravi', 'Meera'], nextIndex: 1 })
@@ -157,19 +160,18 @@ describe('new lead', () => {
     expect(leadsDoc()?.doc.added[0].id).toBe(leadIdFor('987654321'))
   })
 
-  it('sets doc.updatedAt and top-level updatedAt, keeping the other overlay fields', async () => {
+  it('leaves existing leads untouched and stores the new lead as its own crm_leads document', async () => {
     seedLeads([{ id: 'L1', name: 'Old', phone: '9000000000' }])
     await call(payload())
-    const stored = leadsDoc()
-    expect(stored?.updatedAt).toBe(NOW.toISOString())
-    expect(stored?.doc.updatedAt).toBe(NOW.toISOString())
-    expect(stored?.doc).toMatchObject({ version: 1, updated: { L1: { status: 'x' } }, removed: ['L9'] })
-    expect(stored?.doc.added.map(lead => lead.id)).toEqual(['L1', leadIdFor('TEST-LEAD-1')])
+    expect(fake.docs.get('crm_leads/L1')).toMatchObject({ name: 'Old' })
+    expect(fake.docs.get(`crm_leads/${leadIdFor('TEST-LEAD-1')}`)).toMatchObject({ name: 'Asha Rao', created: 'SERVER_TIME' })
+    expect(fake.writes.some(write => write.path.startsWith('shared_documents/'))).toBe(false)
   })
 
-  it('creates the overlay when shared_documents/leads does not exist yet', async () => {
+  it('execEmail is empty when the assignee is not an active staff user', async () => {
+    fake.docs.set('integrations/googleAds', { key: KEY, assignees: ['Nobody'], nextIndex: 0 })
     await call(payload())
-    expect(leadsDoc()?.doc).toMatchObject({ version: 1, updated: {}, removed: [] })
+    expect(leadsDoc()?.doc.added[0]).toMatchObject({ exec: 'Nobody', execEmail: '' })
   })
 
   it.each([[true], ['true']])('prefixes [TEST] when is_test is %j', async isTest => {
@@ -191,11 +193,11 @@ describe('new lead', () => {
     expect(leadsDoc()?.doc.added.map(lead => lead.name)).toEqual(['Google Ads lead 3210', '[TEST] Google Ads lead 0000', 'Google Ads lead'])
   })
 
-  it('uses today in IST when lead_submit_time is missing or invalid', async () => {
-    vi.setSystemTime(new Date('2026-12-16T19:00:00Z'))
+  it('stamps created with the server time, whatever lead_submit_time says', async () => {
     await call(payload({ lead_id: 'a', lead_submit_time: undefined }))
     await call(payload({ lead_id: 'b', lead_submit_time: 'not a date', user_column_data: [] }))
-    expect(leadsDoc()?.doc.added.map(lead => lead.created)).toEqual(['2026-12-17', '2026-12-17'])
+    expect(leadsDoc()?.doc.added.map(lead => lead.created)).toEqual(['SERVER_TIME', 'SERVER_TIME'])
+
   })
 
   it('round-robins assignees across requests', async () => {
@@ -225,7 +227,6 @@ describe('duplicates and limits', () => {
   it('the same 10-digit phone as an existing lead only adds a timeline note to it', async () => {
     seedLeads([{ id: 'L-EXISTING', name: 'Asha', phone: '+91 98765 43210' }])
     expect(await call(payload({ lead_id: 'other' }))).toEqual({ statusCode: 200, body: {} })
-    expect(leadsDoc()?.updatedAt).toBe('old')
     expect(leadsDoc()?.doc.added).toHaveLength(1)
     expect(fake.writes.map(write => write.op)).toEqual(['create'])
     expect(activities()[0].data).toMatchObject({ lead_id: 'L-EXISTING', kind: 'note' })
@@ -236,18 +237,6 @@ describe('duplicates and limits', () => {
     seedLeads([{ id: 'L-EXISTING', name: 'X', phone: '12345' }])
     await call(payload({ user_column_data: [{ column_id: 'FULL_NAME', string_value: 'Y' }, { column_id: 'PHONE_NUMBER', string_value: '12345' }] }))
     expect(leadsDoc()?.doc.added).toHaveLength(2)
-  })
-
-  it('with 2000 added leads returns 200 and writes nothing', async () => {
-    seedLeads(Array.from({ length: 2000 }, (_, index) => ({ id: `L${index}`, name: 'N', phone: '' })))
-    expect(await call(payload())).toEqual({ statusCode: 200, body: {} })
-    expect(fake.writes).toEqual([])
-  })
-
-  it('with 1999 added leads still appends the 2000th', async () => {
-    seedLeads(Array.from({ length: 1999 }, (_, index) => ({ id: `L${index}`, name: 'N', phone: '' })))
-    await call(payload())
-    expect(leadsDoc()?.doc.added).toHaveLength(2000)
   })
 })
 

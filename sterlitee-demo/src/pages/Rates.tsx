@@ -11,7 +11,7 @@ const SCALARS: { key: Scalar; label: string; gst?: boolean }[] = [
   { key: 'baseRate', label: 'Base rate (per sq ft BUA)' },
   { key: 'constructionRate', label: 'Construction rate (per sq ft BUA)' },
   { key: 'clubhouse', label: 'Clubhouse charge' },
-  { key: 'infraRate', label: 'Infrastructure rate (per sq ft plot)' },
+  { key: 'infraRate', label: 'Infrastructure rate (per sq ft villa)' },
   { key: 'bescomRate', label: 'BESCOM rate (per sq ft BUA)' },
   { key: 'gstConstruction', label: 'GST on construction (e.g. 0.05)', gst: true },
   { key: 'gstAdditional', label: 'GST on additional charges (e.g. 0.18)', gst: true },
@@ -20,7 +20,7 @@ const SCALARS: { key: Scalar; label: string; gst?: boolean }[] = [
   { key: 'maintenanceMonths', label: 'Maintenance months' },
   { key: 'corpusRate', label: 'Corpus rate (per sq ft BUA)' },
   { key: 'gstMaintenance', label: 'GST on maintenance (e.g. 0.18)', gst: true },
-  { key: 'fallbackFactor', label: 'Fallback BUA factor (BUA per sq ft plot)' },
+  { key: 'fallbackFactor', label: 'Fallback BUA factor (BUA per sq ft villa)' },
 ]
 
 const BLANK: Rates = {
@@ -56,7 +56,7 @@ function validate(rates: Rates): string[] {
     if (!row.dimension.trim()) errors.push('Every standard size needs a dimension')
     else if (sizes.has(row.dimension.trim().toLowerCase())) errors.push(`Duplicate size: ${row.dimension}`)
     sizes.add(row.dimension.trim().toLowerCase())
-    if (!(row.plotArea > 0)) errors.push(`Plot area for ${row.dimension} must be above 0`)
+    if (!(row.plotArea > 0)) errors.push(`Villa area for ${row.dimension} must be above 0`)
   }
   const types = new Set<string>()
   for (const row of rates.plc) {
@@ -118,11 +118,11 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       </div>
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Standard plot sizes</h3>
+        <h3 style={{ margin: '0 0 10px' }}>Standard villa sizes</h3>
         {draft.sizes.map((row, index) => (
           <div className="rt-row" key={index}>
             <input aria-label="Dimension" placeholder="30 X 50" value={row.dimension} onChange={event => edit({ sizes: draft.sizes.map((item, at) => (at === index ? { ...item, dimension: event.target.value } : item)) })} />
-            <input aria-label="Plot area" inputMode="decimal" placeholder="Plot area" value={row.plotArea || ''} onChange={event => edit({ sizes: draft.sizes.map((item, at) => (at === index ? { ...item, plotArea: toNumber(event.target.value) || 0 } : item)) })} />
+            <input aria-label="Villa area" inputMode="decimal" placeholder="Villa area" value={row.plotArea || ''} onChange={event => edit({ sizes: draft.sizes.map((item, at) => (at === index ? { ...item, plotArea: toNumber(event.target.value) || 0 } : item)) })} />
             <span className="ro">Fallback BUA {Number.isFinite(current.fallbackFactor) ? excelRound(row.plotArea * current.fallbackFactor, 2) : '—'}</span>
             <button className="ico" aria-label="Remove size" onClick={() => edit({ sizes: draft.sizes.filter((_, at) => at !== index) })}><Trash2 size={14} /></button>
           </div>

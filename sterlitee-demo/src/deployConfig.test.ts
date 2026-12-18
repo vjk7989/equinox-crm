@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 const APP = fileURLToPath(new URL('..', import.meta.url))
 const REPO = join(APP, '..')
 const read = (path: string) => readFileSync(path, 'utf8')
-type FirebaseConfig = { hosting: { public: string; rewrites: unknown[] }; firestore: { rules: string; indexes: string }; storage: { rules: string }; emulators: { firestore: { port: number }; singleProjectMode: boolean } }
+type FirebaseConfig = { hosting: { public: string; rewrites: unknown[]; headers: { source: string; headers: { key: string; value: string }[] }[] }; firestore: { rules: string; indexes: string }; storage: { rules: string }; emulators: { firestore: { port: number }; singleProjectMode: boolean } }
 const json = <TData,>(path: string) => JSON.parse(read(path)) as TData
 
 // Cloud Build steps keyed by id, in file order; the body stops at the top-level options block. CRLF tolerant.
@@ -36,6 +36,10 @@ describe('firebase.json (C1)', () => {
     expect(config.hosting.rewrites).toContainEqual({ source: '**', destination: '/index.html' })
   })
 
+  it('sends Cross-Origin-Opener-Policy same-origin-allow-popups on all paths', () => {
+    expect(config.hosting.headers).toContainEqual({ source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] })
+  })
+
   it('points at firestore rules, indexes and storage rules that exist', () => {
     for (const path of [config.firestore.rules, config.firestore.indexes, config.storage.rules]) {
       expect(typeof path).toBe('string')
@@ -60,7 +64,7 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard']
+const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'logclienterror', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard']
 
 describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   const path = join(REPO, 'cloudbuild-smart.yaml')

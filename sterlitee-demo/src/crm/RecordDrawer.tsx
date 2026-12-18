@@ -1,3 +1,4 @@
+import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from './staff'
 import type { ReactNode } from 'react'
 import { Maximize2, Trash2, X } from 'lucide-react'
 import { initials } from '../ui'
@@ -6,9 +7,9 @@ import { RecordStatusSelect } from './RecordStatus'
 import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from './RecordWorkspace'
 
 type Row = Record<string, any>
-type RecordDrawerProps = { record: Row; config: RecordConfig; manage: boolean; canAssign: boolean; execOptions: string[]; fields: ReactNode; onDelete: () => void; onClose: () => void }
+type RecordDrawerProps = { record: Row; config: RecordConfig; manage: boolean; canAssign: boolean; staff: Staff[]; fields: ReactNode; onDelete: () => void; onClose: () => void }
 
-export function RecordDrawer({ record, config, manage, canAssign, execOptions, fields, onDelete, onClose }: RecordDrawerProps) {
+export function RecordDrawer({ record, config, manage, canAssign, staff, fields, onDelete, onClose }: RecordDrawerProps) {
   const controls = useRecordControls(config)
   const ctl = useRecordActivity(record, config)
   const title = String(record[config.titleKey])
@@ -24,7 +25,7 @@ export function RecordDrawer({ record, config, manage, canAssign, execOptions, f
         {manage && <>
           <div className="sec">Manage</div>
           <label className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>
-          {canAssign && <label className="in"><span>Assigned to</span><select value={record.exec} onChange={event => controls.patch(record.id, { exec: event.target.value })}>{execOptions.map(option => <option key={option}>{option}</option>)}</select></label>}
+          {canAssign && <label className="in"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => controls.patch(record.id, assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>}
           <button className="btn" onClick={onDelete}><Trash2 size={14} />Delete {config.singular.toLowerCase()}</button>
         </>}
         <div className="sec">Fields</div>

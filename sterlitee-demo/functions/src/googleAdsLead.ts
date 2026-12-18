@@ -1,11 +1,10 @@
 import './options'
 import { createHash } from 'node:crypto'
-import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
-import { awayNames, sameKey } from './leadIntake'
-import { istDate, mapColumns, normalisePhone, parsePayload, pickAssignee, sanitizeGoogleAds, type GoogleAdsSettings } from './googleAdsLib'
+import { awayNames, execEmailFor, phoneKey, sameKey } from './leadIntake'
+import { istDate, mapColumns, parsePayload, pickAssignee, sanitizeGoogleAds, type GoogleAdsSettings } from './googleAdsLib'
 
-const MAX_LEADS = 2000
 const AUTHOR = 'googleads@sterlitee.com'
 
 // The webhook key is already checked when this runs; a missing or unreadable setting means today's behaviour.
@@ -39,10 +38,8 @@ export const googleAdsLead = onRequest(async (req, res) => {
     }
     const m = mapColumns(lead.columns, settings.columns, { countryCode: settings.countryCode, phoneLength: settings.phoneLength })
     const id = 'L-GA-' + createHash('sha1').update(lead.leadId).digest('hex').slice(0, 10)
-    const leadsRef = db.doc('shared_documents/leads')
+    const leadsCol = db.collection('crm_leads')
     const now = new Date().toISOString()
-    const parsedSubmit = new Date(lead.submitTime)
-    const submitted = lead.submitTime && !isNaN(parsedSubmit.getTime()) ? parsedSubmit : new Date()
     const header = `Google Ads lead (form ${lead.formId}, campaign ${lead.campaignId})`
     const activity = (leadId: string, body: string) => ({
       lead_id: leadId, at: now, kind: 'note', author_email: AUTHOR, author_name: 'Google Ads', body,
@@ -52,28 +49,21 @@ export const googleAdsLead = onRequest(async (req, res) => {
     const away = settings.skipAway ? await awayNames(db, istDate(new Date()), 'googleAdsLead') : new Set<string>()
 
     await db.runTransaction(async tx => {
-      const [snap, integSnap] = await Promise.all([tx.get(leadsRef), tx.get(integRef)])
-      const data = snap.data() ?? {}
-      const doc = (data.doc ?? {}) as Record<string, unknown>
-      const added = Array.isArray(doc.added) ? (doc.added as Record<string, unknown>[]) : []
-      const overlay = { version: 1, updated: {}, removed: [], ...doc, added }
-      const writeLeads = (list: Record<string, unknown>[]) =>
-        tx.set(leadsRef, { ...data, doc: { ...overlay, added: list, updatedAt: now }, updatedAt: now })
-
-      if (added.some(l => l.id === id)) return
-      const dup = m.phone.length === settings.phoneLength ? added.find(l => normalisePhone(String(l.phone ?? ''), settings.countryCode, settings.phoneLength) === m.phone) : undefined
+      const isValidPhone = m.phone.length === settings.phoneLength
+      const [existing, integSnap, accessSnap, dupSnap] = await Promise.all([tx.get(leadsCol.doc(id)), tx.get(integRef), tx.get(db.doc('shared_documents/access')), isValidPhone ? tx.get(leadsCol.where('phoneKey', '==', phoneKey(m.phone))) : null])
+      if (existing.exists) return
+      const dup = dupSnap?.docs[0]
       if (dup) {
-        tx.create(db.collection('lead_activities').doc(), activity(String(dup.id), `Google Ads enquiry again (form ${lead.formId}, campaign ${lead.campaignId})`))
+        tx.create(db.collection('lead_activities').doc(), activity(dup.id, `Google Ads enquiry again (form ${lead.formId}, campaign ${lead.campaignId})`))
         return
       }
-      if (added.length >= MAX_LEADS) { console.warn('googleAdsLead: lead cap reached, refusing', lead.leadId); return }
       const paused = !settings.enabled
       const pick = paused ? { exec: '', nextIndex: Number(integSnap.data()?.nextIndex) || 0 } : pickAssignee(settings.assignees ?? integSnap.data()?.assignees, integSnap.data()?.nextIndex, away)
       const newLead = {
-        id, name: (lead.isTest ? '[TEST] ' : '') + m.name, phone: m.phone, email: m.email, source: 'Google Ads', budget: 0,
-        project: settings.defaultProject, status: settings.defaultStatus, exec: pick.exec, ...(m.city ? { city: m.city } : {}), created: istDate(submitted),
+        id, name: (lead.isTest ? '[TEST] ' : '') + m.name, phone: m.phone, phoneKey: phoneKey(m.phone), email: m.email, source: 'Google Ads', budget: 0,
+        project: settings.defaultProject, status: settings.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec), ...(m.city ? { city: m.city } : {}), created: FieldValue.serverTimestamp(),
       }
-      writeLeads([...added, newLead])
+      tx.create(leadsCol.doc(id), newLead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
       const body = ['New ' + header, ...m.custom.map(c => `${c.q}: ${c.a}`)].join('\n')
       tx.create(db.collection('lead_activities').doc(), activity(id, body))

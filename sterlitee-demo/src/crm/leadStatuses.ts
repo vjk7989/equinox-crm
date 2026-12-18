@@ -3,7 +3,11 @@ import { DEAL_STAGES } from '../data'
 import { createSpec, isRecord } from './spec'
 import defaultsJson from './leadSettingsDefaults.json'
 
-export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean }
+export const FOLLOW_UP_KINDS = ['call', 'task'] as const
+export type StatusFollowUp = { kind: (typeof FOLLOW_UP_KINDS)[number]; dueInHours: number }
+export const MIN_FOLLOW_UP_HOURS = 1
+export const MAX_FOLLOW_UP_HOURS = 720
+export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean; followUp?: StatusFollowUp; dealDriven?: boolean }
 export type StageRule = { requiresRecording?: boolean; autoTemplateId?: string }
 export type DealStageRules = Record<string, StageRule>
 export type LeadSettingsDoc = { statuses: LeadStatus[]; groups: string[]; dealStageRules: DealStageRules }
@@ -21,6 +25,15 @@ const MAX_GROUPS = 20
 
 const defaults = defaultsJson as LeadSettingsDoc
 
+export function sanitizeFollowUp(value: unknown): StatusFollowUp | undefined {
+  if (!isRecord(value) || !FOLLOW_UP_KINDS.includes(value.kind as never)) return undefined
+  const raw = value.dueInHours
+  const hours = Math.round(typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN)
+  if (!Number.isFinite(hours) || hours < MIN_FOLLOW_UP_HOURS || hours > MAX_FOLLOW_UP_HOURS) return undefined
+  return { kind: value.kind as StatusFollowUp['kind'], dueInHours: hours }
+}
+// Deal-driven statuses are set by deals, never picked by hand on a lead.
+export const handSelectableStatuses = (statuses: LeadStatus[]): LeadStatus[] => statuses.filter(status => !status.dealDriven)
 export const DEFAULT_STATUSES: LeadStatus[] = defaults.statuses
 export const DEFAULT_DEAL_STAGE_RULES: DealStageRules = defaults.dealStageRules
 
@@ -114,6 +127,9 @@ function fromRemote(raw: unknown): LeadSettingsDoc {
     if (item.requiresRecording === true) status.requiresRecording = true
     if (typeof item.autoTemplateId === 'string' && item.autoTemplateId) status.autoTemplateId = item.autoTemplateId.slice(0, 60)
     if (item.isFinal === true) status.isFinal = true
+    if (item.dealDriven === true) status.dealDriven = true
+    const followUp = sanitizeFollowUp(item.followUp)
+    if (followUp) status.followUp = followUp
     statuses.push(status)
   }
   if (!statuses.length) return EMPTY
@@ -173,6 +189,9 @@ export const updateStatus = (doc: LeadSettingsDoc, id: string, changes: Partial<
   const statuses = doc.statuses.map(status => {
     if (status.id !== id) return status
     const merged = { ...status, ...changes }
+    if (!sanitizeFollowUp(merged.followUp)) delete merged.followUp
+    else merged.followUp = sanitizeFollowUp(merged.followUp)
+    if (!merged.dealDriven) delete merged.dealDriven
     if (!merged.requiresRecording) delete merged.requiresRecording
     if (!merged.autoTemplateId) delete merged.autoTemplateId
     if (!merged.isFinal) delete merged.isFinal

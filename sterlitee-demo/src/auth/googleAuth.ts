@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getDoc, doc } from 'firebase/firestore'
-import { GoogleAuthProvider, type AuthCredential, linkWithCredential, linkWithPopup, onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth'
+import { GoogleAuthProvider, type AuthCredential, linkWithCredential, linkWithPopup, onAuthStateChanged, signInWithCustomToken, signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, signOut as firebaseSignOut } from 'firebase/auth'
 import type { FirebaseError } from 'firebase/app'
 import { httpsCallable } from 'firebase/functions'
 import { auth, db, functions, googleProvider } from '../firebase'
@@ -46,6 +46,19 @@ const readMustChange = async (user: { getIdTokenResult: (force?: boolean) => Pro
   }
 }
 
+const prefersRedirect = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+
+function googleFailure(caught: unknown): string {
+  const code = (caught as { code?: string } | null | undefined)?.code
+  if (code === 'auth/account-exists-with-different-credential') {
+    const credential = GoogleAuthProvider.credentialFromError(caught as FirebaseError)
+    const conflicting = (caught as { customData?: { email?: string } }).customData?.email?.toLowerCase()
+    pendingGoogle = credential && conflicting ? { credential, email: conflicting } : null
+    return GOOGLE_NEEDS_PASSWORD
+  }
+  return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || code === 'auth/redirect-cancelled-by-user' ? '' : 'Google sign-in failed. Try again.'
+}
+
 const notListed = (email: string) => `${email} is not on the Sterlitee CRM invite list. Ask ${OWNER_EMAIL} to add you.`
 
 export function useGoogleAuth(): GoogleAuth {
@@ -67,6 +80,11 @@ export function useGoogleAuth(): GoogleAuth {
       setError(message)
       setStatus('signedOut')
     }
+    // Completes a redirect sign-in; the user itself arrives through onAuthStateChanged and the same allowlist check.
+    void getRedirectResult(auth).catch(caught => {
+      const message = googleFailure(caught)
+      if (current && message) setError(message)
+    })
     const unsubscribe = onAuthStateChanged(auth, async user => {
       if (!user) {
         if (!current) return
@@ -101,15 +119,11 @@ export function useGoogleAuth(): GoogleAuth {
   const signIn = useCallback(async () => {
     setError('')
     try {
-      await signInWithPopup(auth, googleProvider)
+      if (prefersRedirect()) await signInWithRedirect(auth, googleProvider)
+      else await signInWithPopup(auth, googleProvider)
     } catch (caught) {
-      const code = (caught as { code?: string }).code
-      if (code === 'auth/account-exists-with-different-credential') {
-        const credential = GoogleAuthProvider.credentialFromError(caught as FirebaseError)
-        const conflicting = (caught as { customData?: { email?: string } }).customData?.email?.toLowerCase()
-        pendingGoogle = credential && conflicting ? { credential, email: conflicting } : null
-        setError(GOOGLE_NEEDS_PASSWORD)
-      } else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') setError('Google sign-in failed. Try again.')
+      const message = googleFailure(caught)
+      if (message) setError(message)
     }
   }, [])
 
@@ -184,4 +198,15 @@ export function useGoogleAuth(): GoogleAuth {
   }, [])
 
   return { status, email, error, mustChangePassword, providers, signIn, signInWithLogin, changePassword, linkGoogle, signOut }
+}
+
+export type ResetOutcome = 'sent' | 'ask-admin' | 'empty'
+
+// Same answer whether or not the address has an account, so the form cannot be used to find out who has one.
+export async function requestPasswordReset(login: string): Promise<ResetOutcome> {
+  const value = login.trim()
+  if (!value) return 'empty'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'ask-admin'
+  await sendPasswordResetEmail(auth, value).catch(() => undefined)
+  return 'sent'
 }

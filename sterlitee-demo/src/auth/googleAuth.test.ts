@@ -25,6 +25,9 @@ vi.mock('react', () => ({
 const authMocks = vi.hoisted(() => ({
   onAuthStateChanged: vi.fn(),
   signInWithPopup: vi.fn(),
+  signInWithRedirect: vi.fn(),
+  sendPasswordResetEmail: vi.fn(),
+  getRedirectResult: vi.fn(),
   signOut: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   signInWithCustomToken: vi.fn(),
@@ -50,7 +53,7 @@ vi.mock('../firebase', () => ({ auth: fb.auth, db: { name: 'db' }, googleProvide
 const httpsCallable = vi.hoisted(() => vi.fn((_functions: unknown, name: string) => fb.callables[name] ?? (fb.callables[name] = vi.fn())))
 vi.mock('firebase/functions', () => ({ httpsCallable }))
 
-const { useGoogleAuth } = await import('./googleAuth')
+const { requestPasswordReset, useGoogleAuth } = await import('./googleAuth')
 const { OWNER_EMAIL, removeAllowlistEntry, setAllowlistEntry } = await import('./allowlist')
 
 const render = () => {
@@ -83,6 +86,8 @@ beforeEach(() => {
     return harness.unsubscribe
   })
   authMocks.signOut.mockResolvedValue(undefined)
+  authMocks.getRedirectResult.mockResolvedValue(null)
+  vi.unstubAllGlobals()
   storeMocks.getDoc.mockResolvedValue({ exists: () => false })
   storeMocks.setDoc.mockResolvedValue(undefined)
   storeMocks.deleteDoc.mockResolvedValue(undefined)
@@ -362,6 +367,34 @@ describe('mustChangePassword / changePassword (ADR-006)', () => {
   })
 })
 
+describe('Google redirect sign-in on touch devices (#10)', () => {
+  const coarse = (matches: boolean) => vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: matches && query === '(pointer: coarse)' }) })
+
+  it('uses a redirect when the pointer is coarse and a popup otherwise', async () => {
+    mount()
+    coarse(true)
+    await render().signIn()
+    expect(authMocks.signInWithRedirect).toHaveBeenCalledTimes(1)
+    expect(authMocks.signInWithPopup).not.toHaveBeenCalled()
+    coarse(false)
+    await render().signIn()
+    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a failed redirect result on start', async () => {
+    authMocks.getRedirectResult.mockRejectedValueOnce({ code: 'auth/network-request-failed' })
+    mount()
+    await vi.waitFor(() => expect(render().error).toBe('Google sign-in failed. Try again.'))
+  })
+
+  it('a redirect-returned user still goes through the allowlist check', async () => {
+    mount()
+    const state = await emit({ email: 'stranger@x.com', emailVerified: true })
+    expect(state.status).toBe('signedOut')
+    expect(state.error).toContain('not on the Sterlitee CRM invite list')
+  })
+})
+
 describe('Google + password on one email (ADR-006)', () => {
   const conflict = (email: string) => ({ code: 'auth/account-exists-with-different-credential', customData: { email } })
 
@@ -446,5 +479,25 @@ describe('linkGoogle (ADR-006)', () => {
     mount()
     await expect(render().linkGoogle()).resolves.toBe(false)
     expect(render().error).toBe('Could not connect Google. Try again.')
+  })
+})
+
+describe('requestPasswordReset (#38-40)', () => {
+  it('sends a reset email for an email address and gives the same answer when sending fails', async () => {
+    authMocks.sendPasswordResetEmail.mockResolvedValueOnce(undefined)
+    expect(await requestPasswordReset(' Ravi@Sterlitee.com ')).toBe('sent')
+    expect(authMocks.sendPasswordResetEmail).toHaveBeenCalledWith(fb.auth, 'Ravi@Sterlitee.com')
+    authMocks.sendPasswordResetEmail.mockRejectedValueOnce({ code: 'auth/user-not-found' })
+    expect(await requestPasswordReset('nobody@x.com')).toBe('sent')
+  })
+
+  it('a username is told to ask the admin and nothing is sent', async () => {
+    authMocks.sendPasswordResetEmail.mockClear()
+    expect(await requestPasswordReset('ravi.k')).toBe('ask-admin')
+    expect(authMocks.sendPasswordResetEmail).not.toHaveBeenCalled()
+  })
+
+  it('an empty field asks for input', async () => {
+    expect(await requestPasswordReset('   ')).toBe('empty')
   })
 })

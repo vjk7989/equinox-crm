@@ -5,3 +5,4 @@ dist
 regal-park-*.json
 .firebase/
 *.log
+scripts/migrate/reports/

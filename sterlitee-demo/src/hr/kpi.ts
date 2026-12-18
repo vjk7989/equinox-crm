@@ -79,3 +79,32 @@ export function behindPlan(actual: number, target: number, range: DateRange, tod
   const elapsed = Math.min(total, Math.max(0, (utc(today) - utc(range.start)) / DAY + 1))
   return actual < target * (elapsed / total)
 }
+
+// What admin sets per person (hr_kpis): a flat amount per booking and/or a share of the booked value.
+export type IncentiveRule = { perDeal: number; percentOfValue: number }
+export type IncentiveSuggestion = { amount: number; deals: number }
+
+// NaN, strings and negatives in a stored rule count as 0.
+const ruleNumber = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0)
+
+// An employee rule wins; with none set (both 0 or missing) the HR default applies.
+export function effectiveRule(own: Partial<IncentiveRule> | undefined, defaults: { defaultPerBooking: number; defaultPercent: number }): { rule: IncentiveRule; isDefault: boolean } {
+  const perDeal = ruleNumber(own?.perDeal)
+  const percentOfValue = ruleNumber(own?.percentOfValue)
+  return perDeal > 0 || percentOfValue > 0 ? { rule: { perDeal, percentOfValue }, isDefault: false } : { rule: { perDeal: ruleNumber(defaults.defaultPerBooking), percentOfValue: ruleNumber(defaults.defaultPercent) }, isDefault: true }
+}
+
+const createdIso = (value: unknown): string => {
+  if (typeof value === 'string') return value
+  const stamp = value as { toDate?: () => Date } | null
+  return stamp && typeof stamp.toDate === 'function' ? stamp.toDate().toISOString() : ''
+}
+
+// Bookings are the person's deals (by execEmail) in a counting stage created inside the period. Only ever a suggestion: nothing is saved here.
+export function suggestIncentive(deals: { execEmail?: unknown; stage?: unknown; value?: unknown; created?: unknown }[], email: string, range: DateRange, bookingStages: string[], rule: IncentiveRule): IncentiveSuggestion {
+  const mail = email.trim().toLowerCase()
+  const mine = deals.filter(deal => mail !== '' && String(deal.execEmail ?? '').trim().toLowerCase() === mail && bookingStages.includes(String(deal.stage)) && within(istDate(createdIso(deal.created)), range))
+  const booked = mine.reduce((sum, deal) => sum + (typeof deal.value === 'number' && Number.isFinite(deal.value) ? deal.value : 0), 0)
+  const amount = Math.round(mine.length * ruleNumber(rule.perDeal) + (booked * ruleNumber(rule.percentOfValue)) / 100)
+  return { amount: mine.length ? amount : 0, deals: mine.length }
+}

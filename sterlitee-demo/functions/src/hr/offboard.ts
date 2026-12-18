@@ -3,6 +3,7 @@ import '../options'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { execEmailFor } from '../leadIntake'
 import { isOwnerEmail, normaliseEmail } from '../lib'
 import { requireActor, requireHr } from './auth'
 import { istDate, loadEmployees } from './store'
@@ -31,22 +32,6 @@ export async function setAccountDisabled(email: string, disabled: boolean): Prom
 }
 
 type Overlay = Record<string, unknown>
-const rowsOf = (stored: unknown): Overlay[] => {
-  const added = (stored as { doc?: { added?: unknown } } | undefined)?.doc?.added
-  return Array.isArray(added) ? (added as Overlay[]) : []
-}
-
-// Moves rows matching `isOpen` from one exec name to another; returns the new document data, or null when nothing changed.
-function reassignRows(stored: Record<string, unknown> | undefined, from: string, to: string, isOpen: (row: Overlay) => boolean, stamp: string): { next: Record<string, unknown>; moved: number } | null {
-  const doc = (stored?.doc ?? {}) as Record<string, unknown>
-  let moved = 0
-  const added = rowsOf(stored).map(row => {
-    if (!isRecord(row) || row.exec !== from || !isOpen(row)) return row
-    moved += 1
-    return { ...row, exec: to }
-  })
-  return moved ? { next: { ...(stored ?? {}), doc: { ...doc, added }, updatedAt: stamp }, moved } : null
-}
 
 export type OffboardResult = { email: string; reassignedTo: string; moved: { leads: number; deals: number; tasks: number; visits: number }; alreadyExited: boolean }
 
@@ -57,15 +42,18 @@ export async function offboardEmployee(db: Firestore, input: { email: string; re
   const employee = Object.values(employees).find(item => (item.email ?? '').toLowerCase() === email)
   const managerEmail = (employee?.managerEmail ?? '').toLowerCase()
   const manager = (employee?.managerEmpId ? employees[employee.managerEmpId] : undefined) ?? (managerEmail ? Object.values(employees).find(item => (item.email ?? '').toLowerCase() === managerEmail) : undefined)
-  const crmName = employee?.crmName || employee?.name || ''
   const target = (input.reassignTo ?? '').trim() || manager?.crmName || manager?.name || ''
 
   await setAccountDisabled(email, true)
 
   const stamp = new Date().toISOString()
   return db.runTransaction(async (tx: Transaction) => {
-    const names = ['access', 'leads', 'deals', 'visits', 'tasks', 'lead_settings'] as const
-    const [access, leads, deals, visits, tasks, settings] = await Promise.all(names.map(name => tx.get(db.doc(`shared_documents/${name}`))))
+    const collections = { leads: 'crm_leads', deals: 'crm_deals', visits: 'crm_visits', tasks: 'crm_tasks' } as const
+    const [access, settings, ...owned] = await Promise.all([
+      tx.get(db.doc('shared_documents/access')),
+      tx.get(db.doc('shared_documents/lead_settings')),
+      ...Object.values(collections).map(name => tx.get(db.collection(name))),
+    ])
     const allowlistRef = db.doc(`allowlist/${email}`)
     const exitRef = db.doc(`hr_exits/${employee?.id ?? '_'}`)
     const exit = employee ? await tx.get(exitRef) : null
@@ -74,19 +62,23 @@ export async function offboardEmployee(db: Firestore, input: { email: string; re
     const finalIds = new Set(rowsOfStatuses(settings.data()) ?? FALLBACK_FINAL_STATUSES)
     const moved = { leads: 0, deals: 0, tasks: 0, visits: 0 }
     const writes: [FirebaseFirestore.DocumentReference, Record<string, unknown>][] = []
-    if (crmName && target && target !== crmName) {
-      const jobs: [typeof leads, keyof typeof moved, (row: Overlay) => boolean][] = [
-        [leads, 'leads', row => !finalIds.has(String(row.status))],
-        [deals, 'deals', row => !isClosedStage(String(row.stage))],
-        [visits, 'visits', row => OPEN_VISIT_STATUSES.includes(String(row.status))],
-        [tasks, 'tasks', row => row.status === 'Open' || row.status === undefined],
-      ]
-      for (const [snapshot, key, isOpen] of jobs) {
-        const result = snapshot.exists ? reassignRows(snapshot.data(), crmName, target, isOpen, stamp) : null
-        if (!result) continue
-        moved[key] = result.moved
-        writes.push([snapshot.ref, result.next])
+    const managerName = manager?.crmName || manager?.name || ''
+    const targetEmail = (target && execEmailFor(access.data(), target)) || (target && target === managerName ? normaliseEmail(manager?.email) : '')
+    if (targetEmail && targetEmail !== email) {
+      const isOpen: Record<keyof typeof moved, (row: Overlay) => boolean> = {
+        leads: row => !finalIds.has(String(row.status)),
+        deals: row => !isClosedStage(String(row.stage)),
+        visits: row => OPEN_VISIT_STATUSES.includes(String(row.status)),
+        tasks: row => row.status === 'Open' || row.status === undefined,
       }
+      Object.keys(collections).forEach((key, index) => {
+        for (const row of owned[index].docs) {
+          // Compared case-insensitively here because Firestore equality cannot be, and a few legacy rows may hold mixed case.
+          if (String(row.data().execEmail ?? '').trim().toLowerCase() !== email || !isOpen[key as keyof typeof moved](row.data())) continue
+          moved[key as keyof typeof moved] += 1
+          writes.push([row.ref, { exec: target, execEmail: targetEmail }])
+        }
+      })
     }
 
     const accessData = access.data()
@@ -96,7 +88,7 @@ export async function offboardEmployee(db: Firestore, input: { email: string; re
       writes.push([access.ref, { ...accessData, doc: { ...accessDoc, overrides: { ...overrides, [email]: { ...(isRecord(overrides[email]) ? (overrides[email] as object) : {}), status: 'Deactivated' } } }, updatedAt: stamp }])
     }
 
-    for (const [ref, data] of writes) tx.set(ref, data)
+    for (const [ref, data] of writes) tx.update(ref, data)
     tx.delete(allowlistRef)
     if (employee && !alreadyExited) {
       tx.update(db.doc(`hr_employees/${employee.id}`), { status: 'exited', exitedAt: Date.now(), lastWorkingDay: employee.lastWorkingDay || istDate(Date.now()) })

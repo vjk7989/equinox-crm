@@ -75,21 +75,21 @@ describe('lead optional dates (B1)', () => {
   })
 })
 
-describe('MAX_ADDED 2000 (B1)', () => {
-  it('fromRemote keeps exactly 2000 of 2000', () => {
-    expect(LEADS_STORE.fromRemote({ added: many(2000) }).added).toHaveLength(2000)
+describe('MAX_ADDED 10000 (B1)', () => {
+  it('fromRemote keeps exactly 10000 of 10000', () => {
+    expect(LEADS_STORE.fromRemote({ added: many(10000) }).added).toHaveLength(10000)
   })
 
-  it('fromRemote caps 2001 at the first 2000', () => {
-    const added = LEADS_STORE.fromRemote({ added: many(2001) }).added
-    expect(added).toHaveLength(2000)
-    expect(added[1999].id).toBe('l1999')
+  it('fromRemote caps 10001 at the first 10000', () => {
+    const added = LEADS_STORE.fromRemote({ added: many(10001) }).added
+    expect(added).toHaveLength(10000)
+    expect(added[9999].id).toBe('l9999')
   })
 
-  it('add() accepts the 2000th record and refuses the 2001st', () => {
-    const full = LEADS_STORE.fromRemote({ added: many(1999) })
+  it('add() accepts the 10000th record and refuses the 10001st', () => {
+    const full = LEADS_STORE.fromRemote({ added: many(9999) })
     const atLimit = LEADS_STORE.add(full, lead({ id: 'new-1' }))
-    expect(atLimit.added).toHaveLength(2000)
+    expect(atLimit.added).toHaveLength(10000)
     expect(LEADS_STORE.add(atLimit, lead({ id: 'new-2' }))).toBe(atLimit)
   })
 })
@@ -205,9 +205,9 @@ describe('tasks store (T12.5)', () => {
     for (const key of ['leadId', 'lead', 'end', 'notes', 'calSync']) expect(key in row, key).toBe(false)
   })
 
-  it('caps added tasks at 2000', () => {
-    const added = TASKS.fromRemote({ added: Array.from({ length: 2001 }, (_, index) => task({ id: `T-${index}` })) }).added
-    expect(added).toHaveLength(2000)
+  it('caps added tasks at 10000', () => {
+    const added = TASKS.fromRemote({ added: Array.from({ length: 10001 }, (_, index) => task({ id: `T-${index}` })) }).added
+    expect(added).toHaveLength(10000)
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { behindPlan, computeMetrics, istDate, kpiLabel, periodRange, rollDown, weightedScore, type KpiData } from './kpi'
+import { behindPlan, computeMetrics, istDate, kpiLabel, periodRange, effectiveRule, rollDown, suggestIncentive, weightedScore, type KpiData } from './kpi'
 
 describe('periodRange', () => {
   it('daily is the anchor date', () => {
@@ -193,5 +193,51 @@ describe('behindPlan (actual < target x elapsed fraction; today counts)', () => 
 
   it('target 0 is never behind', () => {
     expect(behindPlan(0, 0, DEC, '2026-12-31')).toBe(false)
+  })
+})
+
+describe('suggestIncentive (A15)', () => {
+  const range = { start: '2026-12-01', end: '2026-12-31' }
+  const stages = ['Token Paid', 'Agreement']
+  const deal = (extra: Record<string, unknown> = {}) => ({ execEmail: 'ravi@x.com', stage: 'Token Paid', value: 10_000_000, created: '2026-12-10T05:00:00.000Z', ...extra })
+
+  it('counts the person\'s bookings in the period and applies per-deal and percent rules', () => {
+    const deals = [deal(), deal({ value: 5_000_000, stage: 'Agreement' }), deal({ stage: 'Negotiation' }), deal({ created: '2026-11-30T05:00:00.000Z' }), deal({ execEmail: 'other@x.com' })]
+    expect(suggestIncentive(deals, 'ravi@x.com', range, stages, { perDeal: 1000, percentOfValue: 0.5 })).toEqual({ amount: 2000 + 75_000, deals: 2 })
+    expect(suggestIncentive(deals, 'ravi@x.com', range, stages, { perDeal: 0, percentOfValue: 1 })).toEqual({ amount: 150_000, deals: 2 })
+  })
+
+  it('matches the email case-insensitively and uses India dates, including Firestore timestamps', () => {
+    const stamp = { toDate: () => new Date('2026-12-31T19:00:00.000Z') } // 1 Jan IST: outside
+    const inside = { toDate: () => new Date('2026-11-30T19:00:00.000Z') } // 1 Dec IST: inside
+    const deals = [deal({ execEmail: 'Ravi@X.com', created: inside }), deal({ created: stamp })]
+    expect(suggestIncentive(deals, ' RAVI@x.com ', range, stages, { perDeal: 500, percentOfValue: 0 })).toEqual({ amount: 500, deals: 1 })
+  })
+
+  it('suggests nothing without a rule, deals or an email', () => {
+    expect(suggestIncentive([deal()], 'ravi@x.com', range, stages, { perDeal: 0, percentOfValue: 0 }).amount).toBe(0)
+    expect(suggestIncentive([], 'ravi@x.com', range, stages, { perDeal: 100, percentOfValue: 1 })).toEqual({ amount: 0, deals: 0 })
+    expect(suggestIncentive([deal({ execEmail: '' })], '', range, stages, { perDeal: 100, percentOfValue: 0 }).deals).toBe(0)
+  })
+})
+
+describe('effectiveRule (default incentive rule)', () => {
+  const defaults = { defaultPerBooking: 10000, defaultPercent: 0 }
+  it('uses the employee rule when one is set, else the HR default and says so', () => {
+    expect(effectiveRule({ perDeal: 2000, percentOfValue: 0 }, defaults)).toEqual({ rule: { perDeal: 2000, percentOfValue: 0 }, isDefault: false })
+    expect(effectiveRule({ percentOfValue: 1 }, defaults).isDefault).toBe(false)
+    expect(effectiveRule(undefined, defaults)).toEqual({ rule: { perDeal: 10000, percentOfValue: 0 }, isDefault: true })
+    expect(effectiveRule({ perDeal: 0, percentOfValue: 0 }, { defaultPerBooking: 500, defaultPercent: 1 })).toEqual({ rule: { perDeal: 500, percentOfValue: 1 }, isDefault: true })
+  })
+  it('the default rule drives the suggestion', () => {
+    const range = { start: '2026-12-01', end: '2026-12-31' }
+    const deals = [{ execEmail: 'ravi@x.com', stage: 'Token Paid', value: 1_000_000, created: '2026-12-10T05:00:00.000Z' }]
+    expect(suggestIncentive(deals, 'ravi@x.com', range, ['Token Paid'], effectiveRule(undefined, defaults).rule)).toEqual({ amount: 10000, deals: 1 })
+  })
+  it('non-finite or non-number rule values count as 0', () => {
+    const range = { start: '2026-12-01', end: '2026-12-31' }
+    const deals = [{ execEmail: 'ravi@x.com', stage: 'Token Paid', value: 1_000_000, created: '2026-12-10T05:00:00.000Z' }]
+    expect(suggestIncentive(deals, 'ravi@x.com', range, ['Token Paid'], { perDeal: NaN, percentOfValue: '5' as never })).toEqual({ amount: 0, deals: 1 })
+    expect(effectiveRule({ perDeal: NaN, percentOfValue: 'x' as never }, defaults).isDefault).toBe(true)
   })
 })

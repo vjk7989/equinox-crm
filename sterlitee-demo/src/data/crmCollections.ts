@@ -1,0 +1,173 @@
+import { collection, doc, getDoc, onSnapshot, query, runTransaction, serverTimestamp, where, writeBatch, type DocumentData, type QueryConstraint } from 'firebase/firestore'
+import { db } from '../firebase'
+import { RECORD_STORES, type RecordId, type RecordsDoc } from './records'
+
+export type Row = Record<string, string | number>
+
+export const COLLECTION_OF: Record<RecordId, string> = { leads: 'crm_leads', deals: 'crm_deals', visits: 'crm_visits', tasks: 'crm_tasks', payments: 'crm_payments', inventory: 'crm_units' }
+export const MAX_BATCH = 400
+const OWNER_EMAIL = 'info@sterlitee.com'
+// Mirrors firestore.rules: crmReadRoles default, and the fixed payments readers.
+export const DEFAULT_READ_ROLES = ['admin', 'manager', 'executive', 'accounts']
+const PAYMENT_ROLES = ['admin', 'accounts', 'manager']
+const OWN_FILTERED: RecordId[] = ['leads', 'deals', 'visits', 'tasks']
+
+// Same normalisation as firestore.rules normUnit: lower-case, spaces removed, '/' and '&' become '-'.
+export const normaliseUnitNo = (unitNo: string) => unitNo.toLowerCase().replace(/ /g, '').replace(/[/&]/g, '-')
+
+export type Access = { email: string; role: string; ownOnlyRoles: string[]; crmReadRoles: string[] }
+export type Subscription = { id: RecordId; ownEmail: string | null }
+
+const strings = (value: unknown, fallback: string[]) => (Array.isArray(value) && value.every(item => typeof item === 'string') ? (value as string[]) : fallback)
+
+export function accessFrom(email: string, role: string, permissions: unknown): Access {
+  const raw = (typeof permissions === 'object' && permissions !== null ? permissions : {}) as Record<string, unknown>
+  return { email: email.toLowerCase(), role, ownOnlyRoles: strings(raw.ownOnlyRoles, ['executive']), crmReadRoles: strings(raw.crmReadRoles, DEFAULT_READ_ROLES) }
+}
+
+const isOwner = (access: Access) => access.email === OWNER_EMAIL
+const isOwnOnly = (access: Access) => !isOwner(access) && access.ownOnlyRoles.includes(access.role)
+export const ownEmailOf = (access: Access | null) => (access && isOwnOnly(access) ? access.email : null)
+
+// Which collections this user may subscribe to; own-only users get an execEmail filter (rules deny unfiltered queries).
+export function subscriptionsFor(access: Access): Subscription[] {
+  const effectiveRole = isOwner(access) ? 'admin' : access.role
+  return (Object.keys(COLLECTION_OF) as RecordId[]).flatMap((id): Subscription[] => {
+    if (id === 'inventory') return [{ id, ownEmail: null }]
+    if (id === 'payments') return PAYMENT_ROLES.includes(effectiveRole) ? [{ id, ownEmail: null }] : []
+    if (!isOwner(access) && !access.crmReadRoles.includes(effectiveRole)) return []
+    return [{ id, ownEmail: isOwnOnly(access) ? access.email : null }]
+  })
+}
+
+const toIso = (value: unknown) => (typeof value === 'object' && value !== null && 'toDate' in value ? (value as { toDate: () => Date }).toDate().toISOString() : value)
+
+// Doc ids become row ids; Timestamps become ISO strings; the store schema sanitises everything else.
+export function rowsToDoc(id: RecordId, snapshots: Array<{ id: string; data: DocumentData }>): RecordsDoc {
+  const added = snapshots.map(item => ({ ...item.data, id: item.id, ...(item.data.created === undefined ? {} : { created: toIso(item.data.created) }) }))
+  return RECORD_STORES[id].fromRemote({ added })
+}
+
+const rowsOf = (id: RecordId, recordsDoc: RecordsDoc): Row[] => RECORD_STORES[id].merge(recordsDoc) as unknown as Row[]
+
+// Same as phoneKey in functions/src/leadIntake.ts; server duplicate detection reads it.
+export const phoneKey = (raw: unknown) => String(raw ?? '').replace(/\D/g, '').slice(-10)
+
+export type Upsert = { docId: string; fields: Record<string, unknown>; guardStatus?: string }
+export type Plan = { creates: Array<{ docId: string; fields: Record<string, unknown> }>; updates: Upsert[]; deletes: string[] }
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+// Diffs two record docs by id: only added, changed and removed records produce writes; `created` is never sent on update.
+export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc, ownEmail: string | null): Plan {
+  const previous = new Map(rowsOf(id, before).map(row => [String(row.id), row]))
+  const next = rowsOf(id, after)
+  const nextIds = new Set(next.map(row => String(row.id)))
+  const plan: Plan = { creates: [], updates: [], deletes: [...previous.keys()].filter(key => !nextIds.has(key)) }
+  for (const row of next) {
+    const { id: rowId, created: _created, ...rest } = row
+    const old = previous.get(String(rowId))
+    if (!old) {
+      const docId = id === 'inventory' ? normaliseUnitNo(String(row.unitNo ?? '')) : String(rowId)
+      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone) } : {}) } })
+      continue
+    }
+    const fields = Object.fromEntries(Object.entries(rest).filter(([key, value]) => !same(value, old[key])))
+    if (id === 'leads' && 'phone' in fields) fields.phoneKey = phoneKey(row.phone)
+    if (Object.keys(fields).length) plan.updates.push({ docId: String(rowId), fields, ...('status' in fields ? { guardStatus: String(old.status) } : {}) })
+  }
+  return plan
+}
+
+export const chunks = <TItem,>(items: TItem[], size = MAX_BATCH): TItem[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size))
+
+export class StaleRecordError extends Error {}
+
+// Units: a status change is compare-and-set inside a transaction, so two people cannot both book one villa.
+async function writeUnits(plan: Plan) {
+  const name = COLLECTION_OF.inventory
+  const guarded = plan.updates.filter(item => item.guardStatus !== undefined)
+  if (guarded.length && plan.creates.length + plan.updates.length + plan.deletes.length <= MAX_BATCH) {
+    await runTransaction(db, async transaction => {
+      for (const item of guarded) {
+        const current = await transaction.get(doc(db, name, item.docId))
+        if (!current.exists() || current.data().status !== item.guardStatus) throw new StaleRecordError(item.docId)
+      }
+      for (const item of plan.creates) transaction.set(doc(db, name, item.docId), item.fields)
+      for (const item of plan.updates) transaction.update(doc(db, name, item.docId), item.fields)
+      for (const docId of plan.deletes) transaction.delete(doc(db, name, docId))
+    })
+    return
+  }
+  // Too big for one transaction: guarded status changes still go through transactions (chunked), the rest in batches.
+  for (const group of chunks(guarded, MAX_BATCH / 2)) {
+    await runTransaction(db, async transaction => {
+      for (const item of group) {
+        const current = await transaction.get(doc(db, name, item.docId))
+        if (!current.exists() || current.data().status !== item.guardStatus) throw new StaleRecordError(item.docId)
+      }
+      for (const item of group) transaction.update(doc(db, name, item.docId), item.fields)
+    })
+  }
+  await writeBatched(name, { ...plan, updates: plan.updates.filter(item => item.guardStatus === undefined) })
+}
+
+async function writeBatched(name: string, plan: Plan) {
+  const operations = [
+    ...plan.creates.map(item => (batch: ReturnType<typeof writeBatch>) => batch.set(doc(db, name, item.docId), item.fields)),
+    ...plan.updates.map(item => (batch: ReturnType<typeof writeBatch>) => batch.update(doc(db, name, item.docId), item.fields)),
+    ...plan.deletes.map(docId => (batch: ReturnType<typeof writeBatch>) => batch.delete(doc(db, name, docId))),
+  ]
+  for (const group of chunks(operations)) {
+    const batch = writeBatch(db)
+    group.forEach(apply => apply(batch))
+    await batch.commit()
+  }
+}
+
+export async function writePlan(id: RecordId, plan: Plan) {
+  if (id === 'inventory') return writeUnits(plan)
+  return writeBatched(COLLECTION_OF[id], plan)
+}
+
+export const hasChanges = (plan: Plan) => plan.creates.length + plan.updates.length + plan.deletes.length > 0
+
+export function subscribeRecords(subscription: Subscription, onDoc: (recordsDoc: RecordsDoc) => void, onError: (error: unknown) => void) {
+  const constraints: QueryConstraint[] = subscription.ownEmail && OWN_FILTERED.includes(subscription.id) ? [where('execEmail', '==', subscription.ownEmail)] : []
+  const target = query(collection(db, COLLECTION_OF[subscription.id]), ...constraints)
+  return onSnapshot(target, { includeMetadataChanges: false }, snapshot => onDoc(rowsToDoc(subscription.id, snapshot.docs.map(item => ({ id: item.id, data: item.data({ serverTimestamps: 'estimate' }) })))), onError)
+}
+
+export async function fetchRole(email: string): Promise<string> {
+  const snapshot = await getDoc(doc(db, 'allowlist', email.toLowerCase()))
+  return snapshot.exists() ? String(snapshot.data().role ?? '') : ''
+}
+
+
+// Live role (allowlist) + raw crm_settings permissions; crmReadRoles is not part of the sanitised settings type.
+export function watchAccess(email: string, onAccess: (access: Access) => void): () => void {
+  let role = ''
+  let permissions: unknown
+  let live = true
+  const emit = () => { if (live) onAccess(accessFrom(email, role, permissions)) }
+  fetchRole(email).then(value => { role = value; emit() }, emit)
+  const off = onSnapshot(doc(db, 'shared_documents', 'crm_settings'), snapshot => { permissions = snapshot.data()?.doc?.permissions; emit() }, emit)
+  return () => { live = false; off() }
+}
+
+export type BookingInput = { unitId: string; bookable: string[]; unitPatch: Record<string, unknown>; dealId: string; deal: Record<string, unknown>; leadId: string; leadPatch: Record<string, unknown> }
+
+// Unit + deal + lead in one transaction; 'lost' when the unit is no longer bookable.
+export async function bookUnitTransaction(input: BookingInput): Promise<'booked' | 'lost'> {
+  const unitRef = doc(db, COLLECTION_OF.inventory, input.unitId)
+  const leadRef = doc(db, COLLECTION_OF.leads, input.leadId)
+  return runTransaction(db, async transaction => {
+    const unit = await transaction.get(unitRef)
+    const lead = await transaction.get(leadRef)
+    if (!unit.exists() || !lead.exists() || !input.bookable.includes(String(unit.data().status))) return 'lost' as const
+    transaction.update(unitRef, input.unitPatch)
+    transaction.set(doc(db, COLLECTION_OF.deals, input.dealId), { ...input.deal, execEmail: String(lead.data().execEmail ?? ''), created: serverTimestamp() })
+    transaction.update(leadRef, input.leadPatch)
+    return 'booked' as const
+  })
+}

@@ -11,6 +11,10 @@ import { createSpec, isRecord } from './spec'
 // The one admin-editable document behind CRM Settings. Every section falls back to today's behaviour when it is missing or damaged,
 // so with no document at all the CRM looks and works exactly as before.
 export type SystemSettings = { crmBaseUrl: string }
+export type ValidationSettings = { phoneLength: number; countryCode: string }
+export type LeadViewId = 'my-leads' | 'new-today' | 'overdue' | 'visited-week'
+export type LeadViews = Record<LeadViewId, { label: string; visible: boolean }>
+export type SupportContact = { email: string; phone: string }
 export type CrmSettings = {
   lists: Lists
   scheduling: SchedulingSettings
@@ -20,8 +24,50 @@ export type CrmSettings = {
   forms: FormSettings
   dashboard: DashboardSettings
   system: SystemSettings
+  validation: ValidationSettings
+  leadViews: LeadViews
+  inventory: { siteMapPath: string }
+  support: SupportContact
 }
 export type CrmSettingsDoc = CrmSettings
+
+export const DEFAULT_VALIDATION: ValidationSettings = { phoneLength: 10, countryCode: '91' }
+export const DEFAULT_LEAD_VIEWS: LeadViews = {
+  'my-leads': { label: 'My leads', visible: true },
+  'new-today': { label: 'New today', visible: true },
+  overdue: { label: 'Overdue', visible: true },
+  'visited-week': { label: 'Visited this week', visible: true },
+}
+const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+
+export function sanitizeValidation(raw: unknown): ValidationSettings {
+  const stored = isRecord(raw) ? raw : {}
+  const length = Number(stored.phoneLength)
+  const code = typeof stored.countryCode === 'string' ? stored.countryCode.replace(/^\+/, '').trim() : ''
+  return { phoneLength: Number.isInteger(length) && length >= 7 && length <= 15 ? length : DEFAULT_VALIDATION.phoneLength, countryCode: /^\d{1,4}$/.test(code) ? code : DEFAULT_VALIDATION.countryCode }
+}
+
+export function sanitizeLeadViews(raw: unknown): LeadViews {
+  const stored = isRecord(raw) ? raw : {}
+  return Object.fromEntries((Object.keys(DEFAULT_LEAD_VIEWS) as LeadViewId[]).map(id => {
+    const item = isRecord(stored[id]) ? stored[id] : {}
+    return [id, { label: text(item.label, 40) || DEFAULT_LEAD_VIEWS[id].label, visible: typeof item.visible === 'boolean' ? item.visible : true }]
+  })) as LeadViews
+}
+
+// A Storage object path: no leading slash or '..', so it can never point outside the bucket.
+export const sanitizeSiteMapPath = (raw: unknown): string => {
+  const path = typeof raw === 'string' ? raw.trim() : ''
+  if (path.length > 200) return ''
+  return /^[A-Za-z0-9_\-./]+$/.test(path) && !path.includes('..') && !path.startsWith('/') ? path : ''
+}
+
+export function sanitizeSupport(raw: unknown): SupportContact {
+  const stored = isRecord(raw) ? raw : {}
+  const email = text(stored.email, 100)
+  const phone = text(stored.phone, 30)
+  return { email: /^[^\s@:<>]+@[^\s@:<>]+\.[^\s@:<>]+$/.test(email) ? email : '', phone: /^[+\d\s()-]*$/.test(phone) ? phone : '' }
+}
 
 export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   lists: freshDefaultLists(),
@@ -32,6 +78,10 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   forms: DEFAULT_FORMS,
   dashboard: DEFAULT_DASHBOARD,
   system: { crmBaseUrl: DEFAULT_CRM_BASE_URL },
+  validation: DEFAULT_VALIDATION,
+  leadViews: DEFAULT_LEAD_VIEWS,
+  inventory: { siteMapPath: '' },
+  support: { email: '', phone: '' },
 }
 
 export function sanitizeCrmSettings(raw: unknown): CrmSettings {
@@ -48,6 +98,10 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     forms: sanitizeForms(stored.forms),
     dashboard: sanitizeDashboard(stored.dashboard),
     system: { crmBaseUrl: system },
+    validation: sanitizeValidation(stored.validation),
+    leadViews: sanitizeLeadViews(stored.leadViews),
+    inventory: { siteMapPath: sanitizeSiteMapPath(isRecord(stored.inventory) ? stored.inventory.siteMapPath : '') },
+    support: sanitizeSupport(stored.support),
   }
 }
 

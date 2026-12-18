@@ -59,7 +59,7 @@ export type Plan = { creates: Array<{ docId: string; fields: Record<string, unkn
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 // Diffs two record docs by id: only added, changed and removed records produce writes; `created` is never sent on update.
-export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc, ownEmail: string | null): Plan {
+export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc, ownEmail: string | null, editorEmail?: string): Plan {
   const previous = new Map(rowsOf(id, before).map(row => [String(row.id), row]))
   const next = rowsOf(id, after)
   const nextIds = new Set(next.map(row => String(row.id)))
@@ -72,8 +72,16 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
       if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone) } : {}) } })
       continue
     }
-    const fields = Object.fromEntries(Object.entries(rest).filter(([key, value]) => !same(value, old[key])))
+    const fields: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([key, value]) => !same(value, old[key])))
+    // Custom values go as field paths (custom.<id>) for the changed keys only, so two editors of different fields cannot overwrite each other.
+    if (fields.custom && typeof fields.custom === 'object') {
+      const before = (typeof old.custom === 'object' && old.custom !== null ? old.custom : {}) as Record<string, unknown>
+      for (const [key, value] of Object.entries(fields.custom as Record<string, unknown>)) if (!same(value, before[key])) fields[`custom.${key}`] = value
+      delete fields.custom
+    }
     if (id === 'leads' && 'phone' in fields) fields.phoneKey = phoneKey(row.phone)
+    // The lead trigger reads this to say who changed a tracked field.
+    if (id === 'leads' && editorEmail && Object.keys(fields).length) fields.updatedBy = editorEmail
     if (Object.keys(fields).length) plan.updates.push({ docId: String(rowId), fields, ...('status' in fields ? { guardStatus: String(old.status) } : {}) })
   }
   return plan

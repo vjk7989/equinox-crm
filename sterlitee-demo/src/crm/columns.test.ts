@@ -41,3 +41,36 @@ describe('list columns (#47)', () => {
     expect(loadChoices('ravi@x.com', 'leads', storage)).toEqual({})
   })
 })
+
+describe('custom columns and filters (OA1.9)', async () => {
+  const { customDisplay, customFilterDefs, customListColumns, matchesCustomFilters, withCustomColumns } = await import('./columns')
+  const { freshDefaultLists } = await import('../../functions/src/crm/listsLib')
+  const lists = freshDefaultLists()
+  const def = (extra: Record<string, unknown>) => ({ id: 'f', entity: 'leads', label: 'F', type: 'text', required: false, order: 1, section: '', viewRoles: [], editRoles: [], showInList: false, filterable: false, active: true, ...extra }) as never
+
+  it('only showInList fields the role may see become columns, with flat cf_ values', () => {
+    const fields = [def({ id: 'a', showInList: true }), def({ id: 'b', showInList: true, viewRoles: ['manager'] }), def({ id: 'c' })]
+    const columns = customListColumns(fields, 'leads', 'executive', lists)
+    expect(columns.map(column => column.key)).toEqual(['cf_a'])
+    expect(withCustomColumns([{ id: '1', custom: { a: 'x', b: 'secret' } }], columns)[0]).toMatchObject({ cf_a: 'x' })
+  })
+
+  it('formats values for display', () => {
+    expect(customDisplay(def({ type: 'checkbox' }), true, lists)).toBe('Yes')
+    expect(customDisplay(def({ type: 'file' }), 'custom/leads/L1/f/a.pdf', lists)).toBe('a.pdf')
+    expect(customDisplay(def({ type: 'select', listId: 'sources' }), lists.sources[0].id, lists)).toBe(lists.sources[0].label)
+    expect(customDisplay(def({}), null, lists)).toBe('')
+  })
+
+  it('filters by select value and by date range', () => {
+    const defs = customFilterDefs([def({ id: 's', type: 'select', listId: 'sources', filterable: true }), def({ id: 'd', type: 'date', filterable: true }), def({ id: 't', filterable: true })], 'leads', 'admin')
+    expect(defs.map(item => item.id)).toEqual(['s', 'd'])
+    const row = { custom: { s: 'x', d: '2026-02-10' } }
+    expect(matchesCustomFilters(row, defs, { s: 'x' })).toBe(true)
+    expect(matchesCustomFilters(row, defs, { s: 'y' })).toBe(false)
+    expect(matchesCustomFilters(row, defs, { 'd:from': '2026-02-01', 'd:to': '2026-02-28' })).toBe(true)
+    expect(matchesCustomFilters(row, defs, { 'd:from': '2026-03-01' })).toBe(false)
+    expect(matchesCustomFilters({}, defs, { 'd:to': '2026-03-01' })).toBe(false)
+    expect(matchesCustomFilters({}, defs, {})).toBe(true)
+  })
+})

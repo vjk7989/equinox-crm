@@ -69,8 +69,14 @@ service cloud.firestore {
     // Own-only roles may only create/update rows assigned to themselves.
     function ownsTarget(data) { return !ownOnly() || data.get('execEmail', '') == email(); }
     function isNonEmptyString(v) { return v is string && v.size() > 0; }
-    function createOk(data) { return data.created == request.time && data.execEmail is string; }
-    function updateOk(before, after) { return after.created == before.created; }
+    // Custom-field values: a map of at most 100 keys (types are checked by the app and the server, see docs/custom-fields.md).
+    function customOk(data) { return data.get('custom', {}) is map && data.get('custom', {}).size() <= 100
+      && !data.get('custom', {}).keys().hasAny(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__']); }
+    // updatedBy names the editor for the lead history trigger, so it can only be the signed-in user.
+    function stampOk(data) { return !('updatedBy' in data) || data.updatedBy == email(); }
+    function restampOk(before, after) { return !after.diff(before).affectedKeys().hasAny(['updatedBy']) || after.updatedBy == email(); }
+    function createOk(data) { return data.created == request.time && data.execEmail is string && customOk(data) && stampOk(data); }
+    function updateOk(before, after) { return after.created == before.created && customOk(after) && restampOk(before, after); }
     function crmWriter() { return roleIn(['admin', 'manager', 'executive']); }
 
     function leadFieldsOk(data) {
@@ -78,12 +84,19 @@ service cloud.firestore {
         && (data.get('phone', '') == '' || (data.phone is string && data.phone.matches('^[0-9]{' + string(phoneLength()) + '}$')));
     }
 
+    // Original-source fields are written by the server only (website intake, lead trigger); no client may set or change them.
+    function sourceLocked() { return ['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer', 'lastContactAt']; }
+    // The lead trigger finds the editor through updatedBy, so a write that changes custom values must name the signed-in user.
+    function customStamped(before, after) { return !after.diff(before).affectedKeys().hasAny(['custom']) || after.get('updatedBy', '') == email(); }
+    function sourceUntouched(before, after) { return after.diff(before).affectedKeys().hasAny(sourceLocked()) == false; }
+
     match /crm_leads/{id} {
       allow read: if readsRow(resource.data);
-      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && leadFieldsOk(request.resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && leadFieldsOk(request.resource.data)
+        && !request.resource.data.keys().hasAny(sourceLocked());
       // Legacy rows with a bad phone stay editable as long as the phone itself is untouched.
       allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data)
-        && updateOk(resource.data, request.resource.data)
+        && updateOk(resource.data, request.resource.data) && sourceUntouched(resource.data, request.resource.data) && customStamped(resource.data, request.resource.data)
         && isNonEmptyString(request.resource.data.get('config', null)) && isNonEmptyString(request.resource.data.get('exec', null))
         && (request.resource.data.get('phone', '') == resource.data.get('phone', '') || leadFieldsOk(request.resource.data));
       allow delete: if admin();

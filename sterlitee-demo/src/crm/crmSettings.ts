@@ -4,6 +4,8 @@ import { DEFAULT_TELEPHONY, sanitizeTelephony, type Telephony } from '../../func
 import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaSettings'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
+import { freshDefaultFieldDefs, sanitizeFieldDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
+import { DEFAULT_HISTORY, sanitizeHistory, type HistorySettings } from '../../functions/src/crm/leadTriggersLib'
 import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, sanitizeScheduling, type SchedulingSettings } from '../../functions/src/crm/schedulingLib'
 import { DEFAULT_PERMISSIONS, sanitizePermissions, type RolePermissions } from '../auth/roles'
 import { DEFAULT_DASHBOARD, sanitizeDashboard, type DashboardSettings } from './dashboardSettings'
@@ -25,6 +27,8 @@ export type CrmSettings = {
   meta: MetaSettings
   permissions: RolePermissions
   forms: FormSettings
+  fields: FieldDef[]
+  history: HistorySettings
   dashboard: DashboardSettings
   system: SystemSettings
   validation: ValidationSettings
@@ -83,6 +87,8 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   meta: DEFAULT_META,
   permissions: DEFAULT_PERMISSIONS,
   forms: DEFAULT_FORMS,
+  fields: freshDefaultFieldDefs(),
+  history: DEFAULT_HISTORY,
   dashboard: DEFAULT_DASHBOARD,
   system: { crmBaseUrl: DEFAULT_CRM_BASE_URL },
   validation: DEFAULT_VALIDATION,
@@ -105,6 +111,8 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     meta: sanitizeMeta(stored.meta),
     permissions: sanitizePermissions(stored.permissions),
     forms: sanitizeForms(stored.forms),
+    fields: sanitizeFieldDefs(stored.fields),
+    history: sanitizeHistory(stored.history),
     dashboard: sanitizeDashboard(stored.dashboard),
     system: { crmBaseUrl: system },
     validation: sanitizeValidation(stored.validation),

@@ -3,7 +3,7 @@ import { isRecord } from './spec'
 // Admin form rules per record type. No rule for a field means the built-in behaviour, so an empty settings object changes nothing.
 export const FORM_MODULES = ['leads', 'deals', 'visits', 'payments'] as const
 export type FormModule = (typeof FORM_MODULES)[number]
-export type FieldRule = { visible?: boolean; required?: boolean; label?: string }
+export type FieldRule = { visible?: boolean; required?: boolean; label?: string; section?: string; order?: number }
 export type FormSettings = Record<FormModule, Record<string, FieldRule>>
 
 // Fields the CRM cannot work without: never hidden or made optional (the label may still change).
@@ -31,10 +31,14 @@ export function sanitizeForms(raw: unknown): FormSettings {
       if (!(field in forms[module]) && Object.keys(forms[module]).length >= MAX_FIELDS) continue
       const locked = LOCKED_FIELDS[module].includes(field)
       const label = typeof value.label === 'string' ? value.label.trim().slice(0, MAX_LABEL) : ''
+      const section = typeof value.section === 'string' ? value.section.trim().slice(0, MAX_LABEL) : ''
+      const order = Number(value.order)
       const rule: FieldRule = {
         ...(!locked && typeof value.visible === 'boolean' ? { visible: value.visible } : {}),
         ...(!locked && typeof value.required === 'boolean' ? { required: value.required } : {}),
         ...(label ? { label } : {}),
+        ...(section ? { section } : {}),
+        ...(value.order !== undefined && value.order !== null && value.order !== '' && Number.isFinite(order) ? { order: Math.round(order) } : {}),
       }
       if (Object.keys(rule).length) forms[module][field] = { ...forms[module][field], ...rule }
     }
@@ -53,3 +57,19 @@ export const isFieldRequired = (forms: FormSettings, module: FormModule, field: 
 }
 
 export const fieldLabel = (forms: FormSettings, module: FormModule, field: string, fallback: string): string => forms[module][field]?.label || fallback
+
+export type LayoutField = { key: string; label: string; section: string; order: number }
+export const DEFAULT_SECTION = 'Details'
+
+// The form as people will see it: built-in and custom fields together, hidden ones left out, grouped by section in order.
+export function formLayout(fields: LayoutField[]): { section: string; fields: LayoutField[] }[] {
+  const sorted = [...fields].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
+  const sections: { section: string; fields: LayoutField[] }[] = []
+  for (const field of sorted) {
+    const name = field.section || DEFAULT_SECTION
+    const group = sections.find(item => item.section === name)
+    if (group) group.fields.push(field)
+    else sections.push({ section: name, fields: [field] })
+  }
+  return sections
+}

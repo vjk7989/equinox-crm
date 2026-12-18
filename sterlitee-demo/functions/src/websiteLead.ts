@@ -4,7 +4,7 @@ import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firesto
 import { onRequest } from 'firebase-functions/v2/https'
 import { istDate, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
 import { awayNames, execEmailFor, phoneKey, sameKey } from './leadIntake'
-import { DEFAULT_WEBSITE, enquiryNote, isSlotOpen, parseEnquiry, sanitizeWebsite, slotInstant, visitNote, type WebsiteSettings } from './websiteLib'
+import { DEFAULT_WEBSITE, enquiryNote, isSlotOpen, originFields, parseEnquiry, sanitizeWebsite, slotInstant, visitNote, type WebsiteSettings } from './websiteLib'
 
 const AUTHOR = 'website@sterlitee.com'
 const SOURCE = 'Website'
@@ -66,7 +66,7 @@ export const websiteLead = onRequest(async (req, res) => {
       const nextIndex = Number(integSnap.data()?.nextIndex) || 0
       const pick = paused ? { exec: '', nextIndex } : pickAssignee(website.assignees ?? googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away)
       const execEmail = execEmailFor(accessSnap.data(), pick.exec, true)
-      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: open ? VISIT_SCHEDULED_STATUS : website.defaultStatus, exec: pick.exec, execEmail, created: FieldValue.serverTimestamp() }
+      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: open ? VISIT_SCHEDULED_STATUS : website.defaultStatus, exec: pick.exec, execEmail, ...originFields(enquiry.origin), firstSourceAt: now, created: FieldValue.serverTimestamp() }
       tx.create(leadsCol.doc(id), lead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
       tx.create(db.collection('lead_activities').doc(), activity(id, enquiryNote('New website enquiry', enquiry)))

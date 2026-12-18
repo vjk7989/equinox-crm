@@ -5,7 +5,7 @@ import { validEmail, validPhone } from './util'
 
 type Row = Record<string, string | number>
 export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
-type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean } | { type: 'date'; optional?: boolean }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean } | { type: 'date'; optional?: boolean } | { type: 'custom'; optional: true }
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
@@ -23,6 +23,19 @@ const OPTIONAL_DATE: FieldSpec = { type: 'date', optional: true }
 // An option list an admin can extend: besides the built-in options it accepts generated custom ids. Other option fields stay closed.
 const list = (options: readonly string[], optional?: boolean): FieldSpec => ({ type: 'text', options, optional, custom: true })
 const optionalText = text(undefined, true)
+// Values of the admin's custom fields (record.custom); see functions/src/crm/customFieldsLib.ts.
+const CUSTOM: FieldSpec = { type: 'custom', optional: true }
+const CUSTOM_KEY = /^[a-z][A-Za-z0-9]{0,39}$/
+const MAX_CUSTOM_KEYS = 100
+const isCustomValue = (value: unknown) => value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 500) || (Array.isArray(value) && value.length <= 50 && value.every(item => typeof item === 'string' && item.length <= 500))
+function readCustom(value: unknown): Row | undefined {
+  if (!isRecord(value)) return undefined
+  const kept = Object.entries(value).filter(([key, item]) => CUSTOM_KEY.test(key) && isCustomValue(item)).slice(0, MAX_CUSTOM_KEYS)
+  // Rows are typed string|number; the map rides along under the same key.
+  return Object.fromEntries(kept) as unknown as Row
+}
+// Written by the server only (firestore.rules locks them); the client just reads them.
+const SERVER_SOURCE_FIELDS: Schema = Object.fromEntries(['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer'].map(key => [key, { type: 'text', optional: true } as FieldSpec]))
 const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text', optional: true, valid })
 
 const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText, execEmail: optionalText, budgetRange: optionalText, needsVerification: OPTIONAL_NUMBER }
@@ -33,6 +46,7 @@ const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: l
 const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: list(D.DEAL_STAGES), project: list(D.PROJECTS), created: DATE, execEmail: optionalText, needsVerification: OPTIONAL_NUMBER, legacy: OPTIONAL_NUMBER, placeholder: OPTIONAL_NUMBER }
 
 function readField(spec: FieldSpec, value: unknown): string | number | undefined {
+  if (spec.type === 'custom') return readCustom(value) as unknown as string | undefined
   // Collections may store booleans (needsVerification); rows carry 0/1.
   if (spec.type === 'number' && typeof value === 'boolean') return value ? 1 : 0
   if (spec.type === 'number') return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_NUMBER) : undefined
@@ -47,11 +61,12 @@ function readField(spec: FieldSpec, value: unknown): string | number | undefined
 function fallback(spec: FieldSpec): string | number {
   if (spec.type === 'number') return 0
   if (spec.type === 'date') return EPOCH
-  return spec.options ? spec.options[0] : ''
+  return spec.type === 'text' && spec.options ? spec.options[0] : ''
 }
 
 function createRecordsStore<TRecord extends { id: string }>(config: { storageKey: string; schema: Schema; required: string[]; seed: TRecord[] }) {
-  const { storageKey, schema, required, seed } = config
+  const { storageKey, required, seed } = config
+  const schema: Schema = { ...config.schema, custom: CUSTOM }
   const seedIds = new Set(seed.map(record => record.id))
   const empty: RecordsDoc = { added: [], updated: {}, removed: [] }
 
@@ -162,7 +177,7 @@ function createRecordsStore<TRecord extends { id: string }>(config: { storageKey
   return { empty, fromRemote, toRemote, merge, add, patch, remove, readLocal, writeLocal, clearLocal, isLocalKey }
 }
 
-export const LEADS_STORE = createRecordsStore<D.Lead>({ storageKey: 'sterlitee.leads', schema: LEAD_SCHEMA, required: ['name'], seed: [] })
+export const LEADS_STORE = createRecordsStore<D.Lead>({ storageKey: 'sterlitee.leads', schema: { ...LEAD_SCHEMA, ...SERVER_SOURCE_FIELDS }, required: ['name'], seed: [] })
 export const DEALS_STORE = createRecordsStore<D.Deal>({ storageKey: 'sterlitee.deals', schema: DEAL_SCHEMA, required: ['customer'], seed: [] })
 export const VISITS_STORE = createRecordsStore<D.Visit>({ storageKey: 'sterlitee.visits', schema: VISIT_SCHEMA, required: ['lead'], seed: [] })
 export const PAYMENTS_STORE = createRecordsStore<D.Payment>({ storageKey: 'sterlitee.payments', schema: PAYMENT_SCHEMA, required: ['customer'], seed: [] })

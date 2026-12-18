@@ -116,7 +116,7 @@ export function useSharedDocuments() {
     const after = mutation(before)
     if (after === before) return Promise.resolve()
     showRecords(id, after)
-    const plan = planChanges(id, before, after, ownEmailOf(accessRef.current))
+    const plan = planChanges(id, before, after, ownEmailOf(accessRef.current), accessRef.current?.email)
     if (!hasChanges(plan)) return Promise.resolve()
     return enqueue(async () => {
       try {

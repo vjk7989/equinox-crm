@@ -38,6 +38,34 @@ service firebase.storage {
         && request.resource.contentType.matches('audio/.*');
       allow delete: if listed();
     }
+    // Custom-field files: custom/<entity>/<recordId>/<fieldId>/<file>. Whoever may read the record may read the file;
+    // admin, manager and executive may upload (an own-only role only to its own records).
+    function crmRole() {
+      return email() == 'info@sterlitee.com' ? 'admin' : firestore.get(/databases/(default)/documents/allowlist/$(email())).data.get('role', '');
+    }
+    function ownOnlyRoles() {
+      return firestore.exists(/databases/(default)/documents/shared_documents/crm_settings)
+        ? firestore.get(/databases/(default)/documents/shared_documents/crm_settings).data.get('doc', {}).get('permissions', {}).get('ownOnlyRoles', ['executive'])
+        : ['executive'];
+    }
+    // Same read gate as the records: payments are admin/accounts/manager; the rest follow permissions.crmReadRoles.
+    function readRoles(entity) {
+      return entity == 'payments' ? ['admin', 'accounts', 'manager']
+        : (firestore.exists(/databases/(default)/documents/shared_documents/crm_settings)
+          ? firestore.get(/databases/(default)/documents/shared_documents/crm_settings).data.get('doc', {}).get('permissions', {}).get('crmReadRoles', ['admin', 'manager', 'executive', 'accounts'])
+          : ['admin', 'manager', 'executive', 'accounts']);
+    }
+    function recordPath(entity, recordId) { return /databases/(default)/documents/$('crm_' + entity)/$(recordId); }
+    function mayUseRecord(entity, recordId) {
+      return listed() && entity in ['leads', 'deals', 'visits', 'tasks', 'payments', 'units'] && (crmRole() in readRoles(entity))
+        && firestore.exists(recordPath(entity, recordId))
+        && (!(crmRole() in ownOnlyRoles()) || firestore.get(recordPath(entity, recordId)).data.get('execEmail', '') == email());
+    }
+    match /custom/{entity}/{recordId}/{fieldId}/{file} {
+      allow read: if mayUseRecord(entity, recordId);
+      allow create, update: if mayUseRecord(entity, recordId) && crmRole() in ['admin', 'manager', 'executive'] && request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if mayUseRecord(entity, recordId) && crmRole() in ['admin', 'manager', 'executive'];
+    }
     // HR files: HR uploads documents; letters and payslips are written by the server only. Staff read their own.
     match /hr/{empId}/documents/{file} {
       allow read: if hrStaff() || isSelf(empId);

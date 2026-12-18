@@ -4,7 +4,7 @@ import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
 import { assignChanges, auditDetail, bulkStatusOptions, canBulkAssign, confirmText, selectedRows, toggleAll, toggleId, type BulkKind } from './crm/bulkActions'
-import { loadChoices, saveChoices, visibleColumns, type ColumnChoices } from './crm/columns'
+import { customFilterDefs, customListColumns, itemsOfList, loadChoices, matchesCustomFilters, saveChoices, SOURCE_COLUMNS, SOURCE_COLUMNS_HIDDEN, visibleColumns, withCustomColumns, type ColumnChoices } from './crm/columns'
 import { useSubmit } from './crm/useSubmit'
 import type { LeadViewId } from './crm/crmSettings'
 import { buildLeadViewContext, matchesLeadView, visibleLeadViews } from './crm/leadViews'
@@ -53,6 +53,7 @@ import { NoticesCard } from './hr/NoticesCard'
 import { Tasks } from './pages/Tasks'
 import { CallLogs } from './pages/CallLogs'
 import { ScheduleModal } from './crm/ScheduleModal'
+import { checkCustom, CustomFieldInputs, type CustomValues } from './crm/customFieldInputs'
 import { buildScheduledRow, scheduleNote, type ScheduleInput } from './crm/schedule'
 import { createActivity } from './auth/leadActivities'
 import { LeadStatuses } from './pages/LeadStatuses'
@@ -377,8 +378,14 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 
-function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, actions, startOpen, onModalClosed }: { cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
-  const { lists, leadViews } = useCrmSettings()
+function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows: baseRows, actions, startOpen, onModalClosed }: { cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
+  const { lists, leadViews, fields: customDefs } = useCrmSettings()
+  const customEntity = cfg.id === 'inventory' ? 'units' : cfg.id
+  const customCols = useMemo(() => customListColumns(customDefs, customEntity, role.id, lists), [customDefs, customEntity, role.id, lists])
+  const rows = useMemo(() => withCustomColumns(baseRows, customCols), [baseRows, customCols])
+  const filterDefs = useMemo(() => customFilterDefs(customDefs, customEntity, role.id), [customDefs, customEntity, role.id])
+  const [customFilter, setCustomFilter] = useState<Record<string, string>>({})
+  const allCols: Col[] = useMemo(() => [...cfg.cols, ...(cfg.id === 'leads' ? SOURCE_COLUMNS : []), ...customCols.map(({ key, label, w }) => ({ key, label, w }))], [cfg, customCols])
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
@@ -392,18 +399,18 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, act
   const isLeads = cfg.id === 'leads'
   const [view, setView] = useState<LeadViewId | ''>('')
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
-  const [choices, setChoices] = useState<ColumnChoices>(() => loadChoices(email, cfg.id))
+  const [choices, setChoices] = useState<ColumnChoices>(() => ({ ...(cfg.id === 'leads' ? SOURCE_COLUMNS_HIDDEN : {}), ...loadChoices(email, cfg.id) }))
   const [pickColumns, setPickColumns] = useState(false)
   const [bulk, setBulk] = useState<{ kind: BulkKind; detail: string; run: () => void | Promise<void> } | null>(null)
   const bulkSave = useSubmit()
   const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true }), [email, tasks, visits, lists.visitStatuses, statuses])
   const viewRows = useMemo(() => (isLeads && view ? rows.filter(row => matchesLeadView(view, row, viewContext)) : rows), [isLeads, view, rows, viewContext])
   const keep = [cfg.titleKey, ...(cfg.statusKey ? [cfg.statusKey] : [])]
-  const columns = useMemo(() => visibleColumns(cfg.cols, rows, choices, keep), [cfg.cols, rows, choices])
+  const columns = useMemo(() => visibleColumns(allCols, rows, choices, keep), [allCols, rows, choices])
   const setColumn = (key: string, shown: boolean) => { const next = { ...choices, [key]: shown }; setChoices(next); saveChoices(email, cfg.id, next) }
   const list = useMemo(() => {
     const s = q.toLowerCase()
-    let out = viewRows.filter(r => (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
+    let out = viewRows.filter(r => matchesCustomFilters(r, filterDefs, customFilter) && (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
     if (sort) out = [...out].sort((a, b) => (a[sort.k] > b[sort.k] ? 1 : a[sort.k] < b[sort.k] ? -1 : 0) * sort.d)
     if (!sort && phone && cfg.id === 'visits') {
       const today = istToday()
@@ -412,7 +419,7 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, act
       out = [...out.filter(upcoming).sort((a, b) => (a.when > b.when ? 1 : a.when < b.when ? -1 : 0)), ...out.filter(r => !upcoming(r)).sort((a, b) => (Date.parse(b.when) || 0) - (Date.parse(a.when) || 0))]
     }
     return out
-  }, [viewRows, q, status, sort, cfg, statuses, phone, lists.visitStatuses])
+  }, [viewRows, q, status, sort, cfg, statuses, phone, lists.visitStatuses, filterDefs, customFilter])
   const Icon = NAV.find(n => n.id === cfg.id)!.icon
   const forcedValues: Row = role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues)
@@ -426,7 +433,7 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, act
   } })
   const exportLeads = (ids: string[]) => {
     const chosen = rows.filter(row => ids.includes(String(row.id)))
-    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(leadColumns({ lists, statuses }), chosen as never[])], { type: 'text/csv;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(leadColumns({ lists, statuses, fields: customDefs, role: role.id }), chosen as never[])], { type: 'text/csv;charset=utf-8' }))
     const link = Object.assign(document.createElement('a'), { href: url, download: csvFilename('leads') })
     link.click()
     URL.revokeObjectURL(url)
@@ -440,10 +447,13 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows, act
         <div className="search"><Search size={14} /><input placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} /></div>
         {cfg.id === 'leads' && <label className="sel"><Filter size={14} /><StatusSelect value={status} allLabel="All statuses" onChange={setStatus} /></label>}
         {cfg.statusKey && cfg.id !== 'leads' && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>}
-        <label className="sel"><ArrowUpDown size={14} /><select value={sort ? sort.k + '|' + sort.d : ''} onChange={e => { const [k, d] = e.target.value.split('|'); setSort(k ? { k, d: Number(d) as 1 | -1 } : null) }}><option value="">Sort</option>{cfg.cols.flatMap(c => [<option key={c.key + 1} value={c.key + '|1'}>{c.label} ↑</option>, <option key={c.key + 2} value={c.key + '|-1'}>{c.label} ↓</option>])}</select></label>
+        <label className="sel"><ArrowUpDown size={14} /><select value={sort ? sort.k + '|' + sort.d : ''} onChange={e => { const [k, d] = e.target.value.split('|'); setSort(k ? { k, d: Number(d) as 1 | -1 } : null) }}><option value="">Sort</option>{allCols.flatMap(c => [<option key={c.key + 1} value={c.key + '|1'}>{c.label} ↑</option>, <option key={c.key + 2} value={c.key + '|-1'}>{c.label} ↓</option>])}</select></label>
+        {filterDefs.map(def => def.type === 'select'
+          ? <label key={def.id} className="sel"><span>{def.label}</span><select value={customFilter[def.id] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id]: e.target.value }))}><option value="">All</option>{itemsOfList(lists, def.listId).filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+          : <label key={def.id} className="sel"><span>{def.label}</span><input type="date" aria-label={def.label + ' from'} value={customFilter[def.id + ':from'] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id + ':from']: e.target.value }))} /><input type="date" aria-label={def.label + ' to'} value={customFilter[def.id + ':to'] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id + ':to']: e.target.value }))} /></label>)}
         {mode === 'table' && !phone && <div style={{ position: 'relative' }}>
           <button className="btn" aria-haspopup="menu" aria-expanded={pickColumns} onClick={() => setPickColumns(open => !open)}>Columns</button>
-          {pickColumns && <div className="menu" role="menu" style={{ top: '100%', bottom: 'auto', left: 'auto', right: 0, minWidth: 180, margin: '4px 0 0' }}>{cfg.cols.map(c => <label key={c.key} className="hr-check" style={{ padding: '4px 8px' }}><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
+          {pickColumns && <div className="menu" role="menu" style={{ top: '100%', bottom: 'auto', left: 'auto', right: 0, minWidth: 180, margin: '4px 0 0' }}>{allCols.map(c => <label key={c.key} className="hr-check" style={{ padding: '4px 8px' }}><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
         </div>}
         {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
@@ -602,24 +612,31 @@ function validate(cfg: Cfg, v: Row, forms: FormSettings, phoneLength = 10) {
 const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local', text: 'text' }
 
 function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; hidden: string[]; existing?: Row[]; onClose: () => void; onSave: (r: Row) => void }) {
-  const { lists, forms, validation } = useCrmSettings()
+  const { lists, forms, validation, fields: customDefs } = useCrmSettings()
+  const [custom, setCustom] = useState<CustomValues>({})
+  const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
+  const customEntity = cfg.id === 'inventory' ? 'units' : cfg.id
   const fields = cfg.fields.filter(f => !hidden.includes(f.key) && isFieldVisible(forms, cfg.id as FormModule, f.key))
-  const { statuses } = useCrm()
+  const { statuses, role: customRole } = useCrm()
   const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'leadStatus' ? statuses[0]?.id ?? DEFAULT_STATUS_ID : f.type === 'select' ? (f.optional ? '' : f.options![0] ?? '') : f.type === 'number' ? 0 : ''])))
   const [error, setError] = useState('')
   const save = () => {
     const problem = validate(cfg, v, forms, validation.phoneLength)
     if (problem) return setError(problem)
+    const checked = checkCustom(customDefs, customEntity, customRole.id, lists, custom, false)
+    setCustomErrors(checked.errors)
+    if (!checked.ok) return setError('Fix the highlighted fields')
+    const customPart = Object.keys(checked.values).length ? { custom: checked.values } : {}
     if (isRecordId(cfg.id)) {
       const clean = Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'date' || f.type === 'datetime' ? fromInput(String(v[f.key])) : typeof v[f.key] === 'string' ? v[f.key].trim() : v[f.key]]))
       // The assignee is picked by email; the record keeps the name and the email.
       const execLabels = cfg.fields.find(f => f.key === 'exec')?.labels
       if (execLabels?.[String(clean.exec)]) Object.assign(clean, { exec: execLabels[String(clean.exec)], execEmail: String(clean.exec) })
       const extra: Row = cfg.id === 'deals' ? { unitId: '' } : cfg.id === 'payments' ? { paid: 0, mode: activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0], status: new Date(clean.due) < new Date() ? 'Overdue' : 'Due' } : {}
-      return onSave({ ...clean, ...extra, created: new Date().toISOString() })
+      return onSave({ ...clean, ...extra, ...customPart, created: new Date().toISOString() })
     }
     const row: Row = { ...v, created: new Date().toISOString(), when: new Date().toISOString(), due: new Date().toISOString(), paid: 0, leads: 0, bookings: 0, sba: v.sba ?? 0 }
-    onSave(row)
+    onSave({ ...row, ...customPart })
   }
   return (
     <div className="ov" onMouseDown={onClose}>
@@ -630,7 +647,7 @@ function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; h
             {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
               : <input type={f.key === 'phone' ? 'tel' : f.key === 'email' ? 'email' : INPUT_TYPES[f.type ?? 'text']} enterKeyHint="next" autoCapitalize={f.key === 'email' ? 'off' : (f.key === 'name' || f.key === 'customer' || f.key === 'lead') ? 'words' : undefined} autoCorrect={f.key === 'email' ? 'off' : undefined} maxLength={f.key === 'phone' && cfg.id === 'leads' ? validation.phoneLength : f.type === 'text' || !f.type ? 120 : undefined} inputMode={f.key === 'phone' ? 'tel' : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : f.key === 'phone' && cfg.id === 'leads' ? digitsOnly(e.target.value, validation.phoneLength) : e.target.value })} />}
             {f.key === 'phone' && cfg.id === 'leads' && String(v.phone) !== '' && (phoneProblem(String(v.phone), validation.phoneLength) ? <em className="err">{phoneProblem(String(v.phone), validation.phoneLength)}</em> : findDuplicatePhone(String(v.phone), existing) && <em className="muted">Another lead ({findDuplicatePhone(String(v.phone), existing)?.name}) has this number</em>)}
-          </label>))}{error && <p className="login-err">{error}</p>}</div>
+          </label>))}<CustomFieldInputs entity={customEntity} values={custom} errors={customErrors} onChange={(id, value) => setCustom(current => ({ ...current, [id]: value }))} />{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>
       </div>
     </div>

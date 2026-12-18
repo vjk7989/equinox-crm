@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BOOKED_UNIT_STATUS, CUSTOM_ID, DEFAULT_LISTS, MAX_ITEMS, MAX_LABEL, acceptsId, activeItems, colorOf, freshDefaultLists, idsWhere, labelOf, newCustomId, sanitizeLists } from './listsLib'
+import { BOOKED_UNIT_STATUS, CUSTOM_ID, DEFAULT_LISTS, MAX_ITEMS, MAX_LABEL, acceptsId, activeItems, colorOf, freshDefaultLists, idsWhere, labelOf, newCustomId, sanitizeLists, selectableLists } from './listsLib'
 
 const ids = (items: readonly { id: string }[]) => items.map(item => item.id)
 
@@ -201,5 +201,54 @@ describe('newCustomId', () => {
 
   it('with nothing taken the random id is used', () => {
     expect(newCustomId([], () => 0)).toBe('c-aaaaaa')
+  })
+})
+
+describe('admin-created lists', () => {
+  const made = (custom: unknown) => sanitizeLists({ custom }).custom
+  it('seeds the sales lists when the document has no custom key, and keeps the admin empty set when it has', () => {
+    expect(Object.keys(sanitizeLists({}).custom)).toEqual(['c-lossreasons', 'c-competitors', 'c-fundingsources', 'c-purchasetimelines'])
+    expect(ids(sanitizeLists({}).custom['c-fundingsources'].items).length).toBe(3)
+    expect(made({})).toEqual({})
+  })
+  it('creates a list, keeps item order and colour, and deletes by omission', () => {
+    const list = made({ 'c-mylist': { label: ' Pets ', module: 'leads', items: [{ id: 'c-bbbb', label: 'Dog', color: 'red' }, { id: 'c-aaaa', label: 'Cat', active: false }] } })['c-mylist']
+    expect(list.label).toBe('Pets')
+    expect(ids(list.items)).toEqual(['c-bbbb', 'c-aaaa'])
+    expect(list.items[0].color).toBe('red')
+    expect(list.items[1].active).toBe(false)
+    expect(made({ 'c-mylist': { label: 'Pets', module: 'leads', items: [] } })['c-mylist'].items).toEqual([])
+    expect(made({})['c-mylist']).toBeUndefined()
+  })
+  it('drops unknown keys, bad ids, unnamed lists and foreign module tags', () => {
+    const result = made({ 'bad id': { label: 'x', items: [] }, 'c-noname': { label: ' ', items: [] }, 'c-okok': { label: 'Ok', module: 'nope', junk: 1, items: [{ id: 'Available', label: 'sys' }, { id: 'c-good', label: 'Good', extra: 1 }] } })
+    expect(Object.keys(result)).toEqual(['c-okok'])
+    expect(result['c-okok'].module).toBe('general')
+    expect(result['c-okok']).not.toHaveProperty('junk')
+    expect(result['c-okok'].items).toEqual([{ id: 'c-good', label: 'Good', active: true }])
+  })
+  it('never marks admin items as system and caps items and labels', () => {
+    const items = Array.from({ length: MAX_ITEMS + 5 }, (_, index) => ({ id: `c-i${String(index).padStart(3, '0')}`, label: 'L'.repeat(MAX_LABEL + 10) + index, system: true }))
+    const list = made({ 'c-big1': { label: 'Big', module: 'deals', items } })['c-big1']
+    expect(list.items.length).toBe(MAX_ITEMS)
+    expect(list.items.every(item => !item.system && item.label.length <= MAX_LABEL)).toBe(true)
+  })
+  it('refuses to delete a built-in item in a built-in list', () => {
+    const result = sanitizeLists({ unitStatuses: [{ id: 'Hold', label: 'Paused', color: 'blue' }] })
+    expect(ids(result.unitStatuses)).toEqual(['Hold', 'Available', 'Booked', 'Sold', 'Not released'])
+    expect(result.unitStatuses[0].label).toBe('Paused')
+  })
+  it('reorders built-in lists', () => {
+    const base = freshDefaultLists().temperatures
+    expect(ids(sanitizeLists({ temperatures: [...base].reverse() }).temperatures)).toEqual(['Cold', 'Warm', 'Hot'])
+  })
+})
+
+describe('selectableLists', () => {
+  it('offers built-in lists by name and admin lists by id', () => {
+    const lists = sanitizeLists({ custom: { 'c-pets': { label: 'Pets', module: 'general', items: [] } } })
+    const options = selectableLists(lists)
+    expect(options).toContainEqual({ id: 'sources', label: 'Lead sources' })
+    expect(options).toContainEqual({ id: 'c-pets', label: 'Pets' })
   })
 })

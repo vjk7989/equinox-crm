@@ -52,7 +52,9 @@ describe('B: My Day rows link to the lead', () => {
       { id: 'T4', leadId: undefined, title: 'Old chore', lead: '', exec: 'Ravi', start: '2026-12-11T09:00:00', status: 'Open' },
     ],
   }
-  const html = renderMyDay(store)
+  // Rendered per test: the clock is pinned in beforeEach, so rendering at collection time would use the real date.
+  let html = ''
+  beforeEach(() => { html = renderMyDay(store) })
 
   it('visit with leadId is an <a class="mem"> to #/leads/<encoded id>', () => {
     expect(panel(html, 'md-visits')).toContain('<a class="mem" href="#/leads/L%201%2Fa">')

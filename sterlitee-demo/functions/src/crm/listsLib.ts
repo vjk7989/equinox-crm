@@ -7,7 +7,14 @@ export type UnitStatusItem = ConfigItem & { bookable: boolean; locked: boolean; 
 export type VisitState = 'open' | 'done' | 'cancelled'
 export type VisitStatusItem = ConfigItem & { state: VisitState; removeEvent: boolean }
 
+// Admin-created lists. Every item is the admin's own (never `system`), so items can be deleted; select fields point at a list by its id.
+export const LIST_MODULES = ['leads', 'deals', 'inventory', 'visits', 'collections', 'general'] as const
+export type ListModule = (typeof LIST_MODULES)[number]
+export type CustomList = { label: string; module: ListModule; items: ConfigItem[] }
+export const MAX_CUSTOM_LISTS = 40
+
 export type Lists = {
+  custom: Record<string, CustomList>
   sources: ConfigItem[]
   configs: ConfigItem[]
   projects: ConfigItem[]
@@ -22,7 +29,7 @@ export type Lists = {
   budgetRanges: ConfigItem[]
 }
 
-export type ListName = Exclude<keyof Lists, 'bookingStage'>
+export type ListName = Exclude<keyof Lists, 'bookingStage' | 'custom'>
 
 export const CUSTOM_ID = /^c-[a-z0-9]{4,24}$/
 export const COLOR_NAMES = ['blue', 'purple', 'orange', 'turquoise', 'yellow', 'green', 'red', 'pink', 'gray'] as const
@@ -34,7 +41,16 @@ export const BOOKED_UNIT_STATUS = 'Booked'
 const system = (id: string): ConfigItem => ({ id, label: id, active: true, system: true })
 const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
 
+const own = (...labels: string[]): ConfigItem[] => labels.map(label => ({ id: 'c-' + label.toLowerCase().replace(/[^a-z0-9]/g, '').padEnd(4, 'x').slice(0, 20), label, active: true }))
+
 const defaultLists = (): Lists => ({
+  // Seed lists for the lead profile; they apply only while the document has no `custom` key, and admin can edit or delete them.
+  custom: {
+    'c-lossreasons': { label: 'Loss reasons', module: 'leads', items: own('Budget too high', 'Location', 'Bought elsewhere', 'Not interested', 'Unreachable') },
+    'c-competitors': { label: 'Competitors', module: 'leads', items: [] },
+    'c-fundingsources': { label: 'Funding sources', module: 'leads', items: own('Self', 'Home loan', 'Mixed') },
+    'c-purchasetimelines': { label: 'Purchase timelines', module: 'leads', items: own('0-3 months', '3-6 months', '6-12 months', '12+ months') },
+  },
   sources: plain('Walk-in', 'IVR', 'Meta', 'Meta Lead Ad', 'Instagram Lead Ad', 'Google Ads', 'Website', 'Channel Partner'),
   configs: plain('1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'),
   projects: plain('Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'),
@@ -99,7 +115,7 @@ const FLAGS: { dealStages: Flags<DealStageItem>; unitStatuses: Flags<UnitStatusI
   }),
 }
 
-function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, defaults: TItem[]): TItem[] {
+function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, defaults: TItem[], keepAllHidden = false): TItem[] {
   const stored = Array.isArray(raw) ? raw.filter(isRecord) : []
   const flags = (FLAGS as unknown as Record<string, Flags<TItem> | undefined>)[name]
   const byDefault = new Map(defaults.map(item => [item.id, item]))
@@ -123,7 +139,23 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
     const item = result.find(entry => entry.id === id)
     if (item) item.active = true
   }
-  if (!result.some(item => item.active) && result[0]) result[0].active = true
+  if (!keepAllHidden && !result.some(item => item.active) && result[0]) result[0].active = true
+  return result
+}
+
+export function sanitizeCustomLists(raw: unknown, fallback: Record<string, CustomList>): Record<string, CustomList> {
+  // Seeds only while the key is absent; a damaged value means the admin's set is empty, so deleted lists never come back.
+  if (raw === undefined) return fallback
+  if (!isRecord(raw)) return {}
+  const result: Record<string, CustomList> = {}
+  for (const [id, entry] of Object.entries(raw)) {
+    if (!CUSTOM_ID.test(id) || !isRecord(entry) || Object.keys(result).length >= MAX_CUSTOM_LISTS) continue
+    const label = clean(entry.label, MAX_LABEL)
+    if (!label) continue
+    const module = LIST_MODULES.find(name => name === entry.module) ?? 'general'
+    // No defaults here: these items are all the admin's, so sanitizeList only keeps well-formed ones.
+    result[id] = { label, module, items: sanitizeList<ConfigItem>('sources', entry.items, [], true).filter(item => CUSTOM_ID.test(item.id)) }
+  }
   return result
 }
 
@@ -134,6 +166,7 @@ export function sanitizeLists(raw: unknown): Lists {
   const lists = Object.fromEntries(LIST_NAMES.map(name => [name, sanitizeList(name, stored[name], defaults[name] as ConfigItem[])])) as unknown as Lists
   // Exactly one booking stage, and it has to be a real stage that counts as a booking.
   const requested = typeof stored.bookingStage === 'string' ? stored.bookingStage : defaults.bookingStage
+  lists.custom = sanitizeCustomLists(stored.custom, defaults.custom)
   lists.bookingStage = lists.dealStages.some(stage => stage.id === requested) ? requested : defaults.bookingStage
   const booking = lists.dealStages.find(stage => stage.id === lists.bookingStage)
   if (booking) {
@@ -142,6 +175,14 @@ export function sanitizeLists(raw: unknown): Lists {
   }
   return lists
 }
+
+const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges' }
+
+// Every list a dropdown field can point at: the built-in ones by name, the admin's by id.
+export const selectableLists = (lists: Lists): { id: string; label: string }[] => [
+  ...(Object.keys(LIST_TITLES) as ListName[]).map(id => ({ id, label: LIST_TITLES[id] })),
+  ...Object.entries(lists.custom).map(([id, list]) => ({ id, label: list.label })),
+]
 
 export const itemOf = <TItem extends ConfigItem>(items: readonly TItem[], id: string): TItem | undefined => items.find(item => item.id === id)
 

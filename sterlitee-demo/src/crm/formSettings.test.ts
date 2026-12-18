@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_FORMS, FORM_MODULES, LOCKED_FIELDS, fieldLabel, isFieldRequired, isFieldVisible, sanitizeForms } from './formSettings'
+import { DEFAULT_FORMS, FORM_MODULES, LOCKED_FIELDS, fieldLabel, isFieldRequired, isFieldVisible, sanitizeForms, formLayout } from './formSettings'
 
 describe('formSettings', () => {
   it('locked fields per module', () => {
@@ -74,5 +74,24 @@ describe('lead form defaults (C4)', () => {
 
   it('Assigned to is a locked field: required whenever the form asks for it', () => {
     expect(isFieldRequired(sanitizeForms({ leads: { exec: { required: false } } }), 'leads', 'exec', true)).toBe(true)
+  })
+})
+
+describe('section, order and layout', () => {
+  it('keeps a section and order, drops bad ones', () => {
+    const forms = sanitizeForms({ leads: { email: { section: ' Contact ', order: '25.4' }, city: { section: 5, order: 'x' } } })
+    expect(forms.leads.email).toEqual({ section: 'Contact', order: 25 })
+    expect(forms.leads.city).toBeUndefined()
+  })
+  it('groups by section in order and defaults the section', () => {
+    const layout = formLayout([
+      { key: 'b', label: 'B', section: 'Profile', order: 30 },
+      { key: 'a', label: 'A', section: '', order: 10 },
+      { key: 'c', label: 'C', section: 'Details', order: 20 },
+      { key: 'd', label: 'D', section: 'Profile', order: 5 },
+    ])
+    expect(layout.map(group => group.section)).toEqual(['Profile', 'Details'])
+    expect(layout[0].fields.map(field => field.key)).toEqual(['d', 'b'])
+    expect(layout[1].fields.map(field => field.key)).toEqual(['a', 'c'])
   })
 })

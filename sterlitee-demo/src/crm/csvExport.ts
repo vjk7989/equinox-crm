@@ -1,10 +1,13 @@
+import { visibleDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
+import { customDisplay } from './columns'
 import type { Deal, Lead, Payment } from '../data'
 import { resolveStatus, statusName, type LeadStatus } from './leadStatuses'
 
 export type CsvColumn<TRow> = { header: string; value: (row: TRow) => unknown }
 export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs'
-export type ExportLabels = { lists: Lists; statuses: LeadStatus[] }
+// fields and role: the admin's custom fields, filtered to what this role may see (a hidden field is never exported).
+export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string }
 
 // Spreadsheet apps run cells starting with these as formulas.
 const FORMULA_START = /^[=+\-@\t\r]/
@@ -26,7 +29,12 @@ export const csvFilename = (kind: ExportKind, date = new Date()) => `${kind}-${d
 const positive = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : '')
 const amount = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : '')
 
-export const leadColumns = ({ lists, statuses }: ExportLabels): CsvColumn<Lead>[] => [
+const customColumns = <TRow,>(entity: string, { lists, fields = [], role = '' }: ExportLabels): CsvColumn<TRow>[] =>
+  visibleDefs(fields, entity, role).map(def => ({ header: def.label, value: row => customDisplay(def, (row as { custom?: Record<string, unknown> }).custom?.[def.id], lists) }))
+
+export const leadColumns = (labels: ExportLabels): CsvColumn<Lead>[] => {
+  const { lists, statuses } = labels
+  return [
   { header: 'ID', value: lead => lead.id },
   { header: 'Name', value: lead => lead.name },
   { header: 'Phone', value: lead => lead.phone },
@@ -41,9 +49,20 @@ export const leadColumns = ({ lists, statuses }: ExportLabels): CsvColumn<Lead>[
   { header: 'Assigned to', value: lead => lead.exec },
   { header: 'City', value: lead => lead.city },
   { header: 'Created', value: lead => lead.created },
-]
+  { header: 'Original source', value: lead => lead.firstSource },
+  { header: 'Original medium', value: lead => lead.medium },
+  { header: 'Original campaign', value: lead => lead.campaign },
+  { header: 'Original ad / content', value: lead => lead.adName },
+  { header: 'Original keyword', value: lead => lead.term },
+  { header: 'Landing page', value: lead => lead.landingPage },
+  { header: 'Referrer', value: lead => lead.referrer },
+  ...customColumns<Lead>('leads', labels),
+  ]
+}
 
-export const dealColumns = ({ lists }: ExportLabels): CsvColumn<Deal>[] => [
+export const dealColumns = (labels: ExportLabels): CsvColumn<Deal>[] => {
+  const { lists } = labels
+  return [
   { header: 'ID', value: deal => deal.id },
   { header: 'Customer', value: deal => deal.customer },
   { header: 'Phone', value: deal => deal.phone },
@@ -54,9 +73,13 @@ export const dealColumns = ({ lists }: ExportLabels): CsvColumn<Deal>[] => [
   { header: 'Stage', value: deal => (deal.stage ? labelOf(lists.dealStages, deal.stage) : '') },
   { header: 'Assigned to', value: deal => deal.exec },
   { header: 'Created', value: deal => deal.created },
-]
+  ...customColumns<Deal>('deals', labels),
+  ]
+}
 
-export const paymentColumns = ({ lists }: ExportLabels): CsvColumn<Payment>[] => [
+export const paymentColumns = (labels: ExportLabels): CsvColumn<Payment>[] => {
+  const { lists } = labels
+  return [
   { header: 'ID', value: payment => payment.id },
   { header: 'Booking', value: payment => payment.booking },
   { header: 'Customer', value: payment => payment.customer },
@@ -66,4 +89,6 @@ export const paymentColumns = ({ lists }: ExportLabels): CsvColumn<Payment>[] =>
   { header: 'Paid', value: payment => amount(payment.paid) },
   { header: 'Status', value: payment => payment.status },
   { header: 'Mode', value: payment => (payment.mode ? labelOf(lists.paymentModes, payment.mode) : '') },
-]
+  ...customColumns<Payment>('payments', labels),
+  ]
+}

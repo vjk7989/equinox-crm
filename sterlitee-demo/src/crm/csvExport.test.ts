@@ -66,3 +66,22 @@ describe('lead budget columns (#47)', () => {
     expect(column('Budget').value(lead({ budget: 4500000 }))).toBe(4500000)
   })
 })
+
+describe('custom field columns (OA1.9)', async () => {
+  const { leadColumns, toCsv } = await import('./csvExport')
+  const { freshDefaultLists } = await import('../../functions/src/crm/listsLib')
+  const fields = [
+    { id: 'note', entity: 'leads', label: 'Note', type: 'text', required: false, order: 1, section: '', viewRoles: [], editRoles: [], showInList: false, filterable: false, active: true },
+    { id: 'secret', entity: 'leads', label: 'Secret', type: 'text', required: false, order: 2, section: '', viewRoles: ['manager'], editRoles: [], showInList: false, filterable: false, active: true },
+  ] as never[]
+  const lead = { id: 'L1', name: 'A', custom: { note: 'hello', secret: 'hidden' }, firstSource: 'google', landingPage: '/lp' } as never
+
+  it('adds visible custom fields and original-source columns, never fields hidden from the role', () => {
+    const csv = toCsv(leadColumns({ lists: freshDefaultLists(), statuses: [], fields, role: 'executive' }), [lead])
+    expect(csv.split('\r\n')[0]).toContain('Note')
+    expect(csv.split('\r\n')[0]).not.toContain('Secret')
+    expect(csv).toContain('hello')
+    expect(csv).not.toContain('hidden')
+    expect(csv).toContain('google')
+  })
+})

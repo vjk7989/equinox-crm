@@ -83,6 +83,8 @@ export function sanitizeWebsite(raw: unknown): WebsiteSettings {
   }
 }
 
+export type Origin = { firstSource: string; medium: string; campaign: string; adName: string; term: string; landingPage: string; referrer: string }
+
 export type WebsiteEnquiry = {
   name: string
   email: string
@@ -93,10 +95,25 @@ export type WebsiteEnquiry = {
   pageUrl: string
   message: string
   tracking: { label: string; value: string }[]
+  origin: Origin // original-source fields stamped on a new lead
   visit?: { date: string; time: string } // as sent; may be malformed, the slot check decides
 }
 
-const clip = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : typeof value === 'number' ? String(value) : '')
+// Capped by code points so an emoji is never cut in half.
+const capPoints = (text: string, max: number): string => Array.from(text).slice(0, max).join('')
+const clip = (value: unknown, max: number): string => (typeof value === 'string' ? capPoints(value.trim(), max) : typeof value === 'number' ? String(value) : '')
+
+// Same rules as functions/src/enquiry.ts in the website repo (kept in sync by the vectors in both tests).
+export const cleanText = (value: unknown, max: number): string =>
+  capPoints(clip(value, 2000).replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim(), max)
+export function cleanUrl(value: unknown, max: number): string {
+  const text = clip(value, max)
+  try {
+    return ['http:', 'https:'].includes(new URL(text).protocol) ? text : ''
+  } catch {
+    return ''
+  }
+}
 const TRACKING: [string, string][] = [['utm_source', 'UTM source'], ['utm_medium', 'UTM medium'], ['utm_campaign', 'UTM campaign'], ['utm_term', 'UTM term'], ['utm_content', 'UTM content'], ['gclid', 'GCLID'], ['fbclid', 'FBCLID']]
 const MIN_DIGITS = 8
 const MAX_DIGITS = 15
@@ -106,6 +123,21 @@ function parseVisit(raw: unknown): { date: string; time: string } {
   // Clipped far above the valid length so an over-long value fails validation instead of being cut into a valid one.
   return { date: clip(rec.date, 40), time: clip(rec.time, 40) }
 }
+
+// Empty values are dropped so the lead only carries what was really captured.
+export function parseOrigin(b: Record<string, unknown>, pageUrl: string): Origin {
+  return {
+    firstSource: cleanText(b.utm_source, 100) || 'Website',
+    medium: cleanText(b.utm_medium, 100),
+    campaign: cleanText(b.utm_campaign, 200),
+    adName: cleanText(b.utm_content, 200),
+    term: cleanText(b.utm_term, 200),
+    landingPage: cleanUrl(b.landingPage, 300) || cleanUrl(pageUrl, 300),
+    referrer: cleanUrl(b.referrer, 300),
+  }
+}
+
+export const originFields = (origin: Origin): Record<string, string> => Object.fromEntries(Object.entries(origin).filter(([, value]) => value))
 
 export function parseEnquiry(body: unknown): WebsiteEnquiry | { error: string } {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return { error: 'Send a JSON object' }
@@ -117,6 +149,7 @@ export function parseEnquiry(body: unknown): WebsiteEnquiry | { error: string } 
   if (phone.length < MIN_DIGITS || phone.length > MAX_DIGITS) return { error: 'A valid mobile number is required' }
   const email = clip(b.email, 120).toLowerCase()
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Email is not valid' }
+  const pageUrl = clip(b.pageUrl, 300)
   return {
     name,
     email,
@@ -124,8 +157,9 @@ export function parseEnquiry(body: unknown): WebsiteEnquiry | { error: string } 
     rawMobile: clip(b.mobile, 30),
     countryCode,
     source: clip(b.source, 60),
-    pageUrl: clip(b.pageUrl, 300),
+    pageUrl,
     message: clip(b.message, 1000),
+    origin: parseOrigin(b, pageUrl),
     tracking: TRACKING.map(([key, label]) => ({ label, value: clip(b[key], 200) })).filter(item => item.value),
     ...(b.visit !== undefined && b.visit !== null ? { visit: parseVisit(b.visit) } : {}),
   }

@@ -42,6 +42,18 @@ export type RecordConfig = {
 const optionalPhone = (value: string) => (value && !validPhone(value) ? 'Enter a valid phone number (8 to 16 digits)' : '')
 const optionalEmail = (value: string) => (value && !validEmail(value) ? 'Enter a valid email address' : '')
 
+// Written by the server only (firestore.rules locks them); shown read-only, hidden while empty.
+export const ORIGINAL_SOURCE_FIELDS: DetailField[] = [
+  { kind: 'readonly', key: 'firstSource', label: 'Original source' },
+  { kind: 'readonly', key: 'firstSourceAt', label: 'Original source date' },
+  { kind: 'readonly', key: 'medium', label: 'Original medium' },
+  { kind: 'readonly', key: 'campaign', label: 'Original campaign' },
+  { kind: 'readonly', key: 'adName', label: 'Original ad / content' },
+  { kind: 'readonly', key: 'term', label: 'Original keyword' },
+  { kind: 'readonly', key: 'landingPage', label: 'Landing page' },
+  { kind: 'readonly', key: 'referrer', label: 'Referrer' },
+]
+
 export const LEAD_CONFIG: RecordConfig = {
   module: 'leads',
   singular: 'Lead',
@@ -75,6 +87,7 @@ export const LEAD_CONFIG: RecordConfig = {
     { kind: 'text', key: 'cpName', label: 'CP name' },
     { kind: 'text', key: 'cpPhone', label: 'CP phone' },
     { kind: 'assignee' },
+    ...ORIGINAL_SOURCE_FIELDS,
   ],
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeSlots, DEFAULT_VISIT_SLOTS, DEFAULT_WEBSITE, enquiryNote, isSlotOpen, sanitizeVisitSlots, slotInstant, parseEnquiry, sanitizeWebsite, type WebsiteEnquiry } from './websiteLib'
+import { computeSlots, DEFAULT_VISIT_SLOTS, DEFAULT_WEBSITE, enquiryNote, isSlotOpen, cleanText, cleanUrl, originFields, sanitizeVisitSlots, slotInstant, parseEnquiry, sanitizeWebsite, type WebsiteEnquiry } from './websiteLib'
 
 const ok = (body: Record<string, unknown>) => {
   const result = parseEnquiry({ name: 'Test Person', mobile: '9876500001', ...body })
@@ -179,4 +179,22 @@ describe('parseEnquiry visit', () => {
     expect(ok({ visit: 'soon' }).visit).toEqual({ date: '', time: '' })
     expect(ok({}).email).toBe('')
   })
+})
+
+describe('origin (OA1.6)', () => {
+  it('maps utm values, landing page and referrer to lead fields', () => {
+    const result = ok({ pageUrl: 'https://x.in/form', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'winter', utm_content: 'ad1', utm_term: 'plots', landingPage: 'https://x.in/lp', referrer: 'https://google.com/' })
+    expect(originFields(result.origin)).toEqual({ firstSource: 'google', medium: 'cpc', campaign: 'winter', adName: 'ad1', term: 'plots', landingPage: 'https://x.in/lp', referrer: 'https://google.com/' })
+  })
+
+  it('falls back to Website and the submit page, dropping empty values', () => {
+    expect(originFields(ok({ pageUrl: 'https://x.in/form' }).origin)).toEqual({ firstSource: 'Website', landingPage: 'https://x.in/form' })
+  })
+})
+
+describe('cleanText and cleanUrl vectors (same list in the website repo functions/src/attribution.sync.test.ts)', () => {
+  const text: [unknown, string][] = [['<b>x</b> y', 'x y'], ['a\u0000b\tc', 'a b c'], ['  a   b ', 'a b'], [['a'], ''], ['😀😀', '😀😀']]
+  const urls: [unknown, string][] = [['https://a.in/x', 'https://a.in/x'], ['javascript:alert(1)', ''], ['//evil.com', ''], ['ftp://a.in', ''], [' HTTP://a.in ', 'HTTP://a.in'], [42, '']]
+  it.each(text)('cleanText %j', (input, expected) => expect(cleanText(input, 50)).toBe(expected))
+  it.each(urls)('cleanUrl %j', (input, expected) => expect(cleanUrl(input, 300)).toBe(expected))
 })

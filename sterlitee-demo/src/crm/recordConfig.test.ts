@@ -59,3 +59,9 @@ describe('phone and blank helpers (#22-26)', async () => {
     expect(field('city')).toMatchObject({ kind: 'select' })
   })
 })
+
+describe('original source block (OA1.6)', () => {
+  it('shows the locked source fields read-only on leads', () => {
+    for (const key of ['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer']) expect(field(key)?.kind).toBe('readonly')
+  })
+})

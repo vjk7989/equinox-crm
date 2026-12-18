@@ -33,3 +33,6 @@
 @media(max-width:600px){.set-tabs button{min-height:44px}}
 .in,.tpl-preview{min-width:0}
 .tbl-wrap{overflow-x:auto;max-width:100%}
+
+.cset-num { width: 64px; }
+.cset-roles summary { cursor: pointer; }

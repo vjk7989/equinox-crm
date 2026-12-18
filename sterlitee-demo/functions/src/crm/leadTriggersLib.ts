@@ -1,3 +1,5 @@
+import { editableDefs, type FieldDef } from './customFieldsLib'
+
 // Pure rules for the lead and visit triggers; no Firestore here so replay behaviour is easy to test.
 export type FollowUp = { kind: 'call' | 'task'; dueInHours: number }
 export type StatusRule = { id: string; isFinal: boolean; dealDriven?: boolean; followUp?: FollowUp }
@@ -73,3 +75,88 @@ export function planVisitDone(before: Row | null, after: Row | null, states: Vis
   if (leadStatus === REVISIT_DONE && target === FRESH_VISIT_DONE) return null
   return target
 }
+
+// --- Attribution stamp, dated change history, last contact (OA1.7) ---
+// Admin setting history.trackedFields; `custom.<id>` entries track custom fields.
+export const DEFAULT_TRACKED_FIELDS = ['budgetRange', 'config', 'project', 'city', 'fundingSource', 'purchaseTimeline', 'decisionMakers', 'exec', 'source']
+export type HistorySettings = { trackedFields: string[] }
+export const DEFAULT_HISTORY: HistorySettings = { trackedFields: DEFAULT_TRACKED_FIELDS }
+const TRACKED_FIELD = /^[A-Za-z][\w]{0,39}(\.[A-Za-z][A-Za-z0-9]{0,39})?$/
+
+// Absent or damaged input gives the defaults; an array (even empty) is the admin's own list.
+export function sanitizeHistory(raw: unknown): HistorySettings {
+  const list = isRecord(raw) ? raw.trackedFields : undefined
+  if (!Array.isArray(list)) return { trackedFields: [...DEFAULT_TRACKED_FIELDS] }
+  return { trackedFields: [...new Set(list.filter((item): item is string => typeof item === 'string' && TRACKED_FIELD.test(item.trim())).map(item => item.trim()))].slice(0, 60) }
+}
+
+const readField = (row: Row, field: string): unknown => {
+  const [head, tail] = field.split('.')
+  if (!tail) return row[head] !== undefined || !isRecord(row.custom) ? row[head] : (row.custom as Row)[head] // plain names also match custom fields
+  return isRecord(row[head]) ? (row[head] as Row)[tail] : undefined
+}
+const nonEmpty = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0)
+
+// The first source is stamped once, from whatever source the lead arrived with; nothing is returned once it is set (no write loop).
+export function planFirstSource(after: Row | null, at: Date): Row | null {
+  if (!after || nonEmpty(after.firstSource) || typeof after.source !== 'string' || !after.source.trim()) return null
+  return { firstSource: after.source.trim(), firstSourceAt: at.toISOString() }
+}
+
+export type FieldChange = { field: string; from: unknown; to: unknown; by: string; at: string }
+
+export function planFieldChanges(before: Row | null, after: Row | null, tracked: string[], by: string, at: Date): FieldChange[] {
+  if (!before || !after) return []
+  const changes: FieldChange[] = []
+  for (const field of tracked) {
+    const from = readField(before, field)
+    const to = readField(after, field)
+    if (JSON.stringify(nonEmpty(from) ? from : null) === JSON.stringify(nonEmpty(to) ? to : null)) continue
+    changes.push({ field, from: nonEmpty(from) ? from : null, to: nonEmpty(to) ? to : null, by, at: at.toISOString() })
+  }
+  return changes
+}
+
+const show = (value: unknown) => (nonEmpty(value) ? (Array.isArray(value) ? value.join(', ') : String(value)) : 'empty')
+export const changeBody = (change: FieldChange) => `${change.field} changed: ${show(change.from)} -> ${show(change.to)}`
+
+// Intake notes written by the integrations are not a conversation with the customer.
+const BOT_AUTHORS = ['website', 'meta', 'googleads', 'mcube', 'calendar']
+const CONTACT_KINDS = ['call', 'note', 'meeting']
+const instant = (value: unknown): number => (typeof value === 'string' && value ? Date.parse(value) : NaN)
+
+export function isContactActivity(activity: Row): boolean {
+  if (!CONTACT_KINDS.includes(String(activity.kind)) || Number.isNaN(instant(activity.at))) return false
+  const author = typeof activity.author_email === 'string' ? activity.author_email.split('@')[0] : ''
+  return !(activity.kind === 'note' && BOT_AUTHORS.includes(author))
+}
+
+// The ISO UTC time to store as lastContactAt, or null when the lead already has a later one (replays and late events change nothing).
+export function planLastContact(activity: Row, current: unknown): string | null {
+  if (!isContactActivity(activity)) return null
+  const at = instant(activity.at)
+  const stored = instant(current)
+  return !Number.isNaN(stored) && stored >= at ? null : new Date(at).toISOString()
+}
+
+// --- Per-field edit roles on lead custom values (rules cannot check them) ---
+// Written with the revert so the follow-up event is recognised and never reverted again.
+export const REVERT_MARK = 'system:revert'
+export type CustomRevert = { key: string; value: unknown; label: string } // value undefined = remove the key again
+
+// Compares before/after `custom`. Every changed key the editor may not edit (restricted role, inactive or unknown field) is to be restored.
+// role: the editor's role, '' when unknown (then only fields without edit restrictions are allowed).
+export function planCustomRevert(before: Row | null, after: Row | null, defs: FieldDef[], role: string): CustomRevert[] {
+  if (!before || !after || after.updatedBy === REVERT_MARK) return []
+  const old = isRecord(before.custom) ? before.custom : {}
+  const next = isRecord(after.custom) ? after.custom : {}
+  const allowedIds = new Set(editableDefs(defs, 'leads', role).map(def => def.id))
+  const reverts: CustomRevert[] = []
+  for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
+    if (JSON.stringify(old[key] ?? null) === JSON.stringify(next[key] ?? null) || allowedIds.has(key)) continue
+    reverts.push({ key, value: old[key], label: defs.find(def => def.entity === 'leads' && def.id === key)?.label ?? key })
+  }
+  return reverts
+}
+
+export const revertBody = (revert: CustomRevert, role: string) => `Reverted change to ${revert.label} - not permitted for ${role || 'this user'}`

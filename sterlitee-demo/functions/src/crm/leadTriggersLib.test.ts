@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { FRESH_VISIT_DONE, REVISIT_DONE, hourStamp, isOpenTask, parseStatusRules, planLeadChange, planVisitDone } from './leadTriggersLib'
+import { FRESH_VISIT_DONE, REVISIT_DONE, hourStamp, isOpenTask, parseStatusRules, planLeadChange, planVisitDone, DEFAULT_TRACKED_FIELDS, isContactActivity, planFieldChanges, planFirstSource, planLastContact, sanitizeHistory, changeBody, REVERT_MARK, planCustomRevert, revertBody } from './leadTriggersLib'
+import type { FieldDef } from './customFieldsLib'
 
 const stored = { doc: { statuses: [
   { id: 'pre-rnr', followUp: { kind: 'call', dueInHours: 24 } },
@@ -76,4 +77,89 @@ describe('helpers', () => {
     expect(isOpenTask({})).toBe(true)
     expect(isOpenTask({ status: 'Done' })).toBe(false)
   })
+})
+
+describe('first source stamp', () => {
+  const at = new Date('2026-12-19T10:00:00Z')
+  it('stamps from source when absent', () => expect(planFirstSource({ source: ' Website ' }, at)).toEqual({ firstSource: 'Website', firstSourceAt: at.toISOString() }))
+  it('never restamps (no write loop)', () => expect(planFirstSource({ source: 'Meta', firstSource: 'Website' }, at)).toBeNull())
+  it.each([null, {}, { source: '' }, { source: 5 }])('nothing to stamp for %p', after => expect(planFirstSource(after, at)).toBeNull())
+})
+
+describe('field change history', () => {
+  const at = new Date('2026-12-19T10:00:00Z')
+  const run = (before: Record<string, unknown> | null, after: Record<string, unknown> | null, tracked = DEFAULT_TRACKED_FIELDS) => planFieldChanges(before, after, tracked, 'a@x.com', at)
+  it('one entry per changed tracked field with from/to/by/at', () => {
+    expect(run({ exec: 'A', city: 'X', name: 'n' }, { exec: 'B', city: 'X', name: 'm' })).toEqual([{ field: 'exec', from: 'A', to: 'B', by: 'a@x.com', at: at.toISOString() }])
+  })
+  it('no entries when nothing tracked changed, on create or on delete', () => {
+    expect(run({ status: 'a' }, { status: 'b' })).toEqual([])
+    expect(run(null, { exec: 'A' })).toEqual([])
+    expect(run({ exec: 'A' }, null)).toEqual([])
+  })
+  it('empty and missing are the same value', () => expect(run({ city: '' }, {})).toEqual([]))
+  it('tracks custom fields by path, including arrays', () => {
+    expect(run({ custom: { fundingSource: 'Self' } }, { custom: { fundingSource: 'Loan' } }, ['custom.fundingSource']).map(c => [c.from, c.to])).toEqual([['Self', 'Loan']])
+    expect(run({ custom: { t: ['a'] } }, { custom: { t: ['a'] } }, ['custom.t'])).toEqual([])
+    expect(run({}, { custom: { t: 1 } }, ['custom.t'])[0]).toMatchObject({ from: null, to: 1 })
+  })
+  it('body is readable', () => expect(changeBody({ field: 'exec', from: null, to: 'B', by: 'x', at: '' })).toBe('exec changed: empty -> B'))
+  it('sanitizeHistory: defaults when absent, own list when array, bad names dropped', () => {
+    expect(sanitizeHistory(undefined).trackedFields).toEqual(DEFAULT_TRACKED_FIELDS)
+    expect(sanitizeHistory({ trackedFields: [] }).trackedFields).toEqual([])
+    expect(sanitizeHistory({ trackedFields: ['exec', 'exec', 'custom.a', 'bad field', 5, 'a.b.c'] }).trackedFields).toEqual(['exec', 'custom.a'])
+  })
+})
+
+describe('last contact', () => {
+  const call = { kind: 'call', at: '2026-12-19T10:00:00.000Z', author_email: 'raj@x.com' }
+  it('calls, notes and meetings by people count', () => {
+    for (const kind of ['call', 'note', 'meeting']) expect(isContactActivity({ ...call, kind })).toBe(true)
+  })
+  it('system entries, status changes and integration intake notes do not', () => {
+    expect(isContactActivity({ ...call, kind: 'system' })).toBe(false)
+    expect(isContactActivity({ ...call, kind: 'status' })).toBe(false)
+    expect(isContactActivity({ ...call, kind: 'note', author_email: 'website@sterlitee.com' })).toBe(false)
+    expect(isContactActivity({ ...call, kind: 'call', author_email: 'mcube@sterlitee.com' })).toBe(true)
+    expect(isContactActivity({ kind: 'call' })).toBe(false)
+  })
+  it('returns the time only when it is later than the stored one', () => {
+    expect(planLastContact(call, undefined)).toBe(call.at)
+    expect(planLastContact(call, '2026-12-18T00:00:00.000Z')).toBe(call.at)
+    expect(planLastContact(call, call.at)).toBeNull()
+    expect(planLastContact(call, '2026-12-20T00:00:00.000Z')).toBeNull()
+  })
+})
+
+describe('custom value revert (per-field edit roles)', () => {
+  const field = (id: string, over: Partial<FieldDef> = {}): FieldDef => ({ id, entity: 'leads', label: id.toUpperCase(), type: 'text', required: false, order: 0, section: '', viewRoles: [], editRoles: [], showInList: false, filterable: false, active: true, ...over })
+  const defs = [field('open'), field('locked', { editRoles: ['manager'] }), field('off', { active: false })]
+  const run = (before: Record<string, unknown>, after: Record<string, unknown>, role: string, d = defs) => planCustomRevert({ custom: before }, { custom: after, updatedBy: 'x@y.com' }, d, role)
+  it('restores a restricted field changed by a role that cannot edit it', () => {
+    expect(run({ locked: 'a' }, { locked: 'b' }, 'executive')).toEqual([{ key: 'locked', value: 'a', label: 'LOCKED' }])
+  })
+  it('allows the permitted role, admin, and unrestricted fields', () => {
+    expect(run({ locked: 'a' }, { locked: 'b' }, 'manager')).toEqual([])
+    expect(run({ locked: 'a' }, { locked: 'b' }, 'admin')).toEqual([])
+    expect(run({ open: 'a' }, { open: 'b' }, 'executive')).toEqual([])
+  })
+  it('unknown role (missing updatedBy) may not touch restricted fields but may touch open ones', () => {
+    expect(run({ locked: 'a', open: 'a' }, { locked: 'b', open: 'b' }, '').map(r => r.key)).toEqual(['locked'])
+  })
+  it('inactive and unknown fields are always restored, an added key is removed again (value undefined)', () => {
+    const out = run({}, { off: 'x', ghost: 1 }, 'admin')
+    expect(out.map(r => [r.key, r.value])).toEqual([['off', undefined], ['ghost', undefined]])
+    expect(out[1].label).toBe('ghost')
+  })
+  it('a removed key is restored; unchanged keys and missing custom are ignored', () => {
+    expect(run({ locked: 'a' }, {}, 'executive')[0].value).toBe('a')
+    expect(run({ locked: 'a' }, { locked: 'a' }, 'executive')).toEqual([])
+    expect(planCustomRevert({}, { updatedBy: 'x' }, defs, 'executive')).toEqual([])
+  })
+  it('no loop: the revert write is recognised, creates and deletes are ignored', () => {
+    expect(planCustomRevert({ custom: { locked: 'b' } }, { custom: { locked: 'a' }, updatedBy: REVERT_MARK }, defs, 'executive')).toEqual([])
+    expect(planCustomRevert(null, { custom: { locked: 'a' } }, defs, 'executive')).toEqual([])
+    expect(planCustomRevert({ custom: { locked: 'a' } }, null, defs, 'executive')).toEqual([])
+  })
+  it('message names the field and role', () => expect(revertBody({ key: 'k', value: 1, label: 'Budget' }, 'executive')).toBe('Reverted change to Budget - not permitted for executive'))
 })

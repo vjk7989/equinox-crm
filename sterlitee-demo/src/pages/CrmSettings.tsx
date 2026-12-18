@@ -8,6 +8,7 @@ import { PermissionsSection } from './crmSettings/PermissionsSection'
 import { DashboardSection } from './crmSettings/DashboardSection'
 import { FormsSection } from './crmSettings/FormsSection'
 import { CollectionsSection, DealsSection, InventorySection, LeadOptionsSection } from './crmSettings/ListSections'
+import { CustomListsSection } from './crmSettings/CustomListsSection'
 import { SchedulingSection } from './crmSettings/SchedulingSection'
 import { SystemSection } from './crmSettings/SystemSection'
 import type { SectionProps } from './crmSettings/section'
@@ -20,6 +21,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'lead-options', title: 'Lead options', component: LeadOptionsSection },
   { id: 'deals', title: 'Deals', component: DealsSection },
   { id: 'inventory', title: 'Inventory', component: InventorySection },
+  { id: 'custom-lists', title: 'Custom lists', component: CustomListsSection },
   { id: 'scheduling', title: 'Site visits & tasks', component: SchedulingSection },
   { id: 'collections', title: 'Collections', component: CollectionsSection },
   { id: 'google-ads', title: 'Google Ads', component: GoogleAdsSection },
@@ -27,7 +29,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'meta', title: 'Meta lead ads', component: MetaSection },
   { id: 'telephony', title: 'Telephony', component: TelephonySection },
   { id: 'permissions', title: 'Permissions', component: PermissionsSection },
-  { id: 'forms', title: 'Forms', component: FormsSection },
+  { id: 'forms', title: 'Fields & forms', component: FormsSection },
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },
   { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },
   { id: 'system', title: 'System', component: SystemSection },

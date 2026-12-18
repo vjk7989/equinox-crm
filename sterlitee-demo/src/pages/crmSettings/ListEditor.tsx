@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { COLOR_NAMES, MAX_ITEMS, MAX_LABEL, newCustomId, type ConfigItem } from '../../../functions/src/crm/listsLib'
 
@@ -12,7 +12,7 @@ type ListEditorProps<TItem extends ConfigItem> = {
   extra?: (item: TItem, update: (patch: Partial<TItem>) => void) => ReactNode
 }
 
-// Built-in items keep their ids and cannot be removed; anything can be hidden, because records may still use it.
+// Built-in items keep their ids and cannot be deleted; items the admin added can be. Anything can be hidden, because records may still use it.
 export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, noun, withColor, extra }: ListEditorProps<TItem>) {
   const set = (index: number, patch: Partial<TItem>) => onChange(items.map((item, at) => (at === index ? { ...item, ...patch } : item)))
   const move = (index: number, delta: number) => {
@@ -36,7 +36,7 @@ export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, n
             <button className="ico" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
             <button className="ico" aria-label="Move down" disabled={index === items.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
           </span>
-          {item.system && <span className="hr-muted cset-tag">Built in</span>}
+          {item.system ? <span className="hr-muted cset-tag">Built in</span> : <button className="ico" aria-label={`Delete ${item.label || noun.toLowerCase()}`} onClick={() => onChange(items.filter((_, at) => at !== index))}><Trash2 size={14} /></button>}
         </div>
       ))}
       <div className="hr-actions"><button className="btn" disabled={items.length >= MAX_ITEMS} onClick={() => onChange([...items, blank(newCustomId(items.map(item => item.id)))])}><Plus size={14} />Add {noun.toLowerCase()}</button></div>

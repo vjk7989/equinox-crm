@@ -144,7 +144,7 @@ describe('new enquiry', () => {
   it('creates a Website lead with defaults, round robin from the Google Ads list, a note and the new id', async () => {
     const response = await call(enquiry())
     expect(response).toEqual({ statusCode: 200, body: { ok: true, leadId: expect.stringMatching(/^L-WS-[0-9a-f]{10}$/) } })
-    expect(leads()).toEqual([{ id: response.body.leadId, name: 'Test Person', phone: '9876500001', email: 'test@example.com', source: 'Website', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', phoneKey: '9876500001', created: 'SERVER_TIME' }])
+    expect(leads()).toEqual([{ id: response.body.leadId, name: 'Test Person', phone: '9876500001', email: 'test@example.com', source: 'Website', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', phoneKey: '9876500001', firstSource: 'google', landingPage: 'https://example.com/plots', firstSourceAt: NOW.toISOString(), created: 'SERVER_TIME' }])
     expect(fake.docs.get('integrations/website')).toMatchObject({ key: KEY, nextIndex: 1 })
     expect(fake.docs.get('integrations/googleAds')).toMatchObject({ nextIndex: 5 })
     const [note] = activities()

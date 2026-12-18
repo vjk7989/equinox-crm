@@ -10,6 +10,8 @@ import { QUICK_CALL_OUTCOMES, quickCallEntry, type QuickCallOutcome } from '../a
 import { fmtDate, inr } from '../data/util'
 import { initials } from '../ui'
 import { CommitInput } from '../crm/fields'
+import { checkCustom, CustomFieldInputs, customValuesOf } from '../crm/customFieldInputs'
+import type { CustomValue } from '../../functions/src/crm/customFieldsLib'
 import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings'
@@ -43,7 +45,8 @@ function usePhone() {
 
 export function RecordPage({ record, config, canAssign, staff, onBack, convert, onDelete, leads = [] }: RecordPageProps) {
   const { notify, role, user, staffNames, schedule } = useCrm()
-  const { lists, forms, validation } = useCrmSettings()
+  const { lists, forms, validation, fields: customDefs } = useCrmSettings()
+  const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const formModule = config.module as FormModule
   const [scheduling, setScheduling] = useState<ScheduleKind | null>(null)
@@ -76,6 +79,11 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const title = String(record[config.titleKey])
   const patch = (changes: Row) => controls.patch(record.id, changes)
+  const patchCustom = (id: string, value: CustomValue) => {
+    const checked = checkCustom(customDefs, config.module, role.id, lists, { [id]: value }, true)
+    setCustomErrors(checked.errors)
+    if (checked.ok) patch({ custom: { ...customValuesOf(record), ...checked.values } })
+  }
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
   const renderField = (field: DetailField) => {
     if (field.kind === 'status') return <label key="status" className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} disabled={!edit} onChange={changeStatus} /></label>
@@ -148,6 +156,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
           <details ref={detailsRef} className="panel det" open={detailsOpen} onToggle={event => setDetailsOpen(event.currentTarget.open)}>
             <summary><h3>Details</h3></summary>
             {config.details.map(renderField)}
+            <CustomFieldInputs entity={config.module} recordId={record.id} values={customValuesOf(record)} errors={customErrors} readOnly={!edit} onChange={patchCustom} />
             <div className="fr"><label>Created</label><div>{record.created ? fmtDate(record.created) : '—'}</div></div>
           </details>
         </div>

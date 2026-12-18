@@ -83,7 +83,7 @@ describe('C: phone visit list ordering', () => {
   it('only when no explicit sort, only on phones, only for visits (desktop unchanged)', () => {
     expect(block.startsWith("if (!sort && phone && cfg.id === 'visits')")).toBe(true)
     expect(app.indexOf("if (!sort && phone && cfg.id === 'visits')")).toBeGreaterThan(app.indexOf('if (sort) out = [...out].sort('))
-    expect(app).toMatch(/\}, \[viewRows, q, status, sort, cfg, statuses, phone, lists\.visitStatuses\]\)/)
+    expect(app).toMatch(/\}, \[viewRows, q, status, sort, cfg, statuses, phone, lists\.visitStatuses, filterDefs, customFilter\]\)/)
   })
 })
 

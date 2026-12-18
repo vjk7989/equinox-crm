@@ -7,13 +7,15 @@ import { DEFAULT_PERMISSIONS } from '../auth/roles'
 import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TELEPHONY, sanitizeCrmSettings, sanitizeTelephony, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
 import { DEFAULT_META } from '../../functions/src/metaLib'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
+import { DEFAULT_FIELD_DEFS } from '../../functions/src/crm/customFieldsLib'
+import { DEFAULT_HISTORY } from '../../functions/src/crm/leadTriggersLib'
 import { DEFAULT_FORMS } from './formSettings'
 
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
       lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, permissions: DEFAULT_PERMISSIONS,
-      forms: DEFAULT_FORMS, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
+      forms: DEFAULT_FORMS, fields: DEFAULT_FIELD_DEFS, history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
     })
   })
@@ -36,6 +38,13 @@ describe('CRM settings aggregator', () => {
     expect(result.dashboard.targets.bookings).toBe(10)
     expect(result.scheduling.kinds.call.label).toBe('Phone')
     expect(result.googleAds).toEqual(DEFAULT_GOOGLE_ADS)
+  })
+
+  it('custom fields: absent or damaged gives the seeded defaults, a saved array (even empty) is the admin\'s own set', () => {
+    expect(sanitizeCrmSettings({ fields: 'x' }).fields).toEqual(DEFAULT_FIELD_DEFS)
+    expect(sanitizeCrmSettings({ fields: [] }).fields).toEqual([])
+    const kept = sanitizeCrmSettings({ fields: [{ id: 'villaFacing', entity: 'units', label: 'Facing', type: 'text' }, { id: 'bad id' }] }).fields
+    expect(kept.map(def => def.id)).toEqual(['villaFacing'])
   })
 
   it('crmBaseUrl edited under System is copied into scheduling (the server reads it there)', () => {

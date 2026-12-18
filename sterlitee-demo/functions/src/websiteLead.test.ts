@@ -79,6 +79,7 @@ const call = async (body: unknown, options: { method?: string; key?: string | nu
   return response
 }
 const leads = () => [...fake.docs.entries()].filter(([path]) => path.startsWith('crm_leads/')).map(([, data]) => data)
+const visits = () => [...fake.docs.entries()].filter(([path]) => path.startsWith('crm_visits/')).map(([, data]) => data)
 const seedLeads = (added: Data[]) => added.forEach(lead => fake.docs.set(`crm_leads/${String(lead.id)}`, { ...lead, phoneKey: String(lead.phone ?? '').replace(/\D/g, '').slice(-10) }))
 const activities = () => fake.writes.filter(write => write.path.startsWith('lead_activities/'))
 const setWebsite = (website: unknown, googleAds?: unknown) => fake.docs.set('shared_documents/crm_settings', { doc: { website, ...(googleAds ? { googleAds } : {}) } })
@@ -254,5 +255,57 @@ describe('duplicates and pausing', () => {
   it('a Firestore failure → 500 with a generic message', async () => {
     fake.db.fail = new Error('unavailable')
     expect(await call(enquiry())).toEqual({ statusCode: 500, body: { message: 'Internal error' } })
+  })
+})
+
+describe('visit booking', () => {
+  const visit = { date: '2026-12-17', time: '10:00' }
+  const WHEN = '2026-12-17T04:30:00.000Z'
+
+  it('books a visit for a new lead and sets the scheduled status', async () => {
+    const response = await call(enquiry({ visit }))
+    expect(response.body).toMatchObject({ ok: true, visit: 'booked', visitId: expect.stringMatching(/^V-WS-/) })
+    expect(visits()[0]).toMatchObject({ id: response.body.visitId, leadId: response.body.leadId, lead: 'Test Person', when: WHEN, status: 'Scheduled', feedback: '', exec: 'Ravi', execEmail: 'ravi@sterlitee.com' })
+    expect(leads()[0]).toMatchObject({ status: 'sm-sv-scheduled' })
+  })
+
+  it('a name and phone are enough for a booking', async () => {
+    expect((await call({ name: 'No Mail', mobile: '9876500002', visit })).body.visit).toBe('booked')
+    expect(leads()[0]).toMatchObject({ email: '' })
+  })
+
+  it('two bookings for the same slot both succeed with different assignees', async () => {
+    const first = await call(enquiry({ visit }))
+    const second = await call(enquiry({ mobile: '9876500009', visit }))
+    expect(first.body.visit).toBe('booked')
+    expect(second.body.visit).toBe('booked')
+    expect(visits()).toHaveLength(2)
+    expect(visits().map(item => item.exec)).toEqual(['Ravi', 'Meera'])
+  })
+
+  it.each([['malformed', { date: 'tomorrow', time: '10:00' }], ['not a slot time', { date: '2026-12-17', time: '10:05' }], ['too soon', { date: '2026-12-16', time: '16:00' }], ['beyond daysAhead', { date: '2027-03-01', time: '10:00' }], ['over-long date', { date: '2026-12-175', time: '10:00' }], ['over-long time', { date: '2026-12-17', time: '10:001' }], ['padded time', { date: '2026-12-17', time: '10:00:00' }], ['not an object', 'soon']])('%s gives unavailable, lead saved', async (_label, bad) => {
+    const response = await call(enquiry({ visit: bad }))
+    expect(response.body).toMatchObject({ ok: true, visit: 'unavailable' })
+    expect(response.body.visitId).toBeUndefined()
+    expect(visits()).toEqual([])
+    expect(leads()).toHaveLength(1)
+    expect(leads()[0]).toMatchObject({ status: 'pre-fresh' })
+  })
+
+  it('bookings disabled in settings gives unavailable', async () => {
+    setWebsite({ visitSlots: { enabled: false } })
+    expect((await call(enquiry({ visit }))).body.visit).toBe('unavailable')
+  })
+
+  it('no visit in the body means no visit field in the answer', async () => {
+    expect((await call(enquiry())).body).toEqual({ ok: true, leadId: expect.any(String) })
+  })
+
+  it('a duplicate phone gets the visit on the existing lead', async () => {
+    seedLeads([{ id: 'L-EXIST', name: 'Old Name', phone: '9876500001', status: 'pre-callback', exec: 'Kavya', execEmail: 'kavya@sterlitee.com' }])
+    const response = await call(enquiry({ visit }))
+    expect(response.body).toMatchObject({ leadId: 'L-EXIST', visit: 'booked' })
+    expect(visits()[0]).toMatchObject({ leadId: 'L-EXIST', lead: 'Old Name', exec: 'Kavya', execEmail: 'kavya@sterlitee.com' })
+    expect(fake.docs.get('crm_leads/L-EXIST')).toMatchObject({ status: 'sm-sv-scheduled' })
   })
 })

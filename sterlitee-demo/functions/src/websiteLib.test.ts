@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_WEBSITE, enquiryNote, parseEnquiry, sanitizeWebsite, type WebsiteEnquiry } from './websiteLib'
+import { computeSlots, DEFAULT_VISIT_SLOTS, DEFAULT_WEBSITE, enquiryNote, isSlotOpen, sanitizeVisitSlots, slotInstant, parseEnquiry, sanitizeWebsite, type WebsiteEnquiry } from './websiteLib'
 
 const ok = (body: Record<string, unknown>) => {
   const result = parseEnquiry({ name: 'Test Person', mobile: '9876500001', ...body })
@@ -110,5 +110,73 @@ describe('enquiryNote', () => {
     expect(enquiryNote('New website enquiry', enquiry({ source: 'Book a visit', pageUrl: 'https://example.com/plots', message: 'Call me', tracking: [{ label: 'UTM source', value: 'google' }] }))).toBe(
       ['New website enquiry', 'Button: Book a visit', 'Page: https://example.com/plots', 'Message: Call me', 'UTM source: google'].join('\n'),
     )
+  })
+})
+
+describe('visit slots', () => {
+  const NOW = new Date('2026-12-16T10:00:00.000Z') // Wed 15:30 IST
+  const config = (extra = {}) => ({ ...DEFAULT_VISIT_SLOTS, ...extra })
+
+  it('defaults to every 30 minutes from 10:00 to 18:00', () => {
+    expect(DEFAULT_VISIT_SLOTS).toMatchObject({ enabled: true, days: [0, 1, 2, 3, 4, 5, 6], daysAhead: 30, minLeadHours: 2 })
+    expect(DEFAULT_VISIT_SLOTS.times).toHaveLength(17)
+    expect(DEFAULT_VISIT_SLOTS.times[0]).toBe('10:00')
+    expect(DEFAULT_VISIT_SLOTS.times[1]).toBe('10:30')
+    expect(DEFAULT_VISIT_SLOTS.times[16]).toBe('18:00')
+    expect(DEFAULT_WEBSITE.visitSlots).toEqual(DEFAULT_VISIT_SLOTS)
+  })
+
+  it('sanitises with defaults and ranges', () => {
+    expect(sanitizeVisitSlots(undefined)).toEqual(DEFAULT_VISIT_SLOTS)
+    expect(sanitizeVisitSlots({ times: ['17:00', '09:30', '09:30', '25:00', 'x'], days: [3, 1, 1, 9], daysAhead: 99, minLeadHours: -1, enabled: false })).toEqual({ ...DEFAULT_VISIT_SLOTS, times: ['09:30', '17:00'], days: [1, 3], enabled: false })
+    expect(sanitizeVisitSlots({ daysAhead: 60, minLeadHours: 72 })).toMatchObject({ daysAhead: 60, minLeadHours: 72 })
+    expect(sanitizeVisitSlots({ times: [], days: [] })).toMatchObject({ times: [], days: [] })
+    expect(sanitizeVisitSlots({ perSlot: 2 })).not.toHaveProperty('perSlot')
+  })
+
+  it('maps an IST slot to its instant', () => {
+    expect(slotInstant('2026-12-17', '10:00')?.toISOString()).toBe('2026-12-17T04:30:00.000Z')
+    expect(slotInstant('2026-12-17', '00:30')?.toISOString()).toBe('2026-12-16T19:00:00.000Z')
+    expect(slotInstant('2026-02-31', '10:00')).toBeNull()
+    expect(slotInstant('2026-12-17', '24:00')).toBeNull()
+  })
+
+  it('applies the minimum notice cutoff', () => {
+    expect(computeSlots(config(), NOW)[0]).toEqual({ date: '2026-12-16', times: ['17:30', '18:00'] }) // 15:30 + 2h = 17:30 IST
+    expect(computeSlots(config({ minLeadHours: 0 }), NOW)[0].times[0]).toBe('15:30')
+  })
+
+  it('lists only dates inside daysAhead', () => {
+    const slots = computeSlots(config({ minLeadHours: 0, daysAhead: 2 }), NOW)
+    expect(slots.map(item => item.date)).toEqual(['2026-12-16', '2026-12-17', '2026-12-18'])
+    expect(slots[1].times).toEqual(DEFAULT_VISIT_SLOTS.times)
+  })
+
+  it('uses IST day boundaries', () => {
+    const lateNight = new Date('2026-12-16T19:00:00.000Z') // 00:30 IST on the 17th
+    expect(computeSlots(config({ minLeadHours: 0, daysAhead: 1 }), lateNight)[0].date).toBe('2026-12-17')
+  })
+
+  it('skips disabled weekdays and omits empty dates', () => {
+    const slots = computeSlots(config({ days: [4], minLeadHours: 0, daysAhead: 8 }), NOW) // Thursdays only
+    expect(slots.map(item => item.date)).toEqual(['2026-12-17', '2026-12-24'])
+  })
+
+  it('returns nothing when disabled and rejects times that are not configured', () => {
+    expect(computeSlots(config({ enabled: false }), NOW)).toEqual([])
+    expect(isSlotOpen(config(), '2026-12-17', '10:05', NOW)).toBe(false)
+    expect(isSlotOpen(config(), '2027-02-30', '10:00', NOW)).toBe(false)
+    expect(isSlotOpen(config(), '2027-03-01', '10:00', NOW)).toBe(false) // beyond 30 days
+    expect(isSlotOpen(config(), '2026-12-17', '10:00', NOW)).toBe(true)
+  })
+})
+
+describe('parseEnquiry visit', () => {
+  it('passes a visit through, keeps absent as absent, email stays optional', () => {
+    expect(ok({ visit: { date: '2026-12-17', time: '10:00' } }).visit).toEqual({ date: '2026-12-17', time: '10:00' })
+    expect(ok({}).visit).toBeUndefined()
+    expect(ok({ visit: { date: '2026-12-205', time: '10:301' } }).visit).toEqual({ date: '2026-12-205', time: '10:301' })
+    expect(ok({ visit: 'soon' }).visit).toEqual({ date: '', time: '' })
+    expect(ok({}).email).toBe('')
   })
 })

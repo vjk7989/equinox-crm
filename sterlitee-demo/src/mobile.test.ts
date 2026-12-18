@@ -199,7 +199,7 @@ describe('shell layout rules (A2/B2/C5)', () => {
 
   it('every phone-only rule sits in a recognised breakpoint', () => {
     const media = [...new Set(mobileRules.map(rule => rule.media).filter((item): item is string => item !== null))]
-    expect(media.filter(item => ![PHONE, PHONE_OR_TOUCH, '(max-width:900px)', '(min-width:601px)'].includes(item))).toEqual([])
+    expect(media.filter(item => ![PHONE, PHONE_OR_TOUCH, '(max-width:900px)', '(max-width:1100px)', '(min-width:601px)'].includes(item))).toEqual([])
     expect(inMedia(PHONE).length).toBeGreaterThan(0)
   })
 })

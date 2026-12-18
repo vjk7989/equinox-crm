@@ -138,8 +138,8 @@ export function CollectionsOverview({ store, onOpenCollections }: { store: Store
     <div className="pad">
       <div className="kpis">{cards.map(c => <div className="kpi" key={c[0]}><small>{c[0]}</small><b>{c[1]}</b><span>{c[2]}</span></div>)}</div>
       <div className="panel"><h3>Overdue payments</h3>
-        <table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
-          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table>
+        <div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
+          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table></div>
         {!overdue.length && <div className="empty">Nothing overdue.</div>}</div>
     </div>
   </>)

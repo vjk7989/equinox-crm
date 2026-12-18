@@ -35,8 +35,8 @@ export function RoleModal({ roles, editing, onClose, onSave }: { roles: Role[]; 
             <select value={home} onChange={e => setForm({ ...form, home: e.target.value as PageId })} disabled={!viewable.length}>{viewable.map(page => <option key={page} value={page}>{PAGE_LABELS[page]}</option>)}</select>
             {errors.home && <em className="err">{errors.home}</em>}</label>
           <div className="in"><span>Permissions</span>
-            <table className="tbl small perm"><thead><tr><th>Module</th>{LEVELS.map(level => <th key={level.id}>{level.label}</th>)}</tr></thead>
-              <tbody>{MODULES.map(page => <tr key={page}><td>{PAGE_LABELS[page]}</td>{LEVELS.map(level => <td key={level.id}><input type="radio" name={'perm-' + page} aria-label={`${PAGE_LABELS[page]} ${level.label}`} checked={form.levels[page] === level.id} onChange={() => setForm({ ...form, levels: { ...form.levels, [page]: level.id } })} /></td>)}</tr>)}</tbody></table>
+            <div className="scroll"><table className="tbl small perm"><thead><tr><th>Module</th>{LEVELS.map(level => <th key={level.id}>{level.label}</th>)}</tr></thead>
+              <tbody>{MODULES.map(page => <tr key={page}><td>{PAGE_LABELS[page]}</td>{LEVELS.map(level => <td key={level.id}><input type="radio" name={'perm-' + page} aria-label={`${PAGE_LABELS[page]} ${level.label}`} checked={form.levels[page] === level.id} onChange={() => setForm({ ...form, levels: { ...form.levels, [page]: level.id } })} /></td>)}</tr>)}</tbody></table></div>
             <small className="muted">Edit includes creating records.</small>
             {errors.levels && <em className="err">{errors.levels}</em>}</div>
           <label className="chk-row"><input type="checkbox" checked={form.ownOnly} onChange={e => setForm({ ...form, ownOnly: e.target.checked })} />Only own records<small>Leads, Deals, Site Visits and Tasks are limited to records assigned to the user.</small></label>

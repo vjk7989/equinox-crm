@@ -22,7 +22,7 @@ body{font-size:14px}
 .tabbar>.on{color:var(--primary-tx);font-weight:600;box-shadow:inset 0 2px 0 var(--accent)}
 .app.in-record .tabbar{display:none}
 }
-@media(max-width:900px){
+@media(max-width:1100px){
 .main .top{flex-wrap:wrap;height:auto;min-height:44px;padding:6px 14px}
 .main .top-r{flex-wrap:wrap;min-width:0}
 }
@@ -33,6 +33,8 @@ body{font-size:14px}
 .main .top .sel{flex:1;min-width:0}
 .main .top .sel select{width:100%;max-width:none}
 .top-r>.btn.pri{position:fixed;right:16px;bottom:calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom));height:48px;padding:0 18px;border-radius:24px;z-index:30;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.pad,.tbl-wrap,.board{padding-bottom:calc(var(--tabbar-h,0px) + 72px)}
+.top .search input,.sel select,.st-acts select{font-size:16px;min-height:44px}
 .seg{width:100%}
 .seg button{flex:1}
 .board{scroll-snap-type:x mandatory}

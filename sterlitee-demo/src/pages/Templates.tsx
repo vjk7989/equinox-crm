@@ -208,7 +208,7 @@ function TemplateModal({ editing, readOnly, onClose, onSave }: { editing: Editin
             </div>
             <div className="tpl-preview">
               <span className="muted">API variables, in body order</span>
-              {variables.length ? <table className="tbl small var-map"><thead><tr><th>API variable</th><th>CRM placeholder</th><th>Sample</th></tr></thead><tbody>{variables.map(variable => <tr key={variable.index}><td className="mono">{`{{${variable.index}}}`}</td><td className="mono">{`{{${variable.placeholder}}}`}</td><td>{renderTemplate(`{{${variable.placeholder}}}`, SAMPLE_CONTEXT) || '—'}</td></tr>)}</tbody></table> : <p className="muted">This body has no placeholders, so the provider template takes no variables.</p>}
+              {variables.length ? <div className="scroll"><table className="tbl small var-map"><thead><tr><th>API variable</th><th>CRM placeholder</th><th>Sample</th></tr></thead><tbody>{variables.map(variable => <tr key={variable.index}><td className="mono">{`{{${variable.index}}}`}</td><td className="mono">{`{{${variable.placeholder}}}`}</td><td>{renderTemplate(`{{${variable.placeholder}}}`, SAMPLE_CONTEXT) || '—'}</td></tr>)}</tbody></table></div> : <p className="muted">This body has no placeholders, so the provider template takes no variables.</p>}
               <span className="muted">Body as registered with the provider</span>
               <div className="preview whatsapp mono"><p>{apiBody(input.body)}</p></div>
             </div>

@@ -16,7 +16,8 @@
 .ex-lines{display:flex;flex-direction:column;gap:4px}
 .ex-lines>div{display:flex;justify-content:space-between;gap:12px}
 @media(min-width:900px){
-.ex-head{grid-template-columns:2fr 1fr 1fr 1fr auto;align-items:center}
+.ex-head{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;align-items:center}
 .ex-name{grid-column:auto}
 .ex-cell small{display:none}
 }
+.ex-head>*{min-width:0;overflow:hidden;text-overflow:ellipsis}

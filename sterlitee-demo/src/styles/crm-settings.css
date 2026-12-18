@@ -1,5 +1,5 @@
 /* CRM Settings page. New class names (cset-*), theme tokens only. */
-.cset{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding-bottom:calc(var(--tabbar-h,0px) + 16px)}
+.cset{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding-bottom:calc(var(--tabbar-h,0px) + 16px);min-width:0}
 .cset-nav{display:flex;flex-direction:column;gap:2px;position:sticky;top:0;align-self:start}
 .cset-nav button{min-height:36px;text-align:left;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--tx-2);cursor:pointer;font:inherit}
 .cset-nav button.on{background:var(--tint);color:var(--primary-tx);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
@@ -27,3 +27,9 @@
 }
 .cset-field{display:flex;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px;max-width:360px}.cset-field select,.cset-field input{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx)}
 @media(max-width:600px){.cset-field select,.cset-field input{height:44px;font-size:16px}}
+.set-tabs{display:flex;flex-direction:row;flex-wrap:nowrap;gap:4px;padding:0 16px;overflow-x:auto;flex:0 0 auto}
+.set-tabs button{flex:0 0 auto;min-height:36px;padding:0 12px;border:0;border-radius:6px;background:none;color:var(--tx-2);cursor:pointer;font:inherit;white-space:nowrap}
+.set-tabs button.on{background:var(--tint);color:var(--primary-tx);font-weight:600;box-shadow:inset 0 -2px 0 var(--accent)}
+@media(max-width:600px){.set-tabs button{min-height:44px}}
+.in,.tpl-preview{min-width:0}
+.tbl-wrap{overflow-x:auto;max-width:100%}

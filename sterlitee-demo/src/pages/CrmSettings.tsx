@@ -38,11 +38,11 @@ export function CrmSettingsPage({ section, onSection, ...props }: CrmSettingsPag
   const active = SECTIONS.find(item => item.id === section) ?? SECTIONS[0]
   const Active = active.component
   return (
-    <div className="cset">
+    <div className="pad"><div className="cset">
       <nav className="cset-nav" aria-label="Settings sections">
         {SECTIONS.map(item => <button key={item.id} className={item.id === active.id ? 'on' : ''} onClick={() => onSection(item.id)}>{item.title}</button>)}
       </nav>
       <Active key={active.id} {...props} />
-    </div>
+    </div></div>
   )
 }

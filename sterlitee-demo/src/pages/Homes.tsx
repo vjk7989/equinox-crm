@@ -71,7 +71,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
             const protectedUser = user.email === ADMIN_EMAIL
             const self = user.email === currentEmail
             return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td><td>{employeeOf(user.email)?.name ?? <span className="muted">No employee record</span>}</td><td>{summary?.lastLogin[user.email] ? fmtStamp(summary.lastLogin[user.email]) : '—'}</td>
-              <td><div className="acts">
+              <td className="td-acts"><div className="acts">
                 <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => void run(user.status === 'Deactivated' ? [] : [() => setAllowlistEntry(user.email, e.target.value)], () => onChange(data => setUserRole(data, user, e.target.value)))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
                 <button className="btn" disabled={protectedUser} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
                 <button className="btn" disabled={protectedUser} onClick={() => resetPassword(user)}>Reset password</button>

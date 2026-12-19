@@ -140,9 +140,11 @@ describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
 
   it('deploys with a computed --only to regal-park-crm non-interactively', () => {
     const deploy = body('deploy')
-    expect(deploy).toMatch(/firebase deploy --only "\$\$PLAN_DEPLOY"/)
+    expect(deploy).toMatch(/deploy-functions\.mjs deploy --plan "\$\$PLAN_DEPLOY"/)
     expect(deploy).toContain('--project regal-park-crm')
-    expect(deploy).toContain('--non-interactive')
+    const runner = readFileSync(join(REPO, 'ci', 'deploy-functions.mjs'), 'utf8')
+    expect(runner).toContain("'--non-interactive'")
+    expect(runner).toContain("'--only'")
   })
 
   it('open-callables runs after deploy on the cloud-sdk image in asia-south1 with --no-invoker-iam-check', () => {
@@ -175,12 +177,12 @@ describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
 
   it('deploy tolerates only invoker-only failures, then open-callables and deploy-converge finish the deploy', () => {
     const deploy = body('deploy')
-    expect(deploy).toContain('ci/invoker-errors.mjs')
-    expect(deploy).toMatch(/touch \/workspace\/\.ci\/invoker-retry/)
-    expect(deploy).toMatch(/else\s+exit "\$\$rc"/)
+    expect(deploy).toContain('ci/deploy-functions.mjs')
+    const runner = readFileSync(join(REPO, 'ci', 'deploy-functions.mjs'), 'utf8')
+    expect(runner).toContain('classifyDeployFailure')
+    expect(runner).toContain("'invoker-retry'")
     const converge = body('deploy-converge')
-    expect(converge).toContain('invoker-retry')
-    expect(converge).toMatch(/firebase deploy --only "\$\$PLAN_DEPLOY"/)
+    expect(converge).toMatch(/deploy-functions\.mjs converge/)
     expect(ids.indexOf('deploy-converge')).toBeGreaterThan(ids.indexOf('open-callables'))
     expect(ids.indexOf('smoke')).toBeGreaterThan(ids.indexOf('deploy-converge'))
     expect(body('smoke')).toMatch(/waitFor:\s*\[deploy-converge\]/)

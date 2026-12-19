@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { publicFunctionNames } from '../../../ci/callables.mjs'
-import { classifyDeployLog } from '../../../ci/invoker-errors.mjs'
+import { classifyDeployFailure, classifyDeployLog } from '../../../ci/invoker-errors.mjs'
+import { chunk, planDeploy, runDeploy } from '../../../ci/deploy-functions.mjs'
 import { assignShards, listRulesTests, shardConfig, shardEmulators } from '../../../ci/rules-shards.mjs'
 
 // Tail of the real failed deploy d3575041 (new callables metaAdmin and metaAdsSyncNow), lines as firebase-tools printed them.
@@ -150,5 +151,140 @@ describe('rules-shards: whole files, each in exactly one shard, own ports', () =
     expect(config.storage).toEqual(base.storage)
     expect(config.emulators.firestore.port).toBe(8090)
     expect(config.emulators.auth).toBeUndefined()
+  })
+})
+
+// Shape of the real failed deploys 2d46a4bc (quota) and 7f982ba9 (invoker), trimmed.
+const QUOTA_LOG = [
+  '\u26a0  functions: Request to https://cloudfunctions.googleapis.com/v2/projects/p/locations/asia-south1/functions/hrDaily?updateMask=name had HTTP Error: 429, Quota exceeded for quota metric \'Per project mutation requests\' and limit \'x\'.',
+  '\u26a0  functions: Got "Quota Exceeded" error while trying to update projects/p/locations/asia-south1/functions/hrDaily. Waiting to retry...',
+  '\u26a0  functions:  failed to update function projects/p/locations/asia-south1/functions/hrDaily',
+  '\u26a0  functions: Request to https://cloudfunctions.googleapis.com/v2/projects/p/locations/asia-south1/functions/greConfig?updateMask=name had HTTP Error: 429, Could not get Cloud Run service projects/p/locations/asia-south1/services/greconfig. Quota exceeded for quota metric \'Read requests\' and limit \'y\'.',
+  'Could not create or update Cloud Run service qsave, Container Healthcheck failed. Quota exceeded for total allowable CPU per project per region.',
+  '',
+  'Logs URL: https://console.cloud.google.com/logs/viewer?project=p&resource=cloud_run_revision',
+  'For more troubleshooting guidance, see https://docs.cloud.google.com/run/docs/troubleshooting#container-failed-to-start',
+  '\u26a0  functions: Deploys failed. Skipping deletes.',
+  'Functions deploy had errors with the following functions:',
+  '\tqSave(asia-south1)',
+  '\twaRetry(asia-south1)',
+  '',
+  'Unable to set the invoker for the IAM policy on the following functions:',
+  '\twaRetry(asia-south1)',
+  '',
+  'Error: There was an error deploying functions:',
+  '- Error Failed to set invoker function waRetry in region asia-south1',
+  '- Error Failed to update function qSave in region asia-south1',
+].join('\n')
+
+describe('invoker-errors: classifyDeployFailure treats quota errors as retryable', () => {
+  it('accepts a mix of quota and invoker failures and lists the quota-failed functions to redeploy', () => {
+    const result = classifyDeployFailure(QUOTA_LOG)
+    expect(result.reasons).toEqual([])
+    expect(result.ok).toBe(true)
+    expect(result.retry).toEqual(['qSave'])
+    expect(result.invoker).toEqual(['waRetry'])
+  })
+
+  it('accepts a pure invoker failure like classifyDeployLog does', () => {
+    const result = classifyDeployFailure(REAL_FAILURE)
+    expect(result.ok).toBe(true)
+    expect(result.retry).toEqual([])
+  })
+
+  it('fails closed when a failed function has no quota or invoker error', () => {
+    const result = classifyDeployFailure(QUOTA_LOG.replace('\twaRetry(asia-south1)\n\nUnable', '\twaRetry(asia-south1)\n\thrSubmit(asia-south1)\n\nUnable'))
+    expect(result.ok).toBe(false)
+    expect(result.reasons.join(' ')).toContain('hrSubmit')
+  })
+
+  it.each([
+    ['a build failure', 'Build failed: Cloud Build step failed'],
+    ['a permission error', 'HTTP Error: 403, Permission denied on resource'],
+    ['a rules compile error', 'Error: firestore.rules:12:3 Unexpected token'],
+  ])('fails closed on %s next to quota errors', (_name, extra) => {
+    expect(classifyDeployFailure(`${QUOTA_LOG}\n${extra}`).ok).toBe(false)
+  })
+
+  it('fails closed when a function failed to update without a quota error of its own', () => {
+    expect(classifyDeployFailure(`${QUOTA_LOG}\n\u26a0  functions:  failed to update function projects/p/locations/asia-south1/functions/qLoad`).ok).toBe(false)
+  })
+
+  it('fails closed on an empty log or one with no failed function', () => {
+    expect(classifyDeployFailure('').ok).toBe(false)
+    expect(classifyDeployFailure('Deploy complete!').ok).toBe(false)
+  })
+})
+
+describe('deploy-functions: batching and quota retry', () => {
+  const names = Array.from({ length: 45 }, (_, i) => `fn${i}`)
+  const run = async ({ plan = 'hosting:crm,functions', responses = [] }) => {
+    const calls = []
+    const sleeps = []
+    const marked = []
+    const queue = [...responses]
+    let error
+    try {
+      await runDeploy({
+        plan,
+        manifestNames: names,
+        deploy: async (only) => (calls.push(only), queue.shift() ?? { rc: 0, log: '' }),
+        sleep: async (s) => sleeps.push(s),
+        say: () => {},
+        markInvoker: (n) => marked.push(...n),
+        batchSize: 20,
+        pauseS: 30,
+        rounds: 3,
+        waitS: 75,
+      })
+    } catch (e) {
+      error = e
+    }
+    return { calls, sleeps, marked, error }
+  }
+  const quotaFail = (fn) => ({ rc: 1, log: `\u26a0  functions: Got "Quota Exceeded" error while trying to update projects/p/locations/r/functions/${fn}. Waiting to retry...\nFunctions deploy had errors with the following functions:\n\t${fn}(r)\n\nError: There was an error deploying functions:\n- Error Failed to update function ${fn} in region r` })
+
+  it('chunks and plans: all functions in batches of 20, other targets last; explicit functions only those', () => {
+    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]])
+    const all = planDeploy('hosting:crm,functions', names, 20)
+    expect(all.batches.map((b) => b.length)).toEqual([20, 20, 5])
+    expect(all.others).toEqual(['hosting:crm'])
+    expect(planDeploy('functions:a,functions:b', names, 20).batches).toEqual([['a', 'b']])
+    expect(planDeploy('hosting:crm', names, 20).batches).toEqual([])
+  })
+
+  it('deploys batches with a pause between them, then the other targets', async () => {
+    const { calls, sleeps, error } = await run({})
+    expect(error).toBeUndefined()
+    expect(calls).toHaveLength(4)
+    expect(calls[3]).toBe('hosting:crm')
+    expect(sleeps).toEqual([30, 30])
+  })
+
+  it('waits and redeploys only the quota-failed function, then succeeds', async () => {
+    const { calls, sleeps, error } = await run({ responses: [quotaFail('fn3')] })
+    expect(error).toBeUndefined()
+    expect(calls[3]).toBe('functions:fn3')
+    expect(calls[4]).toBe('hosting:crm')
+    expect(sleeps).toEqual([30, 30, 75])
+  })
+
+  it('gives up after 3 retry rounds', async () => {
+    const { calls, error } = await run({ plan: 'functions:fn3', responses: [quotaFail('fn3'), quotaFail('fn3'), quotaFail('fn3'), quotaFail('fn3')] })
+    expect(error?.rc).toBe(1)
+    expect(calls).toHaveLength(4)
+  })
+
+  it('fails closed on a non-retryable error and deploys nothing after it', async () => {
+    const { calls, error } = await run({ responses: [{ rc: 1, log: 'Error: Build failed' }] })
+    expect(error?.rc).toBe(1)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('records tolerated invoker failures for open-callables and converge', async () => {
+    const log = 'Error: There was an error deploying functions:\n- Error Failed to set invoker function fn1 in region r'
+    const { marked, error } = await run({ responses: [{ rc: 1, log }] })
+    expect(error).toBeUndefined()
+    expect(marked).toEqual(['fn1'])
   })
 })

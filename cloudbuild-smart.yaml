@@ -166,20 +166,10 @@ steps:
       - |
         source /workspace/.ci/plan.env
         [ -n "$$PLAN_DEPLOY" ] || { echo "skip: nothing to deploy"; exit 0; }
-        # firebase-tools always asks for an allUsers binding on a NEW callable and the deployer may not set it. That
-        # fails the deploy after the services exist; open-callables then opens them and deploy-converge re-deploys.
-        # Any other error still fails the build (ci/invoker-errors.mjs fails closed).
-        set +e
-        npx firebase deploy --only "$$PLAN_DEPLOY" --project regal-park-crm --non-interactive 2>&1 | tee /workspace/.ci/deploy.log
-        rc=$${PIPESTATUS[0]}
-        set -e
-        [ "$$rc" -ne 0 ] || exit 0
-        if node ../ci/invoker-errors.mjs /workspace/.ci/deploy.log; then
-          touch /workspace/.ci/invoker-retry
-          echo "deploy hit only invoker errors (rc=$$rc): continuing to open-callables and deploy-converge"
-        else
-          exit "$$rc"
-        fi
+        # Functions go in batches with pauses, quota-failed ones are redeployed after a wait, and invoker-only failures
+        # (firebase-tools asks for allUsers on a NEW callable; the deployer may not set it) are recorded for open-callables
+        # and deploy-converge. Any other error fails the build. See ci/deploy-functions.mjs.
+        node ../ci/deploy-functions.mjs deploy --plan "$$PLAN_DEPLOY" --project regal-park-crm
   - id: open-callables
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
@@ -204,8 +194,8 @@ steps:
         export -f open_one
         # PLAN_CALLABLES is derived from functions/src/index.ts by ci/plan.mjs (ci/callables.mjs)
         for s in $$PLAN_CALLABLES; do echo $$s; done | xargs -P 12 -I{} bash -c 'open_one {}'
-  # Runs only after deploy tolerated invoker-only errors: the services now exist and are open, so this deploy takes the
-  # update path (no invoker call), skips unchanged functions and completes what the first one cut short.
+  # Runs only after deploy tolerated invoker-only errors: redeploys just those functions, now existing and open, so the
+  # update path (no invoker call) completes them.
   - id: deploy-converge
     waitFor: [open-callables]
     name: node:22
@@ -215,8 +205,7 @@ steps:
       - -c
       - |
         source /workspace/.ci/plan.env
-        [ -f /workspace/.ci/invoker-retry ] || { echo "skip: first deploy was clean"; exit 0; }
-        npx firebase deploy --only "$$PLAN_DEPLOY" --project regal-park-crm --non-interactive
+        node ../ci/deploy-functions.mjs converge --project regal-park-crm
   - id: smoke
     waitFor: [deploy-converge]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim

@@ -1,0 +1,158 @@
+// CRM approvals engine (pure). Separate from the HR engine but uses the same step model. Every value here is a default;
+// the admin edits chains, bands, approvers, limits and self-approve in CRM settings (key `approvals`).
+export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer'
+export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer']
+
+export type Approver = { kind: 'role'; role: string } | { kind: 'person'; email: string }
+// upTo null = no upper bound. Bands are matched in ascending upTo order (null last).
+export type ApprovalBand = { upTo: number | null; steps: Approver[] }
+export type ApprovalSettings = {
+  chains: Record<ApprovalType, ApprovalBand[]>
+  // role -> largest discount the role may apply without approval; null = unlimited; a missing role = 0.
+  discountLimits: Record<string, number | null>
+  selfApprove: boolean
+  // true: an admin may decide any pending step, including their own request (logged as override).
+  adminOverride: boolean
+}
+
+export type ApprovalStepState = { approver: Approver; status: 'pending' | 'approved' | 'rejected'; actedBy?: string; actedAt?: number; note?: string }
+export type ApprovalLogEntry = { at: number; by: string; action: 'submit' | 'auto-approve' | 'approve' | 'reduce' | 'reject'; note?: string; from?: number; to?: number; override?: true }
+export type Approval = {
+  type: ApprovalType
+  subjectId: string
+  amount: number
+  requestedAmount: number
+  steps: ApprovalStepState[]
+  approverEmails: string[]
+  approverRoles: string[]
+  requestedBy: string
+  status: 'pending' | 'approved' | 'rejected'
+  log: ApprovalLogEntry[]
+}
+export type Requester = { email: string; role?: string }
+
+export const DEFAULT_APPROVALS: ApprovalSettings = {
+  chains: {
+    discount: [
+      { upTo: 100000, steps: [{ kind: 'role', role: 'manager' }] },
+      { upTo: null, steps: [{ kind: 'role', role: 'manager' }, { kind: 'role', role: 'admin' }] },
+    ],
+    'restriction-lift': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
+    'owner-transfer': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
+  },
+  discountLimits: { executive: 0, manager: 50000, admin: null },
+  selfApprove: false,
+  adminOverride: true,
+}
+
+const lower = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '')
+const isObj = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const own = <TValue,>(record: Record<string, TValue>, key: string): TValue | undefined => (Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined)
+const clone = <TValue,>(value: TValue): TValue => JSON.parse(JSON.stringify(value)) as TValue
+
+function sanitizeApprover(raw: unknown): Approver | null {
+  if (!isObj(raw)) return null
+  if (raw.kind === 'person') return lower(raw.email) ? { kind: 'person', email: lower(raw.email) } : null
+  if (raw.kind === 'role') return lower(raw.role) ? { kind: 'role', role: lower(raw.role) } : null
+  return null
+}
+
+function sanitizeBands(raw: unknown): ApprovalBand[] {
+  if (!Array.isArray(raw)) return []
+  const bands: ApprovalBand[] = []
+  for (const item of raw) {
+    if (!isObj(item) || !Array.isArray(item.steps)) continue
+    const upTo = item.upTo === null || item.upTo === undefined ? null : typeof item.upTo === 'number' && Number.isFinite(item.upTo) && item.upTo >= 0 ? item.upTo : undefined
+    if (upTo === undefined) continue
+    const steps = item.steps.map(sanitizeApprover).filter((step): step is Approver => !!step)
+    if (steps.length) bands.push({ upTo, steps })
+  }
+  return bands.sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity))
+}
+
+// Anything missing or malformed falls back to the default for that part; an empty doc gives the defaults.
+export function sanitizeApprovals(raw: unknown): ApprovalSettings {
+  const source = isObj(raw) ? raw : {}
+  const rawChains = isObj(source.chains) ? source.chains : {}
+  const chains = {} as Record<ApprovalType, ApprovalBand[]>
+  for (const type of APPROVAL_TYPES) {
+    const bands = sanitizeBands(own(rawChains, type))
+    chains[type] = bands.length ? bands : clone(DEFAULT_APPROVALS.chains[type])
+  }
+  // Stored limits are merged onto the defaults, so saving one role keeps the others.
+  const discountLimits = clone(DEFAULT_APPROVALS.discountLimits)
+  if (isObj(source.discountLimits)) {
+    for (const [role, value] of Object.entries(source.discountLimits)) {
+      const key = lower(role)
+      if (key && key !== '__proto__' && (value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0))) discountLimits[key] = value as number | null
+    }
+  }
+  return { chains, discountLimits, selfApprove: source.selfApprove === true, adminOverride: source.adminOverride !== false }
+}
+
+export function needsApproval(amount: number, role: string, limits: Record<string, number | null>): boolean {
+  if (!Number.isFinite(amount)) return true
+  const key = lower(role)
+  const limit = Object.prototype.hasOwnProperty.call(limits, key) ? limits[key] : 0
+  if (limit === null) return false
+  return amount > (limit ?? 0)
+}
+
+const sameApprover = (a: Approver, b: Approver) => (a.kind === 'person' && b.kind === 'person' ? a.email === b.email : a.kind === 'role' && b.kind === 'role' && a.role === b.role)
+
+// The band whose upTo covers the amount (the last band when none does). Person steps naming the requester are dropped unless
+// selfApprove is on; an emptied chain falls back to an admin step. Repeated approvers collapse to one step.
+export function buildSteps(type: ApprovalType, amount: number, settings: ApprovalSettings, requester: Requester): ApprovalStepState[] {
+  const configured = own(settings.chains, type)
+  const bands = [...(Array.isArray(configured) && configured.length ? configured : DEFAULT_APPROVALS.chains[type])].sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity))
+  const band = bands.find(item => item.upTo === null || amount <= item.upTo) ?? bands[bands.length - 1]
+  const me = lower(requester.email)
+  const approvers: Approver[] = []
+  for (const step of band.steps) {
+    if (!settings.selfApprove && step.kind === 'person' && step.email === me) continue
+    if (!approvers.some(existing => sameApprover(existing, step))) approvers.push({ ...step })
+  }
+  if (!approvers.length) approvers.push({ kind: 'role', role: 'admin' })
+  return approvers.map(approver => ({ approver, status: 'pending' as const }))
+}
+
+const pendingStep = (steps: ApprovalStepState[]) => steps.find(step => step.status === 'pending')
+export const approverEmailsOf = (steps: ApprovalStepState[]): string[] => {
+  const step = pendingStep(steps)
+  return step && step.approver.kind === 'person' ? [step.approver.email] : []
+}
+export const approverRolesOf = (steps: ApprovalStepState[]): string[] => {
+  const step = pendingStep(steps)
+  return step && step.approver.kind === 'role' ? [step.approver.role] : []
+}
+
+export type DecideResult = { ok: true; approval: Approval } | { ok: false; error: string }
+
+// Only the current pending step moves, and only for its approver (or an admin while adminOverride is on) (a person step needs that email, a role step that allowlist role).
+// 'reduce' approves the step at a lower amount. The requester cannot decide their own request unless selfApprove is on.
+export function decide(approval: Approval, actor: Requester, decision: 'approve' | 'reduce' | 'reject', note = '', amount?: number, selfApprove = false, now = Date.now(), adminOverride = true): DecideResult {
+  if (approval.status !== 'pending') return { ok: false, error: 'This approval is already closed' }
+  const email = lower(actor.email)
+  if (!email) return { ok: false, error: 'Sign in to decide' }
+  const override = adminOverride && lower(actor.role) === 'admin'
+  const isSelf = email === lower(approval.requestedBy)
+  if (!selfApprove && !override && isSelf) return { ok: false, error: 'You cannot decide your own request' }
+  const index = approval.steps.findIndex(step => step.status === 'pending')
+  if (index < 0) return { ok: false, error: 'This approval has no pending step' }
+  const approver = approval.steps[index].approver
+  const allowed = approver.kind === 'person' ? approver.email === email : !!actor.role && approver.role === lower(actor.role)
+  if (!allowed && !override) return { ok: false, error: 'This step is waiting for someone else' }
+  let nextAmount = approval.amount
+  if (decision === 'reduce') {
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount >= approval.amount) return { ok: false, error: 'A reduced amount must be lower than the requested amount' }
+    nextAmount = amount
+  }
+  const trimmed = note.trim()
+  const steps = approval.steps.map((step, i): ApprovalStepState => (i === index
+    ? { ...step, status: decision === 'reject' ? 'rejected' : 'approved', actedBy: email, actedAt: now, ...(trimmed ? { note: trimmed } : {}) }
+    : step))
+  const status = decision === 'reject' ? 'rejected' : steps.every(step => step.status === 'approved') ? 'approved' : 'pending'
+  const entry: ApprovalLogEntry = { at: now, by: email, action: decision, ...(trimmed ? { note: trimmed } : {}), ...(decision === 'reduce' ? { from: approval.amount, to: nextAmount } : {}), ...(override && (!allowed || (isSelf && !selfApprove)) ? { override: true as const } : {}) }
+  const open = status === 'pending'
+  return { ok: true, approval: { ...approval, amount: nextAmount, steps, status, approverEmails: open ? approverEmailsOf(steps) : [], approverRoles: open ? approverRolesOf(steps) : [], log: [...approval.log, entry] } }
+}

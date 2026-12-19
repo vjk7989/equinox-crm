@@ -24,7 +24,11 @@ Content hashes work the same for local `gcloud builds submit` and for a GitHub t
 
 ## Rules tests
 
-`node:22` has no Java, which the emulators need. By default (`_RULES_TESTS=skip`) CI skips them, as `npm test` already did. Run them locally before changing rules: `npm run test:rules`. `_RULES_TESTS=run` installs a JRE via apt in that step (adds roughly 30-60 s, untested here).
+The rules tests run on deploy when rules or their tests changed (`_RULES_TESTS=skip` is the kill switch). `ci/install-java.sh` fetches a Temurin JRE 21 because `node:22` has none; the emulator jars are cached in the state bucket like `node_modules`. Run locally with `npm run test:rules`.
+
+## Cloud gate (nothing heavy on the PC)
+
+`bash ci/cloud-gate.sh [vitest-filter]` (or `npm run gate` in `sterlitee-demo`) uploads the tree and runs `cloudbuild-gate.yaml` on E2_HIGHCPU_8: build (tsc + vite), functions build, q:build, the three vitest suites and the rules tests, in parallel. A filter runs only tsc plus `vitest run <filter>`. Each call is its own build on its own VM, tagged with the branch/worktree name, so several can run at once. The cache is read-only there; only the deploy pipeline refreshes it. It prints a PASS/FAIL line per step and exits non-zero on failure. Logs go to `gs://regal-park-crm-build-src/gate-logs`.
 
 ## Run locally
 

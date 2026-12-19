@@ -57,10 +57,11 @@ export function DealsSection(props: SectionProps) {
   const statuses = props.settings.lists.unitStatuses
   const booking = draft.bookingStage ?? ''
   return (
-    <SectionFrame title="Deals" hint="Pipeline stages. A stage that counts as a booking is included in bookings and revenue on the dashboard. Villa becomes: the status the deal's villa takes when the deal reaches that stage." dirty={dirty} errors={listErrors('Deal stages', stages)} onSave={save} onReset={reset}>
-      <ListEditor items={stages} noun="Stage" withColor blank={id => ({ ...plain(id), countsAsBooking: false, unitStatus: '' })} onChange={items => setDraft({ ...draft, dealStages: items })}
+    <SectionFrame title="Deals" hint="Pipeline stages. A stage that counts as a booking is included in bookings and revenue on the dashboard. Villa becomes: the status the deal's villa takes when the deal reaches that stage." dirty={dirty} errors={[...listErrors('Deal stages', stages), ...(stages.some(item => item.closed) ? [] : ['Deal stages: flag at least one stage as Closed'])]} onSave={save} onReset={reset}>
+      <ListEditor items={stages} noun="Stage" withColor blank={id => ({ ...plain(id), countsAsBooking: false, unitStatus: '', closed: false })} onChange={items => setDraft({ ...draft, dealStages: items })}
         extra={(item, update) => <>
           <Flag label="Counts as booking" checked={item.countsAsBooking || item.id === booking} disabled={item.id === booking} onChange={value => update({ countsAsBooking: value })} />
+          <Flag label="Closed (deal finished)" checked={Boolean(item.closed)} onChange={value => update({ closed: value })} />
           <label className="cset-field"><span>Villa becomes</span>
             <select value={item.unitStatus} onChange={event => update({ unitStatus: event.target.value })}><option value="">Unchanged</option>{statuses.filter(status => status.active || status.id === item.unitStatus).map(status => <option key={status.id} value={status.id}>{status.label}{status.active ? "" : " (hidden)"}</option>)}</select>
           </label>
@@ -76,10 +77,11 @@ export function InventorySection(props: SectionProps) {
   const { draft, setDraft, dirty, save, reset } = useListsSection(props, ['unitStatuses'])
   const statuses = (draft.unitStatuses ?? []) as UnitStatusItem[]
   return (
-    <SectionFrame title="Inventory" hint={'Unit statuses and what they allow. "Booked" is what a villa becomes when it is booked from a deal, so it always stays.'} dirty={dirty} errors={listErrors('Unit statuses', statuses)} onSave={save} onReset={reset}>
-      <ListEditor items={statuses} noun="Status" withColor blank={id => ({ ...plain(id), bookable: false, locked: false, available: false, tile: true })} onChange={items => setDraft({ ...draft, unitStatuses: items })}
+    <SectionFrame title="Inventory" hint={'Unit statuses and what they allow. "Booked" is what a villa becomes when it is booked from a deal, so it always stays.'} dirty={dirty} errors={[...listErrors('Unit statuses', statuses), ...(statuses.some(item => item.blocked) ? [] : ['Unit statuses: flag one status as Hold (made by blocking)'])]} onSave={save} onReset={reset}>
+      <ListEditor items={statuses} noun="Status" withColor blank={id => ({ ...plain(id), bookable: false, locked: false, available: false, tile: true, blocked: false })} onChange={items => setDraft({ ...draft, unitStatuses: items })}
         extra={(item, update) => (
           <>
+            <Flag label="Hold (made by blocking)" checked={Boolean(item.blocked)} onChange={value => update({ blocked: value })} />
             <Flag label="Can be booked" checked={item.bookable} onChange={value => update({ bookable: value })} />
             <Flag label="Locked" checked={item.locked} onChange={value => update({ locked: value })} />
             <Flag label="Counts as available" checked={item.available} onChange={value => update({ available: value })} />

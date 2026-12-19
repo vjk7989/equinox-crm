@@ -2,9 +2,9 @@
 // functions can all share it. Ids never change: built-in ("system") items keep their legacy string id and can be renamed or hidden but not
 // removed; items the admin adds get a generated `c-xxxx` id. Hidden means `active: false`; nothing is ever deleted.
 export type ConfigItem = { id: string; label: string; active: boolean; color?: string; system?: boolean }
-// unitStatus: the status the deal's villa takes when the deal reaches this stage; '' leaves the villa as it is.
-export type DealStageItem = ConfigItem & { countsAsBooking: boolean; unitStatus: string }
-export type UnitStatusItem = ConfigItem & { bookable: boolean; locked: boolean; available: boolean; tile: boolean }
+// unitStatus: the status the deal's villa takes when the deal reaches this stage; '' leaves the villa as it is. closed: the deal is finished (no more approvals or changes).
+export type DealStageItem = ConfigItem & { countsAsBooking: boolean; unitStatus: string; closed?: boolean }
+export type UnitStatusItem = ConfigItem & { bookable: boolean; locked: boolean; available: boolean; tile: boolean; blocked?: boolean }
 export type VisitState = 'open' | 'done' | 'cancelled'
 export type VisitStatusItem = ConfigItem & { state: VisitState; removeEvent: boolean }
 
@@ -29,6 +29,15 @@ export type Lists = {
   cities: ConfigItem[]
   budgetRanges: ConfigItem[]
   channelPartners: ConfigItem[]
+  leadTags: ConfigItem[]
+  unitTags: ConfigItem[]
+  dealTags: ConfigItem[]
+  customerTags: ConfigItem[]
+  agreementStatuses: ConfigItem[]
+  registrationStatuses: ConfigItem[]
+  constructionStatuses: ConfigItem[]
+  restrictionTypes: ConfigItem[]
+  ownerParties: ConfigItem[]
 }
 
 export type ListName = Exclude<keyof Lists, 'bookingStage' | 'custom'>
@@ -45,6 +54,8 @@ const DEAL_UNIT_STATUS: Record<string, string> = { 'Token Paid': 'Booked', Agree
 const system = (id: string): ConfigItem => ({ id, label: id, active: true, system: true })
 const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
 
+const colored = (...entries: [string, string][]): ConfigItem[] => entries.map(([id, color]) => ({ ...system(id), color }))
+
 const own = (...labels: string[]): ConfigItem[] => labels.map(label => ({ id: 'c-' + label.toLowerCase().replace(/[^a-z0-9]/g, '').padEnd(4, 'x').slice(0, 20), label, active: true }))
 
 const defaultLists = (): Lists => ({
@@ -59,14 +70,14 @@ const defaultLists = (): Lists => ({
   configs: plain('1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'),
   projects: plain('Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'),
   temperatures: plain('Hot', 'Warm', 'Cold'),
-  dealStages: ['Enquiry', 'Site Visit', 'Negotiation', 'Token Paid', 'Agreement', 'Registration', 'Possession'].map(id => ({ ...system(id), countsAsBooking: ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(id), unitStatus: DEAL_UNIT_STATUS[id] ?? '' })),
+  dealStages: ['Enquiry', 'Site Visit', 'Negotiation', 'Token Paid', 'Agreement', 'Registration', 'Possession'].map(id => ({ ...system(id), countsAsBooking: ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(id), unitStatus: DEAL_UNIT_STATUS[id] ?? '', closed: id === 'Possession' })),
   bookingStage: 'Token Paid',
   unitStatuses: [
-    { ...system('Available'), bookable: true, locked: false, available: true, tile: true },
-    { ...system('Hold'), bookable: true, locked: false, available: false, tile: true },
-    { ...system('Booked'), bookable: false, locked: true, available: false, tile: true },
-    { ...system('Sold'), bookable: false, locked: true, available: false, tile: true },
-    { ...system('Not released'), bookable: false, locked: false, available: false, tile: false },
+    { ...system('Available'), bookable: true, locked: false, available: true, tile: true, blocked: false },
+    { ...system('Hold'), bookable: true, locked: false, available: false, tile: true, blocked: true },
+    { ...system('Booked'), bookable: false, locked: true, available: false, tile: true, blocked: false },
+    { ...system('Sold'), bookable: false, locked: true, available: false, tile: true, blocked: false },
+    { ...system('Not released'), bookable: false, locked: false, available: false, tile: false, blocked: false },
   ],
   visitStatuses: [
     { ...system('Scheduled'), state: 'open', removeEvent: false },
@@ -80,6 +91,15 @@ const defaultLists = (): Lists => ({
   cities: plain('Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'),
   budgetRanges: plain('Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'),
   channelPartners: plain(),
+  leadTags: plain(),
+  unitTags: plain(),
+  dealTags: plain(),
+  customerTags: plain(),
+  agreementStatuses: colored(['Not started', 'gray'], ['Drafted', 'yellow'], ['Signed', 'green']),
+  registrationStatuses: colored(['Not started', 'gray'], ['In progress', 'yellow'], ['Registered', 'green']),
+  constructionStatuses: colored(['Not started', 'gray'], ['In progress', 'orange'], ['Completed', 'green']),
+  restrictionTypes: colored(['Legal hold', 'red'], ['Lien', 'orange'], ['Dispute', 'purple'], ['Not released for sale', 'gray']),
+  ownerParties: colored(['Developer', 'blue'], ['Landowner', 'turquoise']),
 })
 
 const deepFreeze = <TValue>(value: TValue): TValue => {
@@ -95,7 +115,7 @@ export const DEFAULT_LISTS: Lists = deepFreeze(defaultLists())
 export const freshDefaultLists = defaultLists
 
 // Lists the admin may leave with every item hidden (or empty); the rest always keep one item active.
-const OPTIONAL_LISTS: ListName[] = ['channelPartners']
+const OPTIONAL_LISTS: ListName[] = ['channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags']
 
 // Items other code depends on stay visible whatever the admin does.
 const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
@@ -105,7 +125,7 @@ const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   visitStatuses: ['Scheduled', 'Cancelled'],
 }
 
-const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners']
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
@@ -115,8 +135,8 @@ const colorOr = (value: unknown): string | undefined => (typeof value === 'strin
 type Flags<TItem extends ConfigItem> = (stored: Record<string, unknown>, base: TItem | undefined) => Omit<TItem, keyof ConfigItem>
 
 const FLAGS: { dealStages: Flags<DealStageItem>; unitStatuses: Flags<UnitStatusItem>; visitStatuses: Flags<VisitStatusItem> } = {
-  dealStages: (stored, base) => ({ countsAsBooking: flag(stored.countsAsBooking, base?.countsAsBooking ?? false), unitStatus: typeof stored.unitStatus === 'string' ? stored.unitStatus : base?.unitStatus ?? '' }),
-  unitStatuses: (stored, base) => ({ bookable: flag(stored.bookable, base?.bookable ?? false), locked: flag(stored.locked, base?.locked ?? false), available: flag(stored.available, base?.available ?? false), tile: flag(stored.tile, base?.tile ?? false) }),
+  dealStages: (stored, base) => ({ countsAsBooking: flag(stored.countsAsBooking, base?.countsAsBooking ?? false), unitStatus: typeof stored.unitStatus === 'string' ? stored.unitStatus : base?.unitStatus ?? '', closed: flag(stored.closed, base?.closed ?? false) }),
+  unitStatuses: (stored, base) => ({ bookable: flag(stored.bookable, base?.bookable ?? false), locked: flag(stored.locked, base?.locked ?? false), available: flag(stored.available, base?.available ?? false), tile: flag(stored.tile, base?.tile ?? false), blocked: flag(stored.blocked, base?.blocked ?? false) }),
   visitStatuses: (stored, base) => ({
     state: stored.state === 'open' || stored.state === 'done' || stored.state === 'cancelled' ? stored.state : base?.state ?? 'open',
     removeEvent: flag(stored.removeEvent, base?.removeEvent ?? false),
@@ -129,12 +149,26 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
   const byDefault = new Map(defaults.map(item => [item.id, item]))
   const seen = new Set<string>()
   const result: TItem[] = []
+  const key = (label: string) => label.toLowerCase()
+  // Compared before the length cut, so long names that differ only past the limit are not treated as repeats.
+  const full = (entry: Record<string, unknown>) => clean(entry.label, Infinity)
+  // An added item whose name repeats another is dropped; a built-in item's name always wins.
+  const taken = new Set<string>()
+  for (const base of defaults) {
+    const entry = stored.find(item => item.id === base.id)
+    taken.add(key((entry && full(entry)) || base.label))
+  }
   for (const entry of stored) {
     const id = typeof entry.id === 'string' ? entry.id : ''
     const base = byDefault.get(id)
     if (seen.has(id) || (!base && !CUSTOM_ID.test(id)) || result.length >= MAX_ITEMS) continue
     const label = clean(entry.label, MAX_LABEL) || base?.label || ''
     if (!label) continue
+    if (!base) {
+      const name = key(full(entry))
+      if (taken.has(name)) continue
+      taken.add(name)
+    }
     seen.add(id)
     const color = colorOr(entry.color)
     result.push({ id, label, active: flag(entry.active, true), ...(color ? { color } : {}), ...(base ? { system: true } : {}), ...(flags ? flags(entry, base) : {}) } as TItem)
@@ -187,7 +221,7 @@ export function sanitizeLists(raw: unknown): Lists {
   return lists
 }
 
-const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners' }
+const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties' }
 
 // Every list a dropdown field can point at: the built-in ones by name, the admin's by id.
 export const selectableLists = (lists: Lists): { id: string; label: string }[] => [

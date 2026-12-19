@@ -124,7 +124,7 @@ describe('items in custom lists', () => {
   })
 
   it('caps 10k items at MAX_ITEMS and huge labels at MAX_LABEL', () => {
-    const items = sanitizeItems(Array.from({ length: 10_000 }, (_, at) => item(`c-i${String(at).padStart(5, '0')}`, 'y'.repeat(5000))))
+    const items = sanitizeItems(Array.from({ length: 10_000 }, (_, at) => item(`c-i${String(at).padStart(5, '0')}`, 'y'.repeat(5000) + at)))
     expect(items).toHaveLength(MAX_ITEMS)
     expect(items[0].label).toHaveLength(MAX_LABEL)
     expect(items[0].id).toBe('c-i00000')

@@ -45,11 +45,12 @@ export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, n
 }
 
 // Names must be filled and unique within a list, otherwise two options look identical in a dropdown.
-export function listErrors(title: string, items: ConfigItem[]): string[] {
+// optional: the list may be empty or fully hidden (tag lists, like OPTIONAL_LISTS in listsLib).
+export function listErrors(title: string, items: ConfigItem[], options: { optional?: boolean } = {}): string[] {
   const errors: string[] = []
   if (items.some(item => !item.label.trim())) errors.push(`${title}: every item needs a name`)
-  const names = items.map(item => item.label.trim().toLowerCase()).filter(Boolean)
+  const names = items.map(item => item.label.replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean)
   if (new Set(names).size !== names.length) errors.push(`${title}: names must be different`)
-  if (!items.some(item => item.active)) errors.push(`${title}: keep at least one item shown`)
+  if (!options.optional && !items.some(item => item.active)) errors.push(`${title}: keep at least one item shown`)
   return errors
 }

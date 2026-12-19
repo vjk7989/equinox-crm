@@ -7,16 +7,19 @@ import { DEFAULT_FIELD_DEFS } from '../../functions/src/crm/customFieldsLib'
 import { DEFAULT_TRACKED_FIELDS } from '../../functions/src/crm/leadTriggersLib'
 
 // OA1: settings defaults for fields/history, and browser-safety of the modules the SPA imports.
+const withoutTags = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id !== 'tags') // built-in tag fields: tags.oa3.test.ts
+const tagFields = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id === 'tags')
+
 describe('crm settings: fields and history', () => {
   it('fields absent gives the 3 seeded lead fields', () => {
     for (const raw of [undefined, null, {}, { fields: null }, { fields: 'x' }]) {
-      const fields = sanitizeCrmSettings(raw).fields
+      const fields = withoutTags(sanitizeCrmSettings(raw).fields)
       expect(fields).toEqual(DEFAULT_FIELD_DEFS)
       expect(fields.every(field => field.entity === 'leads')).toBe(true)
     }
   })
   it('a saved empty fields array stays empty', () => {
-    expect(sanitizeCrmSettings({ fields: [] }).fields).toEqual([])
+    expect(withoutTags(sanitizeCrmSettings({ fields: [] }).fields)).toEqual([])
   })
   it('saved fields round-trip through the sanitiser', () => {
     const once = sanitizeCrmSettings({ fields: [{ id: 'vip', entity: 'customers', label: 'VIP', type: 'checkbox', builtIn: true }] })

@@ -36,7 +36,7 @@ export const PROVIDER_LABELS: Record<WhatsAppProvider, string> = { meta: 'Meta C
 export const DEFAULT_WHATSAPP_CONFIG: WhatsAppConfig = { provider: 'meta', senderPhone: '' }
 export const BLANK_API: TemplateApi = { enabled: false, name: '', language: 'en', category: 'Utility' }
 const API_NAME_PATTERN = /^[a-z][a-z0-9_]*$/
-export const PLACEHOLDERS = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date', 'unit', 'value'] as const
+export const PLACEHOLDERS = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date', 'unit', 'value', 'villa_area', 'facing', 'built_up', 'total_villa_cost', 'per_sqft', 'gst_legal', 'grand_total'] as const
 
 const MAX_TEMPLATES = 200
 
@@ -53,11 +53,14 @@ const DEFAULT_TRIGGERS: Record<string, TemplateTrigger[]> = {
 
 const preset = (id: string, name: string, channel: TemplateChannel, body: string, subject?: string): Template => ({ id, name, channel, body, ...(subject ? { subject } : {}), updatedBy: 'System', updatedAt: 0, ...(channel === 'whatsapp' ? { api: DEFAULT_APIS[id] ?? BLANK_API, triggers: DEFAULT_TRIGGERS[id] ?? [] } : {}) })
 
+export const COST_SHEET_TEMPLATE_ID = 'tpl-wa-cost-sheet'
+
 export const DEFAULT_TEMPLATES: Template[] = [
   preset(DEFAULT_PROJECT_INFO_TEMPLATE_ID, 'Project info', 'whatsapp', 'Hi {{first_name}}, thank you for your interest in {{project}}. I am {{executive}} from Sterlitee and will share the brochure, pricing and floor plans here. Would you like to visit the site?'),
   preset('tpl-wa-site-visit', 'Site visit confirmation', 'whatsapp', 'Hi {{first_name}}, your site visit to {{project}} is confirmed for {{site_visit_date}}. {{executive}} will receive you at the sales gallery. Call {{executive}} if you need to reschedule.'),
   preset('tpl-wa-follow-up', 'Follow-up after call', 'whatsapp', 'Hi {{first_name}}, it was good speaking with you today about {{project}}. As discussed, I will share the details of the options we discussed. Please let me know a good time to talk again. - {{executive}}'),
   preset('tpl-wa-payment-reminder', 'Payment reminder', 'whatsapp', 'Hi {{first_name}}, this is a gentle reminder that your next payment for {{project}} is due. Please contact {{executive}} if you need the payment details or any help.'),
+  preset(COST_SHEET_TEMPLATE_ID, 'Villa cost sheet', 'whatsapp', '{{project}} - Villa {{unit}}\nVilla area: {{villa_area}} sq ft | Facing: {{facing}} | Built-up: {{built_up}} sq ft\nTotal villa cost: {{total_villa_cost}} ({{per_sqft}} per sq ft)\nGST and legal: {{gst_legal}}\nGrand total: {{grand_total}}'),
   preset('tpl-em-brochure', 'Project brochure', 'email', 'Dear {{name}},\n\nThank you for your interest in {{project}}. Please find the project brochure with layouts, amenities and location details.\n\nIf you would like to see the property, I will be happy to arrange a site visit.\n\nRegards,\n{{executive}}\nSterlitee', 'Brochure for {{project}}'),
   preset('tpl-em-site-visit', 'Site visit confirmation', 'email', 'Dear {{name}},\n\nThis is to confirm your site visit to {{project}} on {{site_visit_date}}. {{executive}} will be at the sales gallery to receive you.\n\nPlease reply to this email if you need to change the time.\n\nRegards,\n{{executive}}\nSterlitee', 'Your site visit to {{project}}'),
   preset('tpl-em-cost-sheet', 'Cost sheet', 'email', 'Dear {{name}},\n\nAs discussed, here is the cost sheet for your home at {{project}}. It includes the base price, charges and payment schedule.\n\nPlease call me on your convenience to go through it.\n\nRegards,\n{{executive}}\nSterlitee', 'Cost sheet for {{project}}'),
@@ -246,7 +249,7 @@ export function apiBody(body: string): string {
 
 export const apiVariableValues = (body: string, context: TemplateContext): string[] => apiVariables(body).map(variable => renderTemplate(`{{${variable.placeholder}}}`, context))
 
-export type TemplateContext = { budgetRange?: string; name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
+export type TemplateContext = { budgetRange?: string; name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number; extra?: Record<string, string> }
 
 // Older records may hold the literal text 'undefined' or 'null'; neither is ever shown.
 const clean = (value: unknown): string => (value == null || value === 'undefined' || value === 'null' ? '' : String(value))
@@ -281,10 +284,12 @@ export function renderTemplate(text: string, context: TemplateContext): string {
     site_visit_date: context.siteVisitDate,
     unit: context.unit,
     value: context.value ? inrShort(context.value) : '',
+    villa_area: '', facing: '', built_up: '', total_villa_cost: '', per_sqft: '', gst_legal: '', grand_total: '',
+    ...context.extra,
   }
   let emptied = false
   const out = text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key: string) => {
-    if (!(key in values)) return match
+    if (!Object.prototype.hasOwnProperty.call(values, key)) return match
     const value = values[key]
     if (value === '' || value === 'undefined' || value === 'null' || value === 'NaN') { emptied = true; return '' }
     return value

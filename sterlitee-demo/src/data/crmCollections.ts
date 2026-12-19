@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, onSnapshot, updateDoc, query, runTransaction, serverTimestamp, where, writeBatch, type DocumentData, type QueryConstraint } from 'firebase/firestore'
+import { collection, deleteField, doc, getDoc, onSnapshot, updateDoc, query, runTransaction, serverTimestamp, where, writeBatch, type DocumentData, type QueryConstraint } from 'firebase/firestore'
 import { db } from '../firebase'
 import { RECORD_STORES, type RecordId, type RecordsDoc } from './records'
 
@@ -69,7 +69,8 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
   // Leads are never deleted (archived instead); a lead that merely drops out of the doc keeps its Firestore row.
   const plan: Plan = { creates: [], updates: [], deletes: id === 'leads' ? [] : [...previous.keys()].filter(key => !nextIds.has(key)) }
   for (const row of next) {
-    const { id: rowId, created: _created, ...rest } = row
+    const { id: rowId, created: _created, ...all } = row
+    const rest = RECORD_STORES[id].withoutServer(all)
     const old = previous.get(String(rowId))
     if (!old) {
       const docId = id === 'inventory' ? normaliseUnitNo(String(row.unitNo ?? '')) : String(rowId)
@@ -83,12 +84,14 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
       for (const [key, value] of Object.entries(fields.custom as Record<string, unknown>)) if (!same(value, before[key])) fields[`custom.${key}`] = value
       delete fields.custom
     }
+    // A cleared optional field (present before, gone now) is removed from the document.
+    for (const key of RECORD_STORES[id].clearable) if (key in old && !(key in rest) && key !== 'created') fields[key] = deleteField()
     if (id === 'leads' && 'phone' in fields) fields.phoneKey = phoneKey(row.phone)
     if (id === 'leads' && 'email' in fields) fields.emailKey = emailKey(row.email)
     // Rows carry archived as 0/1; Firestore holds a boolean.
     if (id === 'leads' && 'archived' in fields) fields.archived = fields.archived === 1
-    // The lead trigger reads this to say who changed a tracked field.
-    if (id === 'leads' && editorEmail && Object.keys(fields).length) fields.updatedBy = editorEmail
+    // The lead and price-history triggers read this to say who made the change.
+    if ((id === 'leads' || id === 'inventory') && editorEmail && Object.keys(fields).length) fields.updatedBy = editorEmail
     if (Object.keys(fields).length) plan.updates.push({ docId: String(rowId), fields, ...('status' in fields ? { guardStatus: String(old.status) } : {}) })
   }
   return plan
@@ -141,7 +144,10 @@ async function writeBatched(name: string, plan: Plan) {
   }
 }
 
-export async function writePlan(id: RecordId, plan: Plan) {
+export async function writePlan(id: RecordId, rawPlan: Plan) {
+  // Last line of defence: server-only fields never reach Firestore from the client, whatever built the plan.
+  const strip = RECORD_STORES[id].withoutServer
+  const plan: Plan = { ...rawPlan, creates: rawPlan.creates.map(item => ({ ...item, fields: strip(item.fields as never) })), updates: rawPlan.updates.map(item => ({ ...item, fields: strip(item.fields as never) })) }
   if (id === 'inventory') return writeUnits(plan)
   return writeBatched(COLLECTION_OF[id], plan)
 }

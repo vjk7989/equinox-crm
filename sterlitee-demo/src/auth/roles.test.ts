@@ -25,8 +25,8 @@ describe('built-in roles carry no demo identity (B2)', () => {
 })
 
 describe('channel-partner section removed (INV-CP)', () => {
-  it('the built-in roles are admin, manager, executive, accounts and hr (no partner)', () => {
-    expect(ROLES.map(item => item.id)).toEqual(['admin', 'manager', 'executive', 'accounts', 'hr'])
+  it('the built-in roles are admin, manager, executive, accounts, hr and gre-desk (no partner)', () => {
+    expect(ROLES.map(item => item.id)).toEqual(['admin', 'manager', 'executive', 'accounts', 'hr', 'gre-desk'])
   })
 
   it.each(['partners', 'cp-empanelment', 'lead-registrations', 'partner-portal'])('%s is no longer a page', page => {
@@ -158,7 +158,7 @@ describe('configurable permissions (T15)', () => {
   const everyone = [...ROLES, custom('site-lead'), custom('accounts-lead')]
 
   it('defaults', () => {
-    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance' } })
+    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance', 'gre-desk': 'gre-desk' } })
   })
 
   it.each(['canEditPricing', 'canChangeUnitStatus', 'canBookUnit'] as const)('%s under defaults matches the old rule for every built-in and custom role', check => {
@@ -253,7 +253,7 @@ describe('admin can edit dashboard, team and settings (#33)', () => {
 
 describe('landing pages (#41)', () => {
   it('built-in homes', () => {
-    expect(Object.fromEntries(ROLES.map(item => [item.id, item.home]))).toEqual({ admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance' })
+    expect(Object.fromEntries(ROLES.map(item => [item.id, item.home]))).toEqual({ admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance', 'gre-desk': 'gre-desk' })
     expect(DEFAULT_PERMISSIONS.landing).toEqual(Object.fromEntries(ROLES.map(item => [item.id, item.home])))
   })
 

@@ -258,8 +258,18 @@ describe('tab bar selection (A2)', () => {
 
   // App looks tabs up in NAV with a non-null assertion, so every page tabsFor can return must have an entry.
   it('every page tabsFor can return has a NAV entry', () => {
-    const reachable = new Set([...ROLES.map(role => role.home), ...PRIORITY])
+    // gre-desk never mounts App: main.tsx routes that role to GreDeskApp, so its home needs no NAV entry.
+    const reachable = new Set([...ROLES.filter(role => role.id !== 'gre-desk').map(role => role.home), ...PRIORITY])
     for (const id of reachable) expect(navIds, id).toContain(id)
+  })
+
+  it('main.tsx routes the gre-desk role to GreDeskApp before App', () => {
+    const main = read(SRC, 'main.tsx')
+    expect(main).toMatch(/import\('\.\/gre\/GreDeskApp'\)/)
+    const desk = main.indexOf("if (role === 'desk') return")
+    expect(desk).toBeGreaterThan(-1)
+    expect(main.indexOf('<GreDeskApp', desk)).toBeGreaterThan(desk)
+    expect(main.indexOf('<App ', desk)).toBeGreaterThan(main.indexOf('<GreDeskApp', desk))
   })
 
   it('App renders tabsFor with home labelled Home and More last', () => {

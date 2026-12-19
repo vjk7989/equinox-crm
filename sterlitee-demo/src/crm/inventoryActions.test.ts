@@ -290,8 +290,11 @@ describe('locked statuses and the villa picker (#18)', () => {
 })
 
 describe('setStatus / patchPricing / saveRates (INV-7)', () => {
-  it.each(['admin', 'manager', 'executive'])('%s can set Hold and Not released', roleId => {
-    for (const status of ['Hold', 'Not released', 'Available']) {
+  it.each(['admin', 'manager', 'executive'])('%s can set Not released and Available but not Hold (Hold is a block)', roleId => {
+    const held = setup({ role: roleId })
+    held.value.setStatus('U-RP-51', 'Hold')
+    expect(unitIn(held, 'U-RP-51')?.status).toBe('Available')
+    for (const status of ['Not released', 'Available']) {
       const harness = setup({ role: roleId })
       harness.value.setStatus('U-RP-51', status)
       expect(unitIn(harness, 'U-RP-51')?.status).toBe(status)

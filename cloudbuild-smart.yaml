@@ -1,9 +1,9 @@
 # Change-aware pipeline. See ci/README.md. Replaces cloudbuild.yaml and cloudbuild-functions.yaml.
-# Substitutions: _FORCE_ALL=true runs and deploys everything; _RULES_TESTS=run enables the emulator tests.
+# Substitutions: _FORCE_ALL=true runs and deploys everything; _RULES_TESTS=skip disables the emulator tests.
 substitutions:
   _STATE_BUCKET: gs://regal-park-crm-build-src
   _FORCE_ALL: 'false'
-  _RULES_TESTS: skip
+  _RULES_TESTS: run
 steps:
   - id: fetch-state
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -20,86 +20,102 @@ steps:
     env: ['FORCE_ALL=${_FORCE_ALL}']
     args: ['ci/plan.mjs', 'sterlitee-demo', '.ci', '.ci/deployed-hashes.json']
   - id: restore-cache
+    waitFor: ['-']
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
+    env: ['CACHE_BUCKET=${_STATE_BUCKET}']
+    args:
+      - -c
+      - |
+        bash ci/cache.sh restore root node_modules sterlitee-demo/node_modules sterlitee-demo/package-lock.json &
+        bash ci/cache.sh restore functions node_modules sterlitee-demo/functions/node_modules sterlitee-demo/functions/package-lock.json &
+        wait
+  - id: restore-emulators
+    waitFor: [plan]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    env: ['CACHE_BUCKET=${_STATE_BUCKET}']
     args:
       - -c
       - |
         source .ci/plan.env
-        [ "$$PLAN_INSTALL" = "1" ] || { echo "skip: nothing to install"; exit 0; }
-        restore() { # <dir> <name>
-          key=$$(sha256sum $$1/package-lock.json | cut -c1-32)
-          echo "$$1 $$key" >> .ci/cache-keys
-          if gcloud storage cp ${_STATE_BUCKET}/cache/node_modules-$$key.tgz .ci/nm.tgz 2>/dev/null; then
-            tar xzf .ci/nm.tgz -C $$1 && touch .ci/$$2-hit
-          fi
-        }
-        restore sterlitee-demo root
-        if [ "$$PLAN_INSTALL_FUNCTIONS" = "1" ]; then restore sterlitee-demo/functions functions; fi
-        exit 0
+        [ "$$PLAN_TEST_RULES" = "1" ] && [ "${_RULES_TESTS}" = "run" ] || { echo "skip: no rules tests"; exit 0; }
+        bash ci/cache.sh restore emulators emulators /workspace/home/.cache/firebase/emulators sterlitee-demo/package-lock.json
   - id: install
+    waitFor: [plan, restore-cache]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
     args:
       - -c
       - |
+        set -e
         source /workspace/.ci/plan.env
         [ "$$PLAN_INSTALL" = "1" ] || { echo "skip: nothing to install"; exit 0; }
-        if [ -f /workspace/.ci/root-hit ]; then echo "root node_modules from cache"; else npm ci; fi
+        pids=
+        if [ -f /workspace/.ci/root-hit ]; then echo "root node_modules from cache"; else { npm ci --no-audit --no-fund & pids="$$!"; }; fi
         if [ "$$PLAN_INSTALL_FUNCTIONS" = "1" ]; then
-          if [ -f /workspace/.ci/functions-hit ]; then echo "functions node_modules from cache"; else (cd functions && npm ci); fi
+          if [ -f /workspace/.ci/functions-hit ]; then echo "functions node_modules from cache"; else { (cd functions && npm ci --no-audit --no-fund) & pids="$$pids $$!"; }; fi
         fi
+        # plain `wait` would hide a failed install
+        for p in $$pids; do wait $$p; done
+  # Off the critical path: later steps do not wait for it.
   - id: save-cache
+    waitFor: [install]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
+    env: ['CACHE_BUCKET=${_STATE_BUCKET}']
     args:
       - -c
       - |
-        [ -f .ci/cache-keys ] || exit 0
-        while read dir key; do
-          if [ "$$dir" = sterlitee-demo ]; then name=root; else name=functions; fi
-          [ -f .ci/$$name-hit ] && continue
-          tar czf .ci/nm.tgz -C $$dir node_modules \
-            && gcloud storage cp .ci/nm.tgz ${_STATE_BUCKET}/cache/node_modules-$$key.tgz \
-            || echo "cache save failed (non-fatal)"
-        done < .ci/cache-keys
+        source .ci/plan.env
+        [ "$$PLAN_INSTALL" = "1" ] || exit 0
+        bash ci/cache.sh save root node_modules sterlitee-demo/node_modules sterlitee-demo/package-lock.json
+        [ "$$PLAN_INSTALL_FUNCTIONS" = "1" ] && bash ci/cache.sh save functions node_modules sterlitee-demo/functions/node_modules sterlitee-demo/functions/package-lock.json
         exit 0
   - id: build-functions
+    waitFor: [install]
     name: node:22
     dir: sterlitee-demo/functions
     entrypoint: bash
     args: ['../../ci/run.sh', 'PLAN_BUILD_FUNCTIONS', 'npm', 'run', 'build']
   - id: build
+    waitFor: [install]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
     args: ['../ci/run.sh', 'PLAN_BUILD_APP', 'npm', 'run', 'build']
   - id: build-questionnaire
+    waitFor: [install]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
     args: ['../ci/run.sh', 'PLAN_BUILD_QUESTIONNAIRE', 'npm', 'run', 'q:build']
   - id: test-app
+    waitFor: [install]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
     # a plain 'src' filter also matches functions/src; CLI --exclude replaces the config's exclude list
     args: ['../ci/run.sh', 'PLAN_TEST_APP', 'npx', 'vitest', 'run', '--exclude', 'functions/**', '--exclude', 'scripts/**', '--exclude', 'tests/**', '--exclude', '**/node_modules/**', '--exclude', 'dist/**']
   - id: test-functions
+    waitFor: [install]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
     args: ['../ci/run.sh', 'PLAN_TEST_FUNCTIONS', 'npx', 'vitest', 'run', 'functions/src']
   - id: test-scripts
+    waitFor: [install, build-functions] # scripts/migrate requires functions/lib
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
     args: ['../ci/run.sh', 'PLAN_TEST_SCRIPTS', 'npx', 'vitest', 'run', 'scripts']
   - id: test-rules
+    waitFor: [install, restore-emulators]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
+    env: ['HOME=/workspace/home']
     args:
       - -c
       - |
@@ -107,10 +123,22 @@ steps:
         if [ "$$PLAN_TEST_RULES" != "1" ] || [ "${_RULES_TESTS}" != "run" ]; then
           echo "skip rules tests (needed=$$PLAN_TEST_RULES, _RULES_TESTS=${_RULES_TESTS})"; exit 0
         fi
-        # node:22 has no Java; the Firestore/Storage emulators need it
-        apt-get update -qq && apt-get install -y -qq default-jre-headless
+        # node:22 has no Java 21; the Firestore/Storage emulators need it
+        source ../ci/install-java.sh
         npm run test:rules
+  - id: save-emulators
+    waitFor: [test-rules]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    env: ['CACHE_BUCKET=${_STATE_BUCKET}']
+    args:
+      - -c
+      - |
+        source .ci/plan.env
+        [ "$$PLAN_TEST_RULES" = "1" ] && [ "${_RULES_TESTS}" = "run" ] || exit 0
+        bash ci/cache.sh save emulators emulators /workspace/home/.cache/firebase/emulators sterlitee-demo/package-lock.json
   - id: deploy
+    waitFor: [build-functions, build, build-questionnaire, test-app, test-functions, test-scripts, test-rules]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
@@ -128,11 +156,45 @@ steps:
       - |
         source .ci/plan.env
         [ "$$PLAN_OPEN_CALLABLES" = "1" ] || { echo "skip: functions not deployed"; exit 0; }
-        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard qconfig qload qsave quploadurl qsubmit; do
-          gcloud run services update $$s --region asia-south1 --project regal-park-crm --no-invoker-iam-check --quiet
+        # --no-invoker-iam-check can silently not stick on a brand-new service: verify, retry once
+        open_one() {
+          s=$$1
+          attempt=1
+          while [ $$attempt -le 2 ]; do
+            attempt=$$((attempt + 1))
+            gcloud run services update $$s --region asia-south1 --project regal-park-crm --no-invoker-iam-check --quiet || true
+            v=$$(gcloud run services describe $$s --region asia-south1 --project regal-park-crm --format="value(metadata.annotations['run.googleapis.com/invoker-iam-disabled'])")
+            if [ "$$v" = "true" ] || [ "$$v" = "True" ]; then echo "open: $$s"; return 0; fi
+            echo "retry: $$s invoker-iam-disabled='$$v'"; sleep 10
+          done
+          echo "FAILED to open $$s"; return 1
+        }
+        export -f open_one
+        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard qconfig qload qsave quploadurl qsubmit; do echo $$s; done | xargs -P 12 -I{} bash -c 'open_one {}'
+  - id: smoke
+    waitFor: [open-callables]
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        source .ci/plan.env
+        [ -n "$$PLAN_DEPLOY" ] || { echo "skip: nothing deployed"; exit 0; }
+        fail=0
+        check() { # <name> <url>; 000, 404, 403 (closed) and 5xx fail, other codes pass
+          code=$$(curl -s -o /dev/null -m 30 -w '%{http_code}' "$$2")
+          case "$$code" in 000|403|404|5??) echo "SMOKE FAIL $$1 $$code $$2"; fail=1 ;; *) echo "smoke ok $$1 $$code" ;; esac
+        }
+        check crm https://regal-park-crm.web.app/
+        check questionnaire https://sterlitee-questionnaire.web.app/
+        check progress https://sterlitee-progress.web.app/
+        for s in qconfig websitelead; do
+          check $$s "$$(gcloud run services describe $$s --region asia-south1 --project regal-park-crm --format='value(status.url)')"
         done
+        exit $$fail
   # Last step: reached only if every earlier step succeeded.
   - id: record-deployed
+    waitFor: [deploy, open-callables, smoke, save-cache, save-emulators]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     args:
@@ -140,3 +202,4 @@ steps:
       - gcloud storage cp .ci/next-hashes.json ${_STATE_BUCKET}/state/deployed-hashes.json
 options:
   logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8

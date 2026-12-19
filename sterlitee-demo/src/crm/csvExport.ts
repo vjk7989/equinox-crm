@@ -2,10 +2,11 @@ import { visibleDefs, type FieldDef } from '../../functions/src/crm/customFields
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
 import { customDisplay } from './columns'
 import type { Deal, Lead, Payment } from '../data'
+import { tagIds, type ReportUnit } from './inventoryReports'
 import { resolveStatus, statusName, type LeadStatus } from './leadStatuses'
 
 export type CsvColumn<TRow> = { header: string; value: (row: TRow) => unknown }
-export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs'
+export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs' | 'units'
 // fields and role: the admin's custom fields, filtered to what this role may see (a hidden field is never exported).
 export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string }
 
@@ -92,3 +93,19 @@ export const paymentColumns = (labels: ExportLabels): CsvColumn<Payment>[] => {
   ...customColumns<Payment>('payments', labels),
   ]
 }
+
+// Unit export. grandTotal is passed in (grandTotalOf from inventoryReports) so this file does not need the rate card.
+export type UnitExportContext = { lists: Lists; types: { id: string; label: string }[]; grandTotal: (unit: ReportUnit) => number | null }
+export const unitColumns = ({ lists, types, grandTotal }: UnitExportContext): CsvColumn<ReportUnit>[] => [
+  { header: 'Villa', value: unit => unit.id },
+  { header: 'Status', value: unit => unit.status },
+  { header: 'Villa type', value: unit => (unit.villaTypeId ? types.find(type => type.id === unit.villaTypeId)?.label ?? unit.villaTypeId : '') },
+  { header: 'Owner', value: unit => (unit.ownerParty ? labelOf(lists.ownerParties, unit.ownerParty) : '') },
+  { header: 'Agreement', value: unit => (unit.agreementStatus ? labelOf(lists.agreementStatuses, unit.agreementStatus) : '') },
+  { header: 'Registration', value: unit => (unit.registrationStatus ? labelOf(lists.registrationStatuses, unit.registrationStatus) : '') },
+  { header: 'Construction', value: unit => (unit.constructionStatus ? labelOf(lists.constructionStatuses, unit.constructionStatus) : '') },
+  { header: 'Tags', value: unit => tagIds(unit).map(tag => labelOf(lists.unitTags, tag)).join('; ') },
+  { header: 'Plot area', value: unit => positive(unit.plotArea) },
+  { header: 'Facing', value: unit => unit.facing },
+  { header: 'Grand total', value: unit => amount(grandTotal(unit) ?? undefined) },
+]

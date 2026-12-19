@@ -1,6 +1,88 @@
 // Villa cost sheet engine, ported from the Regal Park cost-sheet workbook. Pure: rates come from the caller.
-import { DEFAULT_SCHEDULE, DEFAULT_TERMS, percentText, renderTerms, type PaymentScheduleSettings } from './paymentLib'
+import { DEFAULT_SCHEDULE, DEFAULT_TERMS, fillLabel, percentText, renderTerms, type PaymentScheduleSettings } from './paymentLib'
 export type FarRow = { dimension: string; facing: string; bua: number }
+// A premium goes into villa pricing (A), a charge into additional charges (B). 'fixed' is a flat amount.
+export type PriceLine = { id: string; label: string; basis: 'plot-sqft' | 'bua-sqft' | 'fixed'; amount: number; taxable: boolean; gstRate?: number; appliesToAll?: boolean }
+export type CostSheetTemplate = { title?: string; footer?: string; validityDays?: number }
+// effectiveFrom (ms) is when the new prices start to apply; missing means when they were saved.
+export type RatesChange = { by: string; reason: string; at: number; effectiveFrom?: number }
+export type RateOverride = { basis: 'sqft' | 'fixed'; value: number }
+// What a villa type supplies when the villa has no override of its own; rates are ₹ per sq ft.
+export type TypeDefaults = { buaOverride?: number; dimension?: string; baseRate?: number; constructionRate?: number }
+
+// Default text of every cost-sheet row and of the Rates page fields; rates.labels overrides any of them.
+export const DEFAULT_LABELS = {
+  dimension: 'Villa dimension',
+  plotArea: 'Villa area (sq ft)',
+  facing: 'Facing',
+  bua: 'Built-up area (sq ft)',
+  baseSalePrice: 'Base sale price',
+  plc: 'Preferred Location Charges (PLC)',
+  villaPricing: 'Villa pricing (A)',
+  clubhouse: 'Clubhouse',
+  infra: 'Infrastructure',
+  bescom: 'BESCOM / utilities',
+  additional: 'Additional charges (B)',
+  totalVillaCost: 'Total villa cost (A + B)',
+  perSqft: 'Per sq ft',
+  gstHeading: 'GST and legal',
+  gstConstruction: 'GST on construction',
+  gstAdditional: 'GST on additional charges',
+  gstPremiums: 'GST on premiums',
+  legal: 'Legal charges',
+  gstLegalTotal: 'Total GST and legal',
+  prePossessionHeading: 'Pre-possession charges',
+  maintenance: 'Maintenance',
+  corpus: 'Corpus fund',
+  maintenanceGst: 'GST on maintenance',
+  maintenanceTotal: 'Total pre-possession charges',
+  grandTotal: 'Grand total',
+  scheduleHeading: 'Payment schedule',
+  termsHeading: 'Terms and conditions',
+  sheetTitle: 'Villa Cost Sheet',
+  villaNo: 'Villa No.',
+  placeholderNote: 'Placeholder — verify',
+  estimatedBuaNote: 'BUA estimated — verify',
+  noSheetNoBua: 'No cost sheet: the built-up area could not be determined.',
+  noRates: 'Rates are not set yet.',
+  colParticulars: 'Particulars',
+  colPercentage: 'Percentage',
+  colTimeline: 'Timeline',
+  colAmount: 'Amount',
+  total: 'Total',
+  asAgreed: 'As agreed',
+  adjustedInAtb: 'Adjusted in ATB',
+  adjustedInAtbSuffix: '(adjusted in ATB)',
+  validityNote: 'This cost sheet is valid for {days} days.',
+  bookingNote: 'Booking marks the villa {booked}, creates the deal at the total villa cost',
+  bookingNoteLead: 'and moves the lead to Sold.',
+  warningPlc: 'PLC not in the PLC table — choose a type',
+  warningPlotAreaMissing: 'Plot area missing — PLC, infra and plot-based premiums are shown as ₹0',
+  maintenancePeriodYear: 'for {count} year',
+  maintenancePeriodYears: 'for {count} years',
+  maintenancePeriodMonths: 'for {count} months',
+  termsPeriodYear: '{words} ({count}) year',
+  termsPeriodYears: '{words} ({count}) years',
+  termsPeriodMonths: '{count} months',
+  termsPlcLine: '     {letter}. {type}: ₹{rate}/sft',
+  'field.baseRate': 'Base rate (per sq ft BUA)',
+  'field.constructionRate': 'Construction rate (per sq ft BUA)',
+  'field.clubhouse': 'Clubhouse charge',
+  'field.infraRate': 'Infrastructure rate (per sq ft villa)',
+  'field.bescomRate': 'BESCOM rate (per sq ft BUA)',
+  'field.gstConstruction': 'GST on construction (e.g. 0.05)',
+  'field.gstAdditional': 'GST on additional charges (e.g. 0.18)',
+  'field.legal': 'Legal charges',
+  'field.maintenanceRate': 'Maintenance rate (per sq ft per month)',
+  'field.maintenanceMonths': 'Maintenance months',
+  'field.corpusRate': 'Corpus rate (per sq ft BUA)',
+  'field.gstMaintenance': 'GST on maintenance (e.g. 0.18)',
+  'field.fallbackFactor': 'Fallback BUA factor (BUA per sq ft villa)',
+} as const
+export type LabelKey = keyof typeof DEFAULT_LABELS
+export const LABEL_KEYS = Object.keys(DEFAULT_LABELS) as LabelKey[]
+export const labelOf = (rates: Pick<Rates, 'labels'> | null | undefined, key: LabelKey): string => (rates?.labels?.[key]?.trim() ? rates.labels[key] : undefined) ?? DEFAULT_LABELS[key]
+
 export type Rates = {
   baseRate: number
   constructionRate: number
@@ -20,8 +102,26 @@ export type Rates = {
   plc: { type: string; rate: number }[]
   schedule?: PaymentScheduleSettings // missing means the original schedule
   terms?: string[] // missing means the original terms
+  premiums?: PriceLine[]
+  charges?: PriceLine[]
+  labels?: Partial<Record<LabelKey, string>>
+  costSheetTemplate?: CostSheetTemplate
+  lastChange?: RatesChange // who saved these rates and why; the price-history trigger reads it
 }
-export type PricingInput = { plotArea: number; facing: string; dimension?: string; buaOverride?: number; plc?: string; plot1?: string }
+export type PricingInput = {
+  plotArea: number
+  facing: string
+  dimension?: string
+  buaOverride?: number
+  plc?: string
+  plot1?: string
+  baseRateOverride?: RateOverride
+  constructionRateOverride?: RateOverride
+  premiumIds?: string[]
+  chargeIds?: string[]
+  typeDefaults?: TypeDefaults
+}
+export type PricedLine = { id: string; label: string; amount: number; gst: number }
 export type ScheduleRow = { particulars: string; percentage: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
 export type CostSheet = {
   dimension: string
@@ -29,7 +129,10 @@ export type CostSheet = {
   bua: number
   plcLabel: string
   plcRate: number
+  warnings?: 'plot-area-missing'[] // only present when something was assumed
   plcWarning?: string // set when the stored PLC is a raw number or a type missing from the PLC table
+  premiums?: PricedLine[] // only present when the villa has premiums; their total is inside villaPricing
+  charges?: PricedLine[] // only present when the villa has charges; their total is inside additional
   baseSalePrice: number
   plc: number
   villaPricing: number
@@ -41,6 +144,7 @@ export type CostSheet = {
   perSqft: number
   constructionCost: number
   gstConstruction: number
+  gstPremiums?: number // GST on taxable premiums (part of A); only present when the villa has premiums
   gstAdditional: number
   legal: number
   gstLegalTotal: number
@@ -62,16 +166,43 @@ export const excelTrunc = (value: number, digits = 0) => (Math.sign(value) || 1)
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export function plotDimension(input: PricingInput, rates: Rates): string {
-  const literal = input.dimension?.trim()
+  const literal = input.dimension?.trim() || input.typeDefaults?.dimension?.trim()
   if (literal) return literal
   const size = rates.sizes.find(item => item.plotArea === input.plotArea)
   if (size) return size.dimension
   return input.plot1?.trim() ? 'Combined Plots' : 'Odd Site'
 }
 
+const positive = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0)
+// Zero counts as "not set" so the next level prices the villa; a free villa is a discount.
+const rateOf = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
+
+// A malformed override is ignored so the next level (type default, then rate card) prices the villa.
+const overrideOf = (value: RateOverride | undefined): RateOverride | null =>
+  value && (value.basis === 'sqft' || value.basis === 'fixed') && rateOf(value.value) !== null ? value : null
+const priced = (override: RateOverride | null, typeRate: unknown, cardRate: number, bua: number): number => {
+  if (override) return excelRound(override.basis === 'fixed' ? override.value : bua * override.value)
+  return excelRound(bua * (rateOf(typeRate) ?? cardRate))
+}
+
+function lineAmount(line: PriceLine, plotArea: number, bua: number): number {
+  if (line.basis === 'fixed') return excelRound(line.amount)
+  return excelRound((line.basis === 'plot-sqft' ? plotArea : bua) * line.amount)
+}
+function pickLines(lines: PriceLine[] | undefined, ids: string[] | undefined, plotArea: number, bua: number, gstDefault: number): PricedLine[] {
+  const chosen = new Set(Array.isArray(ids) ? ids : [])
+  return (lines ?? []).filter(line => line.appliesToAll || chosen.has(line.id)).map(line => {
+    const amount = lineAmount(line, plotArea, bua)
+    return { id: line.id, label: line.label, amount, gst: line.taxable ? excelRound(amount * (line.gstRate ?? gstDefault)) : 0 }
+  })
+}
+const sum = (lines: PricedLine[], key: 'amount' | 'gst') => lines.reduce((total, line) => total + line[key], 0)
+
 function areaOf(input: PricingInput, dimension: string, rates: Rates): { bua: number; basis: string } {
   const override = input.buaOverride ?? 0
   if (override > 0) return { bua: excelRound(override, 2), basis: 'Override' }
+  const typed = positive(input.typeDefaults?.buaOverride)
+  if (typed > 0) return { bua: excelRound(typed, 2), basis: 'Villa type' }
   const key = `${dimension} ${input.facing}`
   const far = rates.far.find(row => same(`${row.dimension} ${row.facing}`, key))
   if (far) return { bua: excelTrunc(far.bua, 2), basis: 'FAR break-up' }
@@ -81,11 +212,11 @@ function areaOf(input: PricingInput, dimension: string, rates: Rates): { bua: nu
 // Stored PLC is a type name from the PLC table. A raw number (older data) still prices as a typed ₹/sft rate and an unknown type prices at zero; both raise a warning.
 function plcOf(plc: string | undefined, rates: Rates): { rate: number; label: string; warning?: string } {
   const value = (plc ?? '').trim()
-  const plain = 'Preferred Location Charges (PLC)'
+  const plain = labelOf(rates, 'plc')
   if (!value) return { rate: 0, label: plain }
-  if (Number.isFinite(Number(value))) return { rate: Number(value), label: plain, warning: 'PLC not in the PLC table — choose a type' }
+  if (Number.isFinite(Number(value))) return { rate: Number(value), label: plain, warning: labelOf(rates, 'warningPlc') }
   const found = rates.plc.find(item => same(item.type, value))
-  if (!found) return { rate: 0, label: `${plain} – ${value}`, warning: 'PLC not in the PLC table — choose a type' }
+  if (!found) return { rate: 0, label: `${plain} – ${value}`, warning: labelOf(rates, 'warningPlc') }
   return { rate: found.rate, label: `${plain} – ${value}` }
 }
 
@@ -93,25 +224,32 @@ function plcOf(plc: string | undefined, rates: Rates): { rate: number; label: st
 export const isBuaEstimated = (sheet: { basis: string } | null | undefined): boolean => Boolean(sheet?.basis.startsWith('Fallback'))
 
 // Returns null when the unit has no salable area, so no cost sheet can be shown.
-export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null {
+export function priceVilla(given: PricingInput, rates: Rates): CostSheet | null {
+  const plotKnown = typeof given.plotArea === 'number' && Number.isFinite(given.plotArea)
+  const input = plotKnown ? given : { ...given, plotArea: 0 }
   const dimension = plotDimension(input, rates)
   const { bua, basis } = areaOf(input, dimension, rates)
   if (!(bua > 0)) return null
   const { plotArea } = input
   const plcPricing = plcOf(input.plc, rates)
 
-  const baseSalePrice = excelRound(bua * rates.baseRate)
+  const baseSalePrice = priced(overrideOf(input.baseRateOverride), input.typeDefaults?.baseRate, rates.baseRate, bua)
   const plc = excelRound(plotArea * plcPricing.rate)
-  const villaPricing = baseSalePrice + plc
+  const premiumLines = pickLines(rates.premiums, input.premiumIds, plotArea, bua, rates.gstAdditional)
+  const chargeLines = pickLines(rates.charges, input.chargeIds, plotArea, bua, rates.gstAdditional)
+  const villaPricing = baseSalePrice + plc + sum(premiumLines, 'amount')
   const infra = excelRound(plotArea * rates.infraRate)
   const bescom = excelRound(bua * rates.bescomRate)
-  const additional = rates.clubhouse + infra + bescom
+  const standardAdditional = rates.clubhouse + infra + bescom
+  const additional = standardAdditional + sum(chargeLines, 'amount')
   const totalVillaCost = villaPricing + additional
 
-  const constructionCost = excelRound(bua * rates.constructionRate)
+  const constructionCost = priced(overrideOf(input.constructionRateOverride), input.typeDefaults?.constructionRate, rates.constructionRate, bua)
   const gstConstruction = excelRound(constructionCost * rates.gstConstruction)
-  const gstAdditional = excelRound(additional * rates.gstAdditional)
-  const gstLegalTotal = gstConstruction + gstAdditional + rates.legal
+  // Clubhouse, infrastructure and BESCOM are always taxed; premiums and charges only when flagged taxable. Premium GST is kept apart: premiums belong to A.
+  const gstPremiums = sum(premiumLines, 'gst')
+  const gstAdditional = excelRound(standardAdditional * rates.gstAdditional) + sum(chargeLines, 'gst')
+  const gstLegalTotal = gstConstruction + gstAdditional + gstPremiums + rates.legal
 
   const maintenance = excelRound(bua * rates.maintenanceRate * rates.maintenanceMonths)
   const corpus = excelRound(bua * rates.corpusRate)
@@ -124,6 +262,7 @@ export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null 
   const constructionWithGst = constructionCost + gstConstruction
   const part = (fraction: number) => excelRound(constructionCost * fraction * (1 + rates.gstConstruction))
   const settings = rates.schedule ?? DEFAULT_SCHEDULE
+  const fixed = settings.fixedRows ?? {}
   const atsLand = excelRound(landPart * (settings.atsLandPercent / 100))
   const months = rates.maintenanceMonths
   const years = months / 12
@@ -146,12 +285,12 @@ export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null 
   })
 
   const schedule: ScheduleRow[] = [
-    { particulars: 'Booking Advance (will be shifted into ATB account)', percentage: 'Booking Amount', timeline: '0 days', amount: typeof settings.bookingAmount === 'number' && Number.isFinite(settings.bookingAmount) && settings.bookingAmount > 0 ? settings.bookingAmount : null, memo: true },
-    { particulars: 'On Registered ATS (incl. Legal Charges)', percentage: `${settings.atsLandPercent}%`, timeline: '15 Days from Booking', amount: atsLand + rates.legal },
-    { particulars: 'On Sale Deed Registration', percentage: `${100 - settings.atsLandPercent}%`, timeline: '30 Days from ATS', amount: landPart - atsLand },
-    { particulars: 'ATB - AGREEMENT TO BUILD COMMENCES', percentage: '', timeline: '', amount: null, header: true },
+    { particulars: fixed.booking?.particulars ?? 'Booking Advance (will be shifted into ATB account)', percentage: fixed.booking?.percentage ?? 'Booking Amount', timeline: fixed.booking?.timeline ?? '0 days', amount: typeof settings.bookingAmount === 'number' && Number.isFinite(settings.bookingAmount) && settings.bookingAmount > 0 ? settings.bookingAmount : null, memo: true },
+    { particulars: fixed.ats?.particulars ?? 'On Registered ATS (incl. Legal Charges)', percentage: fixed.ats?.percentage ?? `${settings.atsLandPercent}%`, timeline: fixed.ats?.timeline ?? '15 Days from Booking', amount: atsLand + rates.legal },
+    { particulars: fixed.saleDeed?.particulars ?? 'On Sale Deed Registration', percentage: fixed.saleDeed?.percentage ?? `${100 - settings.atsLandPercent}%`, timeline: fixed.saleDeed?.timeline ?? '30 Days from ATS', amount: landPart - atsLand + gstPremiums },
+    { particulars: fixed.atb?.particulars ?? 'ATB - AGREEMENT TO BUILD COMMENCES', percentage: '', timeline: '', amount: null, header: true },
     ...construction,
-    { particulars: 'Before Possession', percentage: 'Additional Charges', timeline: 'Before Possession', amount: additional + gstAdditional },
+    { particulars: fixed.beforePossession?.particulars ?? 'Before Possession', percentage: fixed.beforePossession?.percentage ?? 'Additional Charges', timeline: fixed.beforePossession?.timeline ?? 'Before Possession', amount: additional + gstAdditional },
   ]
 
   return {
@@ -160,7 +299,10 @@ export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null 
     bua,
     plcLabel: plcPricing.label,
     plcRate: plcPricing.rate,
+    ...(plotKnown ? {} : { warnings: ['plot-area-missing' as const] }),
     plcWarning: plcPricing.warning,
+    ...(premiumLines.length ? { premiums: premiumLines } : {}),
+    ...(chargeLines.length ? { charges: chargeLines } : {}),
     baseSalePrice,
     plc,
     villaPricing,
@@ -172,16 +314,19 @@ export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null 
     perSqft: excelRound(totalVillaCost / bua),
     constructionCost,
     gstConstruction,
+    ...(premiumLines.length ? { gstPremiums } : {}),
     gstAdditional,
     legal: rates.legal,
     gstLegalTotal,
-    maintenanceLabel: Number.isInteger(years) ? `for ${years} ${years === 1 ? 'year' : 'years'}` : `for ${months} months`,
+    maintenanceLabel: fillLabel(labelOf(rates, Number.isInteger(years) ? (years === 1 ? 'maintenancePeriodYear' : 'maintenancePeriodYears') : 'maintenancePeriodMonths'), { count: Number.isInteger(years) ? years : months }),
     maintenance,
     corpus,
     maintenanceGst,
     maintenanceTotal,
     grandTotal,
     schedule,
-    terms: renderTerms(rates.terms ?? DEFAULT_TERMS, rates),
+    terms: renderTerms(rates.terms ?? DEFAULT_TERMS, rates, {
+      year: labelOf(rates, 'termsPeriodYear'), years: labelOf(rates, 'termsPeriodYears'), months: labelOf(rates, 'termsPeriodMonths'), plcLine: labelOf(rates, 'termsPlcLine'),
+    }),
   }
 }

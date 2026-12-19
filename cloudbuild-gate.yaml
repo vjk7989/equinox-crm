@@ -1,0 +1,109 @@
+# Full test gate in Cloud Build, run from a local working tree: `bash ci/cloud-gate.sh [vitest-filter]`. See ci/README.md.
+# Isolated per run: own VM, own source upload, read-only cache (only cloudbuild-smart.yaml on main refreshes it).
+# _FILTER set: only tsc plus `vitest run <filter>` (quick feedback); empty: everything the deploy pipeline guards.
+substitutions:
+  _RUN: local
+  _FILTER: ''
+  _CACHE_BUCKET: gs://regal-park-crm-build-src
+tags: ['gate', '${_RUN}']
+steps:
+  - id: restore-cache
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    env: ['CACHE_BUCKET=${_CACHE_BUCKET}']
+    args:
+      - -c
+      - |
+        bash ci/cache.sh restore root node_modules sterlitee-demo/node_modules sterlitee-demo/package-lock.json &
+        bash ci/cache.sh restore functions node_modules sterlitee-demo/functions/node_modules sterlitee-demo/functions/package-lock.json &
+        bash ci/cache.sh restore emulators emulators /workspace/home/.cache/firebase/emulators sterlitee-demo/package-lock.json &
+        wait
+  - id: install
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        pids=
+        [ -f /workspace/.ci/root-hit ] || { npm ci --no-audit --no-fund & pids="$$!"; }
+        [ -f /workspace/.ci/functions-hit ] || { (cd functions && npm ci --no-audit --no-fund) & pids="$$pids $$!"; }
+        for p in $$pids; do wait $$p; done
+  # Each step below always exits 0 and records its result; gate-summary decides pass/fail.
+  - id: g-build
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'build', 'npm', 'run', 'build']
+  - id: g-build-functions
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo/functions
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../../ci/gate-step.sh', 'full', 'build-functions', 'npm', 'run', 'build']
+  - id: g-build-questionnaire
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'build-questionnaire', 'npm', 'run', 'q:build']
+  - id: g-test-app
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'test-app', 'npx', 'vitest', 'run', '--exclude', 'functions/**', '--exclude', 'scripts/**', '--exclude', 'tests/**', '--exclude', '**/node_modules/**', '--exclude', 'dist/**']
+  - id: g-test-functions
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'test-functions', 'npx', 'vitest', 'run', 'functions/src']
+  - id: g-test-scripts
+    waitFor: [install, g-build-functions] # scripts/migrate requires functions/lib
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'test-scripts', 'npx', 'vitest', 'run', 'scripts']
+  - id: g-test-rules
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}', 'HOME=/workspace/home']
+    # node:22 has no Java 21; the emulators need it (ci/install-java.sh)
+    args: ['../ci/gate-step.sh', 'full', 'test-rules', 'bash', '-c', 'source ../ci/install-java.sh && npm run test:rules']
+  - id: g-tsc-filter
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'filter', 'tsc', 'bash', '-c', 'npx tsc --noEmit && (cd functions && npx tsc --noEmit)']
+  - id: g-test-filter
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'filter', 'test-filter', 'bash', '-c', 'npx vitest run $$GATE_FILTER']
+  - id: summary
+    waitFor: [g-build, g-build-functions, g-build-questionnaire, g-test-app, g-test-functions, g-test-scripts, g-test-rules, g-tsc-filter, g-test-filter]
+    name: node:22
+    entrypoint: bash
+    env: ['RUN_NAME=${_RUN}']
+    args: ['ci/gate-summary.sh', 'build', 'build-functions', 'build-questionnaire', 'test-app', 'test-functions', 'test-scripts', 'test-rules', 'tsc', 'test-filter']
+logsBucket: gs://regal-park-crm-build-src/gate-logs
+options:
+  machineType: E2_HIGHCPU_8
+  # GCS logs, not Cloud Logging, so `gcloud builds submit` can stream them
+  logging: GCS_ONLY
+timeout: 1800s

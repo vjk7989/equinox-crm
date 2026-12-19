@@ -5,7 +5,8 @@ service cloud.firestore {
     function email() { return request.auth.token.email.lower(); }
     function owner() { return verified() && email() == 'info@sterlitee.com'; }
     function allowed() { return exists(/databases/$(database)/documents/allowlist/$(email())); }
-    function listed() { return owner() || (verified() && allowed()); }
+    // The GRE desk role gets no generic staff reads: it only reaches what is named for it (listed() excludes it) (own allowlist doc, own notifications).
+    function listed() { return owner() || (verified() && allowed() && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '') != 'gre-desk'); }
     function admin() {
       return owner() || (verified() && allowed()
         && get(/databases/$(database)/documents/allowlist/$(email())).data.role == 'admin');
@@ -25,17 +26,18 @@ service cloud.firestore {
           in get(/databases/$(database)/documents/shared_documents/hr_settings).data.get('doc', {}).get('visibility', {}).get(listName, []);
     }
     function employee(empId) { return get(/databases/$(database)/documents/hr_employees/$(empId)); }
+    // The desk role is never a person in HR data, even where a row names its email: the ownership helpers require listed().
     function isSelf(empId) {
-      return verified() && exists(/databases/$(database)/documents/hr_employees/$(empId))
+      return listed() && exists(/databases/$(database)/documents/hr_employees/$(empId))
         && employee(empId).data.get('email', '').lower() == email();
     }
     function managerOf(empId) {
-      return verified() && exists(/databases/$(database)/documents/hr_employees/$(empId))
+      return listed() && exists(/databases/$(database)/documents/hr_employees/$(empId))
         && employee(empId).data.get('managerEmail', '').lower() == email();
     }
     // Row checks compare fields directly (emails are stored lower-case) so list queries filtered on them are provable.
-    function ownsRow(data) { return verified() && data.email == email(); }
-    function managesRow(data) { return verified() && data.managerEmail == email(); }
+    function ownsRow(data) { return listed() && data.email == email(); }
+    function managesRow(data) { return listed() && data.managerEmail == email(); }
 
     match /shared_documents/{id} {
       allow read: if listed();
@@ -116,10 +118,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function dealServerKeys() { return ['approvedDiscount', 'discountApprovedBy', 'discountApprovalId']; }
     match /crm_deals/{id} {
       allow read: if readsRow(resource.data);
-      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
-      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data);
+      // Approved-discount fields are written by the approvals callables only.
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && !request.resource.data.keys().hasAny(dealServerKeys());
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(dealServerKeys());
       allow delete: if crmWriter() && ownsTarget(resource.data);
       // Negotiation rounds are a ledger: create only, by staff who can read the deal; no update, no delete.
       match /negotiations/{roundId} {
@@ -172,12 +177,38 @@ service cloud.firestore {
         && (data.plotArea is int || data.plotArea is float) && data.plotArea > 0
         && (!(data.get('status', '') in ['Booked', 'Sold']) || admin() || isNonEmptyString(data.get('dealId', null)));
     }
+    // Hold, restriction and owner fields are written by the server only. A status change is refused while the villa is restricted
+    // or held by someone else (hold.until is epoch ms).
+    function unitServerKeys() { return ['block', 'restriction', 'ownerParty', 'ownerSharePct']; }
+    function unitStatusOk(before, after) {
+      return !after.diff(before).affectedKeys().hasAny(['status'])
+        || (before.get('restriction', null) == null
+          && (before.get('block', null) == null
+            || !(before.block.get('until', 0) > request.time.toMillis() && before.block.get('by', '') != email())));
+    }
     match /crm_units/{id} {
       allow read: if listed();
-      allow create: if crmWriter() && createOk(request.resource.data) && unitOk(id, request.resource.data);
-      allow update: if crmWriter() && updateOk(resource.data, request.resource.data) && unitOk(id, request.resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && unitOk(id, request.resource.data) && !request.resource.data.keys().hasAny(unitServerKeys());
+      allow update: if crmWriter() && updateOk(resource.data, request.resource.data) && unitOk(id, request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(unitServerKeys()) && unitStatusOk(resource.data, request.resource.data);
       allow delete: if admin();
     }
+
+    // Phase 3 server-written collections: staff read, nobody writes from the client.
+    match /approvals/{id} {
+      allow read: if listed() && (resource.data.requestedBy == email() || email() in resource.data.approverEmails || myRole() in resource.data.approverRoles || admin());
+      allow write: if false;
+    }
+    match /unit_events/{id} { allow read: if listed(); allow write: if false; }
+    match /price_history/{id} { allow read: if listed(); allow write: if false; }
+    // Issued cost sheets carry the price snapshot, so they follow the same read roles as the other CRM data.
+    match /cost_sheets/{id} { allow read: if listed() && (owner() || myRole() in crmReadRoles()); allow write: if false; }
+
+    // GRE welcome-desk data is server-written. Check-ins follow the lead read roles (own-only roles see their own); the rest is server-only.
+    match /gre_checkins/{id} { allow read: if readsRow(resource.data); allow write: if false; }
+    match /crm_channel_partners/{id} { allow read: if listed() && (owner() || myRole() in crmReadRoles()); allow write: if false; }
+    match /gre_counters/{id} { allow read, write: if false; }
+    match /gre_requests/{id} { allow read, write: if false; }
 
     // Server-only bookkeeping for migrations.
     match /migrations/{id} {
@@ -277,9 +308,9 @@ service cloud.firestore {
 
     // Approvals move only through the hrSubmit / hrDecide / hrClear callables.
     match /hr_requests/{id} {
-      allow read: if hrStaff() || (verified() && resource.data.employeeEmail == email())
-        || (verified() && email() in resource.data.approverEmails)
-        || (verified() && allowed() && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '') in resource.data.get('approverRoles', []));
+      allow read: if hrStaff() || (listed() && resource.data.employeeEmail == email())
+        || (listed() && email() in resource.data.approverEmails)
+        || (listed() && allowed() && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '') in resource.data.get('approverRoles', []));
       allow write: if false;
     }
 

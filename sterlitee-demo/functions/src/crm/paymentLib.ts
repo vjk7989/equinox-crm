@@ -5,7 +5,10 @@ type TermsRates = { maintenanceMonths: number; maintenanceRate: number; construc
 // The construction-linked part of the payment schedule and the printed terms. Defaults reproduce the original cost sheet exactly.
 export type ConstructionRow = { particulars: string; percent: number; timeline: string; prePossessionPercent: number }
 // bookingAmount (₹) is shown on the cost sheet only; it is part of the ATB payment and is never added to the totals or the payment plan.
-export type PaymentScheduleSettings = { atsLandPercent: number; construction: ConstructionRow[]; bookingAmount?: number }
+export type FixedRowKey = 'booking' | 'ats' | 'saleDeed' | 'atb' | 'beforePossession'
+export type FixedRowText = { particulars?: string; percentage?: string; timeline?: string }
+export const FIXED_ROW_KEYS: FixedRowKey[] = ['booking', 'ats', 'saleDeed', 'atb', 'beforePossession']
+export type PaymentScheduleSettings = { atsLandPercent: number; construction: ConstructionRow[]; bookingAmount?: number; fixedRows?: Partial<Record<FixedRowKey, FixedRowText>> } // fixedRows: text of the non-milestone rows, missing means the original text
 
 const MILESTONE = 'On Milestone completion'
 export const DEFAULT_SCHEDULE: PaymentScheduleSettings = {
@@ -46,6 +49,23 @@ const percent = (value: unknown): value is number => typeof value === 'number' &
 const clip = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
 // Anything invalid gives null, which means "use the defaults": a bad schedule must never break pricing.
+// Optional text for the fixed rows: a bad entry is dropped, never the schedule.
+function sanitizeFixedRows(raw: unknown): PaymentScheduleSettings['fixedRows'] {
+  if (!isRecord(raw)) return undefined
+  const out: NonNullable<PaymentScheduleSettings['fixedRows']> = {}
+  for (const key of FIXED_ROW_KEYS) {
+    const item = raw[key]
+    if (!isRecord(item)) continue
+    const row: FixedRowText = {}
+    for (const field of ['particulars', 'percentage', 'timeline'] as const) {
+      const value = clip(item[field], field === 'particulars' ? 120 : 60)
+      if (value) row[field] = value
+    }
+    if (Object.keys(row).length) out[key] = row
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export function sanitizeSchedule(raw: unknown): PaymentScheduleSettings | null {
   if (!isRecord(raw) || !percent(raw.atsLandPercent) || !Array.isArray(raw.construction)) return null
   if (raw.construction.length < 2 || raw.construction.length > MAX_ROWS) return null
@@ -62,7 +82,8 @@ export function sanitizeSchedule(raw: unknown): PaymentScheduleSettings | null {
   if (lead > 100 || Math.abs(pre - 100) > 1e-9) return null
   const booking = raw.bookingAmount
   if (booking !== undefined && (typeof booking !== 'number' || !Number.isFinite(booking) || booking < 0)) return null
-  return { atsLandPercent: raw.atsLandPercent, construction: rows, ...(booking && Math.round(booking) > 0 ? { bookingAmount: Math.round(booking) } : {}) }
+  const fixedRows = sanitizeFixedRows(raw.fixedRows)
+  return { atsLandPercent: raw.atsLandPercent, construction: rows, ...(booking && Math.round(booking) > 0 ? { bookingAmount: Math.round(booking) } : {}), ...(fixedRows ? { fixedRows } : {}) }
 }
 
 export function sanitizeTerms(raw: unknown): string[] | null {
@@ -73,10 +94,16 @@ export function sanitizeTerms(raw: unknown): string[] | null {
 
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 
-export function renderTerms(lines: string[], rates: TermsRates): string[] {
+// Wording of the generated parts of the terms ({words} {count} {letter} {type} {rate} are filled in); the admin sets it through the rate labels.
+export type TermsText = { year: string; years: string; months: string; plcLine: string }
+const DEFAULT_TERMS_TEXT: TermsText = { year: '{words} ({count}) year', years: '{words} ({count}) years', months: '{count} months', plcLine: '     {letter}. {type}: ₹{rate}/sft' }
+// Fills {tokens} in a label; unknown tokens stay as written.
+export const fillLabel = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match))
+
+export function renderTerms(lines: string[], rates: TermsRates, text: TermsText = DEFAULT_TERMS_TEXT): string[] {
   const years = rates.maintenanceMonths / 12
-  const period = Number.isInteger(years) ? `${NUMBER_WORDS[years] ?? years} (${years}) ${years === 1 ? 'year' : 'years'}` : `${rates.maintenanceMonths} months`
-  const plcLines = rates.plc.map((item, index) => `     ${String.fromCharCode(97 + index)}. ${item.type}: ₹${item.rate}/sft`)
+  const period = Number.isInteger(years) ? fillLabel(years === 1 ? text.year : text.years, { words: NUMBER_WORDS[years] ?? years, count: years }) : fillLabel(text.months, { count: rates.maintenanceMonths })
+  const plcLines = rates.plc.map((item, index) => fillLabel(text.plcLine, { letter: String.fromCharCode(97 + index), type: item.type, rate: item.rate }))
   return lines.flatMap(line => {
     if (line === '{plcList}') return plcLines
     return line.split('{maintenanceRate}').join(rates.maintenanceRate.toFixed(2)).split('{maintenancePeriod}').join(period).split('{constructionRate}').join(rates.constructionRate.toLocaleString('en-US'))

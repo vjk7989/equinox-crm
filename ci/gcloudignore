@@ -1,5 +1,6 @@
 /*
 !/cloudbuild-smart.yaml
+!/cloudbuild-gate.yaml
 !/ci/
 !/sterlitee-demo/
 /sterlitee-demo/node_modules/

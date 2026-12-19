@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 // C4 edge cases: lists (cities, budgetRanges), validation, lead views, site map path, support contact, forms, permissions.
 
-const { DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, sanitizeCrmSettings, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } = await import('./crmSettings')
+const { DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TOTAL_LABEL, sanitizeCrmSettings, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } = await import('./crmSettings')
 const { CUSTOM_ID, DEFAULT_LISTS, MAX_ITEMS, sanitizeLists } = await import('../../functions/src/crm/listsLib')
 const { DEFAULT_FORMS, isFieldRequired, sanitizeForms } = await import('./formSettings')
 const { sanitizePermissions } = await import('../auth/roles')
@@ -147,7 +147,7 @@ describe('C4 whole document: missing -> defaults', () => {
     const settings = sanitizeCrmSettings(raw)
     expect(settings.validation).toEqual(DEFAULT_CRM_SETTINGS.validation)
     expect(settings.leadViews).toEqual(DEFAULT_CRM_SETTINGS.leadViews)
-    expect(settings.inventory).toEqual({ siteMapPath: '' })
+    expect(settings.inventory).toEqual({ siteMapPath: '', totalLabel: DEFAULT_TOTAL_LABEL })
     expect(settings.support).toEqual({ email: '', phone: '' })
     expect(settings.lists.cities.map(item => item.id)).toEqual(CITY_IDS)
     expect(settings.forms.leads.config?.required).toBe(true)

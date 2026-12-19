@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ROLES } from '../../src/auth/roles'
 import { BUILT_IN_ROLE_IDS, MIN_PASSWORD, OWNER_EMAIL, WRONG_LOGIN, isOwnerEmail, isValidEmail, isValidUsername, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
 const valid = { name: 'Ravi Kumar', email: 'Ravi@Sterlitee.com', username: 'Ravi.K', role: 'executive', tempPassword: 'Temp1234' }
@@ -76,7 +77,8 @@ describe('roleIdsFromAccessDoc (ADR-006)', () => {
   // The partner role was removed from the client (inventory round, decision 3); a server that still accepts it lets
   // an admin create an account whose role the directory drops, so the user silently disappears.
   it('built-in ids match the client roles exactly (no removed partner role)', () => {
-    expect([...BUILT_IN_ROLE_IDS].sort()).toEqual(['accounts', 'admin', 'executive', 'hr', 'manager'])
+    expect([...BUILT_IN_ROLE_IDS].sort()).toEqual(['accounts', 'admin', 'executive', 'gre-desk', 'hr', 'manager'])
+    expect(ROLES.map(role => role.id).sort()).toEqual([...BUILT_IN_ROLE_IDS].sort())
   })
 })
 

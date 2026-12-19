@@ -1,23 +1,46 @@
-import React from 'react'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ChangePassword, Login } from './auth/Login'
 import { useGoogleAuth } from './auth/googleAuth'
+import { logEvent } from './auth/activityLog'
+import { DESK_REFUSED, useDeskRole } from './gre/useDeskRole'
 import './styles.css'
 import './styles/mobile-shell.css'
 import './styles/mobile-record.css'
 import './styles/mobile-admin.css'
 import { applyStoredTheme } from './theme'
 import { ErrorBoundary, startMonitoring } from './monitoring'
+const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))
 applyStoredTheme()
 startMonitoring()
 
+type Auth = ReturnType<typeof useGoogleAuth>
+
+// Desk accounts get only the desk; every other role gets the CRM unchanged.
+function Signed({ auth, onRefused }: { auth: Auth; onRefused: (message: string) => void }) {
+  const [attempt, setAttempt] = useState(0)
+  const role = useDeskRole(auth.email, attempt)
+  const refused = role === 'refused'
+  useEffect(() => {
+    if (refused) { onRefused(DESK_REFUSED); void auth.signOut() }
+    else if (role !== 'loading') onRefused('')
+    if (role === 'desk') logEvent('login', { email: auth.email, role: 'GRE Desk', detail: 'Username sign-in' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role])
+  if (role === 'loading' || refused) return null
+  if (role === 'error') return <div role="alert" style={{ padding: 24 }}><p>Could not check your account. Check the connection and try again.</p><button onClick={() => setAttempt(attempt + 1)}>Retry</button> <button onClick={() => void auth.signOut()}>Sign out</button></div>
+  if (role === 'desk') return <Suspense fallback={null}><GreDeskApp onSignOut={() => void auth.signOut()} /></Suspense>
+  return <App email={auth.email} onSignOut={auth.signOut} onLinkGoogle={auth.providers.includes('google.com') ? null : auth.linkGoogle} />
+}
+
 function Root() {
   const auth = useGoogleAuth()
+  const [refusal, setRefusal] = useState('')
   if (auth.status === 'loading') return null
-  if (auth.status === 'signedOut') return <Login error={auth.error} onSignIn={() => void auth.signIn()} onSignInWithLogin={auth.signInWithLogin} />
+  if (auth.status === 'signedOut') return <Login error={auth.error || refusal} onSignIn={() => void auth.signIn()} onSignInWithLogin={auth.signInWithLogin} />
   if (auth.mustChangePassword) return <ChangePassword error={auth.error} onChange={auth.changePassword} onSignOut={() => void auth.signOut()} />
-  return <App email={auth.email} onSignOut={auth.signOut} onLinkGoogle={auth.providers.includes('google.com') ? null : auth.linkGoogle} />
+  return <Signed auth={auth} onRefused={setRefusal} />
 }
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><ErrorBoundary><Root /></ErrorBoundary></React.StrictMode>)

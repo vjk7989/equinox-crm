@@ -26,7 +26,7 @@ export function PermissionsSection({ settings, save, notify, roles }: SectionPro
           <h3>{group.title}</h3>
           <p className="hr-muted">{group.hint}</p>
           <div className="hr-checks">
-            {roles.filter(role => role.id !== 'admin' && (!group.builtInOnly || BUILT_IN.has(role.id))).map(role => (
+            {roles.filter(role => role.id !== 'admin' && role.id !== 'gre-desk' && (!group.builtInOnly || BUILT_IN.has(role.id))).map(role => (
               <label key={role.id} className="hr-check"><input type="checkbox" checked={draft[group.key].includes(role.id)} onChange={event => toggle(group.key, role.id, event.target.checked)} />{role.label}</label>
             ))}
           </div>
@@ -35,7 +35,7 @@ export function PermissionsSection({ settings, save, notify, roles }: SectionPro
       <div>
         <h3>Landing page</h3>
         <p className="hr-muted">The page each built-in role sees after signing in. Only pages the role can already view are offered; it never grants access.</p>
-        {ROLES.map(role => (
+        {ROLES.filter(role => role.id !== 'gre-desk').map(role => (
           <label key={role.id} className="in"><span>{role.label}</span>
             <select value={draft.landing[role.id] ?? role.home} onChange={event => setDraft({ ...draft, landing: { ...draft.landing, [role.id]: event.target.value as PageId } })}>
               {role.view.map(page => <option key={page} value={page}>{PAGE_LABELS[page]}</option>)}

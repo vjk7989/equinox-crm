@@ -1,0 +1,20 @@
+[
+ {"date":"2026-12-19","items":[
+  {"title":"Foundation you control: custom lists, custom fields and forms, a locked lead source, UTM tracking and a dated change history","area":"Foundation","status":"live"},
+  {"title":"Leads are never deleted: archive and restore by admin","area":"Leads","status":"live"},
+  {"title":"QA report fixes: villa status follows the deal stage, cost-sheet corrections, salesperson pickers, visit scheduling, funnel, lead checks and the channel-partner list","area":"Quality","status":"live"},
+  {"title":"Sales pipeline: lost reasons and competitor report, no-contact and reactivation lists, forecast, lead scoring, follow-up escalation, weighted assignment, negotiation rounds, visit check-in and feedback, CSV lead import and repeat enquiries","area":"Sales pipeline","status":"live"},
+  {"title":"Client questionnaire site","area":"Questionnaire","status":"live"},
+  {"title":"Approvals inbox with admin-set approval chains","area":"Villa controls","status":"in-testing"},
+  {"title":"Villa holds with expiry, extension and a log","area":"Villa controls","status":"in-testing"},
+  {"title":"Restrictions and ownership (landowner and developer)","area":"Villa controls","status":"in-testing"},
+  {"title":"Per-villa price overrides and dated price history","area":"Pricing","status":"in-testing"},
+  {"title":"Discount approval above the admin-set limit","area":"Pricing","status":"in-testing"},
+  {"title":"Four status tracks per villa: booking, agreement, registration, construction","area":"Villa controls","status":"in-testing"},
+  {"title":"Cost-sheet versions and PDF","area":"Pricing","status":"in-testing"},
+  {"title":"Inventory reports: movement, sales speed and unsold value","area":"Reports","status":"in-testing"},
+  {"title":"Villa types and floor plans","area":"Inventory","status":"in-testing"},
+  {"title":"Tags on leads, villas, deals and customers","area":"Foundation","status":"in-testing"},
+  {"title":"Admin-editable lists and settings for villa controls","area":"Foundation","status":"in-testing"}
+ ]}
+]

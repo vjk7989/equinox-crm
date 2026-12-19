@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, MoreHorizontal, X } from 'lucide-react'
-import { canCreate } from '../auth/roles'
+import { canCreate, seesAllRecords } from '../auth/roles'
 import { ScheduleModal } from '../crm/ScheduleModal'
 import type { ScheduleKind } from '../crm/schedule'
 import { useSubmit } from '../crm/useSubmit'
@@ -13,12 +13,14 @@ import { CommitInput } from '../crm/fields'
 import { checkCustom, CustomFieldInputs, customValuesOf } from '../crm/customFieldInputs'
 import type { CustomValue } from '../../functions/src/crm/customFieldsLib'
 import { useCrm } from '../crm/context'
+import { DiscountPanel } from '../crm/DiscountPanel'
 import { NegotiationPanel } from '../crm/NegotiationPanel'
 import { reasonError } from '../../functions/src/crm/assignLib'
 import { useCrmSettings } from '../crm/crmSettings'
 import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings'
 import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
 import { dateWindow, dateWindowProblem, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, lastContactProblem, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
+import { GreCheckinPanel } from '../gre/GreCheckinPanel'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
 import { CommButtons, ComposeModal, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
@@ -174,7 +176,9 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
             {lead && Array.isArray(record.registrations) && record.registrations.length > 0 && <div className="fr"><label>Registrations</label><div>{(record.registrations as { at: string; source: string; campaign: string }[]).map((item, index) => <div key={index}>{fmtDate(item.at)} · {item.source || 'Enquiry'}{item.campaign ? ` · ${item.campaign}` : ''}</div>)}</div></div>}
             <div className="fr"><label>Created</label><div>{record.created ? fmtDate(record.created) : '—'}</div></div>
           </details>
+          {deal && <DiscountPanel deal={record} canRequest={edit && !archived} />}
           {deal && <NegotiationPanel dealId={String(record.id)} canAdd={edit && !archived} />}
+          {(lead || (config.module as string) === 'visits') && <GreCheckinPanel field={lead ? 'leadId' : 'visitId'} id={String(record.id)} ownOnlyEmail={seesAllRecords(role, lead ? 'leads' : 'visits') ? undefined : user?.email} />}
         </div>
         <div className="lead-col">
           <RecordingPrompt record={record} ctl={ctl} />

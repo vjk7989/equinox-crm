@@ -34,8 +34,8 @@ describe('firebase.json (C1)', () => {
   const crm = config.hosting.find(site => site.target === 'crm')!
   const questionnaire = config.hosting.find(site => site.target === 'questionnaire')!
 
-  it('hosting has exactly the crm and questionnaire targets', () => {
-    expect(config.hosting.map(site => site.target).sort()).toEqual(['crm', 'questionnaire'])
+  it('hosting has exactly the crm, progress (read-only client status site) and questionnaire targets', () => {
+    expect(config.hosting.map(site => site.target).sort()).toEqual(['crm', 'progress', 'questionnaire'])
   })
 
   it('crm serves dist with an SPA rewrite to /index.html', () => {
@@ -310,5 +310,33 @@ describe('repo hygiene (C1)', () => {
 
   it.each(['*.xlsx', '*.xls', 'regal-park-*.json', '.firebase/'])('.gitignore lists %s', pattern => {
     expect(read(join(APP, '.gitignore')).split(/\r?\n/).map(line => line.trim())).toContain(pattern)
+  })
+})
+
+describe('pipeline speed and safety (cloudbuild-smart.yaml, cloudbuild-gate.yaml)', () => {
+  const smart = parseSteps(read(join(REPO, 'cloudbuild-smart.yaml')))
+  const gate = read(join(REPO, 'cloudbuild-gate.yaml'))
+  const smartBody = (id: string) => smart.find(step => step.id === id)?.body ?? ''
+
+  it('runs the rules tests on deploy by default, behind the tests that guard the deploy', () => {
+    expect(read(join(REPO, 'cloudbuild-smart.yaml'))).toMatch(/_RULES_TESTS:\s*run\s*$/m)
+    expect(smartBody('deploy')).toMatch(/waitFor:[^\n]*test-rules/)
+  })
+
+  it('verifies --no-invoker-iam-check stuck and retries', () => {
+    const body = smartBody('open-callables')
+    expect(body).toContain('invoker-iam-disabled')
+    expect(body).toMatch(/attempt -le 2/)
+  })
+
+  it('smoke-checks both sites and the public endpoints after deploy, before recording state', () => {
+    const body = smartBody('smoke')
+    for (const needle of ['regal-park-crm.web.app', 'sterlitee-questionnaire.web.app', 'qconfig', 'websitelead', '404']) expect(body).toContain(needle)
+    expect(smart.map(step => step.id).indexOf('smoke')).toBeGreaterThan(smart.map(step => step.id).indexOf('open-callables'))
+  })
+
+  it('the gate runs every test and build the deploy pipeline guards, read-only on the cache', () => {
+    for (const needle of ["'npm', 'run', 'build'", "'q:build'", "'functions/src'", "'scripts'", "'test-rules'", 'restore', 'E2_HIGHCPU']) expect(gate).toContain(needle)
+    expect(gate).not.toMatch(/cache\.sh save/)
   })
 })

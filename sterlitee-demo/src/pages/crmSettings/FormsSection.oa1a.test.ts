@@ -9,7 +9,10 @@ vi.mock('./section', async original => ({
   useDraft: (saved: unknown) => ({ draft: state.draft ?? saved, setDraft: state.setDraft, dirty: true }),
 }))
 
-const { freshDefaultFieldDefs, protectBuiltIns, sanitizeFieldDefs } = await import('../../../functions/src/crm/customFieldsLib')
+const { freshDefaultFieldDefs, protectBuiltIns, sanitizeFieldDefs: sanitizeWithTags } = await import('../../../functions/src/crm/customFieldsLib')
+// The built-in tag fields are always present (tags.oa3.test.ts); this suite looks at the rest.
+const withoutTags = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(item => !(item.id === 'tags'))
+const sanitizeFieldDefs = (raw: unknown) => withoutTags(sanitizeWithTags(raw))
 type FieldDef = import('../../../functions/src/crm/customFieldsLib').FieldDef
 const { DEFAULT_LISTS, selectableLists } = await import('../../../functions/src/crm/listsLib')
 const { DEFAULT_TRACKED_FIELDS } = await import('../../../functions/src/crm/leadTriggersLib')
@@ -149,7 +152,8 @@ describe('FormsSection', () => {
   it('type select is disabled for saved custom fields, enabled for unsaved', () => {
     state.draft = draft({ fields: [...DEFAULT_CRM_SETTINGS.fields, def({ id: 'unsaved', label: 'Unsaved' })] })
     const types = byLabel(render(), 'Field type')
-    expect(types.map(node => node.props.disabled)).toEqual([true, true, true, false])
+    // 3 seeded lead fields + the built-in tags field, the new field, then the built-in tags fields of units, deals and customers.
+    expect(types.map(node => node.props.disabled)).toEqual([true, true, true, true, false, true, true, true])
   })
 
   it('save payload: sanitized forms, fields and history', () => {
@@ -157,7 +161,7 @@ describe('FormsSection', () => {
     click(buttonsNamed(render(), 'Save')[0])
     expect(Object.keys(saved!).sort()).toEqual(Object.keys(DEFAULT_CRM_SETTINGS).sort())
     expect(saved!.forms.leads.name).toEqual({ label: 'Full name' })
-    expect(saved!.fields.map(item => item.id)).toEqual(['fundingSource', 'purchaseTimeline', 'decisionMakers', 'mood'])
+    expect(withoutTags(saved!.fields).map(item => item.id)).toEqual(['fundingSource', 'purchaseTimeline', 'decisionMakers', 'mood'])
     expect(saved!.history).toEqual({ trackedFields: ['source', 'custom.mood'] })
     expect(saved!.lists).toBe(DEFAULT_CRM_SETTINGS.lists)
   })
@@ -166,10 +170,10 @@ describe('FormsSection', () => {
     const current = { ...DEFAULT_CRM_SETTINGS, fields: [def({ id: 'core', label: 'Core', builtIn: true, type: 'number' })] }
     state.draft = draft({ fields: [def({ id: 'core', label: 'Renamed', type: 'text', section: 'S', order: 3, required: true, active: false })] })
     click(buttonsNamed(render(current), 'Save')[0])
-    expect(saved!.fields).toEqual([def({ id: 'core', label: 'Renamed', type: 'number', section: 'S', order: 3, required: true, active: false, builtIn: true })])
+    expect(withoutTags(saved!.fields)).toEqual([def({ id: 'core', label: 'Renamed', type: 'number', section: 'S', order: 3, required: true, active: false, builtIn: true })])
     state.draft = draft({ fields: [] })
     click(buttonsNamed(render(current), 'Save')[0])
-    expect(saved!.fields.map(item => item.id)).toEqual(['core'])
+    expect(withoutTags(saved!.fields).map(item => item.id)).toEqual(['core'])
   })
 
   // BUG: the "type fixed once saved" rule lives only in the UI (disabled select). protectBuiltIns guards built-in
@@ -210,7 +214,7 @@ describe('FormsSection', () => {
 
     it('offers the built-in trackable fields plus every named custom lead field as custom.<id>', () => {
       state.draft = draft({ fields: [...DEFAULT_CRM_SETTINGS.fields, def({ id: 'unnamed', label: '  ' }), def({ id: 'dealOnly', entity: 'deals', label: 'Deal only' })] })
-      expect(trackedBoxes(render()).map(entry => entry.label)).toEqual(['Source', 'Config', 'Project', 'City', 'Budget range', 'Assigned to', 'Funding source', 'Purchase timeline', 'Decision makers'])
+      expect(trackedBoxes(render()).map(entry => entry.label)).toEqual(['Source', 'Config', 'Project', 'City', 'Budget range', 'Assigned to', 'Funding source', 'Purchase timeline', 'Decision makers', 'Tags'])
     })
 
     it('ticking a custom field stores custom.<id>, unticking removes it and its bare form', () => {
@@ -251,7 +255,7 @@ describe('FormsSection', () => {
   it('protectBuiltIns re-adds a removed built-in at the end and ignores builtIn claims on new fields', () => {
     const previous = [def({ id: 'core', builtIn: true })]
     const next = sanitizeFieldDefs([def({ id: 'mine', builtIn: true })])
-    const out = protectBuiltIns(next, previous)
+    const out = withoutTags(protectBuiltIns(next, previous))
     expect(out.map(item => item.id)).toEqual(['mine', 'core'])
     // A brand-new field cannot claim builtIn, so it keeps its delete button.
     expect(out[0].builtIn).toBeUndefined()

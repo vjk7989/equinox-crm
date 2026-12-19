@@ -27,6 +27,12 @@
       ]
     },
     {
+      "target": "progress",
+      "public": "progress/public",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "headers": [{ "source": "**", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }]
+    },
+    {
       "target": "questionnaire",
       "public": "questionnaire/dist",
       "ignore": [

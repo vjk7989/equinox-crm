@@ -1,0 +1,193 @@
+import './options'
+import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
+import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { APPROVAL_TYPES, buildSteps, decide, needsApproval, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType } from './crm/approvalsLib'
+import { sanitizeLists } from './crm/listsLib'
+import { requireActor } from './hr/auth'
+import { OWNER_EMAIL } from './lib'
+
+const SETTINGS_PATH = 'shared_documents/crm_settings'
+type Row = Record<string, unknown>
+type LogEntry = ApprovalLogEntry & { supersedes?: string; notifyFallback?: true }
+
+async function loadSettings(db: Firestore, tx?: Transaction): Promise<ApprovalSettings & { ownerParties: string[] }> {
+  const doc = ((await (tx ? tx.get(db.doc(SETTINGS_PATH)) : db.doc(SETTINGS_PATH).get())).data() as { doc?: { approvals?: unknown; lists?: unknown } } | undefined)?.doc
+  const parties = (sanitizeLists(doc?.lists) as unknown as { ownerParties?: { id: string; active: boolean }[] }).ownerParties ?? []
+  return { ...sanitizeApprovals(doc?.approvals), ownerParties: parties.filter(party => party.active).map(party => party.id) }
+}
+
+// What each kind carries besides the amount. A discount and a restriction lift carry nothing; an owner change names the new party.
+export type ApprovalPayload = { ownerParty: string; ownerSharePct?: number }
+function checkPayload(type: ApprovalType, raw: unknown, ownerParties: string[]): ApprovalPayload | undefined {
+  if (type !== 'owner-transfer') {
+    if (raw !== undefined && raw !== null) throw new HttpsError('invalid-argument', 'This approval takes no extra details')
+    return undefined
+  }
+  const body = raw as Row | null | undefined
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'ownerParty' && key !== 'ownerSharePct')) throw new HttpsError('invalid-argument', 'Name the new owner party')
+  if (typeof body.ownerParty !== 'string' || !ownerParties.includes(body.ownerParty)) throw new HttpsError('invalid-argument', 'The new owner must be an active owner party')
+  const share = body.ownerSharePct
+  if (share !== undefined && (typeof share !== 'number' || !Number.isFinite(share) || share < 0 || share > 100)) throw new HttpsError('invalid-argument', 'Share must be between 0 and 100')
+  return { ownerParty: body.ownerParty, ...(share === undefined ? {} : { ownerSharePct: share }) }
+}
+
+// What a final approval does to its subject. The two unit outcomes are wired in A2.2. Handlers run inside the decide
+// transaction after every read is done.
+type Outcome = (tx: Transaction, db: Firestore, approval: Approval, by: string, id: string) => Promise<void>
+// Villa outcomes are applied here, in the decide transaction, rather than through applyUnitApproval (which opens its own
+// transaction and ignores a restriction that is already gone). The stamp keeps unitHistory from logging the write again.
+const UNIT_STAMP = 'system:unit-controls'
+async function readUnit(tx: Transaction, db: Firestore, approval: Approval) {
+  const ref = db.doc(`crm_units/${approval.subjectId}`)
+  const snap = await tx.get(ref)
+  if (!snap.exists) throw new HttpsError('not-found', 'Villa not found')
+  return { ref, unit: snap.data() as Row }
+}
+function writeUnit(tx: Transaction, db: Firestore, ref: ReturnType<Firestore['doc']>, patch: Row, event: Row) {
+  tx.update(ref, { ...patch, updatedBy: UNIT_STAMP, updated: FieldValue.serverTimestamp() })
+  tx.set(db.collection('unit_events').doc(), Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)))
+}
+const ownerText = (party: string, share?: number) => `${party}${share === undefined ? '' : ` ${share}%`}`
+const OUTCOMES: Record<ApprovalType, Outcome> = {
+  discount: async (tx, db, approval, by, id) => {
+    const ref = db.doc(`crm_deals/${approval.subjectId}`)
+    if (!(await tx.get(ref)).exists) throw new HttpsError('not-found', 'Deal not found')
+    tx.update(ref, { approvedDiscount: approval.amount, discountApprovedBy: by, discountApprovalId: id })
+  },
+  'restriction-lift': async (tx, db, approval, by) => {
+    const { ref, unit } = await readUnit(tx, db, approval)
+    const restriction = unit.restriction as { typeId?: string } | null | undefined
+    if (!restriction) throw new HttpsError('failed-precondition', 'The restriction was already lifted')
+    writeUnit(tx, db, ref, { restriction: FieldValue.delete() }, { unitId: approval.subjectId, kind: 'lift', from: String(restriction.typeId ?? ''), to: '', by, at: Date.now(), reason: approval.log[0]?.note })
+  },
+  'owner-transfer': async (tx, db, approval, by) => {
+    const { ref, unit } = await readUnit(tx, db, approval)
+    const payload = (approval as Approval & { payload?: ApprovalPayload }).payload
+    if (!payload) throw new HttpsError('failed-precondition', 'This approval has no new owner')
+    // The party list can change between the request and the final approval.
+    if (!(await loadSettings(db, tx)).ownerParties.includes(payload.ownerParty)) throw new HttpsError('failed-precondition', 'That owner party is no longer available')
+    const before = typeof unit.ownerParty === 'string' && unit.ownerParty ? ownerText(unit.ownerParty, typeof unit.ownerSharePct === 'number' ? unit.ownerSharePct : undefined) : ''
+    writeUnit(tx, db, ref, { ownerParty: payload.ownerParty, ownerSharePct: payload.ownerSharePct ?? FieldValue.delete() }, { unitId: approval.subjectId, kind: 'owner', from: before, to: ownerText(payload.ownerParty, payload.ownerSharePct), by, at: Date.now(), reason: approval.log[0]?.note })
+  },
+}
+const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units' }
+
+const text = (value: unknown, label: string, max: number): string => {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string' || value.trim().length > max) throw new HttpsError('invalid-argument', `${label} must be text up to ${max} characters`)
+  return value.trim()
+}
+const idOf = (value: unknown, label: string): string => {
+  const id = text(value, label, 200)
+  if (!id || id.includes('/') || id === '.' || id === '..' || /^__.*__$/.test(id)) throw new HttpsError('invalid-argument', `${label} is required`)
+  return id
+}
+const isType = (value: unknown): value is ApprovalType => typeof value === 'string' && (APPROVAL_TYPES as string[]).includes(value)
+
+// Emails waiting on the current pending step: the named person, or everyone holding the role (matched case-insensitively; the
+// owner counts as admin). With nobody to ask, the admins and the owner are told instead, and `fallback` says so.
+async function pendingRecipients(tx: Transaction, db: Firestore, approval: Approval): Promise<{ emails: string[]; fallback: boolean }> {
+  if (approval.approverEmails.length) return { emails: approval.approverEmails, fallback: false }
+  const members = (await tx.get(db.collection('allowlist'))).docs.map(row => ({ email: row.id.toLowerCase(), role: String(row.data().role ?? '').trim().toLowerCase() }))
+  const holders = (roles: string[]) => {
+    const found = new Set(members.filter(member => roles.includes(member.role)).map(member => member.email))
+    if (roles.includes('admin')) found.add(OWNER_EMAIL)
+    return found
+  }
+  const emails = holders(approval.approverRoles)
+  emails.delete(approval.requestedBy)
+  if (emails.size) return { emails: [...emails], fallback: false }
+  const admins = holders(['admin'])
+  admins.delete(approval.requestedBy)
+  return { emails: [...admins], fallback: true }
+}
+
+function notify(tx: Transaction, db: Firestore, id: string, approval: Approval, recipients: string[], now: number, kind: 'approval_pending' | 'approval_decided') {
+  const turn = approval.log.length
+  const title = kind === 'approval_pending'
+    ? `Approval needed: ${approval.type} ${approval.amount ? `of ${approval.amount} ` : ''}from ${approval.requestedBy}`
+    : `Your ${approval.type} request was ${approval.status}${approval.status === 'approved' && approval.amount ? ` at ${approval.amount}` : ''}`
+  for (const toEmail of recipients) {
+    // Fixed id: a retried call overwrites instead of notifying twice.
+    tx.set(db.doc(`notifications/approval-${id}-${turn}-${toEmail}`), { toEmail, kind, leadId: '', approvalId: id, title, at: new Date(now).toISOString(), read: false })
+  }
+}
+
+// Other approvals of the same type for the same subject. Only the subject is queried, so no composite index is needed.
+async function sameSubject(tx: Transaction, db: Firestore, type: ApprovalType, subjectId: string): Promise<{ id: string; status: string; at: number }[]> {
+  const rows = await tx.get(db.collection('approvals').where('subjectId', '==', subjectId))
+  return rows.docs.filter(row => row.data().type === type).map(row => ({ id: row.id, status: String(row.data().status), at: Number((row.data().log as { at?: number }[] | undefined)?.[0]?.at ?? 0) }))
+}
+
+export const crmApprovalSubmit = onCall(async request => {
+  const db = getFirestore()
+  const who = await requireActor(db, request)
+  const data = (request.data ?? {}) as Row
+  if (!isType(data.type)) throw new HttpsError('invalid-argument', 'Unknown approval type')
+  const type = data.type
+  const subjectId = idOf(data.subjectId, 'Subject')
+  const amount = data.amount
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw new HttpsError('invalid-argument', 'Amount must be a number, zero or more')
+  const note = text(data.note, 'Note', 500)
+  const settings = await loadSettings(db)
+  const payload = checkPayload(type, data.payload, settings.ownerParties)
+  const now = Date.now()
+  const noteField = note ? { note } : {}
+
+  return db.runTransaction(async tx => {
+    const subject = db.doc(`${SUBJECT_COLLECTION[type]}/${subjectId}`)
+    const found = await tx.get(subject)
+    if (!found.exists) throw new HttpsError('not-found', 'Subject not found')
+    const dealValue = found.data()?.value
+    if (type === 'discount' && typeof dealValue === 'number' && dealValue > 0 && amount > dealValue) throw new HttpsError('invalid-argument', 'The discount cannot be more than the deal value')
+    const existing = await sameSubject(tx, db, type, subjectId)
+    // A retry (or a second click) while one is open returns the open one.
+    const open = existing.find(row => row.status === 'pending')
+    if (open) return { id: open.id, status: 'pending' }
+    const previous = existing.filter(row => row.status === 'approved').sort((a, b) => b.at - a.at)[0]
+    const ref = db.collection('approvals').doc()
+    const auto = type === 'discount' && !needsApproval(amount, who.role, settings.discountLimits)
+    const steps = auto ? [] : buildSteps(type, amount, settings, { email: who.email, role: who.role })
+    const first = steps[0]?.approver
+    const approval: Approval = {
+      type, subjectId, amount, requestedAmount: amount, steps, approverEmails: first?.kind === 'person' ? [first.email] : [], approverRoles: first?.kind === 'role' ? [first.role] : [],
+      requestedBy: who.email, status: auto ? 'approved' : 'pending', log: [],
+    }
+    const recipients = auto ? { emails: [], fallback: false } : await pendingRecipients(tx, db, approval)
+    const entry: LogEntry = { at: now, by: who.email, action: auto ? 'auto-approve' : 'submit', ...noteField, ...(previous ? { supersedes: previous.id } : {}), ...(recipients.fallback ? { notifyFallback: true as const } : {}) }
+    approval.log = [entry]
+    if (auto) await OUTCOMES[type](tx, db, approval, who.email, ref.id)
+    tx.set(ref, { ...approval, ...(payload ? { payload } : {}), created: FieldValue.serverTimestamp() })
+    notify(tx, db, ref.id, approval, recipients.emails, now, 'approval_pending')
+    return { id: ref.id, status: approval.status }
+  })
+})
+
+export const crmApprovalDecide = onCall(async request => {
+  const db = getFirestore()
+  const who = await requireActor(db, request)
+  const data = (request.data ?? {}) as Row
+  const id = idOf(data.id, 'Approval')
+  if (data.decision !== 'approve' && data.decision !== 'reduce' && data.decision !== 'reject') throw new HttpsError('invalid-argument', 'Decision must be approve, reduce or reject')
+  const decision = data.decision
+  const note = text(data.note, 'Note', 500)
+  if (data.amount !== undefined && (typeof data.amount !== 'number' || !Number.isFinite(data.amount))) throw new HttpsError('invalid-argument', 'Amount must be a number')
+  const settings = await loadSettings(db)
+  const now = Date.now()
+
+  return db.runTransaction(async tx => {
+    const ref = db.doc(`approvals/${id}`)
+    const snap = await tx.get(ref)
+    if (!snap.exists) throw new HttpsError('not-found', 'Approval not found')
+    const result = decide(snap.data() as Approval, { email: who.email, role: who.role }, decision, note, data.amount as number | undefined, settings.selfApprove, now, settings.adminOverride)
+    if (!result.ok) throw new HttpsError('failed-precondition', result.error)
+    const next = result.approval
+    const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
+    if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
+    if (next.status === 'approved') await OUTCOMES[next.type](tx, db, next, who.email, id)
+    tx.update(ref, { steps: next.steps, status: next.status, amount: next.amount, approverEmails: next.approverEmails, approverRoles: next.approverRoles, log: next.log, updated: FieldValue.serverTimestamp() })
+    if (next.status === 'pending') notify(tx, db, id, next, recipients.emails, now, 'approval_pending')
+    else notify(tx, db, id, next, [next.requestedBy], now, 'approval_decided')
+    return { id, status: next.status }
+  })
+})

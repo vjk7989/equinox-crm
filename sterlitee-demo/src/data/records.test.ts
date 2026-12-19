@@ -147,7 +147,7 @@ describe('Unit schema (INV-2)', () => {
     expect(row).toMatchObject({ plotArea: 1492, buaOverride: 3282.4, dimension: '61.5 x 55', plc: 'Corner Site', plot1: '51', plot2: '52', note: 'Corner', leadId: 'L1', dealId: 'D-1' })
   })
 
-  it.each([[-5, 0], ['1500', 0], [Number.NaN, 0]])('clamps or drops a bad plotArea %j to %j', (plotArea, expected) => {
+  it.each([[-5, 0], ['1500', 1500], ['abc', 0], [Number.NaN, 0]])('clamps, parses or drops a plotArea %j to %j', (plotArea, expected) => {
     expect(load({ ...base, plotArea }).plotArea).toBe(expected)
   })
 

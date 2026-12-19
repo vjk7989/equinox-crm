@@ -5,13 +5,13 @@ import { getFirestore, type Firestore, type Transaction } from 'firebase-admin/f
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { execEmailFor } from '../leadIntake'
 import { isOwnerEmail, normaliseEmail } from '../lib'
+import { sanitizeLists } from '../crm/listsLib'
 import { requireActor, requireHr } from './auth'
 import { istDate, loadEmployees } from './store'
 
 const FALLBACK_FINAL_STATUSES = ['pre-not-interested', 'pre-false-enquiry', 'sm-sold', 'sm-lost']
-const CLOSED_DEAL_STAGES = ['Possession']
 // Lost or cancelled deals are finished too, whatever the stage list calls them.
-const isClosedStage = (stage: string) => CLOSED_DEAL_STAGES.includes(stage) || /lost|cancel/i.test(stage)
+const isClosedStage = (closedStages: Set<string>, stage: string) => closedStages.has(stage) || /lost|cancel/i.test(stage)
 const OPEN_VISIT_STATUSES = ['Scheduled', 'Rescheduled']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -49,9 +49,10 @@ export async function offboardEmployee(db: Firestore, input: { email: string; re
   const stamp = new Date().toISOString()
   return db.runTransaction(async (tx: Transaction) => {
     const collections = { leads: 'crm_leads', deals: 'crm_deals', visits: 'crm_visits', tasks: 'crm_tasks' } as const
-    const [access, settings, ...owned] = await Promise.all([
+    const [access, settings, crmSettings, ...owned] = await Promise.all([
       tx.get(db.doc('shared_documents/access')),
       tx.get(db.doc('shared_documents/lead_settings')),
+      tx.get(db.doc('shared_documents/crm_settings')),
       ...Object.values(collections).map(name => tx.get(db.collection(name))),
     ])
     const allowlistRef = db.doc(`allowlist/${email}`)
@@ -60,6 +61,8 @@ export async function offboardEmployee(db: Firestore, input: { email: string; re
     const alreadyExited = employee?.status === 'exited'
 
     const finalIds = new Set(rowsOfStatuses(settings.data()) ?? FALLBACK_FINAL_STATUSES)
+    // Closed stages are the ones the admin flagged closed; no settings document gives the built-in default (Possession).
+    const closedStages = new Set(sanitizeLists((crmSettings.data() as { doc?: { lists?: unknown } } | undefined)?.doc?.lists).dealStages.filter(item => item.closed).map(item => item.id))
     const moved = { leads: 0, deals: 0, tasks: 0, visits: 0 }
     const writes: [FirebaseFirestore.DocumentReference, Record<string, unknown>][] = []
     const managerName = manager?.crmName || manager?.name || ''
@@ -67,7 +70,7 @@ export async function offboardEmployee(db: Firestore, input: { email: string; re
     if (targetEmail && targetEmail !== email) {
       const isOpen: Record<keyof typeof moved, (row: Overlay) => boolean> = {
         leads: row => !finalIds.has(String(row.status)),
-        deals: row => !isClosedStage(String(row.stage)),
+        deals: row => !isClosedStage(closedStages, String(row.stage)),
         visits: row => OPEN_VISIT_STATUSES.includes(String(row.status)),
         tasks: row => row.status === 'Open' || row.status === undefined,
       }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { freshDefaultLists } from './listsLib'
-import { DEFAULT_FIELD_DEFS, activeListItems, editableDefs, protectBuiltIns, sanitizeFieldDefs, validateValues, visibleDefs, type FieldDef } from './customFieldsLib'
+import { DEFAULT_FIELD_DEFS, activeListItems, editableDefs, protectBuiltIns, sanitizeFieldDefs as sanitizeWithTags, validateValues, visibleDefs, type FieldDef } from './customFieldsLib'
+
+// The built-in tag fields are always present (tags.oa3.test.ts); these suites look at the rest.
+const sanitizeFieldDefs = (raw: unknown) => sanitizeWithTags(raw).filter(def => !(def.id === 'tags' && def.builtIn))
 
 const def = (over: Partial<FieldDef> & { id: string }): FieldDef => ({
   entity: 'leads', label: over.id, type: 'text', required: false, order: 0, section: '', viewRoles: [], editRoles: [], showInList: false, filterable: false, active: true, ...over,

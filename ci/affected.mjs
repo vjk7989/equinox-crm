@@ -13,6 +13,8 @@ export const GROUPS = {
   functions: ['functions/src/', 'functions/package.json', 'functions/package-lock.json', 'functions/tsconfig.json', 'functions/copy-bank.cjs', 'questionnaire/questions.json', 'questionnaire/sample.json'],
   // the public questionnaire site (its build shares the root node_modules)
   questionnaire: ['questionnaire/', 'functions/src/qLib.ts'],
+  // the read-only client progress site (static; progress/build.mjs output is committed)
+  progress: ['progress/'],
   firestoreRules: ['firestore.rules'],
   firestoreIndexes: ['firestore.indexes.json'],
   storageRules: ['storage.rules'],
@@ -59,6 +61,7 @@ export function computePlan(current, deployed, { forceAll = false } = {}) {
   const deploy = []
   if (has('app')) deploy.push('hosting:crm')
   if (has('questionnaire')) deploy.push('hosting:questionnaire')
+  if (has('progress')) deploy.push('hosting:progress')
   if (has('firestoreRules')) deploy.push('firestore:rules')
   if (has('firestoreIndexes')) deploy.push('firestore:indexes')
   if (has('storageRules')) deploy.push('storage')

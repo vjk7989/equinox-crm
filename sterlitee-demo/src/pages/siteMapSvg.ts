@@ -17,17 +17,24 @@ export const statusFill = (status: string, statuses: MapStatus[]): string => {
   return (color && PALETTE[color]) || BUILT_IN[status] || FALLBACK
 }
 
+// Colour for a value of a track list (agreement, registration or construction status); the sales track uses the unit status instead.
+export const trackFill = (value: string | undefined, items: MapStatus[]): string => {
+  const color = items.find(item => item.id === value)?.color
+  return (color && PALETTE[color]) || FALLBACK
+}
+
 // A clubbed villa ("51 & 52") sorts by its first number, like the inventory list does.
 const firstNumber = (unitNo: string) => parseInt(unitNo, 10) || 0
 
-export function layoutTiles(units: MapUnit[], statuses: MapStatus[], columns = MAP_COLUMNS): MapTile[] {
+// fillFor overrides the status colour, for maps coloured by another track.
+export function layoutTiles(units: MapUnit[], statuses: MapStatus[], columns = MAP_COLUMNS, fillFor?: (unit: MapUnit) => string | undefined): MapTile[] {
   return [...units]
     .sort((a, b) => firstNumber(a.unitNo) - firstNumber(b.unitNo) || a.unitNo.localeCompare(b.unitNo))
     .map((unit, index) => ({
       id: unit.id,
       label: unit.unitNo.replace(/\s*&\s*/, '/'),
       status: unit.status,
-      fill: statusFill(unit.status, statuses),
+      fill: fillFor?.(unit) ?? statusFill(unit.status, statuses),
       x: (index % columns) * (TILE_WIDTH + TILE_GAP) + TILE_GAP,
       y: Math.floor(index / columns) * (TILE_HEIGHT + TILE_GAP) + TILE_GAP,
       width: TILE_WIDTH,

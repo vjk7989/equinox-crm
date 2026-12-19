@@ -67,15 +67,21 @@ export const customListColumns = (fields: FieldDef[], entity: string, role: stri
 export const withCustomColumns = (rows: Row[], columns: ReturnType<typeof customListColumns>): Row[] =>
   columns.length ? rows.map(row => ({ ...row, ...Object.fromEntries(columns.map(column => [column.key, customDisplay(column.def, customMap(row)[column.def.id], column.lists)])) })) : rows
 
-// Select and date fields marked filterable that the role may see.
+// Select, multiselect and date fields marked filterable that the role may see.
 export const customFilterDefs = (fields: FieldDef[], entity: string, role: string): FieldDef[] =>
-  visibleDefs(fields, entity, role).filter(def => def.filterable && (def.type === 'select' || def.type === 'date'))
+  visibleDefs(fields, entity, role).filter(def => def.filterable && (def.type === 'select' || def.type === 'multiselect' || def.type === 'date'))
 
-// filters: select -> `<id>` is the item id; date -> `<id>:from` / `<id>:to` (YYYY-MM-DD). Empty entries are ignored.
+// filters: select -> `<id>` is the item id; multiselect -> `<id>` is item ids joined by `|`, a row matches when it has any of them; date -> `<id>:from` / `<id>:to` (YYYY-MM-DD). Empty entries are ignored.
+export const MULTI_FILTER_SEPARATOR = '|'
 export function matchesCustomFilters(row: Row, defs: FieldDef[], filters: Record<string, string>): boolean {
   const values = customMap(row)
   return defs.every(def => {
     if (def.type === 'select') return !filters[def.id] || values[def.id] === filters[def.id]
+    if (def.type === 'multiselect') {
+      const wanted = (filters[def.id] ?? '').split(MULTI_FILTER_SEPARATOR).filter(Boolean)
+      const have = values[def.id]
+      return wanted.length === 0 || (Array.isArray(have) && wanted.some(id => have.includes(id)))
+    }
     const from = filters[def.id + ':from']
     const to = filters[def.id + ':to']
     const value = typeof values[def.id] === 'string' ? String(values[def.id]) : ''

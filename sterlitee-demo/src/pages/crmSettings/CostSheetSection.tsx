@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { DEFAULT_SCHEDULE, DEFAULT_TERMS, sanitizeSchedule, sanitizeTerms, type ConstructionRow, type PaymentScheduleSettings } from '../../crm/paymentSchedule'
+import type { Rates } from '../../crm/pricing'
 import { SectionFrame, type SectionProps } from './section'
 
-type Draft = { atsLandPercent: number; construction: ConstructionRow[]; bookingAmount?: number; terms: string }
+export type Draft = { atsLandPercent: number; construction: ConstructionRow[]; bookingAmount?: number; terms: string }
 
 const toDraft = (schedule: PaymentScheduleSettings, terms: string[]): Draft => ({ ...schedule, construction: schedule.construction.map(row => ({ ...row })), terms: terms.join('\n') })
 const num = (value: string) => (value.trim() === '' ? 0 : Number(value))
@@ -26,6 +27,13 @@ function problems(draft: Draft): string[] {
   return errors
 }
 
+// The stored rates with only the schedule fields and terms this section edits replaced; fixed rows and every other key survive.
+export function withEditedSchedule(rates: Rates, draft: Draft): Rates | null {
+  const schedule = sanitizeSchedule({ ...rates.schedule, atsLandPercent: draft.atsLandPercent, construction: draft.construction, bookingAmount: draft.bookingAmount })
+  const terms = sanitizeTerms(draft.terms.split('\n').map(line => line.trim()).filter(Boolean))
+  return schedule && terms ? { ...rates, schedule, terms } : null
+}
+
 export function CostSheetSection({ rates, saveRates, notify }: SectionProps) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(rates?.schedule ?? DEFAULT_SCHEDULE, rates?.terms ?? DEFAULT_TERMS))
   const [dirty, setDirty] = useState(false)
@@ -36,10 +44,9 @@ export function CostSheetSection({ rates, saveRates, notify }: SectionProps) {
   const shownPercent = (index: number) => (index === last ? 100 - draft.construction.slice(0, -1).reduce((sum, item) => sum + item.percent, 0) : draft.construction[index].percent)
   const errors = problems(draft)
   const save = () => {
-    const schedule = sanitizeSchedule({ atsLandPercent: draft.atsLandPercent, construction: draft.construction, bookingAmount: draft.bookingAmount })
-    const terms = sanitizeTerms(draft.terms.split('\n').map(line => line.trim()).filter(Boolean))
-    if (!schedule || !terms) return
-    if (saveRates({ ...rates, schedule, terms })) {
+    const next = withEditedSchedule(rates, draft)
+    if (!next) return
+    if (saveRates(next)) {
       setDirty(false)
       notify('Saved')
     }

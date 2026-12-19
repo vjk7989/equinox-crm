@@ -71,25 +71,51 @@ function sanitizeDef(raw: unknown): FieldDef | null {
   }
 }
 
+const isTagField = (def: { id: string; entity: string }) => def.id === TAG_FIELD_ID && def.entity in TAG_LISTS
+// A saved tags field keeps the admin's label, order and flags; only what the built-in needs is put right (type, own list, and on again when the type had to be fixed).
+function repairTagField(raw: unknown): unknown {
+  if (!isRecord(raw) || !isTagField({ id: trimmed(raw.id), entity: trimmed(raw.entity) })) return raw
+  const wrongType = raw.type !== 'multiselect'
+  return { ...raw, type: 'multiselect', listId: TAG_LISTS[trimmed(raw.entity)], ...(wrongType ? { filterable: true, showInList: true } : {}) }
+}
+
+// Built-in tag field per entity, each pointing at its own system list. The admin can relabel, hide and reorder them, never drop them.
+export const TAG_FIELD_ID = 'tags'
+export const TAG_LISTS: Record<string, string> = { leads: 'leadTags', units: 'unitTags', deals: 'dealTags', customers: 'customerTags' }
+const tagDef = (entity: string): FieldDef => ({
+  id: TAG_FIELD_ID, entity, label: 'Tags', type: 'multiselect', listId: TAG_LISTS[entity], required: false, order: 900, section: 'Tags', viewRoles: [], editRoles: [], showInList: true, filterable: true, active: true, builtIn: true,
+})
+function ensureTagFields(defs: FieldDef[]): FieldDef[] {
+  const result = defs.map(def => {
+    if (!isTagField(def)) return def
+    return { ...def, type: 'multiselect' as const, listId: TAG_LISTS[def.entity], builtIn: true }
+  })
+  for (const entity of Object.keys(TAG_LISTS)) if (!result.some(def => def.entity === entity && def.id === TAG_FIELD_ID)) result.push(tagDef(entity))
+  return result
+}
+
 // Absent or damaged input gives the defaults; an array (even empty) is the admin's own set. Duplicate entity+id pairs keep the first.
 export function sanitizeFieldDefs(raw: unknown): FieldDef[] {
-  if (!Array.isArray(raw)) return freshDefaultFieldDefs()
+  if (!Array.isArray(raw)) return ensureTagFields(freshDefaultFieldDefs())
   const seen = new Set<string>()
   const defs: FieldDef[] = []
+  // The built-in tag fields never count toward the caps, so they can never push out an admin field.
+  const counted = (list: FieldDef[]) => list.filter(def => !isTagField(def))
   for (const item of raw) {
-    const def = sanitizeDef(item)
-    if (!def || seen.has(`${def.entity}/${def.id}`) || defs.filter(other => other.entity === def.entity).length >= MAX_CUSTOM_KEYS) continue
+    const def = sanitizeDef(repairTagField(item))
+    if (!def || seen.has(`${def.entity}/${def.id}`)) continue
+    if (!isTagField(def) && counted(defs.filter(other => other.entity === def.entity)).length >= MAX_CUSTOM_KEYS) continue
     seen.add(`${def.entity}/${def.id}`)
     defs.push(def)
-    if (defs.length >= MAX_FIELDS) break
+    if (counted(defs).length >= MAX_FIELDS) break
   }
-  return defs
+  return ensureTagFields(defs)
 }
 
 // Admin save path: a message when a definition would be dropped by the sanitiser for exceeding the per-entity cap, else null.
 export function fieldDefsError(defs: FieldDef[]): string | null {
   const counts: Record<string, number> = Object.create(null)
-  for (const def of defs) counts[def.entity] = (counts[def.entity] ?? 0) + 1
+  for (const def of defs) if (!isTagField(def)) counts[def.entity] = (counts[def.entity] ?? 0) + 1
   const over = Object.keys(counts).find(entity => counts[entity] > MAX_CUSTOM_KEYS)
   return over ? `At most ${MAX_CUSTOM_KEYS} custom fields per record type (${over} has ${counts[over]})` : null
 }

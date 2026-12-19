@@ -14,6 +14,11 @@ import { ScoringSection } from './crmSettings/ScoringSection'
 import { SchedulingSection } from './crmSettings/SchedulingSection'
 import { QuestionnaireSection } from './crmSettings/QuestionnaireSection'
 import { SystemSection } from './crmSettings/SystemSection'
+import { approvalSections } from './crmSettings/approvalSections'
+import { greSections } from './crmSettings/greSections'
+import { inventorySections } from './crmSettings/inventorySections'
+import { villaTypeSections } from './crmSettings/villaTypeSections'
+import { TagsSection } from './crmSettings/TagsSection'
 import type { SectionProps } from './crmSettings/section'
 import '../styles/crm-settings.css'
 
@@ -24,6 +29,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'lead-options', title: 'Lead options', component: LeadOptionsSection },
   { id: 'deals', title: 'Deals', component: DealsSection },
   { id: 'inventory', title: 'Inventory', component: InventorySection },
+  { id: 'tags', title: 'Tags', component: TagsSection },
   { id: 'custom-lists', title: 'Custom lists', component: CustomListsSection },
   { id: 'scheduling', title: 'Site visits & tasks', component: SchedulingSection },
   { id: 'scoring', title: 'Scoring', component: ScoringSection },
@@ -39,6 +45,10 @@ export const SECTIONS: CrmSection[] = [
   { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },
   { id: 'questionnaire', title: 'Questionnaire', component: QuestionnaireSection },
   { id: 'system', title: 'System', component: SystemSection },
+  ...inventorySections,
+  ...villaTypeSections,
+  ...approvalSections,
+  ...greSections,
 ]
 
 export const isSectionId = (value: string) => SECTIONS.some(section => section.id === value)

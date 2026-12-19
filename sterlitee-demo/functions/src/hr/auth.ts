@@ -6,7 +6,7 @@ import { isOwnerEmail, normaliseEmail } from '../lib'
 export type Actor = { email: string; isAdmin: boolean; isHr: boolean; role: string }
 
 // A signed-in, verified user who is on the invite list. HR staff are admins plus allowlist role 'hr'.
-export async function requireActor(db: Firestore, request: CallableRequest<unknown>): Promise<Actor> {
+export async function requireActor(db: Firestore, request: CallableRequest<unknown>, opts?: { allowDesk?: boolean }): Promise<Actor> {
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
   if (!token || token.email_verified !== true || !email) throw new HttpsError('unauthenticated', 'Sign in first')
@@ -14,6 +14,11 @@ export async function requireActor(db: Firestore, request: CallableRequest<unkno
   const entry = await db.doc(`allowlist/${email}`).get()
   if (!entry.exists) throw new HttpsError('permission-denied', 'Not on the invite list')
   const role = typeof entry.data()?.role === 'string' ? (entry.data()?.role as string) : ''
+  if (role === 'gre-desk') {
+    // Desk accounts only reach callables that opt in, and only when signed in with username and password (custom token).
+    if (!opts?.allowDesk) throw new HttpsError('permission-denied', 'GRE desk accounts can only use the desk')
+    if (token.firebase?.sign_in_provider !== 'custom') throw new HttpsError('permission-denied', 'GRE desk accounts sign in with username and password')
+  }
   return { email, isAdmin: role === 'admin', isHr: role === 'admin' || role === 'hr', role }
 }
 

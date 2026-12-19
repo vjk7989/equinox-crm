@@ -12,15 +12,23 @@ import { DEFAULT_HISTORY } from '../../functions/src/crm/leadTriggersLib'
 import { DEFAULT_ASSIGN } from '../../functions/src/crm/assignLib'
 import { DEFAULT_ESCALATION } from '../../functions/src/crm/notifyLib'
 import { DEFAULT_SCORING } from '../../functions/src/crm/scoringLib'
+import { DEFAULT_APPROVALS } from '../../functions/src/crm/approvalsLib'
+import { DEFAULT_INVENTORY_CONTROLS } from '../../functions/src/crm/unitControlsLib'
+import { DEFAULT_VILLA_TYPES } from '../../functions/src/crm/villaTypesLib'
+import { DEFAULT_GRE } from '../../functions/src/crm/greLib'
 import { DEFAULT_FORMS } from './formSettings'
+
+const withoutTags = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id !== 'tags') // built-in tag fields: tags.oa3.test.ts
+const tagFields = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id === 'tags')
 
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
-      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, permissions: DEFAULT_PERMISSIONS,
-      forms: DEFAULT_FORMS, fields: DEFAULT_FIELD_DEFS, history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
-      validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
+      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
+      forms: DEFAULT_FORMS, fields: [...DEFAULT_FIELD_DEFS, ...tagFields(DEFAULT_CRM_SETTINGS.fields)], history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
+      validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,
+      approvals: DEFAULT_APPROVALS, inventoryControls: DEFAULT_INVENTORY_CONTROLS, villaTypes: DEFAULT_VILLA_TYPES,
     })
   })
 
@@ -45,9 +53,9 @@ describe('CRM settings aggregator', () => {
   })
 
   it('custom fields: absent or damaged gives the seeded defaults, a saved array (even empty) is the admin\'s own set', () => {
-    expect(sanitizeCrmSettings({ fields: 'x' }).fields).toEqual(DEFAULT_FIELD_DEFS)
-    expect(sanitizeCrmSettings({ fields: [] }).fields).toEqual([])
-    const kept = sanitizeCrmSettings({ fields: [{ id: 'villaFacing', entity: 'units', label: 'Facing', type: 'text' }, { id: 'bad id' }] }).fields
+    expect(withoutTags(sanitizeCrmSettings({ fields: 'x' }).fields)).toEqual(DEFAULT_FIELD_DEFS)
+    expect(withoutTags(sanitizeCrmSettings({ fields: [] }).fields)).toEqual([])
+    const kept = withoutTags(sanitizeCrmSettings({ fields: [{ id: 'villaFacing', entity: 'units', label: 'Facing', type: 'text' }, { id: 'bad id' }] }).fields)
     expect(kept.map(def => def.id)).toEqual(['villaFacing'])
   })
 

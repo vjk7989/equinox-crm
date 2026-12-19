@@ -256,6 +256,14 @@ describe('offboardEmployee', () => {
     expect(result.moved.leads).toBe(2)
   })
 
+  it('closed deals are the stages the admin flagged closed, even when renamed', async () => {
+    put('shared_documents/crm_settings', { doc: { lists: { dealStages: [{ id: 'Possession', label: 'Handed over', active: true, closed: false }, { id: 'Negotiation', label: 'Negotiation', active: true, closed: true }] } } })
+    const result = await offboardEmployee(fake.db as never, { email: EMP })
+    expect(execOf('deals', 'D1')).toBe('Emp')
+    expect(execOf('deals', 'D2')).toBe('Mgr')
+    expect(result.moved.deals).toBe(1)
+  })
+
   it('a manager known only by managerEmail still receives the open work', async () => {
     put('hr_employees/E1', { ...get('hr_employees/E1'), managerEmpId: undefined })
     const result = await offboardEmployee(fake.db as never, { email: EMP })

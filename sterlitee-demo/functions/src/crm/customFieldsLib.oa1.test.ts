@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_FIELD_DEFS, FIELD_TYPES, MAX_CUSTOM_KEYS, MAX_FIELDS, MAX_TEXT, editableDefs, freshDefaultFieldDefs, protectBuiltIns, sanitizeFieldDefs, validateValues, visibleDefs, type FieldDef } from './customFieldsLib'
+import { DEFAULT_FIELD_DEFS, FIELD_TYPES, MAX_CUSTOM_KEYS, MAX_FIELDS, MAX_TEXT, editableDefs, freshDefaultFieldDefs, protectBuiltIns, sanitizeFieldDefs as sanitizeWithTags, validateValues, visibleDefs, type FieldDef } from './customFieldsLib'
+
+// The built-in tag fields are always present (tags.oa3.test.ts); these suites look at the rest.
+const sanitizeFieldDefs = (raw: unknown) => sanitizeWithTags(raw).filter(def => !(def.id === 'tags' && def.builtIn))
 
 // OA1 edge cases: admin-defined custom fields, value validation, built-in protection.
 const def = (over: Partial<FieldDef> & { id: string }): FieldDef => ({

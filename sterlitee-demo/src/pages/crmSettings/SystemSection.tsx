@@ -1,11 +1,11 @@
 import { DEFAULT_CRM_BASE_URL, TIME_ZONE, sanitizeScheduling } from '../../../functions/src/crm/schedulingLib'
-import { DEFAULT_LEAD_VIEWS, DEFAULT_VALIDATION, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation, type LeadViewId } from '../../crm/crmSettings'
+import { DEFAULT_LEAD_VIEWS, DEFAULT_TOTAL_LABEL, DEFAULT_VALIDATION, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeTotalLabel, sanitizeSupport, sanitizeValidation, type LeadViewId } from '../../crm/crmSettings'
 import { publishSupportContact } from '../../crm/publicLogin'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 export function SystemSection(props: SectionProps) {
   const { settings } = props
-  const saved = { crmBaseUrl: settings.system.crmBaseUrl, phoneLength: String(settings.validation.phoneLength), countryCode: settings.validation.countryCode, siteMapPath: settings.inventory.siteMapPath, supportEmail: settings.support.email, supportPhone: settings.support.phone, leadViews: settings.leadViews }
+  const saved = { crmBaseUrl: settings.system.crmBaseUrl, phoneLength: String(settings.validation.phoneLength), countryCode: settings.validation.countryCode, siteMapPath: settings.inventory.siteMapPath, totalLabel: settings.inventory.totalLabel, supportEmail: settings.support.email, supportPhone: settings.support.phone, leadViews: settings.leadViews }
   const { draft, setDraft, dirty } = useDraft(saved)
   const validation = sanitizeValidation({ phoneLength: Number(draft.phoneLength), countryCode: draft.countryCode })
   const support = sanitizeSupport({ email: draft.supportEmail, phone: draft.supportPhone })
@@ -19,11 +19,11 @@ export function SystemSection(props: SectionProps) {
   ]
   const save = () => {
     const crmBaseUrl = sanitizeScheduling({ crmBaseUrl: draft.crmBaseUrl }).crmBaseUrl
-    props.save(current => ({ ...current, system: { crmBaseUrl }, scheduling: { ...current.scheduling, crmBaseUrl }, validation, leadViews: sanitizeLeadViews(draft.leadViews), inventory: { siteMapPath: sanitizeSiteMapPath(draft.siteMapPath) }, support }))
+    props.save(current => ({ ...current, system: { crmBaseUrl }, scheduling: { ...current.scheduling, crmBaseUrl }, validation, leadViews: sanitizeLeadViews(draft.leadViews), inventory: { siteMapPath: sanitizeSiteMapPath(draft.siteMapPath), totalLabel: sanitizeTotalLabel(draft.totalLabel) }, support }))
     props.notify('Saved')
     void publishSupportContact(support.email, support.phone).then(ok => { if (!ok) props.notify("Saved, but the sign-in page support contact couldn't be updated") })
   }
-  const reset = () => setDraft({ crmBaseUrl: DEFAULT_CRM_BASE_URL, phoneLength: String(DEFAULT_VALIDATION.phoneLength), countryCode: DEFAULT_VALIDATION.countryCode, siteMapPath: '', supportEmail: '', supportPhone: '', leadViews: DEFAULT_LEAD_VIEWS })
+  const reset = () => setDraft({ crmBaseUrl: DEFAULT_CRM_BASE_URL, phoneLength: String(DEFAULT_VALIDATION.phoneLength), countryCode: DEFAULT_VALIDATION.countryCode, siteMapPath: '', totalLabel: DEFAULT_TOTAL_LABEL, supportEmail: '', supportPhone: '', leadViews: DEFAULT_LEAD_VIEWS })
   const view = (id: LeadViewId, change: Partial<{ label: string; visible: boolean; days: number }>) => setDraft({ ...draft, leadViews: { ...draft.leadViews, [id]: { ...draft.leadViews[id], ...change } } })
   return (
     <SectionFrame title="System" hint="Links, phone rules, support contact, lead views and the site map. Everything else here is fixed for security." dirty={dirty} errors={errors} onSave={save} onReset={reset}>
@@ -34,6 +34,7 @@ export function SystemSection(props: SectionProps) {
         <label><span>Support email (shown on the sign-in page)</span><input type="email" autoCapitalize="none" value={draft.supportEmail} onChange={event => setDraft({ ...draft, supportEmail: event.target.value })} /></label>
         <label><span>Support phone (shown on the sign-in page)</span><input inputMode="tel" value={draft.supportPhone} onChange={event => setDraft({ ...draft, supportPhone: event.target.value })} /></label>
       </div>
+      <label className="cset-field"><span>Inventory total tile label</span><input maxLength={40} placeholder={DEFAULT_TOTAL_LABEL} value={draft.totalLabel} onChange={event => setDraft({ ...draft, totalLabel: event.target.value })} /></label>
       <label className="cset-field"><span>Inventory site map (Storage path)</span><input autoCapitalize="none" placeholder="inventory/sitemap.png" value={draft.siteMapPath} onChange={event => setDraft({ ...draft, siteMapPath: event.target.value })} /></label>
       <h3>Lead views</h3>
       <div className="cset-grid">

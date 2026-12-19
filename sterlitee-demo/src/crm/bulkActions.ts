@@ -2,7 +2,7 @@ import { seesAllRecords, type Role } from '../auth/roles'
 import { handSelectableStatuses, type LeadStatus } from './leadStatuses'
 
 type Row = Record<string, any>
-export type BulkKind = 'assign' | 'status' | 'pin' | 'export'
+export type BulkKind = 'assign' | 'status' | 'pin' | 'export' | 'tag'
 
 export const toggleId = (selected: ReadonlySet<string>, id: string): Set<string> => {
   const next = new Set(selected)
@@ -29,8 +29,38 @@ export const patchMany = (rows: Row[], ids: string[], changes: Row): Row[] => {
   return rows.map(row => (targets.has(String(row.id)) ? { ...row, ...changes } : row))
 }
 
-export const confirmText = (kind: BulkKind, count: number, detail: string): string => {
-  const noun = count === 1 ? 'lead' : 'leads'
+export const MAX_TAGS = 50
+
+// Existing tags are never dropped; new ids beyond MAX_TAGS are skipped (and reported by tagsSkipped).
+function tagsAfter(row: Row, add: string[], remove: string[]): { current: string[]; next: string[]; skipped: string[] } {
+  const custom: Row = typeof row.custom === 'object' && row.custom !== null && !Array.isArray(row.custom) ? row.custom : {}
+  const current: string[] = Array.isArray(custom.tags) ? custom.tags.filter((tag: unknown): tag is string => typeof tag === 'string') : []
+  const next = current.filter(tag => !remove.includes(tag))
+  const skipped: string[] = []
+  for (const tag of new Set(add)) {
+    if (remove.includes(tag) || next.includes(tag)) continue
+    if (next.length >= MAX_TAGS) skipped.push(tag)
+    else next.push(tag)
+  }
+  return { current, next, skipped }
+}
+
+// Adds and removes tag ids on each row; the change carries only custom.tags (the store merges it into the row's custom map). Unchanged rows are skipped.
+export const tagChanges = (rows: Row[], add: string[], remove: string[]): { id: string; changes: Row }[] =>
+  rows.flatMap(row => {
+    const { current, next } = tagsAfter(row, add, remove)
+    return next.length === current.length && next.every((tag, index) => tag === current[index]) ? [] : [{ id: String(row.id), changes: { custom: { tags: next } } }]
+  })
+
+// How many rows could not take at least one of the new tags (for the "skipped on N records" note).
+export const tagRowsSkipped = (rows: Row[], add: string[], remove: string[]): number => rows.filter(row => tagsAfter(row, add, remove).skipped.length > 0).length
+
+// Tag ids that did not fit on at least one row (max MAX_TAGS), so the screen can say "max 50 tags".
+export const tagsSkipped = (rows: Row[], add: string[], remove: string[]): string[] => [...new Set(rows.flatMap(row => tagsAfter(row, add, remove).skipped))]
+
+export const confirmText = (kind: BulkKind, count: number, detail: string, record = 'lead'): string => {
+  const noun = count === 1 ? record : record + 's'
+  if (kind === 'tag') return `${detail} on ${count} ${noun}?`
   if (kind === 'assign') return `Assign ${count} ${noun} to ${detail}?`
   if (kind === 'pin') return `Pin the score band of ${count} ${noun} to ${detail}?`
   if (kind === 'status') return `Change the status of ${count} ${noun} to ${detail}?`

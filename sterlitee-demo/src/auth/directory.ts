@@ -92,8 +92,11 @@ export function buildDirectory(data: AccessData): Directory {
   return { roles, users }
 }
 
+// A role id the directory does not know gets no pages at all, never admin.
+const NO_ACCESS: Role = { id: 'no-access', label: 'No access', person: '', email: '', description: 'Role not found.', home: 'dashboard', view: [], create: [], ownOnly: true }
+
 export function roleForUser(directory: Directory, user: User): Role {
-  const base = directory.roles.find(role => role.id === user.roleId) ?? ROLES[0]
+  const base = directory.roles.find(role => role.id === user.roleId) ?? NO_ACCESS
   return { ...base, person: user.name, email: user.email }
 }
 

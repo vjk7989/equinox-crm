@@ -5,7 +5,8 @@ service firebase.storage {
     function email() { return request.auth.token.email.lower(); }
     function listed() {
       return verified() && (email() == 'info@sterlitee.com'
-        || firestore.exists(/databases/(default)/documents/allowlist/$(email())));
+        || (firestore.exists(/databases/(default)/documents/allowlist/$(email()))
+          && firestore.get(/databases/(default)/documents/allowlist/$(email())).data.get('role', '') != 'gre-desk'));
     }
 
     function hrStaff() {
@@ -27,13 +28,35 @@ service firebase.storage {
       allow read: if listed();
       allow write: if crmAdmin()
         && request.resource.size <= 15 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp'];
       allow delete: if crmAdmin();
+    }
+
+    // Villa-type images and brochures (admin uploads, staff view); cost-sheet PDFs are written by the server only.
+    // PNG, JPEG, WebP and PDF only (SVG can carry script); typeId follows the villa-type id rule.
+    match /villa-types/{typeId}/{file} {
+      allow read: if listed();
+      allow create, update: if crmAdmin() && typeId.matches('[A-Za-z0-9][A-Za-z0-9_-]{0,39}')
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+      allow delete: if crmAdmin();
+    }
+    match /cost-sheets/{unitId}/{file} {
+      allow read: if listed() && crmRole() in readRoles('units');
+      allow write: if false;
     }
 
     // Questionnaire uploads arrive through signed URLs (which bypass rules); only CRM admins read them.
     match /questionnaire/{responseId}/{questionId}/{file} {
       allow read: if crmAdmin();
+      allow write: if false;
+    }
+
+    // Visitor portraits are written by the server; staff read them where they may read the check-in.
+    match /gre-portraits/{entryId}/{file} {
+      allow read: if listed() && crmRole() in readRoles('leads')
+        && (!(crmRole() in ownOnlyRoles())
+          || firestore.get(/databases/(default)/documents/gre_checkins/$(entryId)).data.get('execEmail', '') == email());
       allow write: if false;
     }
 

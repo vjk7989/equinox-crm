@@ -1,0 +1,219 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600;700;800&display=swap');
+/* GRE Welcome Desk: ported from Index_2.html; every rule is scoped under .gre-desk. */
+.gre-desk{
+  --navy:#12233F; --navy-deep:#0A1629; --gold:#C9A24B; --gold-lt:#E2C988; --gold-dk:#A07E2F;
+  --ivory:#F7F6F2; --card:#FFFFFF; --field:#FCFBF8; --ink:#16202F; --muted:#7A7363; --line:#E4DDCE;
+  --danger:#B0452E;
+  --serif:'Playfair Display', Cambria, Georgia, serif;
+  --sans:'Manrope', Calibri, Arial, sans-serif;
+}
+.gre-desk *{box-sizing:border-box;margin:0;padding:0}
+.gre-desk,
+.gre-desk{height:100%}
+.gre-desk{font-family:var(--sans);color:var(--ink);background:var(--ivory);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;overflow:hidden}
+.gre-desk button,
+.gre-desk select,
+.gre-desk input,
+.gre-desk textarea{font:inherit;color:inherit}
+.gre-desk button{cursor:pointer;border:0;background:none}
+.gre-desk [hidden]{display:none!important}
+
+.gre-desk .gd-app{display:grid;grid-template-columns:330px minmax(0,1fr);height:100vh;height:100dvh}
+
+/* ── Brand rail ── */
+.gre-desk .gd-rail{position:relative;overflow:hidden;color:var(--ivory);padding:44px 34px 28px;display:flex;flex-direction:column;
+  background:radial-gradient(130% 70% at 0% 0%,#1C355D 0%,var(--navy) 46%,var(--navy-deep) 100%)}
+.gre-desk .gd-rail::after{content:'';position:absolute;inset:0;border-right:1px solid rgba(201,162,75,.35);pointer-events:none}
+.gre-desk .gd-arches{position:absolute;right:-70px;bottom:-30px;width:300px;opacity:.16;pointer-events:none}
+.gre-desk .gd-mark{display:flex;flex-direction:column;align-items:flex-start;position:relative}
+.gre-desk .gd-crest{width:62px;height:62px;display:block}
+.gre-desk .gd-logo-img{max-width:180px;max-height:70px;object-fit:contain}
+.gre-desk .gd-wm{margin-top:20px}
+.gre-desk .gd-wm-top{font-size:11px;letter-spacing:.46em;color:var(--gold-lt);font-weight:700}
+.gre-desk .gd-wm-name{font-family:var(--serif);font-size:40px;line-height:1.02;font-weight:500;margin-top:8px}
+.gre-desk .gd-wm-desc{font-size:12.5px;color:rgba(247,246,242,.66);margin-top:12px;line-height:1.55;letter-spacing:.02em}
+.gre-desk .gd-rule{width:44px;height:1px;background:var(--gold);margin:24px 0 18px}
+.gre-desk .gd-tagline{font-family:var(--serif);font-style:italic;font-size:17px;color:var(--gold-lt);letter-spacing:.01em}
+.gre-desk .gd-steps{list-style:none;margin-top:38px;position:relative}
+.gre-desk .gd-steps li{display:flex;gap:14px;align-items:center;padding:9px 0;opacity:.42;transition:opacity .3s}
+.gre-desk .gd-steps li.gd-on{opacity:1}.gre-desk .gd-steps li.gd-done{opacity:.78}
+.gre-desk .gd-steps .gd-n{width:32px;height:32px;border-radius:50%;border:1px solid rgba(201,162,75,.6);display:grid;place-items:center;
+  font-family:var(--serif);font-size:14px;color:var(--gold-lt);flex:none;transition:all .3s}
+.gre-desk .gd-steps li.gd-on .gd-n{background:var(--gold);border-color:var(--gold);color:var(--navy)}
+.gre-desk .gd-steps .gd-t{font-size:14px;font-weight:700;letter-spacing:.01em}
+.gre-desk .gd-steps .gd-s{font-size:12px;color:rgba(247,246,242,.58);margin-top:2px}
+.gre-desk .gd-rail-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:10px;position:relative;
+  font-size:11px;color:rgba(247,246,242,.5);letter-spacing:.06em}
+.gre-desk .gd-lock{border:1px solid rgba(247,246,242,.22);border-radius:999px;padding:8px 14px;font-size:11.5px;font-weight:600;color:rgba(247,246,242,.8)}
+.gre-desk .gd-badge{display:inline-block;border:1px solid var(--gold);color:var(--gold-lt);border-radius:999px;padding:3px 9px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
+
+/* ── Stage ── */
+.gre-desk .gd-stage{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden}
+.gre-desk .gd-top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:34px 48px 18px}
+.gre-desk .gd-eyebrow{font-size:11.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--gold-dk);font-weight:800}
+.gre-desk .gd-title{font-family:var(--serif);font-size:32px;font-weight:500;color:var(--navy);margin-top:6px;line-height:1.15}
+.gre-desk .gd-meta{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.gre-desk .gd-pill{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-size:12.5px;color:var(--muted);font-weight:700;white-space:nowrap}
+.gre-desk .gd-pill.gd-cat{background:var(--navy);border-color:var(--navy);color:var(--ivory)}
+.gre-desk .gd-pill.gd-cat::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--gold);margin-right:8px;vertical-align:middle}
+.gre-desk .gd-progress{height:2px;background:var(--line);margin:0 48px}
+.gre-desk .gd-progress i{display:block;height:100%;width:25%;background:linear-gradient(90deg,var(--gold-dk),var(--gold-lt));transition:width .45s ease}
+.gre-desk .gd-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:28px 48px 40px}
+.gre-desk .gd-wrap{max-width:860px}
+.gre-desk .gd-step{display:none}
+.gre-desk .gd-step.gd-on{display:block;animation:gd-rise .35s ease}
+@keyframes gd-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+.gre-desk .gd-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 30px 30px;
+  box-shadow:0 1px 0 rgba(18,35,63,.03),0 22px 44px -32px rgba(18,35,63,.28)}
+.gre-desk .gd-card + .gd-card{margin-top:20px}
+.gre-desk .gd-card h3{font-family:var(--serif);font-size:21px;font-weight:500;color:var(--navy);display:flex;align-items:center;gap:12px}
+.gre-desk .gd-card h3::before{content:'';width:20px;height:1px;background:var(--gold);flex:none}
+.gre-desk .gd-sub{font-size:13.5px;color:var(--muted);margin:6px 0 22px 32px;line-height:1.5}
+.gre-desk .gd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 20px}
+.gre-desk .gd-full{grid-column:1/-1}
+.gre-desk .gd-f > label,
+.gre-desk .gd-lbl{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:800;color:var(--muted);margin-bottom:9px}
+.gre-desk .gd-req::after{content:' •';color:var(--gold)}
+.gre-desk .gd-in{width:100%;height:56px;border:1px solid var(--line);border-radius:13px;background:var(--field);padding:0 16px;
+  font-size:16.5px;font-weight:500;color:var(--ink);outline:none;-webkit-appearance:none;appearance:none;transition:border-color .2s,box-shadow .2s,background .2s}
+.gre-desk .gd-in::placeholder{color:#B4AC9B;font-weight:400}
+.gre-desk textarea.gd-in{height:104px;padding:14px 16px;resize:none;line-height:1.5}
+.gre-desk .gd-in:focus{border-color:var(--gold);background:#fff;box-shadow:0 0 0 4px rgba(201,162,75,.16)}
+.gre-desk select.gd-in{padding-right:46px;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23A07E2F' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 18px center}
+.gre-desk .gd-bad,
+.gre-desk .gd-in.gd-bad{border-color:var(--danger)!important;box-shadow:0 0 0 4px rgba(176,69,46,.10)!important}
+.gre-desk .gd-cat-select{height:72px;font-family:var(--serif);font-size:23px;color:var(--navy);padding-left:20px}
+.gre-desk .gd-cat-hint{margin-top:14px;font-size:13.5px;color:var(--muted);line-height:1.5}
+.gre-desk .gd-cat-hint span{display:inline-block;margin-left:6px;color:var(--gold-dk);font-weight:700}
+
+.gre-desk .gd-chips{display:flex;flex-wrap:wrap;gap:10px;border-radius:16px}
+.gre-desk .gd-chip{min-height:48px;padding:0 19px;border-radius:999px;border:1px solid var(--line);background:var(--field);
+  font-size:14.5px;font-weight:600;color:var(--ink);transition:background .18s,border-color .18s,color .18s,transform .1s}
+.gre-desk .gd-chip:active{transform:scale(.97)}
+.gre-desk .gd-chip.gd-on{background:var(--navy);border-color:var(--navy);color:var(--ivory);box-shadow:inset 0 0 0 1px rgba(226,201,136,.55)}
+.gre-desk .gd-chips.gd-bad{box-shadow:0 0 0 4px rgba(176,69,46,.10)!important;border:0!important}
+.gre-desk .gd-chips.gd-bad .gd-chip{border-color:rgba(176,69,46,.55)}
+
+.gre-desk .gd-note{margin-top:2px;font-size:13.5px;border-radius:13px;padding:13px 16px;line-height:1.5;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.gre-desk .gd-note > div{flex:1 1 100%}
+.gre-desk .gd-note.gd-info{background:#F4EFE3;color:#5A4820}
+.gre-desk .gd-note.gd-warn{background:#FBECE5;color:#7A2E1B}
+.gre-desk .gd-note.gd-ok{background:#EAF2EC;color:#22513B}
+.gre-desk .gd-note button{font-weight:800;text-decoration:underline;text-underline-offset:3px}
+
+/* ── Portrait ── */
+.gre-desk .gd-photo-wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:30px;align-items:center}
+.gre-desk .gd-frame{position:relative;width:250px;aspect-ratio:4/5;border-radius:18px;overflow:hidden;
+  background:linear-gradient(160deg,#F3EEE3 0%,#E7DFCC 100%)}
+.gre-desk .gd-frame video,
+.gre-desk .gd-frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.gre-desk .gd-frame video{transform:scaleX(-1)}
+.gre-desk .gd-frame .gd-oval{position:absolute;left:19%;right:19%;top:13%;bottom:22%;border:1.5px dashed rgba(255,255,255,.75);border-radius:50%;pointer-events:none}
+.gre-desk .gd-frame:not([data-state="live"]) .gd-oval{display:none}
+.gre-desk .gd-frame .gd-c{position:absolute;width:22px;height:22px;border:0 solid var(--gold);pointer-events:none}
+.gre-desk .gd-frame .gd-tl{top:12px;left:12px;border-top-width:1.5px;border-left-width:1.5px}
+.gre-desk .gd-frame .gd-tr{top:12px;right:12px;border-top-width:1.5px;border-right-width:1.5px}
+.gre-desk .gd-frame .gd-bl{bottom:12px;left:12px;border-bottom-width:1.5px;border-left-width:1.5px}
+.gre-desk .gd-frame .gd-br{bottom:12px;right:12px;border-bottom-width:1.5px;border-right-width:1.5px}
+.gre-desk .gd-ph{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;color:var(--muted);font-size:13px;padding:24px;line-height:1.45}
+.gre-desk .gd-ph svg{width:54px;height:54px;opacity:.55}
+.gre-desk .gd-frame.gd-bad{box-shadow:0 0 0 3px var(--danger)!important}
+.gre-desk .gd-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.gre-desk .gd-flash.gd-go{animation:gd-flash .45s ease}
+@keyframes gd-flash{0%{opacity:.85}100%{opacity:0}}
+.gre-desk .gd-photo-actions{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.gre-desk .gd-hint{font-size:13px;color:var(--muted);line-height:1.5;max-width:340px}
+
+.gre-desk .gd-btn{height:52px;padding:0 24px;border-radius:999px;font-weight:800;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:10px;letter-spacing:.01em;transition:transform .1s,opacity .2s}
+.gre-desk .gd-btn:active{transform:scale(.98)}
+.gre-desk .gd-btn.gd-gold{background:linear-gradient(180deg,#D6B466 0%,#C29A41 100%);color:var(--navy);box-shadow:0 12px 26px -14px rgba(160,126,47,.9)}
+.gre-desk .gd-btn.gd-navy{background:var(--navy);color:var(--ivory)}
+.gre-desk .gd-btn.gd-ghost{border:1px solid var(--line);background:#fff;color:var(--navy)}
+.gre-desk .gd-btn.gd-link{height:auto;padding:4px 2px;color:var(--muted);font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.gre-desk .gd-btn[disabled]{opacity:.6;pointer-events:none}
+.gre-desk .gd-dot{width:10px;height:10px;border-radius:50%;background:var(--navy);box-shadow:0 0 0 3px rgba(18,35,63,.18)}
+
+/* ── Consent ── */
+.gre-desk .gd-consent{display:flex;gap:16px;align-items:flex-start;cursor:pointer;border-radius:14px}
+.gre-desk .gd-consent input{appearance:none;-webkit-appearance:none;width:28px;height:28px;border:1.5px solid var(--gold-dk);border-radius:8px;flex:none;display:grid;place-items:center;background:#fff;margin-top:1px;cursor:pointer}
+.gre-desk .gd-consent input:checked{background:var(--navy);border-color:var(--navy)}
+.gre-desk .gd-consent input:checked::after{content:'';width:7px;height:13px;border:solid var(--gold-lt);border-width:0 2.5px 2.5px 0;transform:translate(0,-1px) rotate(45deg)}
+.gre-desk .gd-consent p{font-size:14px;line-height:1.6;color:#4A4537}
+.gre-desk .gd-consent.gd-bad{box-shadow:0 0 0 4px rgba(176,69,46,.12)!important}
+
+/* ── Footer nav ── */
+.gre-desk .gd-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 48px calc(16px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);background:rgba(247,246,242,.94);backdrop-filter:blur(8px)}
+.gre-desk .gd-nav .gd-btn{height:58px;min-width:170px}
+.gre-desk .gd-nav .gd-mid{font-size:12.5px;color:var(--muted);text-align:center}
+
+/* ── Overlays ── */
+.gre-desk .gd-overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;text-align:center;padding:24px;color:var(--ivory);
+  background:radial-gradient(110% 75% at 50% 0%,#1C355D 0%,var(--navy) 48%,var(--navy-deep) 100%)}
+.gre-desk .gd-overlay .gd-arches{left:50%;right:auto;bottom:-60px;width:520px;transform:translateX(-50%);opacity:.1}
+.gre-desk .gd-ov{position:relative;max-width:560px;width:100%;display:flex;flex-direction:column;align-items:center}
+.gre-desk .gd-ov .gd-crest{width:76px;height:76px}
+.gre-desk .gd-ov .gd-wm-top{margin-top:22px}
+.gre-desk .gd-ov .gd-wm-name{font-size:34px}
+.gre-desk .gd-ov-msg{margin-top:26px;font-size:14px;color:rgba(247,246,242,.72);min-height:20px}
+.gre-desk .gd-done-title{font-family:var(--serif);font-size:46px;font-weight:500;line-height:1.12;margin-top:28px}
+.gre-desk .gd-done-sub{margin-top:14px;font-size:17px;color:rgba(247,246,242,.78)}
+.gre-desk .gd-receipt{margin-top:30px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.gre-desk .gd-receipt span{border:1px solid rgba(226,201,136,.35);border-radius:999px;padding:8px 16px;font-size:12.5px;color:rgba(247,246,242,.8)}
+.gre-desk .gd-receipt b{color:var(--gold-lt)}
+.gre-desk .gd-timer{width:220px;height:2px;background:rgba(247,246,242,.14);margin:36px 0 26px;overflow:hidden}
+.gre-desk .gd-timer i{display:block;height:100%;width:100%;background:var(--gold)}
+
+.gre-desk .gd-toast{position:fixed;left:50%;bottom:112px;z-index:30;transform:translate(-50%,16px);opacity:0;pointer-events:none;
+  background:var(--ink);color:#fff;padding:14px 22px;border-radius:13px;font-size:14px;font-weight:600;max-width:90vw;transition:all .3s;box-shadow:0 18px 40px -18px rgba(0,0,0,.5)}
+.gre-desk .gd-toast.gd-on{opacity:1;transform:translate(-50%,0)}
+
+/* ── Portrait tablets & phones ── */
+@media (max-width:899px){
+  .gre-desk .gd-app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .gre-desk .gd-rail{flex-direction:row;align-items:center;padding:16px 24px;gap:16px}
+  .gre-desk .gd-rail::after{border-right:0;border-bottom:1px solid rgba(201,162,75,.35)}
+  .gre-desk .gd-mark{flex-direction:row;align-items:center;gap:14px}
+  .gre-desk .gd-rail .gd-crest{width:44px;height:44px}
+  .gre-desk .gd-wm{margin-top:0}.gre-desk .gd-wm-top{font-size:9.5px}.gre-desk .gd-wm-name{font-size:24px;margin-top:3px}
+  .gre-desk .gd-wm-desc,
+.gre-desk .gd-rule,
+.gre-desk .gd-tagline,
+.gre-desk .gd-steps,
+.gre-desk .gd-rail .gd-arches,
+.gre-desk .gd-rail-foot .gd-ver{display:none}
+  .gre-desk .gd-rail-foot{margin:0 0 0 auto}
+  .gre-desk .gd-top{padding:22px 24px 14px}.gre-desk .gd-title{font-size:26px}
+  .gre-desk .gd-progress{margin:0 24px}.gre-desk .gd-scroll{padding:20px 24px 32px}
+  .gre-desk .gd-nav{padding-left:24px;padding-right:24px}
+}
+@media (max-width:640px){
+  .gre-desk .gd-grid{grid-template-columns:1fr}
+  .gre-desk .gd-photo-wrap{grid-template-columns:1fr;justify-items:center}
+  .gre-desk .gd-photo-actions{align-items:center}.gre-desk .gd-hint{text-align:center}
+  .gre-desk .gd-card{padding:22px 18px 24px}.gre-desk .gd-sub{margin-left:0}
+  .gre-desk .gd-meta .gd-clock{display:none}
+  .gre-desk .gd-nav .gd-btn{min-width:0;flex:1}.gre-desk .gd-nav .gd-mid{display:none}
+  .gre-desk .gd-done-title{font-size:34px}
+}
+
+/* ── Drawers and tabs (staff views, shown only when the admin allows them) ── */
+.gre-desk .gd-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:0 48px 12px}
+.gre-desk .gd-tab{min-height:48px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:700;color:var(--navy)}
+.gre-desk .gd-tab.gd-on{background:var(--navy);border-color:var(--navy);color:var(--ivory)}
+.gre-desk .gd-list{width:100%;border-collapse:collapse;font-size:14px}
+.gre-desk .gd-list th{text-align:left;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line)}
+.gre-desk .gd-list td{padding:12px 10px;border-bottom:1px solid var(--line)}
+.gre-desk .gd-empty{color:var(--muted);font-size:14px;padding:16px 0}
+.gre-desk .gd-disabled{max-width:560px;margin:80px auto;text-align:center;font-family:var(--serif);font-size:24px;color:var(--navy)}
+@media (max-width:899px){.gre-desk .gd-tabs{padding:0 24px 12px}}
+@media (max-width:640px){.gre-desk .gd-list{display:block;overflow-x:auto}}
+/* Touch targets: at least 48px */
+.gre-desk .gd-lock{min-height:48px}
+.gre-desk .gd-btn.gd-link{min-height:48px}
+.gre-desk .gd-note button{min-height:48px}
+.gre-desk .gd-consent input{min-width:28px}
+@keyframes gd-drain{from{width:100%}to{width:0}}
+.gre-desk .gd-timer i{animation:gd-drain 15s linear forwards}
+.gre-desk .gd-stage-pad{padding:0 48px}

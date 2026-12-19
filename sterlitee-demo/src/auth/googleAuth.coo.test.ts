@@ -99,8 +99,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 type HeaderRule = { source: string; headers: Array<{ key: string; value: string }> }
 
 describe('B10 hosting COOP header', () => {
-  const config = JSON.parse(readFileSync(fileURLToPath(new URL('../../firebase.json', import.meta.url)), 'utf8')) as { hosting: { headers?: HeaderRule[] } | Array<{ headers?: HeaderRule[] }> }
-  const sites = Array.isArray(config.hosting) ? config.hosting : [config.hosting]
+  const config = JSON.parse(readFileSync(fileURLToPath(new URL('../../firebase.json', import.meta.url)), 'utf8')) as { hosting: { headers?: HeaderRule[]; rewrites?: unknown[] } | Array<{ headers?: HeaderRule[]; rewrites?: unknown[] }> }
+  // Only the sign-in apps (SPA rewrites) need COOP; the static progress site has no sign-in.
+  const sites = (Array.isArray(config.hosting) ? config.hosting : [config.hosting]).filter(site => (site.rewrites ?? []).length > 0)
   it('every hosting site sends Cross-Origin-Opener-Policy: same-origin-allow-popups on **', () => {
     for (const site of sites) {
       const all = (site.headers ?? []).filter(rule => rule.source === '**').flatMap(rule => rule.headers)

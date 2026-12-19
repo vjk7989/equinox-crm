@@ -1,0 +1,27 @@
+{
+  "version": 1, "title": "Sterlitee client questionnaire", "intro": "Please answer for your area. Anything you are unsure about can be left blank.",
+  "modules": [
+    { "id": "sales", "title": "Sales and leads", "who": "Sales head", "intro": "How leads come in and how you follow them up.", "minutes": 10,
+      "sections": [
+        { "id": "sales-sources", "title": "Lead sources", "questions": [
+          { "id": "sales.sources", "text": "Where do your leads come from today?", "help": "Tick all that apply.", "type": "multi", "options": ["Google Ads", "Meta ads", "Channel partners", "Walk-ins", "Referrals"], "other": true, "upload": true, "uploadHint": "e.g. last year's lead sheet in Excel" },
+          { "id": "sales.follow-up", "text": "Do you follow up every new lead within a day?", "type": "yesno", "required": true },
+          { "id": "sales.team-size", "text": "How many people are on the sales team?", "type": "number" },
+          { "id": "sales.stage", "text": "What is the first stage a lead enters?", "type": "single", "options": ["Fresh", "Contacted", "Qualified"], "default": "Fresh", "other": true }
+        ] },
+        { "id": "sales-loss", "title": "Lost leads", "questions": [
+          { "id": "sales.loss-reasons", "text": "Why do you lose leads? Give your usual reasons.", "type": "list" },
+          { "id": "sales.targets", "text": "Monthly sales targets by person", "help": "One row per person.", "type": "table", "columns": ["Person", "Target (₹)", "Villas"], "rows": 4 },
+          { "id": "sales.notes", "text": "Anything else we should know about sales?", "type": "longtext" },
+          { "id": "sales.budget", "text": "Monthly marketing budget", "type": "money" },
+          { "id": "sales.launch", "text": "Next launch date", "type": "date" },
+          { "id": "sales.satisfaction", "text": "How happy are you with the current process?", "type": "scale", "min": 1, "max": 5, "minLabel": "Not happy", "maxLabel": "Very happy" }
+        ] }
+      ] },
+    { "id": "hr", "title": "People and HR", "who": "HR manager", "minutes": 5,
+      "sections": [ { "id": "hr-basics", "title": "Basics", "questions": [
+        { "id": "hr.headcount", "text": "How many staff do you have?", "type": "number" },
+        { "id": "hr.old", "text": "Retired question", "type": "text", "hidden": true }
+      ] } ] }
+  ]
+}

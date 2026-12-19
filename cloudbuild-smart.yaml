@@ -75,6 +75,11 @@ steps:
     dir: sterlitee-demo
     entrypoint: bash
     args: ['../ci/run.sh', 'PLAN_BUILD_APP', 'npm', 'run', 'build']
+  - id: build-questionnaire
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    args: ['../ci/run.sh', 'PLAN_BUILD_QUESTIONNAIRE', 'npm', 'run', 'q:build']
   - id: test-app
     name: node:22
     dir: sterlitee-demo
@@ -123,7 +128,7 @@ steps:
       - |
         source .ci/plan.env
         [ "$$PLAN_OPEN_CALLABLES" = "1" ] || { echo "skip: functions not deployed"; exit 0; }
-        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard; do
+        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard qconfig qload qsave quploadurl qsubmit; do
           gcloud run services update $$s --region asia-south1 --project regal-park-crm --no-invoker-iam-check --quiet
         done
   # Last step: reached only if every earlier step succeeded.

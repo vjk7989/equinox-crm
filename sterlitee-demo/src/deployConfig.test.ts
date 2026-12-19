@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 const APP = fileURLToPath(new URL('..', import.meta.url))
 const REPO = join(APP, '..')
 const read = (path: string) => readFileSync(path, 'utf8')
-type FirebaseConfig = { hosting: { public: string; rewrites: unknown[]; headers: { source: string; headers: { key: string; value: string }[] }[] }; firestore: { rules: string; indexes: string }; storage: { rules: string }; emulators: { firestore: { port: number }; singleProjectMode: boolean } }
+type HostingSite = { target: string; public: string; rewrites: unknown[]; headers?: { source: string; headers: { key: string; value: string }[] }[] }
+type FirebaseConfig = { hosting: HostingSite[]; firestore: { rules: string; indexes: string }; storage: { rules: string }; emulators: { firestore: { port: number }; singleProjectMode: boolean } }
 const json = <TData,>(path: string) => JSON.parse(read(path)) as TData
 
 // Cloud Build steps keyed by id, in file order; the body stops at the top-level options block. CRLF tolerant.
@@ -30,14 +31,25 @@ function exportedFunctions(): string[] {
 
 describe('firebase.json (C1)', () => {
   const config = json<FirebaseConfig>(join(APP, 'firebase.json'))
+  const crm = config.hosting.find(site => site.target === 'crm')!
+  const questionnaire = config.hosting.find(site => site.target === 'questionnaire')!
 
-  it('serves dist with an SPA rewrite to /index.html', () => {
-    expect(config.hosting.public).toBe('dist')
-    expect(config.hosting.rewrites).toContainEqual({ source: '**', destination: '/index.html' })
+  it('hosting has exactly the crm and questionnaire targets', () => {
+    expect(config.hosting.map(site => site.target).sort()).toEqual(['crm', 'questionnaire'])
+  })
+
+  it('crm serves dist with an SPA rewrite to /index.html', () => {
+    expect(crm.public).toBe('dist')
+    expect(crm.rewrites).toContainEqual({ source: '**', destination: '/index.html' })
+  })
+
+  it('questionnaire serves questionnaire/dist with an SPA rewrite to /index.html', () => {
+    expect(questionnaire.public).toBe('questionnaire/dist')
+    expect(questionnaire.rewrites).toContainEqual({ source: '**', destination: '/index.html' })
   })
 
   it('sends Cross-Origin-Opener-Policy same-origin-allow-popups on all paths', () => {
-    expect(config.hosting.headers).toContainEqual({ source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] })
+    expect(crm.headers).toContainEqual({ source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] })
   })
 
   it('points at firestore rules, indexes and storage rules that exist', () => {
@@ -64,7 +76,7 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'metalead', 'mcubecall', 'mcubeevent', 'websiteslots', 'logclienterror', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard']
+const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'metalead', 'mcubecall', 'mcubeevent', 'websiteslots', 'logclienterror', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard', 'qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
 
 describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   const path = join(REPO, 'cloudbuild-smart.yaml')

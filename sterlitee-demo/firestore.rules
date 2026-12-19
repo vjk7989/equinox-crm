@@ -41,7 +41,7 @@ service cloud.firestore {
       allow read: if listed();
       allow write: if listed()
         && id != 'dashboard_summary'
-        && (!(id in ['access', 'rates', 'crm_settings', 'lead_import']) || admin())
+        && (!(id in ['access', 'rates', 'crm_settings', 'lead_import', 'questionnaire']) || admin())
         && (id != 'hr_settings' || hrStaff());
     }
 
@@ -188,6 +188,13 @@ service cloud.firestore {
       allow read: if id == 'login';
       allow write: if id == 'login' && admin();
     }
+    // Public questionnaire answers: written only by the q* functions; CRM admins read and may only flip `locked`.
+    match /questionnaire_responses/{id} {
+      allow read: if admin();
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked']);
+      allow create, delete: if false;
+    }
+
     // Notifications are written by Cloud Functions; recipients read, mark read and delete their own.
     match /notifications/{id} {
       allow read, delete: if verified() && resource.data.toEmail == email();

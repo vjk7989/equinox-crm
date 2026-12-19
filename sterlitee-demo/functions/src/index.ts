@@ -165,3 +165,4 @@ export { summaryNightly, summaryOnDeal, summaryOnLead, summaryOnUnit, summaryOnV
 export { notifyLeadAssigned, notifyTasksDue } from './notify'
 export { mcubeCall } from './mcubeCall'
 export { mcubeEvent } from './mcubeEvent'
+export { qConfig, qLoad, qSave, qUploadUrl, qSubmit } from './questionnaire'

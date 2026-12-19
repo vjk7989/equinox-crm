@@ -9,7 +9,10 @@ export const GROUPS = {
     'src/', 'public/', 'index.html', 'vite.config.ts', 'tsconfig.json',
     'vitest.config.mjs', 'package.json', 'package-lock.json',
   ],
-  functions: ['functions/src/', 'functions/package.json', 'functions/package-lock.json', 'functions/tsconfig.json'],
+  // questions.json is bundled into the functions at build (qConfig fallback)
+  functions: ['functions/src/', 'functions/package.json', 'functions/package-lock.json', 'functions/tsconfig.json', 'functions/copy-bank.cjs', 'questionnaire/questions.json', 'questionnaire/sample.json'],
+  // the public questionnaire site (its build shares the root node_modules)
+  questionnaire: ['questionnaire/', 'functions/src/qLib.ts'],
   firestoreRules: ['firestore.rules'],
   firestoreIndexes: ['firestore.indexes.json'],
   storageRules: ['storage.rules'],
@@ -54,7 +57,8 @@ export function computePlan(current, deployed, { forceAll = false } = {}) {
   const has = (g) => changed.has(g)
 
   const deploy = []
-  if (has('app')) deploy.push('hosting')
+  if (has('app')) deploy.push('hosting:crm')
+  if (has('questionnaire')) deploy.push('hosting:questionnaire')
   if (has('firestoreRules')) deploy.push('firestore:rules')
   if (has('firestoreIndexes')) deploy.push('firestore:indexes')
   if (has('storageRules')) deploy.push('storage')
@@ -65,15 +69,17 @@ export function computePlan(current, deployed, { forceAll = false } = {}) {
     // tsc (typecheck) runs inside both builds
     buildApp: has('app'),
     buildFunctions: has('functions'),
-    testApp: has('app'),
-    testFunctions: has('functions'),
+    buildQuestionnaire: has('questionnaire'),
+    // the site tests live under questionnaire/ and share qLib with the functions, so either side's tests run for a questionnaire change
+    testApp: has('app') || has('questionnaire'),
+    testFunctions: has('functions') || has('questionnaire'),
     testScripts: has('scripts'),
     testRules: has('firestoreRules') || has('storageRules') || has('rulesTests'),
     deploy,
     openCallables: has('functions'),
   }
-  plan.installFunctions = plan.buildFunctions
-  plan.install = plan.buildApp || plan.buildFunctions || plan.testScripts || plan.testRules || deploy.length > 0
+  plan.installFunctions = plan.buildFunctions || plan.testFunctions
+  plan.install = plan.buildApp || plan.buildFunctions || plan.buildQuestionnaire || plan.testScripts || plan.testRules || deploy.length > 0
   plan.nothingToDo = !plan.install
   plan.firebaseOnly = deploy.join(',')
   return plan
@@ -87,6 +93,7 @@ export function planToEnv(plan) {
     `PLAN_INSTALL_FUNCTIONS=${flag(plan.installFunctions)}`,
     `PLAN_BUILD_APP=${flag(plan.buildApp)}`,
     `PLAN_BUILD_FUNCTIONS=${flag(plan.buildFunctions)}`,
+    `PLAN_BUILD_QUESTIONNAIRE=${flag(plan.buildQuestionnaire)}`,
     `PLAN_TEST_APP=${flag(plan.testApp)}`,
     `PLAN_TEST_FUNCTIONS=${flag(plan.testFunctions)}`,
     `PLAN_TEST_SCRIPTS=${flag(plan.testScripts)}`,

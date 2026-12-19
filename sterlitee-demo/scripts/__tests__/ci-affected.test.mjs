@@ -46,6 +46,20 @@ describe('belongsTo: path → group', () => {
     expect(groupsOf(path)).toEqual([group])
   })
 
+  it.each(['questionnaire/site/main.tsx', 'questionnaire/vite.config.ts', 'functions/src/qLib.ts'])('%s rebuilds the questionnaire site', path => {
+    expect(groupsOf(path)).toContain('questionnaire')
+  })
+
+  it('questionnaire-only change → hosting:questionnaire, nothing else', () => {
+    const plan = planFor('questionnaire/site/main.tsx')
+    expect(plan.deploy).toEqual(['hosting:questionnaire'])
+    expect(plan).toMatchObject({ buildQuestionnaire: true, buildApp: false, buildFunctions: false, openCallables: false, install: true })
+  })
+
+  it('questions.json also redeploys functions (bundled fallback)', () => {
+    expect(planFor('questionnaire/questions.json').deploy).toEqual(['hosting:questionnaire', 'functions'])
+  })
+
   it('firebase.json belongs to every group', () => {
     expect(groupsOf('firebase.json')).toEqual(GROUP_NAMES)
   })
@@ -63,7 +77,7 @@ describe('belongsTo: path → group', () => {
 
   it('GROUP_NAMES lists every group', () => {
     expect(GROUP_NAMES).toEqual(Object.keys(GROUPS))
-    expect(GROUP_NAMES).toEqual(['app', 'functions', 'firestoreRules', 'firestoreIndexes', 'storageRules', 'rulesTests', 'scripts'])
+    expect(GROUP_NAMES).toEqual(['app', 'functions', 'questionnaire', 'firestoreRules', 'firestoreIndexes', 'storageRules', 'rulesTests', 'scripts'])
   })
 })
 
@@ -150,8 +164,8 @@ describe('computePlan', () => {
   it('app-only change → hosting only; no functions install, build or open-callables', () => {
     const plan = planFor('src/App.tsx')
     expect(plan.changed).toEqual(['app'])
-    expect(plan.deploy).toEqual(['hosting'])
-    expect(plan).toMatchObject({ buildApp: true, testApp: true, install: true, installFunctions: false, buildFunctions: false, testFunctions: false, openCallables: false, testRules: false, testScripts: false, nothingToDo: false, firebaseOnly: 'hosting' })
+    expect(plan.deploy).toEqual(['hosting:crm'])
+    expect(plan).toMatchObject({ buildApp: true, testApp: true, install: true, installFunctions: false, buildFunctions: false, testFunctions: false, openCallables: false, testRules: false, testScripts: false, nothingToDo: false, firebaseOnly: 'hosting:crm' })
   })
 
   it('functions-only change → functions + open-callables, no hosting', () => {
@@ -199,8 +213,8 @@ describe('computePlan', () => {
   it('forceAll → everything, in deploy order', () => {
     const hashes = computeHashes(baseFiles())
     const plan = computePlan(hashes, { ...hashes }, { forceAll: true })
-    expect(plan.deploy).toEqual(['hosting', 'firestore:rules', 'firestore:indexes', 'storage', 'functions'])
-    expect(plan.firebaseOnly).toBe('hosting,firestore:rules,firestore:indexes,storage,functions')
+    expect(plan.deploy).toEqual(['hosting:crm', 'hosting:questionnaire', 'firestore:rules', 'firestore:indexes', 'storage', 'functions'])
+    expect(plan.firebaseOnly).toBe('hosting:crm,hosting:questionnaire,firestore:rules,firestore:indexes,storage,functions')
     expect(plan).toMatchObject({ install: true, installFunctions: true, buildApp: true, buildFunctions: true, testApp: true, testFunctions: true, testScripts: true, testRules: true, openCallables: true, nothingToDo: false })
   })
 
@@ -210,7 +224,7 @@ describe('computePlan', () => {
   })
 
   it('firebase.json change → everything', () => {
-    expect(planFor('firebase.json', '{"x":1}').deploy).toEqual(['hosting', 'firestore:rules', 'firestore:indexes', 'storage', 'functions'])
+    expect(planFor('firebase.json', '{"x":1}').deploy).toEqual(['hosting:crm', 'hosting:questionnaire', 'firestore:rules', 'firestore:indexes', 'storage', 'functions'])
   })
 
   it('options argument is optional', () => {
@@ -226,6 +240,7 @@ describe('planToEnv', () => {
       'PLAN_INSTALL_FUNCTIONS=1',
       'PLAN_BUILD_APP=0',
       'PLAN_BUILD_FUNCTIONS=1',
+      'PLAN_BUILD_QUESTIONNAIRE=0',
       'PLAN_TEST_APP=0',
       'PLAN_TEST_FUNCTIONS=1',
       'PLAN_TEST_SCRIPTS=0',

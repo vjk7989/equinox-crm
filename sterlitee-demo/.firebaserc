@@ -1,1 +1,11 @@
-{ "projects": { "default": "regal-park-crm" } }
+{
+  "projects": { "default": "regal-park-crm" },
+  "targets": {
+    "regal-park-crm": {
+      "hosting": {
+        "crm": ["regal-park-crm"],
+        "questionnaire": ["sterlitee-questionnaire"]
+      }
+    }
+  }
+}

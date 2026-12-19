@@ -1,0 +1,6070 @@
+{
+  "version": 1,
+  "title": "Sterlitee Developers: REGAL PARK CRM questionnaire",
+  "intro": "Tell us how you work so we can set up the next parts of your CRM to match.\n- Each person fills in only their own section.\n- Answers save as you go, so you can stop and come back any time.\n- You can attach a file (PDF, Word, Excel, CSV, web page or image) instead of typing.\n- Not sure? Choose \"Not sure — let's discuss\". That is always fine.",
+  "modules": [
+    {
+      "id": "company",
+      "title": "Company and contacts",
+      "who": "Managing partner or office head",
+      "intro": "Start here. Tell us about your companies, projects and brand, and who should fill in each of the other sections. We never guess legal numbers: leave them blank if you do not have them handy, or attach the certificate.",
+      "minutes": 15,
+      "sections": [
+        {
+          "id": "company.entities",
+          "title": "Companies and legal details",
+          "questions": [
+            {
+              "id": "company.entity-count",
+              "text": "How many companies or LLPs will use this system?",
+              "type": "single",
+              "help": "Each one can have its own numbering, books and dashboards.",
+              "options": [
+                "Just one (Sterlitee Developers LLP)",
+                "Two",
+                "Three to five",
+                "More than five",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Just one (Sterlitee Developers LLP)",
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.entities",
+              "text": "List each company or LLP.",
+              "type": "table",
+              "help": "Leave a cell blank if you do not have it. Attach certificates below instead.",
+              "columns": [
+                "Legal name",
+                "Type (LLP / Pvt Ltd / other)",
+                "PAN",
+                "GSTIN",
+                "LLPIN / CIN",
+                "Registered address"
+              ],
+              "rows": 5,
+              "upload": true,
+              "uploadHint": "Certificate of incorporation, PAN card and GST certificate for each company",
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.rera",
+              "text": "RERA registrations for your projects.",
+              "type": "table",
+              "columns": [
+                "Project",
+                "RERA number",
+                "Valid till",
+                "Company"
+              ],
+              "rows": 5,
+              "upload": true,
+              "uploadHint": "RERA certificates or a sheet with numbers and expiry dates",
+              "feeds": [
+                "OA12.1"
+              ]
+            },
+            {
+              "id": "company.gst-states",
+              "text": "In how many states are you registered for GST?",
+              "type": "single",
+              "options": [
+                "Karnataka only",
+                "Karnataka and one more state",
+                "Three or more states",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.numbering",
+              "text": "Should each company have its own numbering for receipts, letters and agreements?",
+              "type": "single",
+              "options": [
+                "Yes, a separate series for each company",
+                "One common series for all",
+                "Not sure — let's discuss"
+              ],
+              "other": false,
+              "default": "Yes, a separate series for each company",
+              "feeds": [
+                "OA4.1",
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "company.modules-per-company",
+              "text": "Will every company use every part of the system?",
+              "type": "single",
+              "options": [
+                "Yes, all parts for all companies",
+                "It differs by company (tell us below)",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.13"
+              ]
+            },
+            {
+              "id": "company.group-dashboard",
+              "text": "Do the owners want one combined dashboard across all companies, as well as one per company?",
+              "type": "yesno",
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.financial-year",
+              "text": "Which financial year do you follow?",
+              "type": "single",
+              "options": [
+                "April to March",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "April to March",
+              "feeds": [
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "company.bank-accounts",
+              "text": "Bank accounts the system should know about (names only, no account numbers).",
+              "type": "table",
+              "columns": [
+                "Company",
+                "Bank",
+                "Purpose (customer collections / RERA account / construction / general)"
+              ],
+              "rows": 6,
+              "upload": true,
+              "uploadHint": "Optional: a sheet listing accounts and their purpose",
+              "feeds": [
+                "OA4.7",
+                "OA9.6"
+              ]
+            },
+            {
+              "id": "company.signatories",
+              "text": "Who signs on behalf of each company?",
+              "type": "table",
+              "columns": [
+                "Name",
+                "Designation",
+                "Company",
+                "Signs what (agreements / letters / cheques)"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA4.3"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "company.projects",
+          "title": "Projects",
+          "questions": [
+            {
+              "id": "company.projects",
+              "text": "List your projects.",
+              "type": "table",
+              "columns": [
+                "Project",
+                "Type (villa / plot / apartment / commercial)",
+                "Owned by which company",
+                "Location",
+                "Total units",
+                "Stage (planning / selling / building / completed)"
+              ],
+              "rows": 6,
+              "upload": true,
+              "uploadHint": "Project list or brochure",
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.other-projects",
+              "text": "The system currently shows Sterlitee Heights, Sterlitee Greens and Sterlitee Business Bay besides Regal Park. Are they real projects?",
+              "type": "single",
+              "options": [
+                "All are live projects",
+                "Only some (tell us which)",
+                "No, remove them",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.project-types",
+              "text": "What kinds of property will you sell?",
+              "type": "multi",
+              "help": "Each type can carry its own details, such as plot size or floors.",
+              "options": [
+                "Villas",
+                "Plots",
+                "Apartments",
+                "Row houses",
+                "Commercial",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "company.area-unit",
+              "text": "Which area unit do you quote in?",
+              "type": "single",
+              "options": [
+                "Square feet",
+                "Square metres",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Square feet",
+              "feeds": [
+                "OA3.5"
+              ]
+            },
+            {
+              "id": "company.language",
+              "text": "Which language should customer letters and documents be in?",
+              "type": "single",
+              "options": [
+                "English",
+                "English and Kannada",
+                "English and Hindi",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.3"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "company.brand",
+          "title": "Brand and working pattern",
+          "questions": [
+            {
+              "id": "company.logo-note",
+              "text": "Brand colours (hex codes or names), if you have set ones.",
+              "type": "text",
+              "upload": true,
+              "uploadHint": "Logo files (PNG, JPG), brand guide, letterhead and signature or stamp images",
+              "feeds": [
+                "OA4.3"
+              ]
+            },
+            {
+              "id": "company.letterhead",
+              "text": "Should letters use the same letterhead for all companies?",
+              "type": "single",
+              "options": [
+                "Same for all",
+                "Different for each company",
+                "Not sure — let's discuss"
+              ],
+              "other": false,
+              "upload": true,
+              "uploadHint": "Letterhead design for each company",
+              "feeds": [
+                "OA4.3"
+              ]
+            },
+            {
+              "id": "company.weekly-off",
+              "text": "What is your usual weekly off?",
+              "type": "single",
+              "help": "Used when we count working hours for reminders and escalations.",
+              "options": [
+                "Sunday only",
+                "Saturday and Sunday",
+                "Sunday and alternate Saturdays",
+                "Sunday and second and fourth Saturday",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.9",
+                "OA7.3"
+              ]
+            },
+            {
+              "id": "company.office-hours",
+              "text": "Normal office hours (for example 9:30 to 6:30)",
+              "type": "text",
+              "feeds": [
+                "OA4.9",
+                "OA7.3"
+              ]
+            },
+            {
+              "id": "company.org-chart-file",
+              "text": "Do you have an organisation chart we can use?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Organisation chart (PDF, image or Excel) with names and reporting lines",
+              "feeds": [
+                "OA8.5"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "company.contacts",
+          "title": "Who fills in each section",
+          "questions": [
+            {
+              "id": "company.contacts",
+              "text": "For each part of this questionnaire, who is the right person?",
+              "type": "table",
+              "help": "Sections: Sales, Marketing, Partners, Villas and pricing, Bookings, Finance, Construction, Procurement, HR, Legal, Approvals, Admin and security, Integrations.",
+              "columns": [
+                "Section",
+                "Name",
+                "Role",
+                "Email",
+                "Phone"
+              ],
+              "rows": 14,
+              "required": true,
+              "feeds": []
+            },
+            {
+              "id": "company.main-contact",
+              "text": "Who is the single point of contact for the whole project?",
+              "type": "text",
+              "feeds": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sales",
+      "title": "Sales and leads",
+      "who": "Sales head",
+      "intro": "Phase 2 of the CRM already handles leads, statuses, loss reasons and follow-ups. Here we confirm the rules and collect what the next steps need: discount limits, villa holds, targets and reports.",
+      "minutes": 12,
+      "sections": [
+        {
+          "id": "sales.pipeline",
+          "title": "Pipeline and bookings",
+          "questions": [
+            {
+              "id": "sales.statuses-ok",
+              "text": "Your lead statuses today are: Fresh, RNR, Not reachable, Callback, Interested, False enquiry, Not interested, Site visit scheduled, Fresh visit done, Revisit scheduled, Revisit done, Negotiation, Sold, Lost. Are they right?",
+              "type": "single",
+              "options": [
+                "Correct as they are",
+                "A few changes",
+                "Quite different",
+                "Not sure — let's discuss"
+              ],
+              "other": false,
+              "default": "Correct as they are",
+              "feeds": [
+                "OA2.1"
+              ]
+            },
+            {
+              "id": "sales.status-changes",
+              "text": "What would you add, rename or remove?",
+              "type": "longtext",
+              "feeds": [
+                "OA2.1"
+              ]
+            },
+            {
+              "id": "sales.deal-stages-ok",
+              "text": "Your booking journey is: Enquiry, Site visit, Negotiation, Token paid, Agreement, Registration, Possession. Is that right?",
+              "type": "single",
+              "options": [
+                "Correct as it is",
+                "A few changes",
+                "Quite different",
+                "Not sure — let's discuss"
+              ],
+              "other": false,
+              "default": "Correct as it is",
+              "feeds": [
+                "OA4.4"
+              ]
+            },
+            {
+              "id": "sales.booked-when",
+              "text": "When do you count a villa as booked?",
+              "type": "single",
+              "options": [
+                "When the token is paid",
+                "When the agreement (ATS) is signed",
+                "When a set percentage is paid",
+                "When the loan is sanctioned",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "When the token is paid",
+              "feeds": [
+                "OA3.8",
+                "OA3.10"
+              ]
+            },
+            {
+              "id": "sales.token-amount",
+              "text": "Usual token or booking amount per villa",
+              "type": "money",
+              "help": "Leave blank if it varies by villa type.",
+              "feeds": [
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "sales.token-refund",
+              "text": "If a customer cancels, what happens to the token?",
+              "type": "single",
+              "options": [
+                "Fully refunded within a set period",
+                "Partly refunded after a cancellation charge",
+                "Not refundable",
+                "Depends on the stage",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Cancellation and refund policy, if written",
+              "feeds": [
+                "OA9.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sales.discount-hold",
+          "title": "Discounts and holding a villa",
+          "questions": [
+            {
+              "id": "sales.discount-form",
+              "text": "How is a discount usually given?",
+              "type": "single",
+              "options": [
+                "Lower rate per sq ft",
+                "Flat amount off the total",
+                "Waiver of some charges (parking, club, etc.)",
+                "Free gifts or upgrades",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.7"
+              ]
+            },
+            {
+              "id": "sales.discount-limits",
+              "text": "Who can give how much discount without asking anyone?",
+              "type": "table",
+              "help": "Example: Sales executive | 1% | Sales manager",
+              "columns": [
+                "Role",
+                "Up to (% or ₹)",
+                "Above this, needs approval from"
+              ],
+              "rows": 5,
+              "upload": true,
+              "uploadHint": "Your current discount authority list",
+              "feeds": [
+                "OA3.7",
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "sales.hold-time",
+              "text": "How long can a salesperson hold a villa for a customer before it opens up again?",
+              "type": "single",
+              "options": [
+                "24 hours",
+                "48 hours",
+                "72 hours",
+                "7 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "48 hours",
+              "feeds": [
+                "OA3.2"
+              ]
+            },
+            {
+              "id": "sales.hold-extensions",
+              "text": "How many times can a hold be extended?",
+              "type": "single",
+              "options": [
+                "Not at all",
+                "Once",
+                "Twice",
+                "As many as the manager allows",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Once",
+              "feeds": [
+                "OA3.2"
+              ]
+            },
+            {
+              "id": "sales.who-can-hold",
+              "text": "Who may hold a villa?",
+              "type": "multi",
+              "options": [
+                "Sales executive",
+                "Team lead",
+                "Sales manager",
+                "Sales head",
+                "Channel partner",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.2"
+              ]
+            },
+            {
+              "id": "sales.hold-payment",
+              "text": "Does a customer pay anything to hold a villa?",
+              "type": "single",
+              "options": [
+                "No, a hold is free",
+                "A small refundable amount",
+                "A token, which means a booking",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.2"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sales.lead-rules",
+          "title": "Lead rules",
+          "questions": [
+            {
+              "id": "sales.loss-reasons",
+              "text": "Which reasons should salespeople pick when a lead is lost?",
+              "type": "multi",
+              "help": "Tick all you want on the list. The first five are already in the system.",
+              "options": [
+                "Budget too high",
+                "Location",
+                "Bought elsewhere",
+                "Not interested",
+                "Unreachable",
+                "Loan not approved",
+                "Wanted ready-to-move",
+                "Delay concern",
+                "Design or layout",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA2.1"
+              ]
+            },
+            {
+              "id": "sales.competitors",
+              "text": "Name the competing projects you lose customers to.",
+              "type": "list",
+              "help": "One per line.",
+              "feeds": [
+                "OA2.1"
+              ]
+            },
+            {
+              "id": "sales.neglected-days",
+              "text": "After how many days without contact is a lead called neglected?",
+              "type": "single",
+              "options": [
+                "3 days",
+                "5 days",
+                "7 days",
+                "14 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "7 days",
+              "feeds": [
+                "OA2.3"
+              ]
+            },
+            {
+              "id": "sales.reactivate-after",
+              "text": "After how long should a lost or not-interested lead come back for another attempt?",
+              "type": "single",
+              "options": [
+                "30 days",
+                "60 days",
+                "90 days",
+                "180 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "90 days",
+              "feeds": [
+                "OA2.3"
+              ]
+            },
+            {
+              "id": "sales.team-scope",
+              "text": "What should a team lead see?",
+              "type": "single",
+              "options": [
+                "Only their own team's leads",
+                "All leads",
+                "Own team plus unassigned leads",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Only their own team's leads",
+              "feeds": [
+                "OA8.5"
+              ]
+            },
+            {
+              "id": "sales.site-cab",
+              "text": "Do you arrange pickup for site visits?",
+              "type": "yesno",
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "sales.targets",
+          "title": "Targets and reports",
+          "questions": [
+            {
+              "id": "sales.targets-how",
+              "text": "How are sales targets set?",
+              "type": "single",
+              "options": [
+                "Per person, every month",
+                "Per team",
+                "Per project",
+                "No formal targets",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Current targets sheet (Excel)",
+              "feeds": [
+                "OA3.10",
+                "OA7.7"
+              ]
+            },
+            {
+              "id": "sales.revenue-target",
+              "text": "Monthly sales value you aim for (all villas)",
+              "type": "money",
+              "feeds": [
+                "OA7.7"
+              ]
+            },
+            {
+              "id": "sales.sales-figures",
+              "text": "Which figures do you want in the sales view?",
+              "type": "multi",
+              "options": [
+                "Leads",
+                "Site visits",
+                "Bookings",
+                "Sales value",
+                "Conversion rate",
+                "Pipeline value",
+                "Loss reasons",
+                "Source mix",
+                "Collections",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.7"
+              ]
+            },
+            {
+              "id": "sales.report-to",
+              "text": "Who should receive the daily or weekly sales report?",
+              "type": "multi",
+              "options": [
+                "Owners",
+                "Sales head",
+                "Sales managers",
+                "Finance head",
+                "Marketing head",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.8"
+              ]
+            },
+            {
+              "id": "sales.report-freq",
+              "text": "How often?",
+              "type": "single",
+              "options": [
+                "Daily",
+                "Weekly",
+                "Monthly",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Daily",
+              "feeds": [
+                "OA7.8"
+              ]
+            },
+            {
+              "id": "sales.whatsapp-texts",
+              "text": "Messages your team sends often (visit confirmation, reminder, thank-you, price follow-up).",
+              "type": "table",
+              "columns": [
+                "When it is sent",
+                "The message text"
+              ],
+              "rows": 6,
+              "upload": true,
+              "uploadHint": "Existing message templates or brochures and FAQs your team uses",
+              "feeds": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "marketing",
+      "title": "Marketing and campaigns",
+      "who": "Marketing head",
+      "intro": "We will track what you spend on each channel and what it brings back in leads, visits and bookings. Spend you enter by hand works the same as spend we later pull from ad accounts.",
+      "minutes": 12,
+      "sections": [
+        {
+          "id": "marketing.channels",
+          "title": "Channels and budget",
+          "questions": [
+            {
+              "id": "marketing.channels-used",
+              "text": "Which channels do you use or plan to use?",
+              "type": "multi",
+              "options": [
+                "Facebook and Instagram ads",
+                "Google search ads",
+                "YouTube",
+                "Property portals",
+                "Hoardings and outdoor",
+                "Newspaper and print",
+                "Radio",
+                "Channel partners",
+                "Events and roadshows",
+                "SMS or WhatsApp campaigns",
+                "Influencers",
+                "Customer referrals",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.1"
+              ]
+            },
+            {
+              "id": "marketing.channel-groups",
+              "text": "Group each channel as organic, paid or offline.",
+              "type": "table",
+              "help": "Example: Google search ads | Paid",
+              "columns": [
+                "Channel",
+                "Group (Organic / Paid / Offline)"
+              ],
+              "rows": 10,
+              "feeds": [
+                "OA6.3"
+              ]
+            },
+            {
+              "id": "marketing.budget-basis",
+              "text": "How do you set the marketing budget?",
+              "type": "single",
+              "options": [
+                "Once a year",
+                "Every quarter",
+                "Every month",
+                "Per project or launch",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Every quarter",
+              "feeds": [
+                "OA6.2"
+              ]
+            },
+            {
+              "id": "marketing.monthly-budget",
+              "text": "Roughly what is your total marketing spend per month?",
+              "type": "money",
+              "feeds": [
+                "OA6.2"
+              ]
+            },
+            {
+              "id": "marketing.budget-split",
+              "text": "Planned spend by channel.",
+              "type": "table",
+              "columns": [
+                "Channel",
+                "Planned spend per month (₹)",
+                "Project"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Last 12 months of marketing spend and the current budget, in Excel",
+              "feeds": [
+                "OA6.2"
+              ]
+            },
+            {
+              "id": "marketing.spend-entry",
+              "text": "Who will enter offline and paid spend?",
+              "type": "single",
+              "options": [
+                "Marketing executive",
+                "Marketing head",
+                "Accounts team",
+                "Agencies send reports and we enter them",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.1"
+              ]
+            },
+            {
+              "id": "marketing.spend-freq",
+              "text": "How often should spend be entered?",
+              "type": "single",
+              "options": [
+                "Weekly",
+                "Monthly",
+                "Whenever an invoice arrives",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Monthly",
+              "feeds": [
+                "OA6.1"
+              ]
+            },
+            {
+              "id": "marketing.realloc-approver",
+              "text": "Who approves moving budget from one channel to another?",
+              "type": "single",
+              "options": [
+                "Marketing head",
+                "Owner",
+                "Finance head",
+                "No approval needed",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.2",
+                "OA3.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "marketing.campaigns",
+          "title": "Campaigns and tags",
+          "questions": [
+            {
+              "id": "marketing.campaign-fields",
+              "text": "What do you want to record for each campaign?",
+              "type": "multi",
+              "options": [
+                "Name",
+                "Channel",
+                "Project",
+                "Start and end date",
+                "Budget",
+                "Ad or creative",
+                "Agency",
+                "Owner",
+                "Landing page",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.1"
+              ]
+            },
+            {
+              "id": "marketing.utm-used",
+              "text": "Do you already use tags (UTM) on your ad links?",
+              "type": "yesno",
+              "feeds": [
+                "OA6.5"
+              ]
+            },
+            {
+              "id": "marketing.utm-naming",
+              "text": "Do you have a naming rule for campaigns?",
+              "type": "single",
+              "options": [
+                "No, please suggest one",
+                "Yes, we have our own",
+                "We use the agency's names",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Your naming rule, if any",
+              "feeds": [
+                "OA6.5"
+              ]
+            },
+            {
+              "id": "marketing.offline-source",
+              "text": "How do you know which hoarding, newspaper or event brought a walk-in?",
+              "type": "single",
+              "options": [
+                "We ask at reception",
+                "Unique phone number per ad",
+                "QR code on the ad",
+                "We do not track it",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.3"
+              ]
+            },
+            {
+              "id": "marketing.calendar-note",
+              "text": "Anything planned for the next three months we should know about?",
+              "type": "text",
+              "upload": true,
+              "uploadHint": "Campaign calendar with launch dates (Excel)",
+              "feeds": [
+                "OA6.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "marketing.measures",
+          "title": "Measures, reports and alerts",
+          "questions": [
+            {
+              "id": "marketing.qualified",
+              "text": "What counts as a qualified lead?",
+              "type": "single",
+              "options": [
+                "Marked Interested or beyond",
+                "Budget and timeline match",
+                "Has visited the site",
+                "Spoke to us for over a minute",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Marked Interested or beyond",
+              "feeds": [
+                "OA6.3"
+              ]
+            },
+            {
+              "id": "marketing.kpis",
+              "text": "Which measures matter most to you?",
+              "type": "multi",
+              "options": [
+                "Cost per lead",
+                "Cost per qualified lead",
+                "Cost per site visit",
+                "Cost to win a customer",
+                "Sales value per rupee spent",
+                "Share of leads that are duplicates",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.3"
+              ]
+            },
+            {
+              "id": "marketing.compare-agencies",
+              "text": "How should agencies be compared?",
+              "type": "multi",
+              "options": [
+                "Leads",
+                "Cost per lead",
+                "Qualified leads",
+                "Site visits",
+                "Bookings",
+                "Our own rating",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.4"
+              ]
+            },
+            {
+              "id": "marketing.periods",
+              "text": "Which comparisons do you want?",
+              "type": "multi",
+              "options": [
+                "Month by month",
+                "Quarter by quarter",
+                "Year on year",
+                "Before and after a campaign",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.4"
+              ]
+            },
+            {
+              "id": "marketing.alerts",
+              "text": "When should we raise an alert?",
+              "type": "table",
+              "help": "Example: Daily ad spend | ₹20,000 | Marketing head",
+              "columns": [
+                "Alert on",
+                "Limit (₹ or number)",
+                "Who is told"
+              ],
+              "rows": 4,
+              "feeds": [
+                "OA6.6"
+              ]
+            },
+            {
+              "id": "marketing.reports",
+              "text": "Reports to be emailed.",
+              "type": "table",
+              "columns": [
+                "Report",
+                "Who gets it",
+                "How often (weekly / monthly / quarterly)"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA6.6",
+                "OA7.8"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "partners",
+      "title": "Agencies and channel partners",
+      "who": "Channel sales head",
+      "intro": "Covers the brokers (channel partners) who bring customers and the agencies who run marketing or sales for you. We need your commission rules, protection rules and the paperwork you collect.",
+      "minutes": 14,
+      "sections": [
+        {
+          "id": "partners.cp",
+          "title": "Channel partners",
+          "questions": [
+            {
+              "id": "partners.cp-count",
+              "text": "How many channel partners are active today?",
+              "type": "number",
+              "help": "The system shows 132 empanelled partners. Please confirm or correct.",
+              "feeds": [
+                "OA5.1"
+              ]
+            },
+            {
+              "id": "partners.cp-list-have",
+              "text": "Do you have a partner list with contact, PAN and RERA details?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Partner list in Excel with PAN, RERA number, phone, email and agreement date",
+              "feeds": [
+                "OA5.1"
+              ]
+            },
+            {
+              "id": "partners.cp-types",
+              "text": "What kinds of partners do you work with?",
+              "type": "multi",
+              "options": [
+                "Individual brokers",
+                "Broker firms",
+                "Aggregators",
+                "Corporate or HNI referrers",
+                "Staff referrals",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.1"
+              ]
+            },
+            {
+              "id": "partners.cp-kyc",
+              "text": "Which documents do you collect from a new partner?",
+              "type": "multi",
+              "options": [
+                "PAN",
+                "Aadhaar",
+                "GST certificate",
+                "RERA registration",
+                "Cancelled cheque",
+                "Photo",
+                "Address proof",
+                "Signed empanelment agreement",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.1"
+              ]
+            },
+            {
+              "id": "partners.cp-approver",
+              "text": "Who approves a new partner?",
+              "type": "single",
+              "options": [
+                "Sales head",
+                "Channel sales head",
+                "Owner",
+                "Two people together",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.1",
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "partners.cp-term",
+              "text": "How long is a partner agreement valid?",
+              "type": "single",
+              "options": [
+                "One year",
+                "Two years",
+                "Per project",
+                "No end date",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Your standard partner agreement",
+              "feeds": [
+                "OA5.1"
+              ]
+            },
+            {
+              "id": "partners.cp-expiry-alert",
+              "text": "When should we warn about expiring agreements or RERA?",
+              "type": "multi",
+              "options": [
+                "90 days before",
+                "60 days before",
+                "30 days before",
+                "15 days before",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.1"
+              ]
+            },
+            {
+              "id": "partners.cp-direct",
+              "text": "If a partner registers a customer who is already in our system as a direct lead, who gets credit?",
+              "type": "single",
+              "options": [
+                "The partner, only if we had no active contact with the customer",
+                "Direct lead stays direct",
+                "Decided case by case with approval",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.3",
+                "OA5.4"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "partners.protection",
+          "title": "Registration and protection",
+          "questions": [
+            {
+              "id": "partners.protect-days",
+              "text": "For how many days is a registered customer protected for the partner?",
+              "type": "single",
+              "options": [
+                "30 days",
+                "45 days",
+                "60 days",
+                "90 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "60 days",
+              "feeds": [
+                "OA5.3"
+              ]
+            },
+            {
+              "id": "partners.confirm-how",
+              "text": "How do we confirm the customer really came through the partner?",
+              "type": "single",
+              "help": "Confirmation by OTP will be added later when SMS is set up.",
+              "options": [
+                "Our team calls the customer",
+                "Partner uploads proof",
+                "Check-in at the site visit",
+                "Customer signs a visit form",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.4"
+              ]
+            },
+            {
+              "id": "partners.attr-approver",
+              "text": "Who may approve a change in who gets credit for a sale?",
+              "type": "single",
+              "options": [
+                "Sales head",
+                "Owner",
+                "Sales head and Finance head together",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.4",
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "partners.dispute-owner",
+              "text": "Who settles a commission dispute?",
+              "type": "single",
+              "options": [
+                "Sales head",
+                "Owner",
+                "A small committee",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.5"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "partners.commission",
+          "title": "Commission",
+          "questions": [
+            {
+              "id": "partners.comm-basis",
+              "text": "How is partner commission worked out?",
+              "type": "single",
+              "options": [
+                "Percentage of sale value",
+                "Fixed amount per villa",
+                "Slabs by number of villas sold",
+                "A mix",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Your commission circular or rate card",
+              "feeds": [
+                "OA5.5"
+              ]
+            },
+            {
+              "id": "partners.comm-slabs",
+              "text": "Commission rates.",
+              "type": "table",
+              "help": "ATS and ATB can have different rates. Leave blank if the same.",
+              "columns": [
+                "Project",
+                "Slab (villas or value)",
+                "Rate (% or ₹)",
+                "ATS rate",
+                "ATB rate"
+              ],
+              "rows": 6,
+              "feeds": [
+                "OA5.5"
+              ]
+            },
+            {
+              "id": "partners.comm-accrual",
+              "text": "When does a commission become due?",
+              "type": "single",
+              "options": [
+                "When the token is paid",
+                "When the agreement is signed",
+                "When a set percentage is collected",
+                "At registration",
+                "In parts as the customer pays",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.5"
+              ]
+            },
+            {
+              "id": "partners.comm-eligibility",
+              "text": "A partner is paid only if:",
+              "type": "multi",
+              "options": [
+                "Token received",
+                "Agreement signed",
+                "A minimum percentage is collected",
+                "There is no dispute or complaint",
+                "Their KYC is valid",
+                "Their invoice is received",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.5"
+              ]
+            },
+            {
+              "id": "partners.comm-days",
+              "text": "How many days after eligibility do you pay?",
+              "type": "single",
+              "options": [
+                "7 days",
+                "15 days",
+                "30 days",
+                "45 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "30 days",
+              "feeds": [
+                "OA5.5"
+              ]
+            },
+            {
+              "id": "partners.comm-release",
+              "text": "Who approves a commission payment?",
+              "type": "single",
+              "options": [
+                "Sales head",
+                "Finance head",
+                "Owner",
+                "Sales head, then Finance head",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.5",
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "partners.comm-gst",
+              "text": "Do partners send GST invoices?",
+              "type": "single",
+              "options": [
+                "All of them",
+                "Only those above the GST limit",
+                "Some do not, we raise the paperwork ourselves",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.6"
+              ]
+            },
+            {
+              "id": "partners.comm-tds",
+              "text": "Which TDS do you deduct on commission?",
+              "type": "single",
+              "options": [
+                "Section 194H on all",
+                "Depends on partner type",
+                "Not deducted",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.6"
+              ]
+            },
+            {
+              "id": "partners.comm-recover",
+              "text": "If a sale is cancelled after commission is paid:",
+              "type": "single",
+              "options": [
+                "We deduct it from the next payout",
+                "We ask for it back",
+                "We do nothing",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.6"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "partners.agencies",
+          "title": "Marketing agencies",
+          "questions": [
+            {
+              "id": "partners.agencies",
+              "text": "List your agencies.",
+              "type": "table",
+              "columns": [
+                "Agency",
+                "What they do",
+                "Monthly fee (₹)",
+                "Contract ends",
+                "Contact"
+              ],
+              "rows": 6,
+              "upload": true,
+              "uploadHint": "Agency contracts and fee sheets",
+              "feeds": [
+                "OA5.7"
+              ]
+            },
+            {
+              "id": "partners.agency-fee",
+              "text": "How do you pay agencies?",
+              "type": "multi",
+              "options": [
+                "Fixed monthly fee",
+                "Per lead",
+                "Per site visit",
+                "Per booking",
+                "Percentage commission",
+                "Project fee",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.7"
+              ]
+            },
+            {
+              "id": "partners.agency-staff",
+              "text": "Do agencies place people at your site or sales gallery whose attendance you track?",
+              "type": "yesno",
+              "feeds": [
+                "OA5.7"
+              ]
+            },
+            {
+              "id": "partners.agency-targets",
+              "text": "What targets do you set for agencies?",
+              "type": "multi",
+              "options": [
+                "Leads",
+                "Site visits",
+                "Bookings",
+                "Spend limit",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.7"
+              ]
+            },
+            {
+              "id": "partners.agency-expenses",
+              "text": "Do agencies claim expenses or advances from you?",
+              "type": "yesno",
+              "feeds": [
+                "OA5.7"
+              ]
+            },
+            {
+              "id": "partners.portal-login",
+              "text": "Should partners and agencies log in to see their own customers?",
+              "type": "yesno",
+              "feeds": [
+                "OA5.2"
+              ]
+            },
+            {
+              "id": "partners.portal-phone",
+              "text": "What should partners and agencies see of a customer's phone number?",
+              "type": "single",
+              "options": [
+                "Hidden always",
+                "Hidden until the customer visits",
+                "Full number",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Hidden always",
+              "feeds": [
+                "OA5.2",
+                "OA8.1"
+              ]
+            },
+            {
+              "id": "partners.portal-download",
+              "text": "May partners download or print their lists?",
+              "type": "single",
+              "options": [
+                "Never",
+                "Only their own commission statements",
+                "Yes",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Never",
+              "feeds": [
+                "OA5.2"
+              ]
+            },
+            {
+              "id": "partners.ranking",
+              "text": "Rank partners and agencies by:",
+              "type": "multi",
+              "options": [
+                "Leads",
+                "Visits",
+                "Bookings",
+                "Sales value",
+                "Conversion",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA5.8"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inventory",
+      "title": "Villas, masterplan and pricing",
+      "who": "Sales head and pricing owner",
+      "intro": "Your villa map and price list drive the whole CRM. Please confirm what we hold, and send the real price list, premiums and charges in whatever file you have.",
+      "minutes": 18,
+      "sections": [
+        {
+          "id": "inventory.villas",
+          "title": "Villas and map",
+          "questions": [
+            {
+              "id": "inventory.villa-list-have",
+              "text": "Do you have the full list of all villas (number, type, size, facing, status)?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Master villa list in Excel, all villas",
+              "feeds": [
+                "OA3.11"
+              ]
+            },
+            {
+              "id": "inventory.villa-types",
+              "text": "Villa types in Regal Park.",
+              "type": "table",
+              "columns": [
+                "Type",
+                "Plot size (sq ft)",
+                "Built-up (sq ft)",
+                "Bedrooms",
+                "Number of villas"
+              ],
+              "rows": 6,
+              "feeds": [
+                "OA3.11"
+              ]
+            },
+            {
+              "id": "inventory.masterplan-have",
+              "text": "Do you have the final masterplan or layout drawing?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Masterplan or layout (PDF, image or CAD export)",
+              "feeds": [
+                "OA3.8"
+              ]
+            },
+            {
+              "id": "inventory.release-phases",
+              "text": "Are villas released for sale all at once?",
+              "type": "single",
+              "options": [
+                "All at once",
+                "In phases",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.3"
+              ]
+            },
+            {
+              "id": "inventory.villa-details",
+              "text": "What details do you want recorded for each villa?",
+              "type": "multi",
+              "options": [
+                "Facing",
+                "Corner plot",
+                "Park facing",
+                "Road width",
+                "Plot area",
+                "Built-up area",
+                "Garden area",
+                "Terrace area",
+                "Parking",
+                "Floors",
+                "Basement",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.11"
+              ]
+            },
+            {
+              "id": "inventory.spec-have",
+              "text": "Is there a written specification list (flooring, fittings, brands)?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Specification sheet for each villa type",
+              "feeds": [
+                "OA3.11"
+              ]
+            },
+            {
+              "id": "inventory.map-track",
+              "text": "What should the villa map show by default?",
+              "type": "single",
+              "options": [
+                "Sales status",
+                "Agreement status",
+                "Registration status",
+                "Construction status",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Sales status",
+              "feeds": [
+                "OA3.8"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "inventory.tracks",
+          "title": "Status lists and holds",
+          "questions": [
+            {
+              "id": "inventory.sales-statuses",
+              "text": "Villa sales statuses. The system has Available, Hold, Booked, Sold, Not released. Add more?",
+              "type": "multi",
+              "options": [
+                "Reserved",
+                "Blocked for management",
+                "Blocked for landowner",
+                "Cancelled, back on sale",
+                "Registered",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.8"
+              ]
+            },
+            {
+              "id": "inventory.agreement-statuses",
+              "text": "Agreement progress steps",
+              "type": "multi",
+              "options": [
+                "Draft ready",
+                "Sent to customer",
+                "Signed by customer",
+                "Signed by us",
+                "Stamped",
+                "Registered",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.8",
+                "OA4.4"
+              ]
+            },
+            {
+              "id": "inventory.registration-statuses",
+              "text": "Registration progress steps",
+              "type": "multi",
+              "options": [
+                "Not started",
+                "Documents collected",
+                "Stamp duty paid",
+                "Slot booked",
+                "Registered",
+                "Khata transferred",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.8"
+              ]
+            },
+            {
+              "id": "inventory.construction-statuses",
+              "text": "Construction progress steps per villa",
+              "type": "multi",
+              "options": [
+                "Not started",
+                "Foundation",
+                "Plinth",
+                "Structure",
+                "Brickwork",
+                "Finishing",
+                "Ready",
+                "Handed over",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.8",
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "inventory.restriction-types",
+              "text": "Why can a villa be taken off sale?",
+              "type": "multi",
+              "options": [
+                "Legal hold",
+                "Bank lien",
+                "Landowner hold",
+                "Court case",
+                "Management hold",
+                "Approval pending",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.3"
+              ]
+            },
+            {
+              "id": "inventory.restriction-lift",
+              "text": "Who can lift a restriction?",
+              "type": "single",
+              "options": [
+                "Legal head",
+                "Managing partner",
+                "Legal head and Sales head",
+                "Any two directors",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.3",
+                "OA3.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "inventory.ownership",
+          "title": "Landowner and developer shares",
+          "questions": [
+            {
+              "id": "inventory.jda",
+              "text": "Is Regal Park a joint development with landowners?",
+              "type": "yesno",
+              "feeds": [
+                "OA3.4"
+              ]
+            },
+            {
+              "id": "inventory.share-model",
+              "text": "How are villas shared?",
+              "type": "single",
+              "options": [
+                "Fixed villas to landowner",
+                "Percentage of sale value",
+                "Percentage of built-up area",
+                "A mix",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Allocation list or the sharing clause of the agreement",
+              "feeds": [
+                "OA3.4"
+              ]
+            },
+            {
+              "id": "inventory.owner-parties",
+              "text": "Owners of villas.",
+              "type": "table",
+              "columns": [
+                "Owner",
+                "Share (%)",
+                "Number of villas"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA3.4"
+              ]
+            },
+            {
+              "id": "inventory.owner-sales",
+              "text": "Who sells the landowner's villas?",
+              "type": "single",
+              "options": [
+                "Our team at the same price",
+                "The landowner sells them",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.4"
+              ]
+            },
+            {
+              "id": "inventory.owner-transfer",
+              "text": "Who approves moving a villa from one owner to the other?",
+              "type": "single",
+              "options": [
+                "Managing partner",
+                "Legal head",
+                "Both owners",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.4",
+                "OA3.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "inventory.pricing",
+          "title": "Price list, premiums and charges",
+          "questions": [
+            {
+              "id": "inventory.price-basis",
+              "text": "How is a villa's price built?",
+              "type": "single",
+              "options": [
+                "Land rate x plot area + construction rate x built-up area",
+                "One all-inclusive rate",
+                "Fixed price per villa",
+                "A mix",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Land rate x plot area + construction rate x built-up area",
+              "feeds": [
+                "OA3.5"
+              ]
+            },
+            {
+              "id": "inventory.rate-card-have",
+              "text": "Do you have the current rate card or price list?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Price list in Excel with effective date",
+              "feeds": [
+                "OA3.5",
+                "OA3.6"
+              ]
+            },
+            {
+              "id": "inventory.special-price",
+              "text": "When one villa has a special price, how is it set?",
+              "type": "single",
+              "options": [
+                "Its own rate per sq ft",
+                "Fixed total price",
+                "Percentage up or down",
+                "Not allowed",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.5"
+              ]
+            },
+            {
+              "id": "inventory.premiums",
+              "text": "Premiums (corner, park-facing, road width and so on).",
+              "type": "table",
+              "columns": [
+                "Premium",
+                "Amount (₹)",
+                "Basis (per sq ft / fixed / %)",
+                "GST applies? (yes/no)"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Premium or PLC table",
+              "feeds": [
+                "OA3.5"
+              ]
+            },
+            {
+              "id": "inventory.charges",
+              "text": "Other charges (club, power, legal, maintenance deposit, corpus fund, parking).",
+              "type": "table",
+              "columns": [
+                "Charge",
+                "Amount (₹)",
+                "Basis (per sq ft / fixed)",
+                "GST applies? (yes/no)"
+              ],
+              "rows": 8,
+              "feeds": [
+                "OA3.5"
+              ]
+            },
+            {
+              "id": "inventory.gst-rate",
+              "text": "GST on the villa price",
+              "type": "single",
+              "options": [
+                "5% without input credit",
+                "1% (affordable housing)",
+                "Different for land and construction",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.5"
+              ]
+            },
+            {
+              "id": "inventory.rate-editors",
+              "text": "Who may change rates?",
+              "type": "multi",
+              "options": [
+                "Owner",
+                "Sales head",
+                "Pricing manager",
+                "Finance head",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.6",
+                "OA8.3"
+              ]
+            },
+            {
+              "id": "inventory.cost-sheet-have",
+              "text": "Do you have a cost sheet or offer letter format?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Your cost sheet or offer letter template",
+              "feeds": [
+                "OA3.9"
+              ]
+            },
+            {
+              "id": "inventory.cost-sheet-valid",
+              "text": "How long is a cost sheet valid?",
+              "type": "single",
+              "options": [
+                "7 days",
+                "15 days",
+                "30 days",
+                "Until the price changes",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "15 days",
+              "feeds": [
+                "OA3.9"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "inventory.inv-reports",
+          "title": "Reports",
+          "questions": [
+            {
+              "id": "inventory.velocity-target",
+              "text": "How many villas do you aim to sell per month?",
+              "type": "number",
+              "feeds": [
+                "OA3.10"
+              ]
+            },
+            {
+              "id": "inventory.inv-reports",
+              "text": "Inventory reports you want",
+              "type": "multi",
+              "options": [
+                "Villas held, booked and released each period",
+                "Sales speed against target",
+                "Unsold value by owner",
+                "Stock by villa type",
+                "Stock by facing",
+                "Ageing of unsold villas",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.10"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bookings",
+      "title": "Customers, bookings and portal",
+      "who": "Customer relations head",
+      "intro": "After a customer says yes: records, documents, payment schedule, reminders, loans, complaints and handover. Please share your templates and checklists.",
+      "minutes": 18,
+      "sections": [
+        {
+          "id": "bookings.customers",
+          "title": "Customer records",
+          "questions": [
+            {
+              "id": "bookings.buyer-types",
+              "text": "Types of buyers",
+              "type": "multi",
+              "options": [
+                "Resident individual",
+                "NRI",
+                "Company or LLP",
+                "HUF",
+                "Trust",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.2"
+              ]
+            },
+            {
+              "id": "bookings.co-applicants",
+              "text": "How many co-applicants can a booking have?",
+              "type": "single",
+              "options": [
+                "One",
+                "Two",
+                "Three",
+                "No limit",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Two",
+              "feeds": [
+                "OA4.2"
+              ]
+            },
+            {
+              "id": "bookings.kyc-docs",
+              "text": "Documents you collect from a buyer",
+              "type": "multi",
+              "options": [
+                "PAN",
+                "Aadhaar",
+                "Passport or OCI",
+                "Photograph",
+                "Address proof",
+                "Income proof",
+                "Bank statements",
+                "Company papers",
+                "Power of attorney",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.2"
+              ]
+            },
+            {
+              "id": "bookings.kyc-by-type",
+              "text": "Which documents for which type of buyer?",
+              "type": "table",
+              "columns": [
+                "Buyer type",
+                "Documents needed"
+              ],
+              "rows": 4,
+              "upload": true,
+              "uploadHint": "Your KYC checklist",
+              "feeds": [
+                "OA4.2"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bookings.docs",
+          "title": "Documents and agreements",
+          "questions": [
+            {
+              "id": "bookings.templates-have",
+              "text": "Can you share your document formats?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Booking form, allotment letter, ATS, ATB, demand letter, receipt, possession letter (Word or PDF)",
+              "feeds": [
+                "OA4.3"
+              ]
+            },
+            {
+              "id": "bookings.doc-list",
+              "text": "Which documents does your team issue?",
+              "type": "multi",
+              "options": [
+                "Booking confirmation",
+                "Allotment letter",
+                "Demand letter",
+                "Receipt",
+                "Statement of account",
+                "No-dues letter",
+                "Loan NOC",
+                "Possession letter",
+                "Cancellation letter",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.3"
+              ]
+            },
+            {
+              "id": "bookings.doc-numbers",
+              "text": "Numbering format for each document.",
+              "type": "table",
+              "columns": [
+                "Document",
+                "Example number (for example SD/RP/26-27/0001)"
+              ],
+              "rows": 6,
+              "feeds": [
+                "OA4.1",
+                "OA4.3"
+              ]
+            },
+            {
+              "id": "bookings.agreement-count",
+              "text": "How many agreements does a buyer sign?",
+              "type": "single",
+              "options": [
+                "One combined",
+                "Two: ATS for land and ATB for construction",
+                "Two plus a sale deed",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.4"
+              ]
+            },
+            {
+              "id": "bookings.agreement-steps",
+              "text": "Steps an agreement goes through",
+              "type": "multi",
+              "options": [
+                "Draft prepared",
+                "Legal review",
+                "Sent to customer",
+                "Signed by customer",
+                "Signed by us",
+                "Stamped",
+                "Registered",
+                "Copy delivered",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.4"
+              ]
+            },
+            {
+              "id": "bookings.signing",
+              "text": "How are agreements signed?",
+              "type": "single",
+              "options": [
+                "On paper",
+                "Online e-sign",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.3"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bookings.payments",
+          "title": "Payment schedule, demands and receipts",
+          "questions": [
+            {
+              "id": "bookings.plan-types",
+              "text": "Payment plans you offer",
+              "type": "multi",
+              "options": [
+                "Construction-linked",
+                "Time-linked",
+                "Down payment plan",
+                "Bank-linked (subvention)",
+                "Flexi plan",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "bookings.plan",
+              "text": "Standard payment schedule.",
+              "type": "table",
+              "columns": [
+                "Milestone",
+                "% of price",
+                "ATS or ATB",
+                "Trigger"
+              ],
+              "rows": 10,
+              "upload": true,
+              "uploadHint": "Payment plan sheet (Excel)",
+              "feeds": [
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "bookings.milestone-cert",
+              "text": "Who certifies a milestone before a demand goes out?",
+              "type": "single",
+              "options": [
+                "Project engineer",
+                "Architect",
+                "Site head and finance head",
+                "An outside inspector",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "bookings.remind-when",
+              "text": "When should reminders go?",
+              "type": "multi",
+              "options": [
+                "7 days before",
+                "3 days before",
+                "On the due date",
+                "3 days after",
+                "7 days after",
+                "15 days after",
+                "30 days after",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.6"
+              ]
+            },
+            {
+              "id": "bookings.remind-how",
+              "text": "How should reminders go?",
+              "type": "multi",
+              "options": [
+                "Email",
+                "WhatsApp",
+                "SMS",
+                "Call by team",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.6"
+              ]
+            },
+            {
+              "id": "bookings.late-interest",
+              "text": "Interest on late payment",
+              "type": "single",
+              "options": [
+                "Yes, as in the agreement",
+                "Yes, a rate we decide case by case",
+                "Not charged",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.6",
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "bookings.pay-modes",
+              "text": "Payment modes you accept",
+              "type": "multi",
+              "options": [
+                "NEFT",
+                "RTGS",
+                "Cheque",
+                "UPI",
+                "Demand draft",
+                "Card",
+                "Home-loan disbursement",
+                "Cash",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "bookings.alloc",
+              "text": "Where does a customer's payment go first?",
+              "type": "single",
+              "options": [
+                "Oldest due instalment",
+                "What the customer specifies",
+                "Charges first, then instalments",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Oldest due instalment",
+              "feeds": [
+                "OA4.7"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bookings.after",
+          "title": "Loans, complaints, changes and handover",
+          "questions": [
+            {
+              "id": "bookings.loan-banks",
+              "text": "Banks you have tie-ups with",
+              "type": "multi",
+              "options": [
+                "SBI",
+                "HDFC",
+                "ICICI",
+                "Axis",
+                "LIC Housing",
+                "Bank of Baroda",
+                "Canara",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.8"
+              ]
+            },
+            {
+              "id": "bookings.loan-steps",
+              "text": "Steps in a home-loan case, in order.",
+              "type": "list",
+              "feeds": [
+                "OA4.8"
+              ]
+            },
+            {
+              "id": "bookings.regn-steps",
+              "text": "Steps for registration, in order.",
+              "type": "list",
+              "upload": true,
+              "uploadHint": "Registration checklist",
+              "feeds": [
+                "OA4.8"
+              ]
+            },
+            {
+              "id": "bookings.complaint-cats",
+              "text": "Complaint categories",
+              "type": "multi",
+              "options": [
+                "Construction quality",
+                "Delay",
+                "Billing",
+                "Documents",
+                "Amenities",
+                "Maintenance",
+                "Handover",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.9"
+              ]
+            },
+            {
+              "id": "bookings.complaint-sla",
+              "text": "How fast should complaints be handled?",
+              "type": "table",
+              "columns": [
+                "Priority",
+                "Reply within (hours)",
+                "Fix within (days)",
+                "Escalate to"
+              ],
+              "rows": 3,
+              "feeds": [
+                "OA4.9"
+              ]
+            },
+            {
+              "id": "bookings.design-change",
+              "text": "Can buyers ask for design changes?",
+              "type": "single",
+              "options": [
+                "Yes, until a certain stage",
+                "Yes, any time with charges",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.10"
+              ]
+            },
+            {
+              "id": "bookings.handover-items",
+              "text": "Items on your handover checklist.",
+              "type": "list",
+              "upload": true,
+              "uploadHint": "Handover checklist",
+              "feeds": [
+                "OA4.11"
+              ]
+            },
+            {
+              "id": "bookings.dlp",
+              "text": "Defect liability period",
+              "type": "single",
+              "options": [
+                "12 months",
+                "24 months",
+                "36 months",
+                "60 months",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "60 months",
+              "feeds": [
+                "OA4.11"
+              ]
+            },
+            {
+              "id": "bookings.warranties",
+              "text": "Warranties you give.",
+              "type": "table",
+              "columns": [
+                "Item",
+                "Years",
+                "Given by"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA4.11"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bookings.portal",
+          "title": "Customer portal",
+          "questions": [
+            {
+              "id": "bookings.portal-uses",
+              "text": "What should a customer see or do?",
+              "type": "multi",
+              "options": [
+                "Own villa details",
+                "Payment schedule",
+                "Receipts",
+                "Approved documents",
+                "Raise a request",
+                "Construction photos",
+                "Statement of account",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.12"
+              ]
+            },
+            {
+              "id": "bookings.portal-docs",
+              "text": "Which documents may a customer see?",
+              "type": "multi",
+              "options": [
+                "Agreements",
+                "Demand letters",
+                "Receipts",
+                "Cost sheet",
+                "Approvals",
+                "Handover papers",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.12"
+              ]
+            },
+            {
+              "id": "bookings.portal-signin",
+              "text": "How should a customer sign in?",
+              "type": "single",
+              "options": [
+                "Email and password or email link (free)",
+                "Mobile OTP (each SMS costs a little)",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Email and password or email link (free)",
+              "feeds": [
+                "OA4.12"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finance",
+      "title": "Finance, accounts and collections",
+      "who": "Finance head",
+      "intro": "How money moves in and out: customer dues, receipts, commission, vendor bills, tax, budgets, loans and cash flow. Please attach the sheets you already keep.",
+      "minutes": 18,
+      "sections": [
+        {
+          "id": "finance.setup",
+          "title": "Accounts set-up",
+          "questions": [
+            {
+              "id": "finance.software",
+              "text": "Which accounting software do you use?",
+              "type": "single",
+              "options": [
+                "Tally Prime",
+                "Zoho Books",
+                "Busy",
+                "Excel only",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.5"
+              ]
+            },
+            {
+              "id": "finance.sync-how",
+              "text": "How should data reach your accountants?",
+              "type": "single",
+              "options": [
+                "Export files we send to Tally or Zoho",
+                "Direct link later, when licences allow",
+                "They enter it by hand",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.5"
+              ]
+            },
+            {
+              "id": "finance.books-access",
+              "text": "Who sees which company's books?",
+              "type": "single",
+              "options": [
+                "Each company's accountant sees only theirs, finance head sees all",
+                "Everyone in finance sees all",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.8"
+              ]
+            },
+            {
+              "id": "finance.golive",
+              "text": "From which date should the CRM hold all customer payments?",
+              "type": "date",
+              "help": "Older payments can be loaded as opening balances.",
+              "feeds": [
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "finance.opening-have",
+              "text": "Do you have outstanding dues per customer as on that date?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Customer-wise dues and payments received so far (Excel)",
+              "feeds": [
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "finance.ledger-have",
+              "text": "Can you share your list of ledgers or expense heads?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Chart of accounts or ledger list from Tally or Zoho",
+              "feeds": [
+                "OA9.3"
+              ]
+            },
+            {
+              "id": "finance.departments",
+              "text": "Departments to tag expenses to",
+              "type": "multi",
+              "options": [
+                "Sales",
+                "Marketing",
+                "Construction",
+                "Procurement",
+                "HR",
+                "Legal",
+                "Accounts",
+                "Administration",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.3"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "finance.receivables",
+          "title": "Customer dues and refunds",
+          "questions": [
+            {
+              "id": "finance.ats-atb-split",
+              "text": "How is the price split between ATS and ATB?",
+              "type": "single",
+              "options": [
+                "By the land and construction values in the cost sheet",
+                "A fixed ratio",
+                "Different for each villa",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "finance.collect-banks",
+              "text": "Which account does each type of money go into?",
+              "type": "table",
+              "columns": [
+                "Company",
+                "Money type (customer collections / RERA 70% / construction)",
+                "Bank"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA4.7",
+                "OA9.6"
+              ]
+            },
+            {
+              "id": "finance.ageing",
+              "text": "Ageing buckets for dues",
+              "type": "single",
+              "options": [
+                "0-30, 31-60, 61-90, over 90 days",
+                "0-15, 16-30, 31-60, over 60 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "0-30, 31-60, 61-90, over 90 days",
+              "feeds": [
+                "OA4.7"
+              ]
+            },
+            {
+              "id": "finance.overdue-alert",
+              "text": "Who should be alerted about overdue payments?",
+              "type": "multi",
+              "options": [
+                "Owner",
+                "Finance head",
+                "Collections manager",
+                "The salesperson",
+                "Relationship manager",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.13"
+              ]
+            },
+            {
+              "id": "finance.forecast-basis",
+              "text": "How should the weekly and monthly collection forecast be built?",
+              "type": "single",
+              "options": [
+                "From the due dates",
+                "Due dates adjusted by how each customer usually pays",
+                "Entered by hand per customer",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.13"
+              ]
+            },
+            {
+              "id": "finance.cancel-charge",
+              "text": "Cancellation charge on a refund",
+              "type": "single",
+              "options": [
+                "Percentage of price",
+                "Fixed amount",
+                "Token forfeited",
+                "Depends on the stage",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.1"
+              ]
+            },
+            {
+              "id": "finance.refund-days",
+              "text": "Within how many days is a refund paid?",
+              "type": "number",
+              "feeds": [
+                "OA9.1"
+              ]
+            },
+            {
+              "id": "finance.writeoff",
+              "text": "Do you ever write off a small due?",
+              "type": "yesno",
+              "feeds": [
+                "OA9.1"
+              ]
+            },
+            {
+              "id": "finance.tds-buyer",
+              "text": "Do you track the 1% TDS buyers deduct (challan and Form 26QB) against each customer?",
+              "type": "yesno",
+              "feeds": [
+                "OA9.2"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "finance.tax-pay",
+          "title": "GST, TDS and payments",
+          "questions": [
+            {
+              "id": "finance.gst-who",
+              "text": "Who prepares GST returns?",
+              "type": "single",
+              "options": [
+                "Our own team",
+                "A CA firm",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.2"
+              ]
+            },
+            {
+              "id": "finance.tds-sections",
+              "text": "TDS you deduct",
+              "type": "multi",
+              "options": [
+                "Commission (194H)",
+                "Contractors (194C)",
+                "Professionals (194J)",
+                "Rent (194I)",
+                "Salary (192)",
+                "Purchase of goods (194Q)",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.2"
+              ]
+            },
+            {
+              "id": "finance.vendor-terms",
+              "text": "Usual payment time for vendors",
+              "type": "single",
+              "options": [
+                "Against delivery",
+                "30 days",
+                "45 days",
+                "60 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "30 days",
+              "feeds": [
+                "OA9.4"
+              ]
+            },
+            {
+              "id": "finance.payment-run",
+              "text": "How often do you pay vendors?",
+              "type": "single",
+              "options": [
+                "Daily",
+                "Weekly",
+                "Fortnightly",
+                "Monthly",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Weekly",
+              "feeds": [
+                "OA9.4"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "finance.budget",
+          "title": "Budgets and expenses",
+          "questions": [
+            {
+              "id": "finance.budgets",
+              "text": "Annual budget by head.",
+              "type": "table",
+              "columns": [
+                "Head",
+                "Department",
+                "Budget (₹)"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Annual budget in Excel",
+              "feeds": [
+                "OA9.3"
+              ]
+            },
+            {
+              "id": "finance.budget-period",
+              "text": "Budgets are tracked",
+              "type": "single",
+              "options": [
+                "Monthly",
+                "Quarterly",
+                "Yearly",
+                "Per project",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.3"
+              ]
+            },
+            {
+              "id": "finance.over-budget",
+              "text": "When spend crosses budget",
+              "type": "single",
+              "options": [
+                "Just flag it",
+                "Needs approval",
+                "Blocked until budget is raised",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Needs approval",
+              "feeds": [
+                "OA9.3"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "finance.cash",
+          "title": "Cash flow, loans and profit",
+          "questions": [
+            {
+              "id": "finance.loans",
+              "text": "Loans and borrowings.",
+              "type": "table",
+              "columns": [
+                "Lender",
+                "Type",
+                "Amount",
+                "Interest rate",
+                "Repayment schedule"
+              ],
+              "rows": 5,
+              "upload": true,
+              "uploadHint": "Loan sanction letters and repayment schedules",
+              "feeds": [
+                "OA9.6"
+              ]
+            },
+            {
+              "id": "finance.cash-horizon",
+              "text": "How far ahead should the cash forecast look?",
+              "type": "single",
+              "options": [
+                "3 months",
+                "6 months",
+                "12 months",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "6 months",
+              "feeds": [
+                "OA9.6"
+              ]
+            },
+            {
+              "id": "finance.cash-items",
+              "text": "Include in the cash forecast",
+              "type": "multi",
+              "options": [
+                "Customer collections",
+                "Vendor bills",
+                "Salaries",
+                "Statutory dues",
+                "Loan repayments",
+                "Land payments",
+                "Marketing",
+                "Construction bills",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.6"
+              ]
+            },
+            {
+              "id": "finance.profit-level",
+              "text": "Show profit by",
+              "type": "multi",
+              "options": [
+                "Company",
+                "Project",
+                "Villa type",
+                "Each villa",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.7"
+              ]
+            },
+            {
+              "id": "finance.cost-alloc",
+              "text": "Shared costs (marketing, admin) are spread across villas by",
+              "type": "single",
+              "options": [
+                "Built-up area",
+                "Equal share",
+                "Sale value",
+                "Not spread",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.7"
+              ]
+            },
+            {
+              "id": "finance.landowner-pay",
+              "text": "Do you make payments or deposits to landowners that the system should track?",
+              "type": "yesno",
+              "feeds": [
+                "OA9.7",
+                "OA3.4"
+              ]
+            },
+            {
+              "id": "finance.bank-format",
+              "text": "In what form do you get bank statements?",
+              "type": "single",
+              "options": [
+                "CSV",
+                "Excel",
+                "PDF only",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "A sample statement from each bank, with account numbers hidden",
+              "feeds": [
+                "OA9.5"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "construction",
+      "title": "Construction",
+      "who": "Projects head",
+      "intro": "Site progress, drawings, contractors, bills and quality. Dates and schedules are easiest as an Excel upload.",
+      "minutes": 18,
+      "sections": [
+        {
+          "id": "construction.plan",
+          "title": "Schedule and milestones",
+          "questions": [
+            {
+              "id": "construction.track-level",
+              "text": "Construction is tracked per",
+              "type": "single",
+              "options": [
+                "Villa",
+                "Block or phase",
+                "Whole project",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.1"
+              ]
+            },
+            {
+              "id": "construction.schedule-have",
+              "text": "Do you have a construction schedule with dates?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Master schedule (Excel or an export from your planning tool)",
+              "feeds": [
+                "OA10.1"
+              ]
+            },
+            {
+              "id": "construction.stages",
+              "text": "Stages of a villa and how long each takes.",
+              "type": "table",
+              "columns": [
+                "Stage",
+                "Usual days",
+                "Linked to a customer demand? (yes/no)"
+              ],
+              "rows": 10,
+              "feeds": [
+                "OA10.1",
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "construction.stage-done",
+              "text": "Who marks a stage complete?",
+              "type": "single",
+              "options": [
+                "Site engineer",
+                "Project manager",
+                "Architect",
+                "Quality head",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.1"
+              ]
+            },
+            {
+              "id": "construction.handover-date",
+              "text": "Committed completion date (RERA)",
+              "type": "date",
+              "feeds": [
+                "OA10.1"
+              ]
+            },
+            {
+              "id": "construction.delay-flag",
+              "text": "Flag a delay when a stage is behind by",
+              "type": "single",
+              "options": [
+                "3 days",
+                "7 days",
+                "15 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "7 days",
+              "feeds": [
+                "OA10.11"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "construction.site",
+          "title": "Daily site work",
+          "questions": [
+            {
+              "id": "construction.dpr-fields",
+              "text": "What goes into the daily progress report?",
+              "type": "multi",
+              "options": [
+                "Weather",
+                "Labour count",
+                "Work done",
+                "Material received",
+                "Issues",
+                "Photos",
+                "Machinery",
+                "Safety",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.2"
+              ]
+            },
+            {
+              "id": "construction.dpr-who",
+              "text": "Who sends the daily report?",
+              "type": "single",
+              "options": [
+                "Site engineer",
+                "Supervisor",
+                "Contractor",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.2"
+              ]
+            },
+            {
+              "id": "construction.dpr-time",
+              "text": "By what time?",
+              "type": "single",
+              "options": [
+                "5 pm",
+                "6 pm",
+                "8 pm",
+                "Next morning",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "6 pm",
+              "feeds": [
+                "OA10.2"
+              ]
+            },
+            {
+              "id": "construction.photos-min",
+              "text": "Minimum photos per day",
+              "type": "single",
+              "options": [
+                "3",
+                "5",
+                "10",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "5",
+              "feeds": [
+                "OA10.2"
+              ]
+            },
+            {
+              "id": "construction.site-staff",
+              "text": "Can you share the list of site engineers and supervisors?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Site staff list: name, role, site, phone",
+              "feeds": [
+                "OA10.3"
+              ]
+            },
+            {
+              "id": "construction.drawing-types",
+              "text": "Drawing groups",
+              "type": "multi",
+              "options": [
+                "Architectural",
+                "Structural",
+                "Electrical",
+                "Plumbing",
+                "Landscape",
+                "Fire",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Drawing register with revision numbers and dates",
+              "feeds": [
+                "OA10.4"
+              ]
+            },
+            {
+              "id": "construction.drawing-approver",
+              "text": "Who approves a new drawing revision for use on site?",
+              "type": "single",
+              "options": [
+                "Architect",
+                "Project head",
+                "Structural consultant",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.4"
+              ]
+            },
+            {
+              "id": "construction.drawing-viewers",
+              "text": "Who may see drawings?",
+              "type": "multi",
+              "options": [
+                "Site engineers",
+                "Contractors",
+                "Procurement",
+                "Sales team",
+                "Customers",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.4"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "construction.contractors",
+          "title": "Contractors, bills and materials",
+          "questions": [
+            {
+              "id": "construction.contractor-count",
+              "text": "How many contractors work with you?",
+              "type": "number",
+              "upload": true,
+              "uploadHint": "Contractor list with trade, contact and active contracts",
+              "feeds": [
+                "OA10.6"
+              ]
+            },
+            {
+              "id": "construction.contract-types",
+              "text": "Contract types",
+              "type": "multi",
+              "options": [
+                "Labour only",
+                "Labour and material (item rate)",
+                "Lump sum",
+                "Per sq ft rate",
+                "Daily wage",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.6"
+              ]
+            },
+            {
+              "id": "construction.measure-who",
+              "text": "Who measures work done for a bill?",
+              "type": "single",
+              "options": [
+                "Site engineer",
+                "Quantity surveyor",
+                "Engineer and contractor jointly",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.7"
+              ]
+            },
+            {
+              "id": "construction.bill-steps",
+              "text": "Steps for a contractor's running bill",
+              "type": "multi",
+              "options": [
+                "Measurement",
+                "Engineer check",
+                "Quantity surveyor check",
+                "Project manager approval",
+                "Accounts check",
+                "Director approval",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.7"
+              ]
+            },
+            {
+              "id": "construction.retention",
+              "text": "Retention held from contractor bills",
+              "type": "single",
+              "options": [
+                "5%",
+                "10%",
+                "Varies by contract",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.7"
+              ]
+            },
+            {
+              "id": "construction.contractor-advance",
+              "text": "Do contractors get advances that you recover from later bills?",
+              "type": "yesno",
+              "feeds": [
+                "OA10.7"
+              ]
+            },
+            {
+              "id": "construction.penalty",
+              "text": "Do you charge penalties for delay or poor work?",
+              "type": "yesno",
+              "feeds": [
+                "OA10.6"
+              ]
+            },
+            {
+              "id": "construction.boq-have",
+              "text": "Do you have a bill of quantities per villa type?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "BOQs in Excel (item, unit, quantity, rate) for each villa type",
+              "feeds": [
+                "OA10.5"
+              ]
+            },
+            {
+              "id": "construction.boq-group",
+              "text": "How is the BOQ grouped?",
+              "type": "single",
+              "options": [
+                "By trade",
+                "By stage",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.5"
+              ]
+            },
+            {
+              "id": "construction.norms-have",
+              "text": "Do you have material norms (for example cement per sq ft)?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Material consumption norms",
+              "feeds": [
+                "OA10.8"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "construction.quality",
+          "title": "Quality, labour and cost",
+          "questions": [
+            {
+              "id": "construction.inspections",
+              "text": "Inspections you do",
+              "type": "multi",
+              "options": [
+                "Before concrete pour",
+                "Reinforcement",
+                "Brickwork",
+                "Plastering",
+                "Waterproofing",
+                "Electrical",
+                "Plumbing",
+                "Painting",
+                "Before handover",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Your inspection checklists",
+              "feeds": [
+                "OA10.10"
+              ]
+            },
+            {
+              "id": "construction.snag-days",
+              "text": "Days allowed to fix a snag",
+              "type": "single",
+              "options": [
+                "3 days",
+                "7 days",
+                "15 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "7 days",
+              "feeds": [
+                "OA10.10"
+              ]
+            },
+            {
+              "id": "construction.labour-record",
+              "text": "How do you record labour?",
+              "type": "multi",
+              "options": [
+                "Headcount by trade",
+                "By contractor",
+                "Names with attendance",
+                "Wages paid",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.9"
+              ]
+            },
+            {
+              "id": "construction.cost-estimate",
+              "text": "Do you have a construction cost estimate per villa type?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Cost estimate in Excel",
+              "feeds": [
+                "OA10.11",
+                "OA9.7"
+              ]
+            },
+            {
+              "id": "construction.variation",
+              "text": "Extra work is charged to the buyer when",
+              "type": "single",
+              "options": [
+                "The buyer asked for it",
+                "Drawings changed",
+                "Never",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA10.12",
+                "OA4.5"
+              ]
+            },
+            {
+              "id": "construction.rera-update",
+              "text": "Does the site team prepare the RERA quarterly progress update?",
+              "type": "yesno",
+              "feeds": [
+                "OA12.4"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "procurement",
+      "title": "Procurement and stores",
+      "who": "Procurement head",
+      "intro": "Vendors, requests, quotes, purchase orders, stores and bills. We want your real rules so the system enforces them.",
+      "minutes": 15,
+      "sections": [
+        {
+          "id": "procurement.vendors",
+          "title": "Vendors",
+          "questions": [
+            {
+              "id": "procurement.vendor-count",
+              "text": "How many vendors do you buy from?",
+              "type": "number",
+              "upload": true,
+              "uploadHint": "Vendor list with category, GST, PAN and payment terms",
+              "feeds": [
+                "OA11.1"
+              ]
+            },
+            {
+              "id": "procurement.vendor-cats",
+              "text": "Vendor categories",
+              "type": "multi",
+              "options": [
+                "Cement",
+                "Steel",
+                "Aggregates and sand",
+                "Bricks and blocks",
+                "Electrical",
+                "Plumbing",
+                "Tiles and flooring",
+                "Paint",
+                "Doors and windows",
+                "Sanitary",
+                "Equipment hire",
+                "Services",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.1"
+              ]
+            },
+            {
+              "id": "procurement.vendor-kyc",
+              "text": "Documents you collect from a vendor",
+              "type": "multi",
+              "options": [
+                "PAN",
+                "GST certificate",
+                "MSME certificate",
+                "Bank proof",
+                "Trade licence",
+                "Past work list",
+                "References",
+                "Signed agreement",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.1"
+              ]
+            },
+            {
+              "id": "procurement.vendor-approver",
+              "text": "Who approves a new vendor?",
+              "type": "single",
+              "options": [
+                "Procurement head",
+                "Finance head",
+                "Owner",
+                "Procurement and finance together",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.1",
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "procurement.vendor-score",
+              "text": "How do you judge a vendor?",
+              "type": "multi",
+              "options": [
+                "Price",
+                "Quality",
+                "On-time delivery",
+                "Rejection rate",
+                "Payment terms",
+                "After-sales service",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.11"
+              ]
+            },
+            {
+              "id": "procurement.price-quality",
+              "text": "Price or quality: what matters more?",
+              "type": "scale",
+              "min": 1,
+              "max": 5,
+              "minLabel": "Price",
+              "maxLabel": "Quality",
+              "feeds": [
+                "OA11.11"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "procurement.buying",
+          "title": "Requests and quotes",
+          "questions": [
+            {
+              "id": "procurement.who-requests",
+              "text": "Who may raise a purchase request?",
+              "type": "multi",
+              "options": [
+                "Site engineer",
+                "Store keeper",
+                "Project manager",
+                "Department heads",
+                "Contractor",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.2"
+              ]
+            },
+            {
+              "id": "procurement.req-fields",
+              "text": "What should a request carry?",
+              "type": "multi",
+              "options": [
+                "Item and quantity",
+                "Needed by date",
+                "Project or villa",
+                "Reason",
+                "Budget head",
+                "Urgency",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.2"
+              ]
+            },
+            {
+              "id": "procurement.emergency",
+              "text": "Urgent purchases",
+              "type": "single",
+              "options": [
+                "Allowed, approved afterwards",
+                "Allowed up to a limit",
+                "Not allowed without approval",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.2",
+                "OA11.4"
+              ]
+            },
+            {
+              "id": "procurement.quotes-min",
+              "text": "Quotes needed before ordering",
+              "type": "single",
+              "options": [
+                "Three always",
+                "Three above a limit, one below",
+                "Two",
+                "Depends on category",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.3"
+              ]
+            },
+            {
+              "id": "procurement.quote-limit",
+              "text": "Below what amount is one quote enough?",
+              "type": "money",
+              "feeds": [
+                "OA11.3"
+              ]
+            },
+            {
+              "id": "procurement.compare-on",
+              "text": "What do you compare in quotes?",
+              "type": "multi",
+              "options": [
+                "Price",
+                "Taxes",
+                "Delivery time",
+                "Payment terms",
+                "Warranty",
+                "Quality",
+                "Past performance",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.3"
+              ]
+            },
+            {
+              "id": "procurement.lowest-rule",
+              "text": "Must you pick the lowest quote?",
+              "type": "single",
+              "options": [
+                "Yes, unless a reason is written and approved",
+                "No, a score decides",
+                "Free choice",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Yes, unless a reason is written and approved",
+              "feeds": [
+                "OA11.3"
+              ]
+            },
+            {
+              "id": "procurement.rate-contracts",
+              "text": "Do you use fixed-rate contracts with vendors for regular items?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Current rate contracts",
+              "feeds": [
+                "OA11.5"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "procurement.orders",
+          "title": "Orders and receiving",
+          "questions": [
+            {
+              "id": "procurement.po-types",
+              "text": "Order types",
+              "type": "multi",
+              "options": [
+                "One-off purchase order",
+                "Rate contract",
+                "Work order",
+                "Service order",
+                "Blanket order",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.5"
+              ]
+            },
+            {
+              "id": "procurement.po-format",
+              "text": "Example of a purchase order number",
+              "type": "text",
+              "feeds": [
+                "OA11.5",
+                "OA4.1"
+              ]
+            },
+            {
+              "id": "procurement.po-change",
+              "text": "Changing a purchase order",
+              "type": "single",
+              "options": [
+                "Allowed any time with approval",
+                "Only before goods arrive",
+                "Not allowed, raise a new one",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Your standard purchase order terms",
+              "feeds": [
+                "OA11.5"
+              ]
+            },
+            {
+              "id": "procurement.receive-tolerance",
+              "text": "Accept quantity within",
+              "type": "single",
+              "options": [
+                "Exact only",
+                "Up to 2% more or less",
+                "Up to 5% more or less",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Up to 2% more or less",
+              "feeds": [
+                "OA11.6",
+                "OA11.8"
+              ]
+            },
+            {
+              "id": "procurement.inspect-who",
+              "text": "Who inspects received goods?",
+              "type": "multi",
+              "options": [
+                "Store keeper",
+                "Site engineer",
+                "Quality head",
+                "Procurement",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.6"
+              ]
+            },
+            {
+              "id": "procurement.stores",
+              "text": "Stores and who runs them.",
+              "type": "table",
+              "columns": [
+                "Store or site",
+                "Keeper",
+                "Main items"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA11.7"
+              ]
+            },
+            {
+              "id": "procurement.items-have",
+              "text": "Do you have a list of items you buy, with units?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Item list with unit and usual rate",
+              "feeds": [
+                "OA11.7",
+                "OA11.12"
+              ]
+            },
+            {
+              "id": "procurement.reorder",
+              "text": "Who decides reorder levels?",
+              "type": "single",
+              "options": [
+                "Store keeper",
+                "Procurement head",
+                "Project manager",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Reorder levels, if you have them",
+              "feeds": [
+                "OA11.7"
+              ]
+            },
+            {
+              "id": "procurement.stock-count",
+              "text": "How often do you count stock?",
+              "type": "single",
+              "options": [
+                "Monthly",
+                "Quarterly",
+                "Twice a year",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.7"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "procurement.bills",
+          "title": "Bills and payments",
+          "questions": [
+            {
+              "id": "procurement.mismatch",
+              "text": "If order, receipt and bill do not match",
+              "type": "single",
+              "options": [
+                "Block payment until fixed",
+                "Allow with approval",
+                "Just warn",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Block payment until fixed",
+              "feeds": [
+                "OA11.8"
+              ]
+            },
+            {
+              "id": "procurement.price-tolerance",
+              "text": "Accept a bill price above the order price by",
+              "type": "single",
+              "options": [
+                "Nothing",
+                "Up to 1%",
+                "Up to 2%",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Nothing",
+              "feeds": [
+                "OA11.8"
+              ]
+            },
+            {
+              "id": "procurement.price-alert",
+              "text": "Alert when a vendor raises price by",
+              "type": "single",
+              "options": [
+                "5%",
+                "10%",
+                "15%",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "10%",
+              "feeds": [
+                "OA11.12"
+              ]
+            },
+            {
+              "id": "procurement.pay-release",
+              "text": "Who releases vendor payments?",
+              "type": "single",
+              "options": [
+                "Finance head",
+                "Director",
+                "Finance head and a director together",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA11.10"
+              ]
+            },
+            {
+              "id": "procurement.advance-limit",
+              "text": "Largest advance you pay a vendor without extra approval",
+              "type": "money",
+              "feeds": [
+                "OA11.10",
+                "OA3.1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr",
+      "title": "People and HR",
+      "who": "HR head",
+      "intro": "Your HR module already covers exits, appraisals, assets and access removal. We need the rules for attendance, leave, payroll and the performance numbers each role is judged on.",
+      "minutes": 12,
+      "sections": [
+        {
+          "id": "hr.attendance",
+          "title": "Attendance and leave",
+          "questions": [
+            {
+              "id": "hr.attend-how",
+              "text": "How is attendance marked?",
+              "type": "multi",
+              "help": "Tell us the device brand under Other if you use biometric.",
+              "options": [
+                "Biometric device",
+                "Mobile check-in with location",
+                "Web sign-in",
+                "Register at site",
+                "HR enters it",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8"
+              ]
+            },
+            {
+              "id": "hr.shifts",
+              "text": "Shifts.",
+              "type": "table",
+              "columns": [
+                "Shift",
+                "Start",
+                "End",
+                "Who works it"
+              ],
+              "rows": 4,
+              "feeds": []
+            },
+            {
+              "id": "hr.weekly-off-hr",
+              "text": "Weekly off for staff",
+              "type": "single",
+              "options": [
+                "Sunday only",
+                "Saturday and Sunday",
+                "Alternate Saturdays and Sunday",
+                "Rotational for site staff",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "hr.holiday-have",
+              "text": "Do you have the 2027 holiday list?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Holiday calendar with dates (Excel or PDF)",
+              "feeds": []
+            },
+            {
+              "id": "hr.leave-types",
+              "text": "Leave types.",
+              "type": "table",
+              "columns": [
+                "Leave type",
+                "Days per year",
+                "Carry forward? (yes/no)",
+                "Who gets it"
+              ],
+              "rows": 7,
+              "upload": true,
+              "uploadHint": "Leave policy document",
+              "feeds": []
+            },
+            {
+              "id": "hr.late-rule",
+              "text": "Late arrivals",
+              "type": "single",
+              "options": [
+                "Three late marks is a half-day deduction",
+                "Grace of 15 minutes then deduction",
+                "No deduction",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "hr.geo-fence",
+              "text": "Should mobile check-in work only near the site or office?",
+              "type": "yesno",
+              "feeds": []
+            },
+            {
+              "id": "hr.regularise",
+              "text": "Who approves a missed attendance correction?",
+              "type": "single",
+              "options": [
+                "Reporting manager",
+                "HR",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "hr.payroll",
+          "title": "Salary and payroll",
+          "questions": [
+            {
+              "id": "hr.pay-cycle",
+              "text": "Salary month runs",
+              "type": "single",
+              "help": "Tell us the cycle under Other.",
+              "options": [
+                "1st to month end",
+                "26th to 25th",
+                "Other cycle",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "hr.pay-day",
+              "text": "Salary is paid on",
+              "type": "single",
+              "options": [
+                "Last working day",
+                "1st to 5th of next month",
+                "7th of next month",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "hr.statutory",
+              "text": "Statutory items you run",
+              "type": "multi",
+              "options": [
+                "PF",
+                "ESI",
+                "Professional tax (Karnataka)",
+                "TDS on salary",
+                "Gratuity",
+                "Labour welfare fund",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "hr.salary-parts",
+              "text": "Parts of a salary.",
+              "type": "table",
+              "columns": [
+                "Component",
+                "How it is worked out (for example 40% of CTC)",
+                "Taxable? (yes/no)"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Sample salary structure and one anonymised salary sheet",
+              "feeds": []
+            },
+            {
+              "id": "hr.payslip",
+              "text": "Payslips",
+              "type": "single",
+              "options": [
+                "Emailed as PDF",
+                "On the staff portal",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Emailed as PDF",
+              "feeds": []
+            },
+            {
+              "id": "hr.payroll-approver",
+              "text": "Who approves the monthly payroll?",
+              "type": "single",
+              "options": [
+                "HR head",
+                "Finance head",
+                "HR head and Finance head",
+                "Owner",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "hr.salary-view",
+              "text": "Who may see salary details?",
+              "type": "multi",
+              "options": [
+                "Owner",
+                "HR",
+                "Finance",
+                "Reporting manager",
+                "Employee (own)",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.1"
+              ]
+            },
+            {
+              "id": "hr.incentive",
+              "text": "Do you pay sales incentives?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Incentive plan",
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "hr.kpi",
+          "title": "Performance numbers",
+          "questions": [
+            {
+              "id": "hr.kpi-by-role",
+              "text": "What is each role judged on?",
+              "type": "table",
+              "columns": [
+                "Role",
+                "Measure",
+                "Target",
+                "Taken from (leads, visits, bookings, collections, tasks, other)"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "KPI sheet by role",
+              "feeds": [
+                "OA4"
+              ]
+            },
+            {
+              "id": "hr.kpi-cycle",
+              "text": "How often are performance numbers reviewed?",
+              "type": "single",
+              "options": [
+                "Monthly",
+                "Quarterly",
+                "Half-yearly",
+                "Yearly",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "hr.kpi-visible",
+              "text": "Who sees an employee's numbers?",
+              "type": "single",
+              "options": [
+                "Employee and manager",
+                "HR only",
+                "Whole team",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.1"
+              ]
+            },
+            {
+              "id": "hr.org-chart-hr",
+              "text": "Do you have departments and reporting lines on paper?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Organisation chart",
+              "feeds": [
+                "OA8.5"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "legal",
+      "title": "Legal and compliance",
+      "who": "Legal head",
+      "intro": "A register of every important document, approval, agreement and court case, with reminders. Dates are easiest as an Excel upload.",
+      "minutes": 16,
+      "sections": [
+        {
+          "id": "legal.register",
+          "title": "Document register",
+          "questions": [
+            {
+              "id": "legal.doc-types",
+              "text": "Types of documents to register",
+              "type": "multi",
+              "options": [
+                "Company papers",
+                "Title deeds",
+                "Mother deeds",
+                "Khata and RTC",
+                "Encumbrance certificate",
+                "Land conversion order",
+                "Sanctioned plan",
+                "BDA approval",
+                "RERA certificate",
+                "Commencement certificate",
+                "Occupancy certificate",
+                "JDA",
+                "Power of attorney",
+                "NOC",
+                "Loan documents",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.1"
+              ]
+            },
+            {
+              "id": "legal.index-have",
+              "text": "Do you have an index of your documents today?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Document index or list in Excel",
+              "feeds": [
+                "OA12.1"
+              ]
+            },
+            {
+              "id": "legal.parcels",
+              "text": "Land parcels.",
+              "type": "table",
+              "columns": [
+                "Survey number",
+                "Village",
+                "Area",
+                "Owner",
+                "Project"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Land records list",
+              "feeds": [
+                "OA12.1"
+              ]
+            },
+            {
+              "id": "legal.linked-to",
+              "text": "Documents should be linked to",
+              "type": "multi",
+              "options": [
+                "Company",
+                "Land parcel",
+                "Project",
+                "Landowner",
+                "Vendor",
+                "Agency",
+                "Customer",
+                "Bank",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.1"
+              ]
+            },
+            {
+              "id": "legal.stored-now",
+              "text": "Where are documents kept today?",
+              "type": "single",
+              "options": [
+                "Physical files",
+                "Shared drive",
+                "Email",
+                "A document software",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.1"
+              ]
+            },
+            {
+              "id": "legal.scanned",
+              "text": "Are they scanned?",
+              "type": "single",
+              "options": [
+                "All",
+                "Partly",
+                "Not yet",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.1",
+                "OA12.8"
+              ]
+            },
+            {
+              "id": "legal.uploaders",
+              "text": "Who may upload a new version?",
+              "type": "single",
+              "options": [
+                "Legal team only",
+                "The document's owner",
+                "Anyone with access",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.2"
+              ]
+            },
+            {
+              "id": "legal.conf-levels",
+              "text": "Confidentiality levels.",
+              "type": "table",
+              "help": "Example: Restricted | Directors and legal head",
+              "columns": [
+                "Level",
+                "Who may see it"
+              ],
+              "rows": 4,
+              "feeds": [
+                "OA12.3"
+              ]
+            },
+            {
+              "id": "legal.hide-titles",
+              "text": "Should the titles of restricted documents be hidden in search?",
+              "type": "single",
+              "options": [
+                "Yes",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": false,
+              "default": "Yes",
+              "feeds": [
+                "OA12.3"
+              ]
+            },
+            {
+              "id": "legal.access-approver",
+              "text": "Who grants access to a restricted document?",
+              "type": "single",
+              "options": [
+                "Legal head",
+                "Owner",
+                "Both",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.3"
+              ]
+            },
+            {
+              "id": "legal.log-keep",
+              "text": "How long do we keep the record of who opened what?",
+              "type": "single",
+              "options": [
+                "3 years",
+                "5 years",
+                "7 years",
+                "10 years",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "7 years",
+              "feeds": [
+                "OA12.7"
+              ]
+            },
+            {
+              "id": "legal.search-by",
+              "text": "Search documents by",
+              "type": "multi",
+              "options": [
+                "Title",
+                "Party name",
+                "Number",
+                "Date",
+                "Project",
+                "Type",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.8"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "legal.obligations",
+          "title": "Agreements and compliance",
+          "questions": [
+            {
+              "id": "legal.obligations",
+              "text": "Obligations under agreements (JDA and others).",
+              "type": "table",
+              "columns": [
+                "Agreement",
+                "Obligation",
+                "Due date",
+                "Owner"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "JDA and agreement summary with obligations and dates",
+              "feeds": [
+                "OA12.4"
+              ]
+            },
+            {
+              "id": "legal.remind-who",
+              "text": "Who receives compliance reminders?",
+              "type": "multi",
+              "options": [
+                "Legal head",
+                "The owner of the item",
+                "Finance head",
+                "Owner",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.4"
+              ]
+            },
+            {
+              "id": "legal.compliance-list",
+              "text": "Compliances you track",
+              "type": "multi",
+              "options": [
+                "RERA quarterly update",
+                "RERA annual audit",
+                "GST returns",
+                "TDS returns",
+                "PF and ESI",
+                "Professional tax",
+                "LLP or company filings",
+                "Income tax",
+                "Pollution board consent",
+                "Fire NOC",
+                "Labour licence",
+                "Insurance renewals",
+                "Trade licence",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.4"
+              ]
+            },
+            {
+              "id": "legal.calendar-have",
+              "text": "Do you have a compliance calendar with due dates?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Compliance calendar in Excel",
+              "feeds": [
+                "OA12.4"
+              ]
+            },
+            {
+              "id": "legal.compliance-owners",
+              "text": "Who owns each compliance?",
+              "type": "table",
+              "columns": [
+                "Compliance",
+                "Owner",
+                "Backup"
+              ],
+              "rows": 8,
+              "feeds": [
+                "OA12.4"
+              ]
+            },
+            {
+              "id": "legal.approval-order",
+              "text": "Internal approval order for agreements",
+              "type": "single",
+              "options": [
+                "Legal, Finance, Director",
+                "Legal, Director",
+                "Depends on value",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.6",
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "legal.sign-status",
+              "text": "Signature status steps",
+              "type": "multi",
+              "options": [
+                "With legal",
+                "With the other party",
+                "Signed by us",
+                "Signed by the other party",
+                "Executed",
+                "Registered",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.6"
+              ]
+            },
+            {
+              "id": "legal.agreement-templates",
+              "text": "Do you have standard agreement formats?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Vendor, agency, customer and partner agreement templates",
+              "feeds": [
+                "OA12.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "legal.cases",
+          "title": "Court cases and approvals",
+          "questions": [
+            {
+              "id": "legal.cases",
+              "text": "Court cases.",
+              "type": "table",
+              "columns": [
+                "Case number",
+                "Court",
+                "Parties",
+                "Next hearing",
+                "Lawyer",
+                "Status"
+              ],
+              "rows": 6,
+              "upload": true,
+              "uploadHint": "Case list with hearing dates",
+              "feeds": [
+                "OA12.5"
+              ]
+            },
+            {
+              "id": "legal.hearing-remind",
+              "text": "Remind before a hearing",
+              "type": "multi",
+              "options": [
+                "7 days",
+                "3 days",
+                "1 day",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA12.5"
+              ]
+            },
+            {
+              "id": "legal.lawyers",
+              "text": "Lawyers and firms.",
+              "type": "table",
+              "columns": [
+                "Firm",
+                "Matters handled",
+                "Contact"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA12.5"
+              ]
+            },
+            {
+              "id": "legal.approvals-reg",
+              "text": "Government approvals.",
+              "type": "table",
+              "columns": [
+                "Approval",
+                "Authority",
+                "Number",
+                "Valid till"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Approvals with numbers and expiry dates",
+              "feeds": [
+                "OA12.1",
+                "OA12.4"
+              ]
+            },
+            {
+              "id": "legal.risk-view",
+              "text": "What should the legal and risk view show?",
+              "type": "multi",
+              "options": [
+                "Expiring licences",
+                "Pending approvals",
+                "Court dates",
+                "Restricted villas",
+                "Missing customer documents",
+                "Overdue compliance",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.7"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approvals",
+      "title": "Approvals, tasks and command centre",
+      "who": "Managing partner",
+      "intro": "Who approves what, how fast, and what the owners see every morning. Your approval matrix is the single most useful file you can upload here.",
+      "minutes": 15,
+      "sections": [
+        {
+          "id": "approvals.rules",
+          "title": "Approval rules",
+          "questions": [
+            {
+              "id": "approvals.approval-types",
+              "text": "Which things need approval?",
+              "type": "multi",
+              "options": [
+                "Discounts",
+                "Lifting a villa restriction",
+                "Villa ownership transfer",
+                "Commission release",
+                "Refunds and cancellations",
+                "Vendor payments",
+                "Purchase orders",
+                "Purchase requests",
+                "Journal entries and write-offs",
+                "Budget changes",
+                "New vendors",
+                "New partners",
+                "Leave",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "approvals.matrix-have",
+              "text": "Do you have an approval matrix on paper?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Approval matrix or delegation of authority (Excel or PDF)",
+              "feeds": [
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "approvals.matrix",
+              "text": "Approval limits.",
+              "type": "table",
+              "help": "Example: Vendor payment | 0 | 1,00,000 | Finance head | none",
+              "columns": [
+                "What",
+                "From (₹)",
+                "Up to (₹)",
+                "First approver",
+                "Second approver"
+              ],
+              "rows": 10,
+              "feeds": [
+                "OA3.1",
+                "OA3.7",
+                "OA9.1",
+                "OA11.4"
+              ]
+            },
+            {
+              "id": "approvals.absent",
+              "text": "When an approver is away",
+              "type": "single",
+              "options": [
+                "A named delegate approves",
+                "It moves to the next person up",
+                "It waits",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "A named delegate approves",
+              "feeds": [
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "approvals.respond",
+              "text": "How quickly should an approver act?",
+              "type": "single",
+              "options": [
+                "4 hours",
+                "8 hours",
+                "24 hours",
+                "48 hours",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "24 hours",
+              "feeds": [
+                "OA3.1",
+                "OA7.3"
+              ]
+            },
+            {
+              "id": "approvals.ladder",
+              "text": "If no one acts, who is told next?",
+              "type": "table",
+              "columns": [
+                "Level",
+                "After (hours)",
+                "Who"
+              ],
+              "rows": 4,
+              "feeds": [
+                "OA7.3"
+              ]
+            },
+            {
+              "id": "approvals.notify-how",
+              "text": "How should approvers be told?",
+              "type": "multi",
+              "options": [
+                "In the app",
+                "Email",
+                "WhatsApp",
+                "SMS",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "approvals.changed-amount",
+              "text": "If the amount changes after approval",
+              "type": "single",
+              "options": [
+                "Start again",
+                "Small changes allowed (say within 5%)",
+                "Raise a new request",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA3.1"
+              ]
+            },
+            {
+              "id": "approvals.self-approve",
+              "text": "May someone approve their own request?",
+              "type": "single",
+              "options": [
+                "Never",
+                "Only the owners",
+                "Not sure — let's discuss"
+              ],
+              "other": false,
+              "default": "Never",
+              "feeds": [
+                "OA3.1"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "approvals.tasks",
+          "title": "Tasks and workflows",
+          "questions": [
+            {
+              "id": "approvals.task-depts",
+              "text": "Departments that will use tasks",
+              "type": "multi",
+              "options": [
+                "Sales",
+                "Marketing",
+                "Construction",
+                "Procurement",
+                "Finance",
+                "HR",
+                "Legal",
+                "Customer relations",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.1"
+              ]
+            },
+            {
+              "id": "approvals.recurring",
+              "text": "Tasks that repeat.",
+              "type": "table",
+              "columns": [
+                "Task",
+                "How often",
+                "Owner"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Checklist of routine tasks",
+              "feeds": [
+                "OA7.2"
+              ]
+            },
+            {
+              "id": "approvals.dependencies",
+              "text": "Do some tasks have to wait for others to finish?",
+              "type": "yesno",
+              "feeds": [
+                "OA7.2"
+              ]
+            },
+            {
+              "id": "approvals.close-approval",
+              "text": "Tasks that need approval before closing",
+              "type": "single",
+              "options": [
+                "All",
+                "High priority only",
+                "Selected types",
+                "None",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.3"
+              ]
+            },
+            {
+              "id": "approvals.workflows",
+              "text": "Your main processes, step by step.",
+              "type": "table",
+              "columns": [
+                "Process (vendor onboarding, booking, refund, possession)",
+                "Steps in order",
+                "Who does each step"
+              ],
+              "rows": 6,
+              "upload": true,
+              "uploadHint": "Flow charts or process notes",
+              "feeds": [
+                "OA7.5"
+              ]
+            },
+            {
+              "id": "approvals.dwr",
+              "text": "Daily work report",
+              "type": "single",
+              "options": [
+                "Everyone",
+                "Site staff only",
+                "Sales only",
+                "Managers only",
+                "Not needed",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.4"
+              ]
+            },
+            {
+              "id": "approvals.stale-days",
+              "text": "A pending item is old after",
+              "type": "single",
+              "options": [
+                "3 days",
+                "7 days",
+                "15 days",
+                "30 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "7 days",
+              "feeds": [
+                "OA7.6"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "approvals.centre",
+          "title": "Command centre and reports",
+          "questions": [
+            {
+              "id": "approvals.morning-figures",
+              "text": "The figures owners want every morning",
+              "type": "multi",
+              "options": [
+                "Sales in the month",
+                "Collections",
+                "Overdue amount",
+                "Pending approvals",
+                "Site progress",
+                "Cash balance",
+                "New leads",
+                "Site visits",
+                "Open complaints",
+                "Vendor dues",
+                "Expiring legal items",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.7"
+              ]
+            },
+            {
+              "id": "approvals.views-who",
+              "text": "Who needs which view?",
+              "type": "table",
+              "columns": [
+                "Person or role",
+                "Views (sales and collections, marketing, construction and finance, legal and risk)"
+              ],
+              "rows": 6,
+              "feeds": [
+                "OA7.7"
+              ]
+            },
+            {
+              "id": "approvals.scheduled",
+              "text": "Reports sent automatically.",
+              "type": "table",
+              "columns": [
+                "Report",
+                "To whom",
+                "How often",
+                "PDF or Excel"
+              ],
+              "rows": 6,
+              "feeds": [
+                "OA7.8"
+              ]
+            },
+            {
+              "id": "approvals.report-time",
+              "text": "Send time",
+              "type": "single",
+              "options": [
+                "7 am",
+                "8 am",
+                "9 am",
+                "6 pm",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "8 am",
+              "feeds": [
+                "OA7.8"
+              ]
+            },
+            {
+              "id": "approvals.search-in",
+              "text": "What should the search box find?",
+              "type": "multi",
+              "options": [
+                "Leads",
+                "Customers",
+                "Villas",
+                "Documents",
+                "Vendors",
+                "Partners",
+                "Tasks",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA7.9"
+              ]
+            },
+            {
+              "id": "approvals.customise",
+              "text": "Who may change their own dashboard tiles?",
+              "type": "single",
+              "options": [
+                "Everyone",
+                "Managers and above",
+                "Nobody, admin sets them",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Everyone",
+              "feeds": [
+                "OA7.10"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "admin",
+      "title": "Admin, users and security",
+      "who": "Admin or IT owner",
+      "intro": "Who can see and do what, how safe the data should be, and how it is looked after. The admin can change every list and rule later, so these answers set the starting point.",
+      "minutes": 15,
+      "sections": [
+        {
+          "id": "admin.access",
+          "title": "Users and roles",
+          "questions": [
+            {
+              "id": "admin.roles",
+              "text": "Roles you need",
+              "type": "multi",
+              "options": [
+                "Owner or director",
+                "Admin",
+                "Sales head",
+                "Sales manager",
+                "Team lead",
+                "Sales executive",
+                "Telecaller",
+                "Marketing",
+                "Finance head",
+                "Accountant",
+                "Projects head",
+                "Site engineer",
+                "Procurement",
+                "Legal",
+                "HR",
+                "Channel partner",
+                "Agency",
+                "Customer",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA1.2"
+              ]
+            },
+            {
+              "id": "admin.role-scope",
+              "text": "What can each role see and change?",
+              "type": "table",
+              "columns": [
+                "Role",
+                "Sees records of",
+                "Can change"
+              ],
+              "rows": 8,
+              "upload": true,
+              "uploadHint": "Role-wise access sheet, if you have one",
+              "feeds": [
+                "OA1.2",
+                "OA8.5"
+              ]
+            },
+            {
+              "id": "admin.users-ready",
+              "text": "Can you send the list of people to create now?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Users in Excel: name, work email, role, department, reports to",
+              "feeds": []
+            },
+            {
+              "id": "admin.company-access",
+              "text": "Should some people be limited to one company?",
+              "type": "single",
+              "options": [
+                "Yes, some",
+                "No, everyone sees all",
+                "Not applicable yet",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.13",
+                "OA9.8"
+              ]
+            },
+            {
+              "id": "admin.extra-fields",
+              "text": "Extra details you want to record.",
+              "type": "table",
+              "columns": [
+                "Where (leads, villas, customers, vendors, ...)",
+                "Detail",
+                "Type (text, number, date, list)",
+                "Must be filled? (yes/no)"
+              ],
+              "rows": 10,
+              "feeds": [
+                "OA1.9",
+                "OA3.11"
+              ]
+            },
+            {
+              "id": "admin.alerts-rules",
+              "text": "Who should be notified of what?",
+              "type": "table",
+              "columns": [
+                "Event",
+                "Who",
+                "How (app, email, WhatsApp)"
+              ],
+              "rows": 8,
+              "feeds": [
+                "OA7.3"
+              ]
+            },
+            {
+              "id": "admin.email-templates",
+              "text": "Can you share standard emails or messages used by your teams?",
+              "type": "yesno",
+              "upload": true,
+              "uploadHint": "Email and WhatsApp templates",
+              "feeds": [
+                "OA4.3"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "admin.security",
+          "title": "Security",
+          "questions": [
+            {
+              "id": "admin.mask-phone",
+              "text": "Customer phone numbers are",
+              "type": "single",
+              "options": [
+                "Shown in full to the owning salesperson, hidden for others",
+                "Hidden until someone clicks to reveal (logged)",
+                "Always visible to staff",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Hidden until someone clicks to reveal (logged)",
+              "feeds": [
+                "OA8.1"
+              ]
+            },
+            {
+              "id": "admin.mask-fields",
+              "text": "Hide these unless revealed",
+              "type": "multi",
+              "options": [
+                "Phone",
+                "Email",
+                "Address",
+                "PAN or Aadhaar",
+                "Salary",
+                "Bank details",
+                "Income",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.1"
+              ]
+            },
+            {
+              "id": "admin.reveal-roles",
+              "text": "Who may reveal hidden details?",
+              "type": "multi",
+              "options": [
+                "Owner",
+                "Sales head",
+                "Sales manager",
+                "Team lead",
+                "Finance",
+                "HR",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.1"
+              ]
+            },
+            {
+              "id": "admin.export-roles",
+              "text": "Who may download data to Excel?",
+              "type": "multi",
+              "options": [
+                "Owner",
+                "Admin",
+                "Sales head",
+                "Finance head",
+                "HR",
+                "Nobody else",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.2"
+              ]
+            },
+            {
+              "id": "admin.export-limit",
+              "text": "Largest download per day for one person",
+              "type": "single",
+              "options": [
+                "500 rows",
+                "2,000 rows",
+                "10,000 rows",
+                "No limit",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "2,000 rows",
+              "feeds": [
+                "OA8.2"
+              ]
+            },
+            {
+              "id": "admin.bulk-alert",
+              "text": "Who is alerted when someone downloads a lot?",
+              "type": "multi",
+              "options": [
+                "Owner",
+                "Admin",
+                "Sales head",
+                "IT",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.2",
+                "OA8.9"
+              ]
+            },
+            {
+              "id": "admin.idle-out",
+              "text": "Sign out after being idle for",
+              "type": "single",
+              "options": [
+                "15 minutes",
+                "30 minutes",
+                "1 hour",
+                "4 hours",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "30 minutes",
+              "feeds": [
+                "OA8.4"
+              ]
+            },
+            {
+              "id": "admin.max-session",
+              "text": "Force a fresh sign-in every",
+              "type": "single",
+              "options": [
+                "8 hours",
+                "12 hours",
+                "24 hours",
+                "7 days",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "12 hours",
+              "feeds": [
+                "OA8.4"
+              ]
+            },
+            {
+              "id": "admin.two-step",
+              "text": "Two-step sign-in (a code on the phone) for",
+              "type": "single",
+              "help": "Some options may carry a small extra monthly cost; we will confirm.",
+              "options": [
+                "Admins only",
+                "Admins and finance",
+                "Everyone",
+                "No one",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Admins and finance",
+              "feeds": [
+                "OA8.4"
+              ]
+            },
+            {
+              "id": "admin.office-only",
+              "text": "Restrict sign-in to office networks for",
+              "type": "single",
+              "options": [
+                "No one",
+                "Admins",
+                "Finance",
+                "Everyone",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "No one",
+              "feeds": [
+                "OA8.4"
+              ]
+            },
+            {
+              "id": "admin.odd-hours",
+              "text": "Alert the admin when someone signs in at unusual hours?",
+              "type": "yesno",
+              "feeds": [
+                "OA8.9"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "admin.data",
+          "title": "Data protection and operations",
+          "questions": [
+            {
+              "id": "admin.consent",
+              "text": "How do you take customer consent to store their data?",
+              "type": "single",
+              "options": [
+                "Tick box on enquiry forms",
+                "Verbal, noted by the team",
+                "Paper form",
+                "Not taken yet",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.6"
+              ]
+            },
+            {
+              "id": "admin.retention",
+              "text": "How long to keep data?",
+              "type": "table",
+              "columns": [
+                "Data (cold leads, customers, call recordings, documents, logs)",
+                "Years"
+              ],
+              "rows": 5,
+              "feeds": [
+                "OA8.6"
+              ]
+            },
+            {
+              "id": "admin.erase-owner",
+              "text": "Who handles a request to delete a person's data?",
+              "type": "single",
+              "options": [
+                "Legal head",
+                "Admin",
+                "A named data protection officer",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.6"
+              ]
+            },
+            {
+              "id": "admin.dpo",
+              "text": "Name and email of the data protection contact",
+              "type": "text",
+              "feeds": [
+                "OA8.6"
+              ]
+            },
+            {
+              "id": "admin.offline-who",
+              "text": "Who works with poor or no internet?",
+              "type": "multi",
+              "options": [
+                "Site engineers",
+                "Sales at the site office",
+                "Stores",
+                "Nobody",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.11"
+              ]
+            },
+            {
+              "id": "admin.maintenance",
+              "text": "Best time for system updates",
+              "type": "single",
+              "options": [
+                "Late night",
+                "Sunday morning",
+                "Any time, we are flexible",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "default": "Late night",
+              "feeds": [
+                "OA8.9"
+              ]
+            },
+            {
+              "id": "admin.peak-users",
+              "text": "How many people use the system at the same time at peak?",
+              "type": "number",
+              "feeds": [
+                "OA8.12"
+              ]
+            },
+            {
+              "id": "admin.leads-month",
+              "text": "Leads per month, expected in three years",
+              "type": "number",
+              "feeds": [
+                "OA8.12"
+              ]
+            },
+            {
+              "id": "admin.owner-after",
+              "text": "Who will look after the system after handover?",
+              "type": "text",
+              "feeds": [
+                "OA8.10"
+              ]
+            },
+            {
+              "id": "admin.testers",
+              "text": "Who will test each module before it goes live?",
+              "type": "multi",
+              "options": [
+                "Section owners",
+                "A separate test team",
+                "Admin",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "integrations",
+      "title": "Outside accounts and services",
+      "who": "Owner and IT or marketing head",
+      "intro": "Some features need an account with an outside company. Tell us what you already have and who holds it. Please never type passwords or keys here: we will collect those securely when the time comes.",
+      "minutes": 15,
+      "sections": [
+        {
+          "id": "integrations.whatsapp",
+          "title": "WhatsApp Business",
+          "questions": [
+            {
+              "id": "integrations.whatsapp-provider",
+              "text": "Which provider for WhatsApp messages?",
+              "type": "single",
+              "options": [
+                "We already have an official WhatsApp Business account",
+                "Gupshup",
+                "Interakt",
+                "WATI",
+                "Meta direct",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "Optional: the business number and approved message templates",
+              "feeds": [
+                "OA4.6"
+              ]
+            },
+            {
+              "id": "integrations.whatsapp-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.sms",
+          "title": "SMS",
+          "questions": [
+            {
+              "id": "integrations.sms-provider",
+              "text": "Which provider for SMS?",
+              "type": "single",
+              "options": [
+                "We have a registered sender (DLT done)",
+                "MSG91",
+                "Gupshup",
+                "Twilio",
+                "Not registered yet",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "upload": true,
+              "uploadHint": "DLT registration certificate and approved templates, if any",
+              "feeds": [
+                "OA5.4",
+                "OA4.6"
+              ]
+            },
+            {
+              "id": "integrations.sms-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.email",
+          "title": "Email sender",
+          "questions": [
+            {
+              "id": "integrations.email-provider",
+              "text": "Which email should reminders and reports come from?",
+              "type": "single",
+              "options": [
+                "Our Google Workspace address",
+                "A separate sending service",
+                "A new address (tell us)",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.6",
+                "OA7.8"
+              ]
+            },
+            {
+              "id": "integrations.email-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.payments",
+          "title": "Payment gateway",
+          "questions": [
+            {
+              "id": "integrations.pg-provider",
+              "text": "Do you want customers to pay online?",
+              "type": "single",
+              "options": [
+                "Yes, with Razorpay",
+                "Yes, with PayU",
+                "Yes, with Cashfree",
+                "Not now",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.12"
+              ]
+            },
+            {
+              "id": "integrations.pg-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.esign",
+          "title": "E-sign",
+          "questions": [
+            {
+              "id": "integrations.esign-provider",
+              "text": "Which e-sign provider?",
+              "type": "single",
+              "options": [
+                "Digio",
+                "Leegality",
+                "SignDesk",
+                "Zoho Sign",
+                "We sign on paper",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA4.3",
+                "OA12.6"
+              ]
+            },
+            {
+              "id": "integrations.esign-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.accounting",
+          "title": "Accounting software link",
+          "questions": [
+            {
+              "id": "integrations.acct-link",
+              "text": "Which accounting software should we link to?",
+              "type": "single",
+              "options": [
+                "Tally Prime",
+                "Zoho Books",
+                "Busy",
+                "None, files are enough",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.5"
+              ]
+            },
+            {
+              "id": "integrations.acct-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.bank",
+          "title": "Bank statements",
+          "questions": [
+            {
+              "id": "integrations.bank-feed",
+              "text": "Do you want bank statements to arrive automatically?",
+              "type": "single",
+              "options": [
+                "Yes, with our main bank",
+                "Yes, with several banks",
+                "No, we will upload files",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA9.5"
+              ]
+            },
+            {
+              "id": "integrations.bank-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.analytics",
+          "title": "Website analytics",
+          "questions": [
+            {
+              "id": "integrations.ga4",
+              "text": "Do you have a Google Analytics account for the website?",
+              "type": "single",
+              "options": [
+                "Yes, we have access",
+                "Yes, an agency holds it",
+                "No",
+                "Don't know",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.3"
+              ]
+            },
+            {
+              "id": "integrations.ga4-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.portals",
+          "title": "Property portals",
+          "questions": [
+            {
+              "id": "integrations.portals",
+              "text": "Which property portals do you list on?",
+              "type": "multi",
+              "options": [
+                "99acres",
+                "MagicBricks",
+                "Housing.com",
+                "NoBroker",
+                "None",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "integrations.portals-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.maps",
+          "title": "Maps",
+          "questions": [
+            {
+              "id": "integrations.maps",
+              "text": "Do you have a Google Maps account for site-visit routes?",
+              "type": "single",
+              "options": [
+                "Yes",
+                "No, please set up for us",
+                "Not needed",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "integrations.maps-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.ai",
+          "title": "AI and call listening",
+          "questions": [
+            {
+              "id": "integrations.ai-wanted",
+              "text": "Which AI help would you want first?",
+              "type": "multi",
+              "help": "This needs a paid AI service. We will confirm costs before turning anything on.",
+              "options": [
+                "Call transcripts and summaries",
+                "Lead priority hints",
+                "Follow-up suggestions",
+                "Ask questions in plain language",
+                "Report drafts",
+                "Spotting unusual spend",
+                "Reading scanned documents",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "integrations.ai-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            },
+            {
+              "id": "integrations.ai-provider",
+              "text": "Do you already pay for an AI or speech service?",
+              "type": "single",
+              "options": [
+                "Yes (tell us which)",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "integrations.ai-data",
+              "text": "Can call recordings and documents be sent to an outside AI service?",
+              "type": "single",
+              "options": [
+                "Yes",
+                "Only after masking personal details",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA8.6"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "integrations.mcube",
+          "title": "MCube telephony",
+          "questions": [
+            {
+              "id": "integrations.mcube",
+              "text": "Do you have an MCube account?",
+              "type": "single",
+              "options": [
+                "Yes, active",
+                "Yes, but we need to enable it",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": []
+            },
+            {
+              "id": "integrations.mcube-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.meta",
+          "title": "Meta (Facebook and Instagram)",
+          "questions": [
+            {
+              "id": "integrations.meta",
+              "text": "Do you have a Meta Business account and ad account?",
+              "type": "single",
+              "options": [
+                "Yes, we have admin access",
+                "Yes, an agency holds it",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.1"
+              ]
+            },
+            {
+              "id": "integrations.meta-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        },
+        {
+          "id": "integrations.gads",
+          "title": "Google Ads",
+          "questions": [
+            {
+              "id": "integrations.gads",
+              "text": "Do you have a Google Ads account?",
+              "type": "single",
+              "options": [
+                "Yes, we have admin access",
+                "Yes, an agency holds it",
+                "No",
+                "Not sure — let's discuss"
+              ],
+              "other": true,
+              "feeds": [
+                "OA6.1"
+              ]
+            },
+            {
+              "id": "integrations.gads-owner",
+              "text": "Who owns this account and what is the monthly budget?",
+              "type": "table",
+              "help": "Name of the person who holds the login, and how to reach them. Please do not type passwords here.",
+              "columns": [
+                "Owner name",
+                "Email or phone",
+                "Monthly budget (₹, approx.)"
+              ],
+              "rows": 1,
+              "feeds": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

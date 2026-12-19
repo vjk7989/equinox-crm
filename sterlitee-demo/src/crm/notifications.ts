@@ -6,8 +6,11 @@ export type AppNotification = { id: string; kind: string; leadId: string; title:
 
 export const unreadCount = (items: AppNotification[]) => items.filter(item => !item.read).length
 
-// A lead notification opens the lead; one without a lead opens Tasks.
-export const notificationHash = (item: AppNotification) => (item.leadId ? '#/leads/' + encodeURIComponent(item.leadId) : '#/tasks')
+// A questionnaire notification opens its Settings section, a lead notification opens the lead, anything else opens Tasks.
+export const notificationHash = (item: AppNotification) => (item.kind === 'questionnaire_submitted' ? '#/settings/crm/questionnaire' : item.leadId ? '#/leads/' + encodeURIComponent(item.leadId) : '#/tasks')
+
+// Short label shown beside the time; only kinds that need explaining have one.
+export const notificationLabel = (item: AppNotification) => (item.kind === 'questionnaire_submitted' ? 'Questionnaire submitted' : '')
 
 export function parseNotification(id: string, data: Record<string, unknown>): AppNotification {
   return { id, kind: String(data.kind ?? ''), leadId: String(data.leadId ?? ''), title: String(data.title ?? ''), at: String(data.at ?? ''), read: data.read === true }

@@ -31,6 +31,12 @@ service firebase.storage {
       allow delete: if crmAdmin();
     }
 
+    // Questionnaire uploads arrive through signed URLs (which bypass rules); only CRM admins read them.
+    match /questionnaire/{responseId}/{questionId}/{file} {
+      allow read: if crmAdmin();
+      allow write: if false;
+    }
+
     match /call-recordings/{leadId}/{file} {
       allow read: if listed();
       allow create: if listed()

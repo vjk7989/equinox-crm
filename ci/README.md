@@ -16,6 +16,7 @@ Content hashes work the same for local `gcloud builds submit` and for a GitHub t
 | Changed group | Build | Tests | Deploy |
 |---|---|---|---|
 | app | `npm run build` (tsc + vite) | `vitest run` (excluding functions, scripts, tests) | hosting |
+| questionnaire | `npm run q:build` | none | hosting:questionnaire (app deploys as hosting:crm; questions.json also redeploys functions) |
 | functions | install + `tsc` | `vitest run functions/src` | functions, then open-callables |
 | firestoreRules / firestoreIndexes / storageRules | none | rules tests (optional) | `firestore:rules` / `firestore:indexes` / `storage` |
 | rulesTests | none | rules tests (optional) | none |

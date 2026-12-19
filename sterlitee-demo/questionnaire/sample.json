@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "title": "Sterlitee onboarding questionnaire (sample)",
+  "intro": "Sample bank used for development. The real questions are in questions.json.",
+  "modules": [
+    {
+      "id": "sales", "title": "Sales and leads", "who": "Sales head", "intro": "How leads come in and how your team follows them up.", "minutes": 8,
+      "sections": [
+        { "id": "leads", "title": "Leads", "questions": [
+          { "id": "sales.sources", "text": "Where do your leads come from?", "help": "Pick all that apply.", "type": "multi", "options": ["Website", "Meta ads", "Google ads", "Channel partners", "Walk-ins"], "other": true, "required": true },
+          { "id": "sales.follow-up", "text": "How quickly should a new lead be called?", "type": "single", "options": ["Within 5 minutes", "Within 1 hour", "Same day"], "default": "Within 1 hour", "other": true },
+          { "id": "sales.whatsapp", "text": "Do you use WhatsApp with customers?", "type": "yesno", "upload": true, "uploadHint": "e.g. your message templates" },
+          { "id": "sales.process", "text": "Describe your sales process in a few lines", "help": "Plain words are fine.", "type": "longtext", "upload": true, "uploadHint": "e.g. a process document in Word" },
+          { "id": "sales.team-name", "text": "Name of the sales team", "type": "text" },
+          { "id": "sales.team-size", "text": "How many people are in sales?", "type": "number", "min": 0 }
+        ] },
+        { "id": "loss", "title": "Lost leads", "questions": [
+          { "id": "sales.loss-reasons", "text": "List the common reasons a lead is lost", "type": "list" },
+          { "id": "sales.rating", "text": "How happy are you with the current follow-up?", "type": "scale", "min": 1, "max": 5, "minLabel": "Not happy", "maxLabel": "Very happy" }
+        ] }
+      ]
+    },
+    {
+      "id": "inventory", "title": "Villas and pricing", "who": "Sales head and accounts", "intro": "Your villas, plans and prices.", "minutes": 12,
+      "sections": [
+        { "id": "pricing", "title": "Pricing", "questions": [
+          { "id": "inventory.base-price", "text": "What is the base price per sq ft?", "type": "money", "upload": true, "uploadHint": "e.g. your current price list in Excel" },
+          { "id": "inventory.launch", "text": "When is the next launch?", "type": "date" },
+          { "id": "inventory.plans", "text": "Payment plans you offer", "help": "Add one row per plan.", "type": "table", "columns": ["Plan name", "Booking %", "Notes"], "rows": 3 }
+        ] }
+      ]
+    }
+  ]
+}

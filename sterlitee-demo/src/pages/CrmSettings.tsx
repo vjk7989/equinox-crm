@@ -12,6 +12,7 @@ import { CustomListsSection } from './crmSettings/CustomListsSection'
 import { AssignmentSection } from './crmSettings/AssignmentSection'
 import { ScoringSection } from './crmSettings/ScoringSection'
 import { SchedulingSection } from './crmSettings/SchedulingSection'
+import { QuestionnaireSection } from './crmSettings/QuestionnaireSection'
 import { SystemSection } from './crmSettings/SystemSection'
 import type { SectionProps } from './crmSettings/section'
 import '../styles/crm-settings.css'
@@ -36,6 +37,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'forms', title: 'Fields & forms', component: FormsSection },
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },
   { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },
+  { id: 'questionnaire', title: 'Questionnaire', component: QuestionnaireSection },
   { id: 'system', title: 'System', component: SystemSection },
 ]
 

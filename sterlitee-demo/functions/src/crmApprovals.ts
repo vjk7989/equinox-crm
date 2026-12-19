@@ -69,8 +69,12 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
     const before = typeof unit.ownerParty === 'string' && unit.ownerParty ? ownerText(unit.ownerParty, typeof unit.ownerSharePct === 'number' ? unit.ownerSharePct : undefined) : ''
     writeUnit(tx, db, ref, { ownerParty: payload.ownerParty, ownerSharePct: payload.ownerSharePct ?? FieldValue.delete() }, { unitId: approval.subjectId, kind: 'owner', from: before, to: ownerText(payload.ownerParty, payload.ownerSharePct), by, at: Date.now(), reason: approval.log[0]?.note })
   },
+  // Only marks the change approved; the metaChangeApply trigger makes the Graph call.
+  'meta-budget': async (tx, db, approval, by) => {
+    tx.update(db.doc(`meta_changes/${approval.subjectId}`), { status: 'approved', approvedAt: FieldValue.serverTimestamp(), approvedBy: by })
+  },
 }
-const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units' }
+const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes' }
 
 const text = (value: unknown, label: string, max: number): string => {
   if (value === undefined || value === null) return ''
@@ -119,18 +123,10 @@ async function sameSubject(tx: Transaction, db: Firestore, type: ApprovalType, s
   return rows.docs.filter(row => row.data().type === type).map(row => ({ id: row.id, status: String(row.data().status), at: Number((row.data().log as { at?: number }[] | undefined)?.[0]?.at ?? 0) }))
 }
 
-export const crmApprovalSubmit = onCall(async request => {
-  const db = getFirestore()
-  const who = await requireActor(db, request)
-  const data = (request.data ?? {}) as Row
-  if (!isType(data.type)) throw new HttpsError('invalid-argument', 'Unknown approval type')
-  const type = data.type
-  const subjectId = idOf(data.subjectId, 'Subject')
-  const amount = data.amount
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw new HttpsError('invalid-argument', 'Amount must be a number, zero or more')
-  const note = text(data.note, 'Note', 500)
-  const settings = await loadSettings(db)
-  const payload = checkPayload(type, data.payload, settings.ownerParties)
+type NewApproval = { type: ApprovalType; subjectId: string; amount: number; note: string; payload?: ApprovalPayload }
+
+async function createApproval(db: Firestore, who: { email: string; role?: string }, input: NewApproval, settings: ApprovalSettings) {
+  const { type, subjectId, amount, note, payload } = input
   const now = Date.now()
   const noteField = note ? { note } : {}
 
@@ -146,7 +142,7 @@ export const crmApprovalSubmit = onCall(async request => {
     if (open) return { id: open.id, status: 'pending' }
     const previous = existing.filter(row => row.status === 'approved').sort((a, b) => b.at - a.at)[0]
     const ref = db.collection('approvals').doc()
-    const auto = type === 'discount' && !needsApproval(amount, who.role, settings.discountLimits)
+    const auto = type === 'discount' && !needsApproval(amount, who.role ?? '', settings.discountLimits)
     const steps = auto ? [] : buildSteps(type, amount, settings, { email: who.email, role: who.role })
     const first = steps[0]?.approver
     const approval: Approval = {
@@ -161,6 +157,27 @@ export const crmApprovalSubmit = onCall(async request => {
     notify(tx, db, ref.id, approval, recipients.emails, now, 'approval_pending')
     return { id: ref.id, status: approval.status }
   })
+}
+
+// For server code only (metaCampaigns, metaCreate): the browser may not submit a meta-budget request.
+export async function submitServerApproval(db: Firestore, input: { type: ApprovalType; subjectId: string; amount: number; requestedBy: string; summary: string }) {
+  return createApproval(db, { email: input.requestedBy }, { type: input.type, subjectId: input.subjectId, amount: input.amount, note: input.summary.trim().slice(0, 500) }, await loadSettings(db))
+}
+
+export const crmApprovalSubmit = onCall(async request => {
+  const db = getFirestore()
+  const who = await requireActor(db, request)
+  const data = (request.data ?? {}) as Row
+  if (!isType(data.type)) throw new HttpsError('invalid-argument', 'Unknown approval type')
+  const type = data.type
+  if (type === 'meta-budget') throw new HttpsError('permission-denied', 'This approval is created by the server only')
+  const subjectId = idOf(data.subjectId, 'Subject')
+  const amount = data.amount
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw new HttpsError('invalid-argument', 'Amount must be a number, zero or more')
+  const note = text(data.note, 'Note', 500)
+  const settings = await loadSettings(db)
+  const payload = checkPayload(type, data.payload, settings.ownerParties)
+  return createApproval(db, who, { type, subjectId, amount, note, payload }, settings)
 })
 
 export const crmApprovalDecide = onCall(async request => {
@@ -182,9 +199,11 @@ export const crmApprovalDecide = onCall(async request => {
     const result = decide(snap.data() as Approval, { email: who.email, role: who.role }, decision, note, data.amount as number | undefined, settings.selfApprove, now, settings.adminOverride)
     if (!result.ok) throw new HttpsError('failed-precondition', result.error)
     const next = result.approval
+    if (next.type === 'meta-budget' && decision === 'reduce') throw new HttpsError('invalid-argument', 'A Meta budget change can only be approved or rejected')
     const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
     if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
     if (next.status === 'approved') await OUTCOMES[next.type](tx, db, next, who.email, id)
+    if (next.status === 'rejected' && next.type === 'meta-budget') tx.update(db.doc(`meta_changes/${next.subjectId}`), { status: 'rejected' })
     tx.update(ref, { steps: next.steps, status: next.status, amount: next.amount, approverEmails: next.approverEmails, approverRoles: next.approverRoles, log: next.log, updated: FieldValue.serverTimestamp() })
     if (next.status === 'pending') notify(tx, db, id, next, recipients.emails, now, 'approval_pending')
     else notify(tx, db, id, next, [next.requestedBy], now, 'approval_decided')

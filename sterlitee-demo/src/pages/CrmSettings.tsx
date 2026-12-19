@@ -5,6 +5,7 @@ import { WebsiteSection } from './crmSettings/WebsiteSection'
 import { MetaSection } from './crmSettings/MetaSection'
 import { TelephonySection } from './crmSettings/TelephonySection'
 import { WhatsAppSection } from './crmSettings/WhatsAppSection'
+import { MetaManageSection } from './crmSettings/MetaManageSection'
 import { PermissionsSection } from './crmSettings/PermissionsSection'
 import { DashboardSection } from './crmSettings/DashboardSection'
 import { FormsSection } from './crmSettings/FormsSection'
@@ -39,6 +40,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'google-ads', title: 'Google Ads', component: GoogleAdsSection },
   { id: 'website', title: 'Website', component: WebsiteSection },
   { id: 'meta', title: 'Meta lead ads', component: MetaSection },
+  { id: 'meta-manage', title: 'Meta management', component: MetaManageSection },
   { id: 'telephony', title: 'Telephony', component: TelephonySection },
   { id: 'whatsapp', title: 'WhatsApp', component: WhatsAppSection },
   { id: 'permissions', title: 'Permissions', component: PermissionsSection },

@@ -8,7 +8,7 @@ import { withPageToken } from './metaToken'
 import { GRAPH_VERSION, DEFAULT_META, hasOwn, scrubToken, mapFieldData, sanitizeMeta, type Leadgen, type MetaLead, type MetaSettings } from './metaLib'
 
 const AUTHOR = 'meta@sterlitee.com'
-const FIELDS = 'created_time,field_data,form_id,ad_id,ad_name,campaign_id,campaign_name,adset_id,adset_name,platform'
+const FIELDS = 'created_time,field_data,custom_disclaimer_responses,form_id,ad_id,ad_name,campaign_id,campaign_name,adset_id,adset_name,platform'
 const DONE = ['created', 'duplicate']
 const TIMEOUT_MS = 10_000
 
@@ -53,7 +53,7 @@ async function record(db: Firestore, leadgenId: string, data: Record<string, unk
 export async function ingestMetaLead(db: Firestore, settings: { meta: MetaSettings; googleAdsAssignees?: string[] }, lead: MetaLead, change: Partial<Leadgen> = {}): Promise<Outcome> {
   const { meta } = settings
   const formId = lead.form_id || change.formId || ''
-  const mapped = mapFieldData(lead.field_data, meta.fieldMap)
+  const mapped = mapFieldData(lead.field_data, meta.fieldMap, undefined, lead.custom_disclaimer_responses)
   const id = 'L-MT-' + createHash('sha1').update(lead.id).digest('hex').slice(0, 10)
   const source = String(lead.platform).trim().toLowerCase() === 'ig' ? meta.instagramSourceLabel : meta.sourceLabel
   const project = hasOwn(meta.formProjects, formId) ? meta.formProjects[formId] : meta.defaultProject

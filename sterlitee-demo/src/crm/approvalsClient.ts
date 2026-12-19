@@ -8,7 +8,7 @@ export type ApprovalPayload = { ownerParty: string; ownerSharePct?: number }
 export type ApprovalRow = Approval & { id: string; payload?: ApprovalPayload }
 
 // Names for the three built-in approval kinds; the kinds themselves are fixed by the server.
-export const APPROVAL_LABELS: Record<ApprovalType, string> = { discount: 'Discount', 'restriction-lift': 'Lift villa restriction', 'owner-transfer': 'Change villa owner' }
+export const APPROVAL_LABELS: Record<ApprovalType, string> = { discount: 'Discount', 'restriction-lift': 'Lift villa restriction', 'owner-transfer': 'Change villa owner', 'meta-budget': 'Meta budget / spend' }
 export const approvalLabel = (type: string) => (Object.prototype.hasOwnProperty.call(APPROVAL_LABELS, type) ? APPROVAL_LABELS[type as ApprovalType] : type)
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')

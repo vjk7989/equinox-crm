@@ -3,6 +3,7 @@ import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../fu
 import { DEFAULT_TELEPHONY, sanitizeTelephony, type Telephony } from '../../functions/src/mcubeLib'
 import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaSettings'
 import { DEFAULT_WHATSAPP, sanitizeWhatsApp, type WhatsAppSettings } from '../../functions/src/waSettings'
+import { DEFAULT_META_MANAGE, sanitizeMetaManage, type MetaManageSettings } from '../../functions/src/metaManageDefaults'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { freshDefaultFieldDefs, sanitizeFieldDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
@@ -36,6 +37,7 @@ export type CrmSettings = {
   website: WebsiteSettings
   meta: MetaSettings
   whatsapp: WhatsAppSettings
+  metaManage: MetaManageSettings
   permissions: RolePermissions
   gre: GreSettings
   forms: FormSettings
@@ -111,6 +113,7 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   website: DEFAULT_WEBSITE,
   meta: DEFAULT_META,
   whatsapp: DEFAULT_WHATSAPP,
+  metaManage: DEFAULT_META_MANAGE,
   permissions: DEFAULT_PERMISSIONS,
   gre: DEFAULT_GRE,
   forms: DEFAULT_FORMS,
@@ -143,6 +146,7 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     website: sanitizeWebsite(stored.website),
     meta: sanitizeMeta(stored.meta),
     whatsapp: sanitizeWhatsApp(stored.whatsapp),
+    metaManage: sanitizeMetaManage(stored.metaManage),
     permissions: sanitizePermissions(stored.permissions),
     gre: sanitizeGre(stored.gre),
     forms: sanitizeForms(stored.forms),

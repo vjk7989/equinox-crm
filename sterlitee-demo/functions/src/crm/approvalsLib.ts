@@ -1,7 +1,7 @@
 // CRM approvals engine (pure). Separate from the HR engine but uses the same step model. Every value here is a default;
 // the admin edits chains, bands, approvers, limits and self-approve in CRM settings (key `approvals`).
-export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer'
-export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer']
+export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget'
+export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer', 'meta-budget']
 
 export type Approver = { kind: 'role'; role: string } | { kind: 'person'; email: string }
 // upTo null = no upper bound. Bands are matched in ascending upTo order (null last).
@@ -39,6 +39,7 @@ export const DEFAULT_APPROVALS: ApprovalSettings = {
     ],
     'restriction-lift': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
     'owner-transfer': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
+    'meta-budget': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
   },
   discountLimits: { executive: 0, manager: 50000, admin: null },
   selfApprove: false,

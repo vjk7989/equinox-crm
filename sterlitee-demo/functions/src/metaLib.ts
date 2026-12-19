@@ -48,6 +48,8 @@ export type MetaLead = {
   adset_name?: string
   platform?: string
   field_data?: { name?: string; values?: string[] }[]
+  // Optional consent checkboxes come back here, not in field_data.
+  custom_disclaimer_responses?: { checkbox_key?: string; is_checked?: boolean | string }[]
 }
 
 const BUILT_IN: Record<string, FieldTarget | 'firstName' | 'lastName'> = { full_name: 'name', first_name: 'firstName', last_name: 'lastName', phone_number: 'phone', email: 'email', city: 'city' }
@@ -55,7 +57,7 @@ const BUILT_IN: Record<string, FieldTarget | 'firstName' | 'lastName'> = { full_
 // A consent answer counts as yes for: yes, true, 1, y, on, checked, agree, or any answer starting "I agree" / "I consent" (custom disclaimers).
 export const isConsentAnswer = (value: string): boolean => /^(yes|true|1|y|on|checked|agree|ok)$/i.test(value.trim()) || /^i (agree|consent)\b/i.test(value.trim())
 
-export function mapFieldData(fieldData: MetaLead['field_data'], fieldMap: Record<string, FieldTarget>, phoneLength = 10) {
+export function mapFieldData(fieldData: MetaLead['field_data'], fieldMap: Record<string, FieldTarget>, phoneLength = 10, disclaimerResponses?: MetaLead['custom_disclaimer_responses']) {
   const got = { name: '', firstName: '', lastName: '', phone: '', email: '', city: '' }
   const notes: { q: string; a: string }[] = []
   let waOptIn = false
@@ -67,6 +69,11 @@ export function mapFieldData(fieldData: MetaLead['field_data'], fieldMap: Record
     if (target === 'waOptIn') waOptIn = waOptIn || isConsentAnswer(value)
     else if (target === 'note') notes.push({ q: str(field.name).replace(/_/g, ' '), a: value })
     else if (!got[target]) got[target] = value
+  }
+  for (const response of Array.isArray(disclaimerResponses) ? disclaimerResponses : []) {
+    const key = str(response?.checkbox_key).toLowerCase()
+    const checked = response?.is_checked === true || (typeof response?.is_checked === 'string' && /^(true|1)$/i.test(response.is_checked.trim()))
+    if (checked && key && has(fieldMap, key) && fieldMap[key] === 'waOptIn') waOptIn = true
   }
   const digits = normalisePhone(got.phone, '91', phoneLength)
   // Same bounds as the website path; a bad number still makes a lead, with the original kept for correction.

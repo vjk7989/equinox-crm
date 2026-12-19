@@ -219,3 +219,22 @@ describe('sanitizeMeta', () => {
 it('GRAPH_VERSION is a vNN.N constant', () => {
   expect(GRAPH_VERSION).toMatch(/^v\d+\.\d+$/)
 })
+
+describe('mapFieldData custom_disclaimer_responses', () => {
+  const map = { wa_opt_in: 'waOptIn' } as const
+  it('a checked mapped checkbox sets waOptIn', () => {
+    expect(mapFieldData([], map, 10, [{ checkbox_key: 'wa_opt_in', is_checked: true }]).waOptIn).toBe(true)
+    expect(mapFieldData([], map, 10, [{ checkbox_key: 'WA_OPT_IN', is_checked: 'true' }]).waOptIn).toBe(true)
+  })
+  it('unchecked, unmapped or junk responses never set it', () => {
+    expect(mapFieldData([], map, 10, [{ checkbox_key: 'wa_opt_in', is_checked: false }]).waOptIn).toBe(false)
+    expect(mapFieldData([], map, 10, [{ checkbox_key: 'other', is_checked: true }]).waOptIn).toBe(false)
+    expect(mapFieldData([], {}, 10, [{ checkbox_key: 'wa_opt_in', is_checked: true }]).waOptIn).toBe(false)
+    expect(mapFieldData([], { wa_opt_in: 'note' }, 10, [{ checkbox_key: 'wa_opt_in', is_checked: true }]).waOptIn).toBe(false)
+    expect(mapFieldData([], map, 10, [null, {}, { checkbox_key: 'wa_opt_in' }] as never).waOptIn).toBe(false)
+    expect(mapFieldData([], map, 10, 'x' as never).waOptIn).toBe(false)
+  })
+  it('an unchecked checkbox does not cancel a yes from field_data', () => {
+    expect(mapFieldData([field('wa_opt_in', 'yes')], map, 10, [{ checkbox_key: 'wa_opt_in', is_checked: false }]).waOptIn).toBe(true)
+  })
+})

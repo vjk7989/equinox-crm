@@ -375,7 +375,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
-        {allowed && page === 'meta' && <MetaHub save={change => updateDocument('crm_settings', change)} notify={notify} />}
+        {allowed && pageBase === 'meta' && <MetaHub key={pageParam ?? ''} initialTab={pageParam} isAdmin={role.id === 'admin'} save={change => updateDocument('crm_settings', change)} notify={notify} />}
         {allowed && page === 'whatsapp' && <WhatsApp notify={notify} templates={documents.templates.templates} statuses={orderedStatuses.map(status => ({ id: status.id, label: status.label }))} canBulk={canOpenMarketing(role, crmSettings.permissions)} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
         {allowed && pageBase === 'settings' && <SettingsPage tabs={settingsTabs} active={settingsTab?.id ?? ''} onTab={id => go('settings/' + id)}>

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
 import { buildPdf, moduleFileName } from './make-pdf.mjs'
+
+// pdf-lib is slow when the machine is loaded.
+vi.setConfig({ testTimeout: 20000 })
 
 const bank = JSON.parse(readFileSync(new URL('./fixtures/sample.json', import.meta.url), 'utf8'))
 

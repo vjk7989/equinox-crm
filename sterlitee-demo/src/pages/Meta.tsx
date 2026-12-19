@@ -5,9 +5,11 @@ import { activeItems } from '../../functions/src/crm/listsLib'
 import { FIELD_TARGETS, sanitizeMeta, type FieldTarget } from '../../functions/src/metaSettings'
 import { useCrmSettings, type CrmSettings } from '../crm/crmSettings'
 import { backfillPage, friendlyMetaError, listForms, retryLead, runBackfill, subscribePage, type BackfillCounts, type MetaForm } from '../crm/metaClient'
+import { TEST_LEAD_CONFIRM, sendTestLead, testLeadOutcome, archiveForm, buildCreateRequest, buildEditRequest, createForm, draftFromForm, duplicateForm, initialDraft, type FormDraft } from '../crm/metaFormsClient'
 import { fmtStamp } from '../data/util'
 import { Empty, Pill, Tabs } from '../hr/hrUi'
 import { useDraft } from './crmSettings/section'
+import { MetaFormBuilder } from './MetaFormBuilder'
 
 type MetaProps = { save: (change: (current: CrmSettings) => CrmSettings) => void; notify: (message: string) => void }
 type MetaLead = { id: string; status: string; formId?: string; adName?: string; campaignName?: string; platform?: string; leadId?: string; error?: string; at?: string }
@@ -49,22 +51,60 @@ function FormsTab({ save, notify }: MetaProps) {
   const setProject = (formId: string, project: string) => setDraft({ ...draft, formProjects: Object.fromEntries(Object.entries({ ...draft.formProjects, [formId]: project }).filter(([, value]) => value)) })
   const setTarget = (key: string, target: string) => setDraft({ ...draft, fieldMap: Object.fromEntries(Object.entries({ ...draft.fieldMap, [key.toLowerCase()]: target as FieldTarget }).filter(([, value]) => value)) })
   const commit = () => { save(current => ({ ...current, meta: sanitizeMeta(draft) })); notify('Saved') }
+  const formDefaults = settings.metaManage.forms
+  const [builder, setBuilder] = useState<{ form: MetaForm | null; initial: FormDraft } | null>(null)
+  const [builderError, setBuilderError] = useState('')
+  const done = (message: string) => { notify(message); setBuilder(null); load() }
+  const submitBuilder = (next: FormDraft) => {
+    if (!builder) return
+    setBusy(true)
+    setBuilderError('')
+    const { form } = builder
+    const work = form
+      ? (({ name, changes }) => duplicateForm(form.id, { name, changes, archiveOriginal: true }).then(result => done(result.archived ? 'Form updated. The old form is archived.' : `Form copied, but the old one was not archived: ${result.archiveError ?? 'try archiving it'}`)))(buildEditRequest(next, builder.initial))
+      : createForm(buildCreateRequest(next)).then(() => done('Form created'))
+    work.catch(failure => setBuilderError(friendlyMetaError(failure))).finally(() => setBusy(false))
+  }
+  const copy = (form: MetaForm) => {
+    setBusy(true)
+    duplicateForm(form.id).then(() => { notify('Form duplicated'); load() }).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+  }
+  const testLead = (form: MetaForm) => {
+    if (!window.confirm(TEST_LEAD_CONFIRM)) return
+    setBusy(true)
+    sendTestLead(form.id).then(result => notify(testLeadOutcome(result))).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+  }
+  const archive = (form: MetaForm) => {
+    if (!window.confirm('Archive this form? Ads using it stop collecting leads.')) return
+    setBusy(true)
+    archiveForm(form.id).then(() => { notify('Form archived'); load() }).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+  }
+  const openBuilder = (form: MetaForm | null) => { setBuilderError(''); setBuilder({ form, initial: form ? draftFromForm(form, formDefaults) : initialDraft(formDefaults) }) }
   return (
     <div className="panel">
       <div className="ph"><h3>Lead forms</h3>
         <div className="acts">
           <button className="btn" onClick={load} disabled={busy}>Refresh forms</button>
           <button className="btn" onClick={connect} disabled={busy}>Connect Page to CRM</button>
+          <button className="btn" onClick={() => openBuilder(null)} disabled={busy}>New lead form</button>
           <button className="btn pri" onClick={commit} disabled={!dirty}>Save</button>
         </div>
       </div>
       <p className="hr-muted">Pick a project per form and say where each question goes. Question mapping is shared by all forms; unmapped answers are added to the lead note.</p>
+      <p className="hr-muted">Meta forms can't be changed after creation. Edit makes a copy with your changes and archives the old form. Leads keep flowing from both until the old one is archived.</p>
       {error && <div className="note">{error}</div>}
       {busy && !forms && <Empty>Loading forms…</Empty>}
       {forms && !forms.length && !error && <Empty>No lead forms found on the connected Page.</Empty>}
       {forms?.map(form => (
         <div key={form.id} className="cset-grid" style={{ borderTop: '1px solid var(--line, #ddd)', padding: '8px 0' }}>
-          <div><b>{form.name}</b> <Pill tone={form.status === 'ACTIVE' ? 'good' : 'mute'}>{form.status || 'unknown'}</Pill><br /><small className="hr-muted">{form.id}</small></div>
+          <div><b>{form.name}</b> <Pill tone={form.status === 'ACTIVE' ? 'good' : 'mute'}>{form.status || 'unknown'}</Pill><br /><small className="hr-muted">{form.id}</small>
+            <div className="acts">
+              <button className="btn" disabled={busy} aria-label={`Duplicate ${form.name}`} onClick={() => copy(form)}>Duplicate</button>
+              <button className="btn" disabled={busy} aria-label={`Edit ${form.name}`} onClick={() => openBuilder(form)}>Edit</button>
+              {form.status === 'ACTIVE' && <button className="btn" disabled={busy} aria-label={`Send test lead to ${form.name}`} onClick={() => testLead(form)}>Send test lead</button>}
+              <button className="btn" disabled={busy || form.status === 'ARCHIVED'} aria-label={`Archive ${form.name}`} onClick={() => archive(form)}>Archive</button>
+            </div>
+          </div>
           <label>Project
             <select value={draft.formProjects[form.id] ?? ''} onChange={event => setProject(form.id, event.target.value)}>
               <option value="">Default ({draft.defaultProject})</option>
@@ -81,6 +121,7 @@ function FormsTab({ save, notify }: MetaProps) {
           ))}
         </div>
       ))}
+      {builder && <MetaFormBuilder title={builder.form ? `Edit "${builder.form.name}"` : 'New lead form'} initial={builder.initial} defaults={formDefaults} editing={!!builder.form} busy={busy} error={builderError} onSubmit={submitBuilder} onClose={() => setBuilder(null)} />}
     </div>
   )
 }

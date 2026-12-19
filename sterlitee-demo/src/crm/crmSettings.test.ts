@@ -7,6 +7,7 @@ import { DEFAULT_PERMISSIONS } from '../auth/roles'
 import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TELEPHONY, sanitizeCrmSettings, sanitizeTelephony, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
 import { DEFAULT_META } from '../../functions/src/metaLib'
 import { DEFAULT_WHATSAPP } from '../../functions/src/waSettings'
+import { DEFAULT_META_MANAGE } from '../../functions/src/metaManageDefaults'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
 import { DEFAULT_FIELD_DEFS } from '../../functions/src/crm/customFieldsLib'
 import { DEFAULT_HISTORY } from '../../functions/src/crm/leadTriggersLib'
@@ -25,7 +26,7 @@ const tagFields = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.fi
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
-      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, whatsapp: DEFAULT_WHATSAPP, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
+      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, whatsapp: DEFAULT_WHATSAPP, metaManage: DEFAULT_META_MANAGE, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
       forms: DEFAULT_FORMS, fields: [...DEFAULT_FIELD_DEFS, ...tagFields(DEFAULT_CRM_SETTINGS.fields)], history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,

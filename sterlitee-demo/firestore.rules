@@ -401,6 +401,10 @@ service cloud.firestore {
     // Meta and WhatsApp data is written by the functions only. Queue, stats and opt-outs are readable by marketing, template status by signed-in CRM staff; the WhatsApp token never is.
     match /meta_leads/{id} { allow read: if marketing(); allow write: if false; }
     match /meta_ad_stats/{id} { allow read: if marketing(); allow write: if false; }
+    match /meta_alerts/{id} { allow read: if marketing(); allow write: if false; }
+    match /meta_audit/{id} { allow read: if marketing(); allow write: if false; }
+    match /meta_changes/{id} { allow read: if marketing(); allow write: if false; }
+    match /meta_builds/{id} { allow read: if marketing(); allow write: if false; }
     match /wa_templates/{id} { allow read: if marketing() || (listed() && crmReady() && myRole() != ''); allow write: if false; }
     match /wa_messages/{id} {
       allow read: if marketing() || (resource.data.get('leadId', '') != ''

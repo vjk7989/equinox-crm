@@ -26,4 +26,12 @@ describe('notifications bell (#48)', () => {
     expect(notificationLabel(item)).toBe('Questionnaire submitted')
     expect(notificationLabel(parseNotification('t', { kind: 'task_due' }))).toBe('')
   })
+
+  it('Meta notifications open the hub (alerts on the Alerts tab) with a label', () => {
+    for (const [kind, label, hash] of [['meta_spend_alert', 'Meta spend alert', '#/meta/alerts'], ['meta_change_applied', 'Meta change', '#/meta']]) {
+      const item = parseNotification('m', { kind, leadId: '', title: 'x' })
+      expect(notificationHash(item)).toBe(hash)
+      expect(notificationLabel(item)).toBe(label)
+    }
+  })
 })

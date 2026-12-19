@@ -7,7 +7,8 @@ import { setAccountDisabled } from './hr/offboard'
 import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
 // The explicit service account id lets createCustomToken sign via IAM.
-initializeApp({ serviceAccountId: SERVICE_ACCOUNT })
+// The project's default bucket is not in FIREBASE_CONFIG, so name it (HR letters, payroll, questionnaire uploads).
+initializeApp({ serviceAccountId: SERVICE_ACCOUNT, storageBucket: process.env.STORAGE_BUCKET || 'regal-park-crm.firebasestorage.app' })
 const auth = getAuth()
 const db = getFirestore()
 // Public web key (same one shipped in the client bundle); identity toolkit needs it to verify passwords.

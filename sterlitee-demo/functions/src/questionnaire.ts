@@ -151,6 +151,12 @@ export const qUploadUrl = onRequest(async (req, res) => {
 
     const path = `questionnaire/${auth.ref.id}/${question.id}/${randomUUID()}-${safeFileName(name)}`
     const file: FileRef = { path, name: name.slice(0, 200), size: Number(body.size), type }
+    // Sign first: if signing fails, nothing is recorded on the response.
+    const [url] = await getStorage().bucket().file(path).getSignedUrl({
+      version: 'v4', action: 'write', expires: Date.now() + 15 * 60_000, contentType: type || 'application/octet-stream',
+      // Storage rejects a body larger than the declared size, since the declared size is client-controlled.
+      extensionHeaders: { 'x-goog-content-length-range': `0,${Math.min(file.size, MAX_FILE_BYTES)}` },
+    })
     // The entry is recorded now (not after the PUT) so a client can never point a response at a path it did not get from us.
     const added = await getFirestore().runTransaction(async tx => {
       const fresh = (await tx.get(auth.ref)).data()
@@ -162,11 +168,6 @@ export const qUploadUrl = onRequest(async (req, res) => {
       return true
     })
     if (!added) { res.status(400).json({ message: `At most ${MAX_FILES} files per question` }); return }
-    const [url] = await getStorage().bucket().file(path).getSignedUrl({
-      version: 'v4', action: 'write', expires: Date.now() + 15 * 60_000, contentType: type || 'application/octet-stream',
-      // Storage rejects a body larger than the declared size, since the declared size is client-controlled.
-      extensionHeaders: { 'x-goog-content-length-range': `0,${Math.min(file.size, MAX_FILE_BYTES)}` },
-    })
     res.status(200).json({ ok: true, url, file, contentType: type || 'application/octet-stream', sizeRange: `0,${Math.min(file.size, MAX_FILE_BYTES)}` })
   } catch (error) {
     console.error('qUploadUrl failed', error)

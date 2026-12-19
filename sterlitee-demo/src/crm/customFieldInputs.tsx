@@ -32,10 +32,10 @@ export const groupBySection = (defs: FieldDef[]): { section: string; defs: Field
 export const filePath = (entity: string, recordId: string, fieldId: string, name: string) => `custom/${entity}/${recordId}/${fieldId}/${name.replace(/[^\w.-]/g, '_')}`
 const fileName = (path: string) => path.split('/').pop() ?? path
 
-type InputsProps = { entity: string; recordId?: string; values: CustomValues; errors?: Record<string, string>; readOnly?: boolean; onChange: (id: string, value: CustomValue) => void }
+type InputsProps = { entity: string; recordId?: string; values: CustomValues; errors?: Record<string, string>; readOnly?: boolean; only?: (def: FieldDef) => boolean; onChange: (id: string, value: CustomValue) => void }
 
 // One input per custom field this role may see; read-only where the role may not edit it.
-export function CustomFieldInputs({ entity, recordId, values, errors = {}, readOnly, onChange }: InputsProps) {
+export function CustomFieldInputs({ entity, recordId, values, errors = {}, readOnly, only, onChange }: InputsProps) {
   const { role } = useCrm()
   const { fields, lists } = useCrmSettings()
   const [busy, setBusy] = useState('')
@@ -85,7 +85,7 @@ export function CustomFieldInputs({ entity, recordId, values, errors = {}, readO
         return <CommitInput key={def.id + String(value ?? '')} label={label} type={def.type === 'date' ? 'date' : 'text'} inputMode={def.type === 'number' ? 'numeric' : undefined} disabled={disabled} placeholder="–" value={value == null ? '' : String(value)} onCommit={next => onChange(def.id, next.trim() === '' ? null : next)} />
     }
   }
-  const defs = visibleDefs(fields, entity, role.id)
+  const defs = visibleDefs(fields, entity, role.id).filter(def => !only || only(def))
   if (!defs.length) return null
   return <>{groupBySection(defs).map(group => (
     <div key={group.section} className="cf-section">

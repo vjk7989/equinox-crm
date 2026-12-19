@@ -6,6 +6,9 @@ import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '.
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { freshDefaultFieldDefs, sanitizeFieldDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
 import { DEFAULT_HISTORY, sanitizeHistory, type HistorySettings } from '../../functions/src/crm/leadTriggersLib'
+import { DEFAULT_ASSIGN, sanitizeAssign, type AssignSettings } from '../../functions/src/crm/assignLib'
+import { DEFAULT_ESCALATION, sanitizeEscalation, type EscalationSettings } from '../../functions/src/crm/notifyLib'
+import { DEFAULT_SCORING, sanitizeScoring, type ScoringSettings } from '../../functions/src/crm/scoringLib'
 import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, sanitizeScheduling, type SchedulingSettings } from '../../functions/src/crm/schedulingLib'
 import { DEFAULT_PERMISSIONS, sanitizePermissions, type RolePermissions } from '../auth/roles'
 import { DEFAULT_DASHBOARD, sanitizeDashboard, type DashboardSettings } from './dashboardSettings'
@@ -16,8 +19,10 @@ import { createSpec, isRecord } from './spec'
 // so with no document at all the CRM looks and works exactly as before.
 export type SystemSettings = { crmBaseUrl: string }
 export type ValidationSettings = { phoneLength: number; countryCode: string }
-export type LeadViewId = 'my-leads' | 'new-today' | 'overdue' | 'visited-week'
-export type LeadViews = Record<LeadViewId, { label: string; visible: boolean }>
+export type LeadViewId = 'my-leads' | 'new-today' | 'overdue' | 'visited-week' | 'neglected' | 'reactivation'
+// days: how many quiet days make a lead neglected (only the neglected view uses it).
+export type LeadViews = Record<LeadViewId, { label: string; visible: boolean; days?: number }>
+export const DEFAULT_NEGLECTED_DAYS = 7
 export type SupportContact = { email: string; phone: string }
 export type CrmSettings = {
   lists: Lists
@@ -36,6 +41,9 @@ export type CrmSettings = {
   inventory: { siteMapPath: string }
   support: SupportContact
   telephony: TelephonySettings
+  scoring: ScoringSettings
+  escalation: EscalationSettings
+  assignment: AssignSettings
 }
 export type TelephonySettings = Telephony
 export { DEFAULT_TELEPHONY, sanitizeTelephony }
@@ -47,6 +55,8 @@ export const DEFAULT_LEAD_VIEWS: LeadViews = {
   'new-today': { label: 'New today', visible: true },
   overdue: { label: 'Overdue', visible: true },
   'visited-week': { label: 'Visited this week', visible: true },
+  neglected: { label: 'Neglected', visible: true, days: DEFAULT_NEGLECTED_DAYS },
+  reactivation: { label: 'Reactivation', visible: true },
 }
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
@@ -61,7 +71,9 @@ export function sanitizeLeadViews(raw: unknown): LeadViews {
   const stored = isRecord(raw) ? raw : {}
   return Object.fromEntries((Object.keys(DEFAULT_LEAD_VIEWS) as LeadViewId[]).map(id => {
     const item = isRecord(stored[id]) ? stored[id] : {}
-    return [id, { label: text(item.label, 40) || DEFAULT_LEAD_VIEWS[id].label, visible: typeof item.visible === 'boolean' ? item.visible : true }]
+    const view: LeadViews[LeadViewId] = { label: text(item.label, 40) || DEFAULT_LEAD_VIEWS[id].label, visible: typeof item.visible === 'boolean' ? item.visible : true }
+    if (id === 'neglected') { const days = Math.round(Number(item.days)); view.days = Number.isFinite(days) && days >= 1 && days <= 365 ? days : DEFAULT_NEGLECTED_DAYS }
+    return [id, view]
   })) as LeadViews
 }
 
@@ -96,6 +108,9 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   inventory: { siteMapPath: '' },
   support: { email: '', phone: '' },
   telephony: DEFAULT_TELEPHONY,
+  scoring: DEFAULT_SCORING,
+  escalation: DEFAULT_ESCALATION,
+  assignment: DEFAULT_ASSIGN,
 }
 
 export function sanitizeCrmSettings(raw: unknown): CrmSettings {
@@ -120,6 +135,9 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     inventory: { siteMapPath: sanitizeSiteMapPath(isRecord(stored.inventory) ? stored.inventory.siteMapPath : '') },
     support: sanitizeSupport(stored.support),
     telephony: sanitizeTelephony(stored.telephony),
+    scoring: sanitizeScoring(stored.scoring),
+    escalation: sanitizeEscalation(stored.escalation),
+    assignment: sanitizeAssign(stored.assignment),
   }
 }
 

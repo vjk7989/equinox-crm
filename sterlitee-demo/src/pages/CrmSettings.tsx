@@ -9,6 +9,8 @@ import { DashboardSection } from './crmSettings/DashboardSection'
 import { FormsSection } from './crmSettings/FormsSection'
 import { CollectionsSection, DealsSection, InventorySection, LeadOptionsSection } from './crmSettings/ListSections'
 import { CustomListsSection } from './crmSettings/CustomListsSection'
+import { AssignmentSection } from './crmSettings/AssignmentSection'
+import { ScoringSection } from './crmSettings/ScoringSection'
 import { SchedulingSection } from './crmSettings/SchedulingSection'
 import { SystemSection } from './crmSettings/SystemSection'
 import type { SectionProps } from './crmSettings/section'
@@ -23,6 +25,8 @@ export const SECTIONS: CrmSection[] = [
   { id: 'inventory', title: 'Inventory', component: InventorySection },
   { id: 'custom-lists', title: 'Custom lists', component: CustomListsSection },
   { id: 'scheduling', title: 'Site visits & tasks', component: SchedulingSection },
+  { id: 'scoring', title: 'Scoring', component: ScoringSection },
+  { id: 'assignment', title: 'Assignment & escalation', component: AssignmentSection },
   { id: 'collections', title: 'Collections', component: CollectionsSection },
   { id: 'google-ads', title: 'Google Ads', component: GoogleAdsSection },
   { id: 'website', title: 'Website', component: WebsiteSection },

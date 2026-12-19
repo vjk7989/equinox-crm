@@ -41,7 +41,7 @@ service cloud.firestore {
       allow read: if listed();
       allow write: if listed()
         && id != 'dashboard_summary'
-        && (!(id in ['access', 'rates', 'crm_settings']) || admin())
+        && (!(id in ['access', 'rates', 'crm_settings', 'lead_import']) || admin())
         && (id != 'hr_settings' || hrStaff());
     }
 
@@ -85,9 +85,17 @@ service cloud.firestore {
     }
 
     // Original-source fields are written by the server only (website intake, lead trigger); no client may set or change them.
-    function sourceLocked() { return ['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer', 'lastContactAt']; }
+    function sourceLocked() { return ['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer', 'lastContactAt', 'registrations']; }
     // The lead trigger finds the editor through updatedBy, so a write that changes custom values must name the signed-in user.
     function customStamped(before, after) { return !after.diff(before).affectedKeys().hasAny(['custom']) || after.get('updatedBy', '') == email(); }
+    // Score and band come from the server only. Pinning a band and giving a reassignment reason are for roles that see every lead (the bulk-assign roles: not own-records-only).
+    function scoreLocked() { return ['score', 'scoreBand']; }
+    function bulkOnly() { return ['scoreBandPin', 'reassignReason']; }
+    function canBulkAssign() { return crmWriter() && !ownOnly(); }
+    function scoreFieldsOk(before, after) {
+      return !after.diff(before).affectedKeys().hasAny(scoreLocked()) && (canBulkAssign() || !after.diff(before).affectedKeys().hasAny(bulkOnly())) && reasonOk(after);
+    }
+    function reasonOk(data) { return !('reassignReason' in data) || (data.reassignReason is string && data.reassignReason.size() <= 300); }
     function sourceUntouched(before, after) { return after.diff(before).affectedKeys().hasAny(sourceLocked()) == false; }
 
     function archiveOk(before, after) { return admin() || !after.diff(before).affectedKeys().hasAny(['archived', 'archivedAt', 'archivedBy']); }
@@ -95,11 +103,13 @@ service cloud.firestore {
     match /crm_leads/{id} {
       allow read: if readsRow(resource.data);
       allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && leadFieldsOk(request.resource.data)
-        && !request.resource.data.keys().hasAny(sourceLocked())
+        && !request.resource.data.keys().hasAny(sourceLocked()) && !request.resource.data.keys().hasAny(scoreLocked())
+        && (canBulkAssign() || !request.resource.data.keys().hasAny(bulkOnly())) && reasonOk(request.resource.data)
         && (admin() || !request.resource.data.keys().hasAny(['archived', 'archivedAt', 'archivedBy']));
       // Legacy rows with a bad phone stay editable as long as the phone itself is untouched.
-      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data)
-        && updateOk(resource.data, request.resource.data) && sourceUntouched(resource.data, request.resource.data) && archiveOk(resource.data, request.resource.data) && customStamped(resource.data, request.resource.data)
+      // The writer must also be allowed to read leads (ownsTarget below already covers the own-records part of readsRow).
+      allow update: if crmWriter() && (owner() || myRole() in crmReadRoles()) && ownsTarget(resource.data) && ownsTarget(request.resource.data)
+        && updateOk(resource.data, request.resource.data) && sourceUntouched(resource.data, request.resource.data) && scoreFieldsOk(resource.data, request.resource.data) && archiveOk(resource.data, request.resource.data) && customStamped(resource.data, request.resource.data)
         && isNonEmptyString(request.resource.data.get('config', null)) && isNonEmptyString(request.resource.data.get('exec', null))
         && (request.resource.data.get('phone', '') == resource.data.get('phone', '') || leadFieldsOk(request.resource.data));
       // Leads are archived, never deleted; only admin may archive or restore.
@@ -111,11 +121,32 @@ service cloud.firestore {
       allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
       allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data);
       allow delete: if crmWriter() && ownsTarget(resource.data);
+      // Negotiation rounds are a ledger: create only, by staff who can read the deal; no update, no delete.
+      match /negotiations/{roundId} {
+        function deal() { return get(/databases/$(database)/documents/crm_deals/$(id)).data; }
+        function roundOk(data) {
+          return data.keys().hasOnly(['price', 'discount', 'approver', 'note', 'by', 'created'])
+            && data.price is number && data.price > 0 && data.price < 100000000000 && data.discount is number && data.discount >= 0 && data.discount <= data.price
+            && data.approver is string && data.approver.size() > 0 && data.approver.size() <= 80
+            && data.get('note', '') is string && data.get('note', '').size() <= 500
+            && data.by == email() && data.created == request.time;
+        }
+        allow read: if readsRow(deal());
+        allow create: if crmWriter() && exists(/databases/$(database)/documents/crm_deals/$(id)) && readsRow(deal()) && ownsTarget(deal()) && roundOk(request.resource.data);
+        allow update, delete: if false;
+      }
+    }
+    // Visit check-in: stamped once with server time and the signed-in user; the optional location is two numbers. Nobody can move or clear it.
+    function checkInOk(before, after) {
+      return !after.diff(before).affectedKeys().hasAny(['checkedInAt', 'checkInBy', 'checkInLat', 'checkInLng'])
+        || (!('checkedInAt' in before) && before.get('status', '') in ['Scheduled', 'Rescheduled'] && after.checkedInAt == request.time && after.checkInBy == email()
+          && (!('checkInLat' in after) || (after.checkInLat is number && after.checkInLat >= -90 && after.checkInLat <= 90))
+          && (!('checkInLng' in after) || (after.checkInLng is number && after.checkInLng >= -180 && after.checkInLng <= 180)));
     }
     match /crm_visits/{id} {
       allow read: if readsRow(resource.data);
-      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
-      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && !request.resource.data.keys().hasAny(['checkedInAt', 'checkInBy', 'checkInLat', 'checkInLng']);
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && updateOk(resource.data, request.resource.data) && checkInOk(resource.data, request.resource.data);
       allow delete: if crmWriter() && ownsTarget(resource.data);
     }
     match /crm_tasks/{id} {

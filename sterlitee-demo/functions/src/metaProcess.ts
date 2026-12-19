@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { FieldValue, type Firestore } from 'firebase-admin/firestore'
-import { istDate, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
+import { chooseAssignee } from './assignStore'
+import { istDate, sanitizeGoogleAds } from './googleAdsLib'
 import { awayNames, execEmailFor, phoneKey } from './leadIntake'
 import { GRAPH_VERSION, DEFAULT_META, hasOwn, scrubToken, mapFieldData, sanitizeMeta, type Leadgen, type MetaLead, type MetaSettings } from './metaLib'
 
@@ -77,7 +78,7 @@ export async function ingestMetaLead(db: Firestore, settings: { meta: MetaSettin
       return 'duplicate'
     }
     const nextIndex = Number(integSnap.data()?.nextIndex) || 0
-    const pick = meta.enabled ? pickAssignee(meta.assignees ?? settings.googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away) : { exec: '', nextIndex }
+    const pick = meta.enabled ? await chooseAssignee(db, meta.assignees ?? settings.googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away, accessSnap.data()) : { exec: '', nextIndex }
     tx.create(leadsCol.doc(id), {
       id, name: mapped.name, phone: mapped.phone, phoneKey: phoneKey(mapped.phone), email: mapped.email, source, budget: 0, project, status: meta.defaultStatus,
       exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), ...(mapped.city ? { city: mapped.city } : {}), created: FieldValue.serverTimestamp(),

@@ -13,6 +13,8 @@ import { CommitInput } from '../crm/fields'
 import { checkCustom, CustomFieldInputs, customValuesOf } from '../crm/customFieldInputs'
 import type { CustomValue } from '../../functions/src/crm/customFieldsLib'
 import { useCrm } from '../crm/context'
+import { NegotiationPanel } from '../crm/NegotiationPanel'
+import { reasonError } from '../../functions/src/crm/assignLib'
 import { useCrmSettings } from '../crm/crmSettings'
 import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings'
 import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
@@ -46,7 +48,8 @@ function usePhone() {
 export function RecordPage({ record, config, canAssign, staff, onBack, convert, onArchive, onRestore, leads = [] }: RecordPageProps) {
   const archived = record.archived === 1
   const { notify, role, user, staffNames, schedule } = useCrm()
-  const { lists, forms, validation, fields: customDefs } = useCrmSettings()
+  const { lists, forms, validation, fields: customDefs, assignment } = useCrmSettings()
+  const [reassign, setReassign] = useState<{ email: string; reason: string; error: string } | null>(null)
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const formModule = config.module as FormModule
@@ -88,7 +91,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
   const renderField = (field: DetailField) => {
     if (field.kind === 'status') return <label key="status" className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} disabled={!edit} onChange={changeStatus} /></label>
-    if (field.kind === 'assignee') return canAssign ? <label key="exec" className="in"><span>Assigned to</span><select value={assigneeValue(record, staff)} disabled={!edit} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label> : null
+    if (field.kind === 'assignee') return canAssign ? <label key="exec" className="in"><span>Assigned to</span><select value={assigneeValue(record, staff)} disabled={!edit} onChange={event => { if (lead && assignment.requireReason && event.target.value !== assigneeValue(record, staff)) setReassign({ email: event.target.value, reason: '', error: '' }); else patch(assigneePatch(staff, event.target.value)) }}><AssigneeOptions record={record} staff={staff} /></select>{reassign && <><input aria-label="Reason for reassignment" placeholder="Reason for reassignment" maxLength={300} value={reassign.reason} onChange={event => setReassign({ ...reassign, reason: event.target.value, error: '' })} />{reassign.error && <em className="err">{reassign.error}</em>}<span className="acts"><button type="button" className="btn pri" onClick={() => { const problem = reasonError(assignment, reassign.reason); if (problem) return setReassign({ ...reassign, error: problem }); patch({ ...assigneePatch(staff, reassign.email), reassignReason: reassign.reason.trim().slice(0, 300) }); setReassign(null) }}>Reassign</button><button type="button" className="btn" onClick={() => setReassign(null)}>Cancel</button></span></>}</label> : null
     if (!isFieldVisible(forms, formModule, field.key)) return null
     const label = fieldLabel(forms, formModule, field.key, field.label)
     const value = record[field.key]
@@ -168,8 +171,10 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
             <summary><h3>Details</h3></summary>
             {config.details.map(renderField)}
             <CustomFieldInputs entity={config.module} recordId={record.id} values={customValuesOf(record)} errors={customErrors} readOnly={!edit} onChange={patchCustom} />
+            {lead && Array.isArray(record.registrations) && record.registrations.length > 0 && <div className="fr"><label>Registrations</label><div>{(record.registrations as { at: string; source: string; campaign: string }[]).map((item, index) => <div key={index}>{fmtDate(item.at)} · {item.source || 'Enquiry'}{item.campaign ? ` · ${item.campaign}` : ''}</div>)}</div></div>}
             <div className="fr"><label>Created</label><div>{record.created ? fmtDate(record.created) : '—'}</div></div>
           </details>
+          {deal && <NegotiationPanel dealId={String(record.id)} canAdd={edit && !archived} />}
         </div>
         <div className="lead-col">
           <RecordingPrompt record={record} ctl={ctl} />

@@ -4,6 +4,7 @@ import { createActivity } from '../auth/leadActivities'
 import { resolveStatus, statusName, type DealStageRules, type LeadStatus } from './leadStatuses'
 import { dealContext, leadContext, type Template, type TemplateContext } from './templates'
 import { sendWhatsAppTemplate } from './whatsappTriggers'
+import { lossNote, lossPatch, type LossChoice } from './lossReason'
 
 type Row = Record<string, any>
 
@@ -11,6 +12,9 @@ export type StatusChangeInput = {
   lead: Row
   nextId: string
   note: string
+  // Set when the new status asks for a loss reason.
+  loss?: LossChoice | null
+  lists?: Lists
   statuses: LeadStatus[]
   templates: Template[]
   visits: Row[]
@@ -44,18 +48,21 @@ async function sendAutoTemplate(input: AutoTemplateInput): Promise<void> {
 }
 
 export async function applyStatusChange(input: StatusChangeInput): Promise<void> {
-  const { lead, nextId, note, statuses, templates, visits, author, patchLead, notify } = input
+  const { lead, nextId, note, loss = null, lists = DEFAULT_LISTS, statuses, templates, visits, author, patchLead, notify } = input
   const before = resolveStatus(lead.status, statuses)
   const next = statuses.find(status => status.id === nextId)
   if (!next || before.id === next.id) return
-  patchLead(lead.id, { status: next.id })
+  // A move between two loss statuses keeps the original lostAt and lossFrom; a new reason only replaces reason and competitor.
+  const stillLost = Boolean(lead.lossReason) && next.needsLossReason === true
+  const lossFields = stillLost ? (loss ? { lossReason: loss.reason, lossCompetitor: loss.competitor, lostAt: lead.lostAt, lossFrom: lead.lossFrom } : {}) : lossPatch(loss, Boolean(lead.lossReason), new Date().toISOString(), before.id)
+  patchLead(lead.id, { status: next.id, ...lossFields })
   const logged = await createActivity({
     leadId: lead.id,
     kind: 'status',
-    body: note.trim(),
+    body: loss ? lossNote(note, loss, lists) : note.trim(),
     authorEmail: author.email,
     authorName: author.name,
-    meta: { from: before.id, to: next.id },
+    meta: loss ? { from: before.id, to: next.id, lossReason: loss.reason, lossCompetitor: loss.competitor } : { from: before.id, to: next.id },
   })
   if (!logged.ok) notify(`Status saved, but the timeline entry failed: ${logged.error}`)
   await sendAutoTemplate({ recordId: lead.id, templateId: next.autoTemplateId, context: leadContext(lead, visits), templates, author, notify, missingMessage: 'Auto-send template was not found, nothing was sent', event: 'lead_status', triggerLabel: `Lead status: ${statusName(next, statuses)}` })

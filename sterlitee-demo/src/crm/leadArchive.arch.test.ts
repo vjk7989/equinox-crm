@@ -20,7 +20,7 @@ const lead = (id: string, extra: Row = {}): Row => ({ id, name: id, exec: 'Ravi'
 const appStore = (everything: Record<string, Row[]>) => ({ ...everything, leads: everything.leads.filter(row => !isArchived(row)) })
 
 describe('isArchived', () => {
-  it.each([[1, true], [0, false], [true, false], ['true', false], ['1', false], [null, false], [undefined, false], [2, false]])('archived = %p -> %p', (value, expected) => {
+  it.each([[1, true], [0, false], [true, true], ['true', false], ['1', false], [null, false], [undefined, false], [2, false]])('archived = %p -> %p', (value, expected) => {
     expect(isArchived({ id: 'x', archived: value })).toBe(expected)
   })
   it('a row with no archived key is live', () => { expect(isArchived({ id: 'x' })).toBe(false) })
@@ -121,7 +121,7 @@ describe('AC4/AC6: restore and reassign wiring', () => {
     expect(app).toMatch(/openableRows = recordConfig \? \(recordConfig\.module === 'leads' && role\.id === 'admin' \? everything\.leads/)
   })
   it('bulk assign runs on the visible (possibly archived) selection via patchMany', () => {
-    expect(app).toMatch(/askBulk\('assign', person\.name, ids => actions\.patchMany\?\.\(ids, assignChanges\(person\)\)\)/)
+    expect(app).toMatch(/askBulk\('assign', person\.name, ids => actions\.patchMany\?\.\(ids, assignChanges\(person, reasonRef\.current\)\)\)/)
   })
 })
 

@@ -71,7 +71,8 @@ describe('leadStatusTriggers: first source', () => {
     fake.docs.set('crm_leads/L1', { source: 'Meta', firstSource: 'Website', firstSourceAt: '2026-01-01T00:00:00.000Z' })
     await leadEvent({ source: 'Website', firstSource: 'Website' }, { source: 'Meta', firstSource: 'Website', firstSourceAt: '2026-01-01T00:00:00.000Z' })
     expect(fake.docs.get('crm_leads/L1')).toMatchObject({ firstSource: 'Website', firstSourceAt: '2026-01-01T00:00:00.000Z' })
-    expect(fake.writes.filter(write => write.path === 'crm_leads/L1')).toEqual([])
+    // Only the automatic score may be written; nothing about the first source.
+    expect(fake.writes.filter(write => write.path === 'crm_leads/L1').flatMap(write => Object.keys(write.data)).filter(key => !['score', 'scoreBand', 'scoreAt', 'updatedBy'].includes(key))).toEqual([])
   })
   it('no write on delete', async () => {
     await leadEvent({ source: 'Website' }, null)

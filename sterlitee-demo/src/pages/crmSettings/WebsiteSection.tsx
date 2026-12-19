@@ -52,6 +52,7 @@ export function WebsiteSection({ settings, save, notify, leadStatuses }: Section
       <div className="cset-grid">
         <label className="hr-check"><input type="checkbox" checked={draft.enabled} onChange={event => set({ enabled: event.target.checked })} />Accept website enquiries</label>
         <label className="hr-check"><input type="checkbox" checked={draft.skipAway} onChange={event => set({ skipAway: event.target.checked })} />Skip people on leave today</label>
+        <label className="hr-check"><input type="checkbox" checked={draft.matchEmail} onChange={event => set({ matchEmail: event.target.checked })} />Match repeat enquiries by email as well as phone</label>
         <label>When paused
           <select value={draft.pausedBehaviour} onChange={event => set({ pausedBehaviour: event.target.value === 'keepUnassigned' ? 'keepUnassigned' : 'refuse' })}>
             <option value="refuse">Refuse the enquiry (the website can retry)</option>

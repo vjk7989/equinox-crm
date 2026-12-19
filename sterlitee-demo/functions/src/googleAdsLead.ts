@@ -2,8 +2,9 @@ import './options'
 import { createHash } from 'node:crypto'
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
+import { chooseAssignee } from './assignStore'
 import { awayNames, execEmailFor, phoneKey, sameKey } from './leadIntake'
-import { istDate, mapColumns, parsePayload, pickAssignee, sanitizeGoogleAds, type GoogleAdsSettings } from './googleAdsLib'
+import { istDate, mapColumns, parsePayload, sanitizeGoogleAds, type GoogleAdsSettings } from './googleAdsLib'
 
 const AUTHOR = 'googleads@sterlitee.com'
 
@@ -58,7 +59,7 @@ export const googleAdsLead = onRequest(async (req, res) => {
         return
       }
       const paused = !settings.enabled
-      const pick = paused ? { exec: '', nextIndex: Number(integSnap.data()?.nextIndex) || 0 } : pickAssignee(settings.assignees ?? integSnap.data()?.assignees, integSnap.data()?.nextIndex, away)
+      const pick = paused ? { exec: '', nextIndex: Number(integSnap.data()?.nextIndex) || 0 } : await chooseAssignee(db, settings.assignees ?? integSnap.data()?.assignees, integSnap.data()?.nextIndex, away, accessSnap.data())
       const newLead = {
         id, name: (lead.isTest ? '[TEST] ' : '') + m.name, phone: m.phone, phoneKey: phoneKey(m.phone), email: m.email, source: 'Google Ads', budget: 0,
         project: settings.defaultProject, status: settings.defaultStatus, exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), ...(m.city ? { city: m.city } : {}), created: FieldValue.serverTimestamp(),

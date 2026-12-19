@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, onSnapshot, query, runTransaction, serverTimestamp, where, writeBatch, type DocumentData, type QueryConstraint } from 'firebase/firestore'
+import { collection, doc, getDoc, onSnapshot, updateDoc, query, runTransaction, serverTimestamp, where, writeBatch, type DocumentData, type QueryConstraint } from 'firebase/firestore'
 import { db } from '../firebase'
 import { RECORD_STORES, type RecordId, type RecordsDoc } from './records'
 
@@ -41,10 +41,11 @@ export function subscriptionsFor(access: Access): Subscription[] {
 }
 
 const toIso = (value: unknown) => (typeof value === 'object' && value !== null && 'toDate' in value ? (value as { toDate: () => Date }).toDate().toISOString() : value)
+const STAMPS = ['created', 'checkedInAt']
 
 // Doc ids become row ids; Timestamps become ISO strings; the store schema sanitises everything else.
 export function rowsToDoc(id: RecordId, snapshots: Array<{ id: string; data: DocumentData }>): RecordsDoc {
-  const added = snapshots.map(item => ({ ...item.data, id: item.id, ...(item.data.created === undefined ? {} : { created: toIso(item.data.created) }) }))
+  const added = snapshots.map(item => ({ ...item.data, id: item.id, ...Object.fromEntries(STAMPS.filter(key => item.data[key] !== undefined && item.data[key] !== null).map(key => [key, toIso(item.data[key])])) }))
   return RECORD_STORES[id].fromRemote({ added })
 }
 
@@ -52,6 +53,8 @@ const rowsOf = (id: RecordId, recordsDoc: RecordsDoc): Row[] => RECORD_STORES[id
 
 // Same as phoneKey in functions/src/leadIntake.ts; server duplicate detection reads it.
 export const phoneKey = (raw: unknown) => String(raw ?? '').replace(/\D/g, '').slice(-10)
+// Same as emailKey in functions/src/leadIntake.ts.
+export const emailKey = (raw: unknown) => String(raw ?? '').trim().toLowerCase()
 
 export type Upsert = { docId: string; fields: Record<string, unknown>; guardStatus?: string }
 export type Plan = { creates: Array<{ docId: string; fields: Record<string, unknown> }>; updates: Upsert[]; deletes: string[] }
@@ -70,7 +73,7 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
     const old = previous.get(String(rowId))
     if (!old) {
       const docId = id === 'inventory' ? normaliseUnitNo(String(row.unitNo ?? '')) : String(rowId)
-      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone) } : {}), ...(id === 'leads' && 'archived' in rest ? { archived: rest.archived === 1 } : {}) } })
+      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone), emailKey: emailKey(row.email) } : {}), ...(id === 'leads' && 'archived' in rest ? { archived: rest.archived === 1 } : {}) } })
       continue
     }
     const fields: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([key, value]) => !same(value, old[key])))
@@ -81,6 +84,7 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
       delete fields.custom
     }
     if (id === 'leads' && 'phone' in fields) fields.phoneKey = phoneKey(row.phone)
+    if (id === 'leads' && 'email' in fields) fields.emailKey = emailKey(row.email)
     // Rows carry archived as 0/1; Firestore holds a boolean.
     if (id === 'leads' && 'archived' in fields) fields.archived = fields.archived === 1
     // The lead trigger reads this to say who changed a tracked field.
@@ -183,3 +187,9 @@ export async function bookUnitTransaction(input: BookingInput): Promise<'booked'
     return 'booked' as const
   })
 }
+
+export type CheckInPlace = { lat: number; lng: number }
+
+// The time comes from the server (rules enforce it); a visit is stamped once and the stamp is final.
+export const checkInVisit = (visitId: string, email: string, place?: CheckInPlace | null) =>
+  updateDoc(doc(db, COLLECTION_OF.visits, visitId), { checkedInAt: serverTimestamp(), checkInBy: email.trim().toLowerCase(),...(place ? { checkInLat: place.lat, checkInLng: place.lng } : {}) })

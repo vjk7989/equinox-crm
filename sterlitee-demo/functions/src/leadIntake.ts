@@ -27,6 +27,12 @@ export async function awayNames(db: Firestore, today: string, caller: string): P
 
 // Duplicate lookups match on the last 10 digits so '+91 98765-00001' and '9876500001' are the same person.
 export const phoneKey = (raw: string): string => raw.replace(/\D/g, '').slice(-10)
+// Same rule as the browser: trimmed, lower case.
+export const emailKey = (raw: unknown): string => String(raw ?? '').trim().toLowerCase()
+
+// One repeat enquiry on a lead (the lead's `registrations` list). Written by the server only.
+export type Registration = { at: string; source: string; campaign: string; button?: string }
+export const registrationEntry = (at: string, source: string, campaign: string, button = ''): Registration => ({ at, source, campaign, ...(button ? { button } : {}) })
 
 // Round-robin picks a display name; the row also carries the owner's email, which is what the security rules check.
 // includeInvited: new leads belong to staff who have not signed in yet; offboard reassignment keeps Active-only.

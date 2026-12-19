@@ -227,3 +227,20 @@ describe('schedulesVisit flag', () => {
     expect(LEAD_SETTINGS_SPEC.fromRemote(on).statuses.find(status => status.id === 'pre-fresh')?.schedulesVisit).toBe(true)
   })
 })
+
+describe('loss, reactivation and forecast flags (OA2)', () => {
+  it('keeps the flags, drops the false ones and bounds probability and booking month', () => {
+    const doc = LEAD_SETTINGS_SPEC.fromRemote({ statuses: [{ id: 'a', label: 'A', group: 'G', needsLossReason: true, reactivatable: true, probability: 40.4, bookInMonths: 2 }, { id: 'b', label: 'B', group: 'G', needsLossReason: false, probability: 140, bookInMonths: 3 }], groups: ['G'] })
+    expect(doc.statuses[0]).toMatchObject({ needsLossReason: true, reactivatable: true, probability: 40, bookInMonths: 2 })
+    expect(doc.statuses[1]).not.toHaveProperty('needsLossReason')
+    expect(doc.statuses[1]).not.toHaveProperty('probability')
+    expect(doc.statuses[1]).not.toHaveProperty('bookInMonths')
+  })
+
+  it('updateStatus clears a flag or probability the admin unsets', () => {
+    const doc = LEAD_SETTINGS_SPEC.fromRemote({ statuses: [{ id: 'a', label: 'A', group: 'G', needsLossReason: true, probability: 30 }], groups: ['G'] })
+    const next = updateStatus(doc, 'a', { needsLossReason: false, probability: undefined })
+    expect(next.statuses[0]).not.toHaveProperty('needsLossReason')
+    expect(next.statuses[0]).not.toHaveProperty('probability')
+  })
+})

@@ -6,7 +6,7 @@ type Ref = { path: string }
 // In-memory Firestore: transactions buffer writes and commit them only when the callback resolves.
 const fake = vi.hoisted(() => {
   const docs = new Map<string, Data>()
-  const writes: Array<{ op: 'set' | 'create'; path: string; data: Data }> = []
+  const writes: Array<{ op: 'set' | 'create' | 'update'; path: string; data: Data }> = []
   const reads: string[] = []
   let autoId = 0
   const snapshot = (path: string) => ({ exists: docs.has(path), data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) })
@@ -37,6 +37,16 @@ const fake = vi.hoisted(() => {
             writes.push({ op: 'set', path: ref.path, data })
           })
         },
+        update: (ref: Ref, data: Data) => {
+          pending.push(() => {
+            const current = docs.get(ref.path)
+            if (!current) throw new Error('NOT_FOUND')
+            const next: Data = { ...current }
+            for (const [key, value] of Object.entries(data)) next[key] = value && typeof value === 'object' && '__union' in value ? [...((current[key] as unknown[]) ?? []), ...(value as { __union: unknown[] }).__union] : value
+            docs.set(ref.path, next)
+            writes.push({ op: 'update', path: ref.path, data })
+          })
+        },
         create: (ref: Ref, data: Data) => {
           pending.push(() => {
             if (docs.has(ref.path)) throw new Error('ALREADY_EXISTS')
@@ -54,7 +64,7 @@ const fake = vi.hoisted(() => {
 })
 
 
-vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME' } }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME', arrayUnion: (...items: unknown[]) => ({ __union: items }) } }))
 vi.mock('firebase-functions/v2/https', () => ({ onRequest: (handler: unknown) => handler }))
 vi.mock('node:crypto', async importOriginal => {
   const real = await importOriginal<typeof import('node:crypto')>()
@@ -82,7 +92,8 @@ const leads = () => [...fake.docs.entries()].filter(([path]) => path.startsWith(
 const visits = () => [...fake.docs.entries()].filter(([path]) => path.startsWith('crm_visits/')).map(([, data]) => data)
 const seedLeads = (added: Data[]) => added.forEach(lead => fake.docs.set(`crm_leads/${String(lead.id)}`, { ...lead, phoneKey: String(lead.phone ?? '').replace(/\D/g, '').slice(-10) }))
 const activities = () => fake.writes.filter(write => write.path.startsWith('lead_activities/'))
-const setWebsite = (website: unknown, googleAds?: unknown) => fake.docs.set('shared_documents/crm_settings', { doc: { website, ...(googleAds ? { googleAds } : {}) } })
+// Weighted assignment is switched off here so these tests keep checking the round-robin pointer; assignStore has its own tests.
+const setWebsite = (website: unknown, googleAds?: unknown) => fake.docs.set('shared_documents/crm_settings', { doc: { website, assignment: { enabled: false }, ...(googleAds ? { googleAds } : {}) } })
 
 beforeEach(() => {
   fake.reset()
@@ -92,6 +103,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   fake.docs.set('integrations/website', { key: KEY, nextIndex: 0 })
+  setWebsite({})
   fake.docs.set('shared_documents/access', { doc: { users: ['Ravi', 'Meera', 'Kavya', 'Arjun'].map(name => ({ name, email: `${name.toLowerCase()}@sterlitee.com`, status: 'Active' })) } })
   fake.docs.set('integrations/googleAds', { key: 'ads-key', assignees: ['Ravi', 'Meera'], nextIndex: 5 })
 })
@@ -144,7 +156,7 @@ describe('new enquiry', () => {
   it('creates a Website lead with defaults, round robin from the Google Ads list, a note and the new id', async () => {
     const response = await call(enquiry())
     expect(response).toEqual({ statusCode: 200, body: { ok: true, leadId: expect.stringMatching(/^L-WS-[0-9a-f]{10}$/) } })
-    expect(leads()).toEqual([{ id: response.body.leadId, name: 'Test Person', phone: '9876500001', email: 'test@example.com', source: 'Website', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', phoneKey: '9876500001', firstSource: 'google', landingPage: 'https://example.com/plots', firstSourceAt: NOW.toISOString(), created: 'SERVER_TIME' }])
+    expect(leads()).toEqual([{ id: response.body.leadId, name: 'Test Person', phone: '9876500001', email: 'test@example.com', emailKey: 'test@example.com', source: 'Website', budget: 0, project: 'Sterlitee Regal Park', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', phoneKey: '9876500001', firstSource: 'google', landingPage: 'https://example.com/plots', firstSourceAt: NOW.toISOString(), created: 'SERVER_TIME' }])
     expect(fake.docs.get('integrations/website')).toMatchObject({ key: KEY, nextIndex: 1 })
     expect(fake.docs.get('integrations/googleAds')).toMatchObject({ nextIndex: 5 })
     const [note] = activities()
@@ -167,11 +179,11 @@ describe('new enquiry', () => {
 
   it('assignees: website list first, then the Google Ads settings list, then the legacy list', async () => {
     setWebsite({ assignees: ['Kavya'] }, { assignees: ['Arjun'] })
-    await call(enquiry({ mobile: '9876500011' }))
+    await call(enquiry({ mobile: '9876500011', email: 'a1@example.com' }))
     setWebsite({}, { assignees: ['Arjun'] })
-    await call(enquiry({ mobile: '9876500012' }))
+    await call(enquiry({ mobile: '9876500012', email: 'a2@example.com' }))
     setWebsite({})
-    await call(enquiry({ mobile: '9876500013' }))
+    await call(enquiry({ mobile: '9876500013', email: 'a3@example.com' }))
     expect(leads().map(lead => lead.exec)).toEqual(['Kavya', 'Arjun', 'Ravi'])
   })
 
@@ -276,7 +288,7 @@ describe('visit booking', () => {
 
   it('two bookings for the same slot both succeed with different assignees', async () => {
     const first = await call(enquiry({ visit }))
-    const second = await call(enquiry({ mobile: '9876500009', visit }))
+    const second = await call(enquiry({ mobile: '9876500009', email: 'second@example.com', visit }))
     expect(first.body.visit).toBe('booked')
     expect(second.body.visit).toBe('booked')
     expect(visits()).toHaveLength(2)
@@ -307,5 +319,48 @@ describe('visit booking', () => {
     expect(response.body).toMatchObject({ leadId: 'L-EXIST', visit: 'booked' })
     expect(visits()[0]).toMatchObject({ leadId: 'L-EXIST', lead: 'Old Name', exec: 'Kavya', execEmail: 'kavya@sterlitee.com' })
     expect(fake.docs.get('crm_leads/L-EXIST')).toMatchObject({ status: 'sm-sv-scheduled' })
+  })
+})
+
+describe('repeat enquiries: email match and registrations (OA2.11)', () => {
+  const seed = (extra: Data = {}) => fake.docs.set('crm_leads/L-OLD', { id: 'L-OLD', name: 'Old', phone: '9000000000', phoneKey: '9000000000', email: 'test@example.com', emailKey: 'test@example.com', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', ...extra })
+
+  it('a different phone with the same email is a repeat of that lead', async () => {
+    seed()
+    const response = await call(enquiry({ utm_campaign: 'winter' }))
+    expect(response.body).toMatchObject({ ok: true, leadId: 'L-OLD' })
+    expect(leads()).toHaveLength(1)
+    expect(fake.docs.get('crm_leads/L-OLD')?.registrations).toEqual([{ at: NOW.toISOString(), source: 'Website', campaign: 'winter', button: 'Book a visit' }])
+    expect(String(activities()[0].data.body).split('\n')[0]).toBe('Website enquiry again (same email)')
+  })
+  it('the email match ignores letter case and finds older leads that have no emailKey', async () => {
+    seed({ emailKey: undefined, email: 'test@example.com' })
+    expect((await call(enquiry({ email: 'TEST@Example.com' }))).body).toMatchObject({ leadId: 'L-OLD' })
+    expect(leads()).toHaveLength(1)
+  })
+  it('each repeat adds one more registration, by phone too', async () => {
+    seed()
+    await call(enquiry())
+    await call(enquiry({ mobile: '9000000000', email: '' }))
+    expect(fake.docs.get('crm_leads/L-OLD')?.registrations).toHaveLength(2)
+    expect(leads()).toHaveLength(1)
+  })
+  it('with matchEmail off only the phone counts', async () => {
+    seed()
+    fake.docs.set('shared_documents/crm_settings', { doc: { website: { matchEmail: false }, assignment: { enabled: false } } })
+    const response = await call(enquiry())
+    expect(response.body.leadId).not.toBe('L-OLD')
+    expect(leads()).toHaveLength(2)
+    expect(fake.docs.get('crm_leads/L-OLD')?.registrations).toBeUndefined()
+  })
+  it('a new lead stores its emailKey and no registrations', async () => {
+    await call(enquiry({ email: 'New@Example.com' }))
+    expect(leads()[0]).toMatchObject({ emailKey: 'new@example.com' })
+    expect(leads()[0].registrations).toBeUndefined()
+  })
+  it('an enquiry without an email never matches on email', async () => {
+    seed({ email: '', emailKey: undefined })
+    await call(enquiry({ email: '' }))
+    expect(leads()).toHaveLength(2)
   })
 })

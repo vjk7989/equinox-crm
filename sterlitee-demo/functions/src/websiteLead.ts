@@ -2,8 +2,9 @@ import './options'
 import { randomUUID } from 'node:crypto'
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
-import { istDate, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
-import { awayNames, execEmailFor, phoneKey, sameKey } from './leadIntake'
+import { chooseAssignee } from './assignStore'
+import { istDate, sanitizeGoogleAds } from './googleAdsLib'
+import { awayNames, emailKey, execEmailFor, phoneKey, registrationEntry, sameKey } from './leadIntake'
 import { DEFAULT_WEBSITE, enquiryNote, isSlotOpen, originFields, parseEnquiry, sanitizeWebsite, slotInstant, visitNote, type WebsiteSettings } from './websiteLib'
 
 const AUTHOR = 'website@sterlitee.com'
@@ -45,8 +46,12 @@ export const websiteLead = onRequest(async (req, res) => {
     })
 
     const result = await db.runTransaction(async tx => {
-      const [dupSnap, integSnap, adsSnap, accessSnap] = await Promise.all([tx.get(leadsCol.where('phoneKey', '==', phoneKey(enquiry.rawMobile))), tx.get(integRef), tx.get(db.doc('integrations/googleAds')), tx.get(db.doc('shared_documents/access'))])
-      const dup = dupSnap.docs[0]
+      const byEmail = website.matchEmail ? emailKey(enquiry.email) : ''
+      const [dupSnap, integSnap, adsSnap, accessSnap, emailKeySnap, emailSnap] = await Promise.all([tx.get(leadsCol.where('phoneKey', '==', phoneKey(enquiry.rawMobile))), tx.get(integRef), tx.get(db.doc('integrations/googleAds')), tx.get(db.doc('shared_documents/access')),
+        byEmail ? tx.get(leadsCol.where('emailKey', '==', byEmail)) : undefined, byEmail ? tx.get(leadsCol.where('email', '==', byEmail)) : undefined])
+      // Phone wins; otherwise a lead with the same email (older leads have no emailKey, so the plain email is tried too).
+      const dup = dupSnap.docs[0] ?? emailKeySnap?.docs[0] ?? emailSnap?.docs[0]
+      const matchedBy = dupSnap.docs[0] ? 'phone' : 'email'
       const wanted = enquiry.visit ? slotInstant(enquiry.visit.date, enquiry.visit.time) : null
       const open = !!enquiry.visit && !!wanted && isSlotOpen(website.visitSlots, enquiry.visit.date, enquiry.visit.time, new Date())
       const book = (leadId: string, lead: { name: string; exec: string; execEmail: string }) => {
@@ -56,7 +61,8 @@ export const websiteLead = onRequest(async (req, res) => {
         return visitId
       }
       if (dup) {
-        tx.create(db.collection('lead_activities').doc(), activity(dup.id, enquiryNote('Website enquiry again', enquiry)))
+        tx.create(db.collection('lead_activities').doc(), activity(dup.id, enquiryNote(matchedBy === 'phone' ? 'Website enquiry again' : 'Website enquiry again (same email)', enquiry)))
+        tx.update(leadsCol.doc(dup.id), { registrations: FieldValue.arrayUnion(registrationEntry(now, SOURCE, originFields(enquiry.origin).campaign ?? '', enquiry.source)) })
         const found = dup.data()
         if (!open) return { leadId: dup.id, visit: enquiry.visit ? 'unavailable' : undefined }
         if (String(found.status).startsWith('pre-')) tx.set(leadsCol.doc(dup.id), { status: VISIT_SCHEDULED_STATUS }, { merge: true })
@@ -64,9 +70,9 @@ export const websiteLead = onRequest(async (req, res) => {
       }
       const paused = !website.enabled
       const nextIndex = Number(integSnap.data()?.nextIndex) || 0
-      const pick = paused ? { exec: '', nextIndex } : pickAssignee(website.assignees ?? googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away)
+      const pick = paused ? { exec: '', nextIndex } : await chooseAssignee(db, website.assignees ?? googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away, accessSnap.data())
       const execEmail = execEmailFor(accessSnap.data(), pick.exec, true)
-      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, source: SOURCE, budget: 0, project: website.defaultProject, status: open ? VISIT_SCHEDULED_STATUS : website.defaultStatus, exec: pick.exec, execEmail, ...originFields(enquiry.origin), firstSourceAt: now, created: FieldValue.serverTimestamp() }
+      const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, ...(emailKey(enquiry.email) ? { emailKey: emailKey(enquiry.email) } : {}), source: SOURCE, budget: 0, project: website.defaultProject, status: open ? VISIT_SCHEDULED_STATUS : website.defaultStatus, exec: pick.exec, execEmail, ...originFields(enquiry.origin), firstSourceAt: now, created: FieldValue.serverTimestamp() }
       tx.create(leadsCol.doc(id), lead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
       tx.create(db.collection('lead_activities').doc(), activity(id, enquiryNote('New website enquiry', enquiry)))

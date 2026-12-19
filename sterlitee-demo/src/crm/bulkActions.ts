@@ -2,7 +2,7 @@ import { seesAllRecords, type Role } from '../auth/roles'
 import { handSelectableStatuses, type LeadStatus } from './leadStatuses'
 
 type Row = Record<string, any>
-export type BulkKind = 'assign' | 'status' | 'export'
+export type BulkKind = 'assign' | 'status' | 'pin' | 'export'
 
 export const toggleId = (selected: ReadonlySet<string>, id: string): Set<string> => {
   const next = new Set(selected)
@@ -17,7 +17,11 @@ export const toggleAll = (selected: ReadonlySet<string>, shownIds: string[]): Se
 // Only ids that still exist among the shown rows count, so a filter change cannot act on hidden rows.
 export const selectedRows = (rows: Row[], selected: ReadonlySet<string>): Row[] => rows.filter(row => selected.has(String(row.id)))
 
-export const assignChanges = (person: { email: string; name: string }): Row => ({ exec: person.name, execEmail: person.email })
+// The reason rides on the lead; the lead trigger writes it to the history and clears it.
+export const assignChanges = (person: { email: string; name: string }, reason = ''): Row => ({ exec: person.name, execEmail: person.email, ...(reason.trim() ? { reassignReason: reason.trim().slice(0, 300) } : {}) })
+
+// '' removes a pin; the trigger then puts the automatic band back.
+export const pinChanges = (band: 'hot' | 'warm' | 'cold' | ''): Row => ({ scoreBandPin: band })
 
 // A single mutation for the whole batch: one write, not one per lead.
 export const patchMany = (rows: Row[], ids: string[], changes: Row): Row[] => {
@@ -28,6 +32,7 @@ export const patchMany = (rows: Row[], ids: string[], changes: Row): Row[] => {
 export const confirmText = (kind: BulkKind, count: number, detail: string): string => {
   const noun = count === 1 ? 'lead' : 'leads'
   if (kind === 'assign') return `Assign ${count} ${noun} to ${detail}?`
+  if (kind === 'pin') return `Pin the score band of ${count} ${noun} to ${detail}?`
   if (kind === 'status') return `Change the status of ${count} ${noun} to ${detail}?`
   return `Export ${count} ${noun} to a CSV file?`
 }

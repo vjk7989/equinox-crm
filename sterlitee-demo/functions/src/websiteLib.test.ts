@@ -18,6 +18,12 @@ describe('sanitizeWebsite', () => {
     expect(result).not.toHaveProperty('assignees')
   })
 
+  it('matchEmail is on unless explicitly false', () => {
+    expect(sanitizeWebsite({}).matchEmail).toBe(true)
+    expect(sanitizeWebsite({ matchEmail: 'no' }).matchEmail).toBe(true)
+    expect(sanitizeWebsite({ matchEmail: false }).matchEmail).toBe(false)
+  })
+
   it('enabled and skipAway are true unless explicitly false', () => {
     expect(sanitizeWebsite({ enabled: 'no', skipAway: 0 })).toMatchObject({ enabled: true, skipAway: true })
     expect(sanitizeWebsite({ enabled: false, skipAway: false })).toMatchObject({ enabled: false, skipAway: false })

@@ -24,7 +24,7 @@ export function SystemSection(props: SectionProps) {
     void publishSupportContact(support.email, support.phone).then(ok => { if (!ok) props.notify("Saved, but the sign-in page support contact couldn't be updated") })
   }
   const reset = () => setDraft({ crmBaseUrl: DEFAULT_CRM_BASE_URL, phoneLength: String(DEFAULT_VALIDATION.phoneLength), countryCode: DEFAULT_VALIDATION.countryCode, siteMapPath: '', supportEmail: '', supportPhone: '', leadViews: DEFAULT_LEAD_VIEWS })
-  const view = (id: LeadViewId, change: Partial<{ label: string; visible: boolean }>) => setDraft({ ...draft, leadViews: { ...draft.leadViews, [id]: { ...draft.leadViews[id], ...change } } })
+  const view = (id: LeadViewId, change: Partial<{ label: string; visible: boolean; days: number }>) => setDraft({ ...draft, leadViews: { ...draft.leadViews, [id]: { ...draft.leadViews[id], ...change } } })
   return (
     <SectionFrame title="System" hint="Links, phone rules, support contact, lead views and the site map. Everything else here is fixed for security." dirty={dirty} errors={errors} onSave={save} onReset={reset}>
       <label className="cset-field"><span>CRM address (used in calendar event links)</span><input inputMode="url" autoCapitalize="none" value={draft.crmBaseUrl} onChange={event => setDraft({ ...draft, crmBaseUrl: event.target.value })} /></label>
@@ -41,6 +41,7 @@ export function SystemSection(props: SectionProps) {
           <div key={id}>
             <label><span>{DEFAULT_LEAD_VIEWS[id].label}</span><input aria-label={`${DEFAULT_LEAD_VIEWS[id].label} name`} value={draft.leadViews[id].label} onChange={event => view(id, { label: event.target.value })} /></label>
             <label className="hr-check"><input type="checkbox" checked={draft.leadViews[id].visible} onChange={event => view(id, { visible: event.target.checked })} />Shown</label>
+            {id === 'neglected' && <label><span>No contact for (days)</span><input type="number" min={1} max={365} aria-label="Neglected after days" value={draft.leadViews[id].days ?? ''} onChange={event => view(id, { days: Number(event.target.value) })} /></label>}
           </div>
         ))}
       </div>

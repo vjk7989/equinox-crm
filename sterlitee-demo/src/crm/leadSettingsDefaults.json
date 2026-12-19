@@ -9,7 +9,8 @@
       "label": "Fresh",
       "group": "Pre-sales",
       "color": "blue",
-      "order": 0
+      "order": 0,
+      "probability": 5
     },
     {
       "id": "pre-rnr",
@@ -20,7 +21,8 @@
       "followUp": {
         "kind": "call",
         "dueInHours": 24
-      }
+      },
+      "probability": 3
     },
     {
       "id": "pre-not-reachable",
@@ -31,7 +33,8 @@
       "followUp": {
         "kind": "call",
         "dueInHours": 24
-      }
+      },
+      "probability": 3
     },
     {
       "id": "pre-callback",
@@ -42,7 +45,8 @@
       "followUp": {
         "kind": "call",
         "dueInHours": 24
-      }
+      },
+      "probability": 8
     },
     {
       "id": "pre-interested",
@@ -51,7 +55,8 @@
       "color": "green",
       "order": 4,
       "requiresRecording": true,
-      "autoTemplateId": "tpl-wa-project-info"
+      "autoTemplateId": "tpl-wa-project-info",
+      "probability": 15
     },
     {
       "id": "pre-false-enquiry",
@@ -67,7 +72,9 @@
       "group": "Pre-sales",
       "color": "red",
       "order": 6,
-      "isFinal": true
+      "isFinal": true,
+      "needsLossReason": true,
+      "reactivatable": true
     },
     {
       "id": "sm-sv-scheduled",
@@ -75,35 +82,42 @@
       "group": "Sales",
       "color": "yellow",
       "order": 0,
-      "schedulesVisit": true
+      "schedulesVisit": true,
+      "probability": 25
     },
     {
       "id": "sm-fresh-visit-done",
       "label": "Fresh visit done",
       "group": "Sales",
       "color": "blue",
-      "order": 1
+      "order": 1,
+      "probability": 35
     },
     {
       "id": "sm-revisit-scheduled",
       "label": "Revisit scheduled",
       "group": "Sales",
       "color": "turquoise",
-      "order": 2
+      "order": 2,
+      "probability": 45
     },
     {
       "id": "sm-revisit-done",
       "label": "Revisit done",
       "group": "Sales",
       "color": "purple",
-      "order": 3
+      "order": 3,
+      "probability": 55,
+      "bookInMonths": 0
     },
     {
       "id": "sm-negotiation",
       "label": "Negotiation",
       "group": "Sales",
       "color": "orange",
-      "order": 4
+      "order": 4,
+      "probability": 70,
+      "bookInMonths": 0
     },
     {
       "id": "sm-sold",
@@ -120,7 +134,9 @@
       "group": "Sales",
       "color": "red",
       "order": 6,
-      "isFinal": true
+      "isFinal": true,
+      "needsLossReason": true,
+      "reactivatable": true
     }
   ],
   "dealStageRules": {

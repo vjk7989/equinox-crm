@@ -42,6 +42,28 @@ describe('saved lead views (#45)', () => {
 
   it('hidden views are left out and labels come from settings', () => {
     const views = { ...DEFAULT_LEAD_VIEWS, overdue: { label: 'Chase', visible: false }, 'my-leads': { label: 'Mine', visible: true } }
-    expect(visibleLeadViews(views).map(view => view.label)).toEqual(['Mine', 'New today', 'Visited this week'])
+    expect(visibleLeadViews(views).map(view => view.label)).toEqual(['Mine', 'New today', 'Visited this week', 'Neglected', 'Reactivation'])
+  })
+})
+
+describe('neglected and reactivation views (OA2.3)', () => {
+  const NOW = new Date('2026-12-19T10:00:00Z').getTime()
+  const context = (extra = {}) => buildLeadViewContext({ email: '', today: TODAY, tasks: [], visits: [], doneVisitStatuses: [], isFinal: lead => lead.final === true, now: NOW, ...extra })
+
+  it('Neglected: no contact for more than N days, from lastContactAt else created, never final', () => {
+    const view = context({ neglectedDays: 7 })
+    expect(matchesLeadView('neglected', { lastContactAt: '2026-12-10T00:00:00Z' }, view)).toBe(true)
+    expect(matchesLeadView('neglected', { lastContactAt: '2026-12-15T00:00:00Z' }, view)).toBe(false)
+    expect(matchesLeadView('neglected', { created: '2026-11-01', lastContactAt: '' }, view)).toBe(true)
+    expect(matchesLeadView('neglected', { created: '2026-11-01', final: true }, view)).toBe(false)
+    expect(matchesLeadView('neglected', {}, view)).toBe(false)
+    expect(matchesLeadView('neglected', { lastContactAt: '2026-12-10T00:00:00Z' }, context({ neglectedDays: 30 }))).toBe(false)
+  })
+
+  it('Reactivation follows the admin flag on the status', () => {
+    const view = context({ isReactivatable: (lead: { status?: string }) => lead.status === 'lost' })
+    expect(matchesLeadView('reactivation', { status: 'lost' }, view)).toBe(true)
+    expect(matchesLeadView('reactivation', { status: 'open' }, view)).toBe(false)
+    expect(matchesLeadView('reactivation', { status: 'lost' }, context())).toBe(false)
   })
 })

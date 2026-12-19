@@ -5,6 +5,9 @@ import { sanitizeLists } from './crm/listsLib'
 import { sanitizeFieldDefs } from './crm/customFieldsLib'
 import { isArchivedLead } from './archived'
 import { isOwnerEmail, normaliseEmail } from './lib'
+import { reassignBody, reassignment } from './crm/assignLib'
+import { pinBody, pinChange, planScore, type Row as ScoreRow } from './crm/scoringLib'
+import { leadSignals, loadScoring, scoreUpdate } from './rescore'
 import { CANCELLED_VISIT_STATUS, REVERT_MARK, planCustomRevert, revertBody, changeBody, isOpenTask, parseStatusRules, planFieldChanges, planFirstSource, planLeadChange, planVisitDone, sanitizeHistory, type Row, type VisitStates } from './crm/leadTriggersLib'
 
 const ALREADY_EXISTS = 6
@@ -60,6 +63,8 @@ export const leadStatusTriggers = onDocumentWritten('crm_leads/{leadId}', async 
   const before = (event.data?.before.data() as Row | undefined) ?? null
   const after = (event.data?.after.data() as Row | undefined) ?? null
   const db = getFirestore()
+  // Score and logging are secondary: a failure there must never stop the status automation below.
+  await scoreAndLog(event).catch(error => console.warn('score/log failed', error))
   if (after && event.data) await revertForbiddenCustom(db, event.params.leadId, before, after, new Date(event.time), event.data.after.ref)
   if (after && event.data) await recordHistory(db, event.params.leadId, before, after, new Date(event.time), event.data.after.ref)
   const rules = await loadRules(db)
@@ -95,3 +100,37 @@ export const visitDoneTrigger = onDocumentWritten('crm_visits/{visitId}', async 
   const next = planVisitDone(before, after, states, otherDone, leadSnap.data()?.status, rules)
   if (next) await leadSnap.ref.update({ status: next })
 })
+
+async function logOnce(db: Firestore, id: string, leadId: string, at: Date, by: string, body: string, meta: Row) {
+  try {
+    await db.doc(`lead_activities/${id}`).create({ lead_id: leadId, at: at.toISOString(), kind: 'system', author_email: by, author_name: by, body, meta, edited_at: null })
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== ALREADY_EXISTS) throw error
+  }
+}
+
+type LeadEvent = { data?: { before: { data(): unknown }; after: { data(): unknown; ref: { update(data: Row): Promise<unknown> } } }; params: { leadId: string }; time: string }
+
+// Keeps score/scoreBand current, logs a manager's band pin, and logs a manual reassignment with its reason.
+// It shares the one lead handler because the lead trigger is registered once per path. The score is always recomputed from the lead and written only when it differs, which ends any loop and corrects a stale write.
+async function scoreAndLog(event: LeadEvent) {
+  const before = (event.data?.before.data() as Row | undefined) ?? null
+  const after = (event.data?.after.data() as Row | undefined) ?? null
+  if (!after || !event.data) return
+  const db = getFirestore()
+  const at = new Date(event.time)
+  const leadId = event.params.leadId
+  const pin = pinChange(before, after)
+  if (pin) await logOnce(db, `sp-${leadId}-${at.getTime()}`, leadId, at, pin.by, pinBody(pin), { scorePin: true, from: pin.from, to: pin.to, by: pin.by })
+  const moved = reassignment(before, after)
+  if (moved) {
+    await logOnce(db, `ra-${leadId}-${at.getTime()}`, leadId, at, moved.by, reassignBody(moved), { reassign: true, from: moved.from, to: moved.to, by: moved.by, reason: moved.reason })
+    // The reason belongs to this one change; clearing it keeps a later unrelated reassignment from inheriting it.
+    if (after.reassignReason !== undefined) await event.data.after.ref.update({ reassignReason: FieldValue.delete() })
+  }
+  if (isArchivedLead(after)) return
+  const settings = await loadScoring(db)
+  if (!settings.enabled) return
+  const next = planScore(after as ScoreRow, settings, await leadSignals(db, leadId), at)
+  if (next) await event.data.after.ref.update(scoreUpdate(next))
+}

@@ -6,7 +6,7 @@ type Ref = { path: string }
 // In-memory Firestore: transactions buffer writes and commit them only when the callback resolves.
 const fake = vi.hoisted(() => {
   const docs = new Map<string, Data>()
-  const writes: Array<{ op: 'set' | 'create'; path: string; data: Data }> = []
+  const writes: Array<{ op: 'set' | 'create' | 'update'; path: string; data: Data }> = []
   const reads: string[] = []
   let autoId = 0
   const snapshot = (path: string) => ({ exists: docs.has(path), data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) })
@@ -37,6 +37,16 @@ const fake = vi.hoisted(() => {
             writes.push({ op: 'set', path: ref.path, data })
           })
         },
+        update: (ref: Ref, data: Data) => {
+          pending.push(() => {
+            const current = docs.get(ref.path)
+            if (!current) throw new Error('NOT_FOUND')
+            const next: Data = { ...current }
+            for (const [key, value] of Object.entries(data)) next[key] = value && typeof value === 'object' && '__union' in value ? [...((current[key] as unknown[]) ?? []), ...(value as { __union: unknown[] }).__union] : value
+            docs.set(ref.path, next)
+            writes.push({ op: 'update', path: ref.path, data })
+          })
+        },
         create: (ref: Ref, data: Data) => {
           pending.push(() => {
             if (docs.has(ref.path)) throw new Error('ALREADY_EXISTS')
@@ -54,7 +64,7 @@ const fake = vi.hoisted(() => {
 })
 
 
-vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME' } }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME', arrayUnion: (...items: unknown[]) => ({ __union: items }) } }))
 vi.mock('firebase-functions/v2/https', () => ({ onRequest: (handler: unknown) => handler }))
 vi.mock('node:crypto', async importOriginal => {
   const real = await importOriginal<typeof import('node:crypto')>()
@@ -125,15 +135,15 @@ describe('repeat enquiry from the same phone', () => {
       const response = await call(enquiry(UTM))
       expect(response.body).toMatchObject({ ok: true, leadId: 'L-OLD' })
       expect(leads()).toHaveLength(1)
-      expect(fake.docs.get('crm_leads/L-OLD')).toEqual(before)
-      expect(fake.writes.filter(write => write.path === 'crm_leads/L-OLD')).toEqual([])
+      expect(fake.docs.get('crm_leads/L-OLD')).toEqual({ ...before, registrations: [{ at: NOW.toISOString(), source: 'Website', campaign: 'winter', button: 'Book a visit' }] })
+      expect(fake.writes.filter(write => write.path === 'crm_leads/L-OLD').flatMap(write => Object.keys(write.data))).toEqual(['registrations'])
     })
   }
   it('a repeat with a visit only changes status, origin untouched', async () => {
     fake.docs.set('crm_leads/L-OLD', { id: 'L-OLD', name: 'Old', phone: '9876500001', phoneKey: '9876500001', status: 'pre-fresh', exec: 'Ravi', execEmail: 'ravi@sterlitee.com', ...ORIGINAL })
     await call(enquiry({ ...UTM, visit: { date: '2026-12-17', time: '10:00' } }))
     const writes = fake.writes.filter(write => write.path === 'crm_leads/L-OLD')
-    for (const write of writes) expect(Object.keys(write.data)).toEqual(['status'])
+    expect(writes.flatMap(write => Object.keys(write.data)).filter(key => key !== 'registrations')).toEqual(['status'])
     expect(fake.docs.get('crm_leads/L-OLD')).toMatchObject(ORIGINAL)
   })
   it('a repeat sent in another phone format is still a repeat', async () => {

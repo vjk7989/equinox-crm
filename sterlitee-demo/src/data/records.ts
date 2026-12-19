@@ -5,7 +5,7 @@ import { validEmail, validPhone } from './util'
 
 type Row = Record<string, string | number>
 export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
-type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean } | { type: 'date'; optional?: boolean } | { type: 'custom'; optional: true }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean } | { type: 'date'; optional?: boolean } | { type: 'custom'; optional: true } | { type: 'registrations'; optional: true }
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
@@ -28,6 +28,13 @@ const CUSTOM: FieldSpec = { type: 'custom', optional: true }
 const CUSTOM_KEY = /^[a-z][A-Za-z0-9]{0,39}$/
 const MAX_CUSTOM_KEYS = 100
 const isCustomValue = (value: unknown) => value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 500) || (Array.isArray(value) && value.length <= 50 && value.every(item => typeof item === 'string' && item.length <= 500))
+// Repeat enquiries written by the server; read-only here and carried along like `custom`.
+const clip = (value: unknown) => (typeof value === 'string' ? value.slice(0, MAX_TEXT) : '')
+function readRegistrations(value: unknown): Row | undefined {
+  if (!Array.isArray(value)) return undefined
+  const kept = value.filter(isRecord).slice(0, 50).map(item => ({ at: clip(item.at), source: clip(item.source), campaign: clip(item.campaign), button: clip(item.button) })).filter(item => item.at)
+  return kept as unknown as Row
+}
 function readCustom(value: unknown): Row | undefined {
   if (!isRecord(value)) return undefined
   const kept = Object.entries(value).filter(([key, item]) => CUSTOM_KEY.test(key) && isCustomValue(item)).slice(0, MAX_CUSTOM_KEYS)
@@ -38,15 +45,16 @@ function readCustom(value: unknown): Row | undefined {
 const SERVER_SOURCE_FIELDS: Schema = Object.fromEntries(['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer'].map(key => [key, { type: 'text', optional: true } as FieldSpec]))
 const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text', optional: true, valid })
 
-const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText, execEmail: optionalText, budgetRange: optionalText, needsVerification: OPTIONAL_NUMBER, archived: OPTIONAL_NUMBER, archivedAt: optionalText, archivedBy: optionalText }
+const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText, execEmail: optionalText, budgetRange: optionalText, needsVerification: OPTIONAL_NUMBER, archived: OPTIONAL_NUMBER, archivedAt: optionalText, archivedBy: optionalText, lossReason: optionalText, lossCompetitor: optionalText, lostAt: optionalText, lossFrom: optionalText, lastContactAt: optionalText, score: OPTIONAL_NUMBER, scoreBand: optionalText, scoreBandPin: optionalText, reassignReason: optionalText, registrations: { type: 'registrations', optional: true } }
 const UNIT_SCHEMA: Schema = { project: list(D.PROJECTS), tower: text(), floor: NUMBER, unitNo: text(), config: text(), carpet: NUMBER, sba: NUMBER, facing: text(), price: NUMBER, rate: NUMBER, status: list(D.UNIT_STATUS), rera: optionalText, soldBy: optionalText, plotArea: NUMBER, buaOverride: NUMBER, dimension: optionalText, plc: optionalText, plot1: optionalText, plot2: optionalText, note: optionalText, leadId: optionalText, dealId: optionalText, execEmail: optionalText, placeholder: OPTIONAL_NUMBER }
-const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: list(D.PROJECTS), exec: text(), status: list(D.VISIT_STATUS), feedback: optionalText, leadId: optionalText, end: OPTIONAL_DATE, calSync: optionalText, execEmail: optionalText }
+const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: list(D.PROJECTS), exec: text(), status: list(D.VISIT_STATUS), feedback: optionalText, leadId: optionalText, end: OPTIONAL_DATE, calSync: optionalText, execEmail: optionalText, checkedInAt: optionalText, checkInBy: optionalText, checkInLat: OPTIONAL_NUMBER, checkInLng: OPTIONAL_NUMBER }
 const TASK_SCHEMA: Schema = { title: text(), kind: text(D.TASK_KINDS), leadId: optionalText, lead: optionalText, exec: text(), start: DATE, end: OPTIONAL_DATE, status: text(D.TASK_STATUS), notes: optionalText, calSync: optionalText, execEmail: optionalText }
 const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: list(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: list(D.PAYMENT_MODES), paidOn: optionalText, execEmail: optionalText }
 const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: list(D.DEAL_STAGES), project: list(D.PROJECTS), created: DATE, execEmail: optionalText, needsVerification: OPTIONAL_NUMBER, legacy: OPTIONAL_NUMBER, placeholder: OPTIONAL_NUMBER }
 
 function readField(spec: FieldSpec, value: unknown): string | number | undefined {
   if (spec.type === 'custom') return readCustom(value) as unknown as string | undefined
+  if (spec.type === 'registrations') return readRegistrations(value) as unknown as string | undefined
   // Collections may store booleans (needsVerification); rows carry 0/1.
   if (spec.type === 'number' && typeof value === 'boolean') return value ? 1 : 0
   if (spec.type === 'number') return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_NUMBER) : undefined

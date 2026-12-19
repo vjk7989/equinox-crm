@@ -65,8 +65,8 @@ describe('reading archived from Firestore (rowsToDoc + isArchived)', () => {
     const row = rowOf(docOf([lead('a', { archived: true, archivedAt: ARCHIVE.archivedAt, archivedBy: ARCHIVE.archivedBy })]), 'a')
     expect(row).toMatchObject({ archivedAt: ARCHIVE.archivedAt, archivedBy: ARCHIVE.archivedBy })
   })
-  it('isArchived on a raw (unsanitised) row with boolean true is false: callers must go through the store', () => {
-    expect(isArchived({ archived: true } as never)).toBe(false)
+  it('isArchived on a raw row with boolean true is archived (matches the server helper)', () => {
+    expect(isArchived({ archived: true } as never)).toBe(true)
   })
 })
 

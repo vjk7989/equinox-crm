@@ -7,7 +7,7 @@ export const FOLLOW_UP_KINDS = ['call', 'task'] as const
 export type StatusFollowUp = { kind: (typeof FOLLOW_UP_KINDS)[number]; dueInHours: number }
 export const MIN_FOLLOW_UP_HOURS = 1
 export const MAX_FOLLOW_UP_HOURS = 720
-export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean; followUp?: StatusFollowUp; dealDriven?: boolean; schedulesVisit?: boolean }
+export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean; followUp?: StatusFollowUp; dealDriven?: boolean; schedulesVisit?: boolean; needsLossReason?: boolean; reactivatable?: boolean; probability?: number; bookInMonths?: number }
 export type StageRule = { requiresRecording?: boolean; autoTemplateId?: string }
 export type DealStageRules = Record<string, StageRule>
 export type LeadSettingsDoc = { statuses: LeadStatus[]; groups: string[]; dealStageRules: DealStageRules }
@@ -31,6 +31,17 @@ export function sanitizeFollowUp(value: unknown): StatusFollowUp | undefined {
   const hours = Math.round(typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN)
   if (!Number.isFinite(hours) || hours < MIN_FOLLOW_UP_HOURS || hours > MAX_FOLLOW_UP_HOURS) return undefined
   return { kind: value.kind as StatusFollowUp['kind'], dueInHours: hours }
+}
+// Chance (0-100 %) that a lead sitting in this status books; unset counts as 0 in the forecast.
+export function sanitizeProbability(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  return Number.isFinite(number) && number >= 0 && number <= 100 ? Math.round(number) : undefined
+}
+// Which forecast month the status books in: 0 this month, 1 next, 2 the one after; unset counts as next month.
+export const FORECAST_MONTHS = 3
+export function sanitizeBookInMonths(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  return Number.isInteger(number) && number >= 0 && number < FORECAST_MONTHS ? number : undefined
 }
 // Deal-driven statuses are set by deals, never picked by hand on a lead.
 export const handSelectableStatuses = (statuses: LeadStatus[]): LeadStatus[] => statuses.filter(status => !status.dealDriven)
@@ -129,6 +140,12 @@ function fromRemote(raw: unknown): LeadSettingsDoc {
     if (item.isFinal === true) status.isFinal = true
     if (item.dealDriven === true) status.dealDriven = true
     if (item.schedulesVisit === true) status.schedulesVisit = true
+    if (item.needsLossReason === true) status.needsLossReason = true
+    if (item.reactivatable === true) status.reactivatable = true
+    const probability = sanitizeProbability(item.probability)
+    if (probability !== undefined) status.probability = probability
+    const bookInMonths = sanitizeBookInMonths(item.bookInMonths)
+    if (bookInMonths !== undefined) status.bookInMonths = bookInMonths
     const followUp = sanitizeFollowUp(item.followUp)
     if (followUp) status.followUp = followUp
     statuses.push(status)
@@ -197,6 +214,12 @@ export const updateStatus = (doc: LeadSettingsDoc, id: string, changes: Partial<
     if (!merged.requiresRecording) delete merged.requiresRecording
     if (!merged.autoTemplateId) delete merged.autoTemplateId
     if (!merged.isFinal) delete merged.isFinal
+    if (!merged.needsLossReason) delete merged.needsLossReason
+    if (!merged.reactivatable) delete merged.reactivatable
+    const probability = sanitizeProbability(merged.probability)
+    if (probability === undefined) delete merged.probability
+    else merged.probability = probability
+    if (sanitizeBookInMonths(merged.bookInMonths) === undefined) delete merged.bookInMonths
     return merged
   })
   return normalize({ ...doc, statuses })

@@ -2,7 +2,8 @@ import './options'
 import { createHash } from 'node:crypto'
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onRequest } from 'firebase-functions/v2/https'
-import { istDate, pickAssignee, sanitizeGoogleAds } from './googleAdsLib'
+import { chooseAssignee } from './assignStore'
+import { istDate, sanitizeGoogleAds } from './googleAdsLib'
 import { awayNames, execEmailFor, phoneKey, sameKey } from './leadIntake'
 import { OWNER_EMAIL } from './lib'
 import { coerceBody, durationSec, elapsedSec, isAnswered, istToIso, loadTelephony, parseEvent, tenDigits, type McubeEvent, type Telephony } from './mcubeLib'
@@ -88,7 +89,7 @@ export async function handleMcubeEvent(db: Firestore, tel: Telephony, event: Mcu
       const id = newLeadId(customer)
       if (!agentEmail) {
         const nextIndex = Number(integSnap?.data()?.nextIndex) || 0
-        const pick = pickAssignee(assignees ?? adsSnap?.data()?.assignees, nextIndex, away)
+        const pick = await chooseAssignee(db, assignees ?? adsSnap?.data()?.assignees, nextIndex, away, accessSnap.data())
         exec = pick.exec
         execEmail = execEmailFor(accessSnap.data(), pick.exec, true)
         tx.set(db.doc('integrations/mcube'), { nextIndex: pick.nextIndex }, { merge: true })

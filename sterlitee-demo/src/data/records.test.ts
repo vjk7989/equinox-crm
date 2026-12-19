@@ -301,3 +301,16 @@ describe('admin-added list items (T15 custom ids)', () => {
     expect(load('payments', payment({ status: 'c-partial' }))?.status).not.toBe('c-partial')
   })
 })
+
+describe('lead registrations (server-written)', () => {
+  const lead = (extra: Record<string, unknown>) => ({ id: 'L1', name: 'A', phone: '9876543210', ...extra })
+  it('keeps clean entries, drops junk and caps the list', () => {
+    const doc = LEADS_STORE.fromRemote({ added: [lead({ registrations: [{ at: '2026-12-01T00:00:00Z', source: 'Website', campaign: 'winter' }, { source: 'no date' }, 'x', null] })] })
+    expect((doc.added[0] as Record<string, unknown>).registrations).toEqual([{ at: '2026-12-01T00:00:00Z', source: 'Website', campaign: 'winter', button: '' }])
+    const many = Array.from({ length: 80 }, (_, index) => ({ at: `2026-12-01T00:00:${String(index % 60).padStart(2, '0')}Z` }))
+    expect(((LEADS_STORE.fromRemote({ added: [lead({ registrations: many })] }).added[0] as Record<string, unknown>).registrations as unknown[]).length).toBe(50)
+  })
+  it('a lead without registrations has none', () => {
+    expect(LEADS_STORE.fromRemote({ added: [lead({})] }).added[0]).not.toHaveProperty('registrations')
+  })
+})

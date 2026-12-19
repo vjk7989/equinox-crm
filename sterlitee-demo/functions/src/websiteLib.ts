@@ -5,6 +5,7 @@ export type WebsiteSettings = {
   pausedBehaviour: 'refuse' | 'keepUnassigned'
   assignees?: string[] // undefined means the same people as Google Ads
   skipAway: boolean
+  matchEmail: boolean // a repeat enquiry with a known email counts as a duplicate even when the phone differs
   defaultProject: string
   defaultStatus: string
   visitSlots: VisitSlotSettings
@@ -14,7 +15,7 @@ export type VisitSlotSettings = { enabled: boolean; days: number[]; times: strin
 
 export const DEFAULT_VISIT_SLOTS: VisitSlotSettings = { enabled: true, days: [0, 1, 2, 3, 4, 5, 6], times: Array.from({ length: 17 }, (_, i) => `${String(10 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`), daysAhead: 30, minLeadHours: 2 }
 
-export const DEFAULT_WEBSITE: WebsiteSettings = { enabled: true, pausedBehaviour: 'refuse', skipAway: true, defaultProject: 'Sterlitee Regal Park', defaultStatus: 'pre-fresh', visitSlots: DEFAULT_VISIT_SLOTS }
+export const DEFAULT_WEBSITE: WebsiteSettings = { enabled: true, pausedBehaviour: 'refuse', skipAway: true, matchEmail: true, defaultProject: 'Sterlitee Regal Park', defaultStatus: 'pre-fresh', visitSlots: DEFAULT_VISIT_SLOTS }
 
 const text = (value: unknown, fallback: string, max = 80): string => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : fallback)
 
@@ -77,6 +78,7 @@ export function sanitizeWebsite(raw: unknown): WebsiteSettings {
     pausedBehaviour: rec.pausedBehaviour === 'keepUnassigned' ? 'keepUnassigned' : 'refuse',
     ...(assignees ? { assignees } : {}),
     skipAway: rec.skipAway !== false,
+    matchEmail: rec.matchEmail !== false,
     defaultProject: text(rec.defaultProject, DEFAULT_WEBSITE.defaultProject),
     defaultStatus: text(rec.defaultStatus, DEFAULT_WEBSITE.defaultStatus, 60),
     visitSlots: sanitizeVisitSlots(rec.visitSlots),

@@ -6,7 +6,7 @@ type Ref = { path: string }
 // In-memory Firestore: transactions buffer writes and commit them only when the callback resolves.
 const fake = vi.hoisted(() => {
   const docs = new Map<string, Data>()
-  const writes: Array<{ op: 'set' | 'create'; path: string; data: Data }> = []
+  const writes: Array<{ op: 'set' | 'create' | 'update'; path: string; data: Data }> = []
   const reads: string[] = []
   let autoId = 0
   const snapshot = (path: string) => ({ exists: docs.has(path), data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) })
@@ -37,6 +37,16 @@ const fake = vi.hoisted(() => {
             writes.push({ op: 'set', path: ref.path, data })
           })
         },
+        update: (ref: Ref, data: Data) => {
+          pending.push(() => {
+            const current = docs.get(ref.path)
+            if (!current) throw new Error('NOT_FOUND')
+            const next: Data = { ...current }
+            for (const [key, value] of Object.entries(data)) next[key] = value && typeof value === 'object' && '__union' in value ? [...((current[key] as unknown[]) ?? []), ...(value as { __union: unknown[] }).__union] : value
+            docs.set(ref.path, next)
+            writes.push({ op: 'update', path: ref.path, data })
+          })
+        },
         create: (ref: Ref, data: Data) => {
           pending.push(() => {
             if (docs.has(ref.path)) throw new Error('ALREADY_EXISTS')
@@ -54,7 +64,7 @@ const fake = vi.hoisted(() => {
 })
 
 
-vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME' } }))
+vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => 'SERVER_TIME', arrayUnion: (...items: unknown[]) => ({ __union: items }) } }))
 vi.mock('firebase-functions/v2/https', () => ({ onRequest: (handler: unknown) => handler }))
 vi.mock('node:crypto', async importOriginal => {
   const real = await importOriginal<typeof import('node:crypto')>()

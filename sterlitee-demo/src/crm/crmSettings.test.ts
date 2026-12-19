@@ -9,6 +9,9 @@ import { DEFAULT_META } from '../../functions/src/metaLib'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
 import { DEFAULT_FIELD_DEFS } from '../../functions/src/crm/customFieldsLib'
 import { DEFAULT_HISTORY } from '../../functions/src/crm/leadTriggersLib'
+import { DEFAULT_ASSIGN } from '../../functions/src/crm/assignLib'
+import { DEFAULT_ESCALATION } from '../../functions/src/crm/notifyLib'
+import { DEFAULT_SCORING } from '../../functions/src/crm/scoringLib'
 import { DEFAULT_FORMS } from './formSettings'
 
 describe('CRM settings aggregator', () => {
@@ -17,6 +20,7 @@ describe('CRM settings aggregator', () => {
       lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, permissions: DEFAULT_PERMISSIONS,
       forms: DEFAULT_FORMS, fields: DEFAULT_FIELD_DEFS, history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
+      scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,
     })
   })
 
@@ -88,7 +92,7 @@ describe('C4 settings: validation, lead views, site map, support, permissions', 
     expect(sanitizeLeadViews(undefined)).toEqual(DEFAULT_LEAD_VIEWS)
     const views = sanitizeLeadViews({ overdue: { label: 'x'.repeat(60), visible: false }, ghost: { label: 'no' } })
     expect(views.overdue).toEqual({ label: 'x'.repeat(40), visible: false })
-    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week'])
+    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation'])
   })
 
   it('site map path must be a safe Storage path', () => {

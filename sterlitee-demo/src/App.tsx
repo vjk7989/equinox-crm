@@ -3,10 +3,12 @@ import { PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, Calendar
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
-import { assignChanges, auditDetail, bulkStatusOptions, canBulkAssign, confirmText, selectedRows, toggleAll, toggleId, type BulkKind } from './crm/bulkActions'
+import { reasonError } from '../functions/src/crm/assignLib'
+import { assignChanges, auditDetail, bulkStatusOptions, canBulkAssign, confirmText, pinChanges, selectedRows, toggleAll, toggleId, type BulkKind } from './crm/bulkActions'
 import { customFilterDefs, customListColumns, itemsOfList, loadChoices, matchesCustomFilters, saveChoices, SOURCE_COLUMNS, SOURCE_COLUMNS_HIDDEN, visibleColumns, withCustomColumns, type ColumnChoices } from './crm/columns'
 import { useSubmit } from './crm/useSubmit'
 import type { LeadViewId } from './crm/crmSettings'
+import { BAND_LABEL, SCORE_BANDS, scoreRank, type ScoreBand } from '../functions/src/crm/scoringLib'
 import { buildLeadViewContext, isArchived, matchesLeadView, visibleLeadViews } from './crm/leadViews'
 import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
 import { istDate, istToday } from './pages/myDay'
@@ -21,7 +23,10 @@ import { CrmContext, useCrm, type CrmValue } from './crm/context'
 import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
 import { RecordDrawer } from './crm/RecordDrawer'
+import { checkInVisit } from './data/crmCollections'
 import { StatusChangeModal } from './crm/StatusChangeModal'
+import { asksLossReason, competitorOptions, lossReasonOptions, type LossChoice } from './crm/lossReason'
+import { DashboardReports } from './crm/DashboardReports'
 import { resolveLegacyPage, settingsTabsFor, tabsFor } from './nav'
 import { SettingsPage } from './pages/SettingsPage'
 import { DataSection } from './pages/crmSettings/DataSection'
@@ -82,7 +87,7 @@ const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typ
 function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
   const cfgs: Cfg[] = [
   { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: [], card: [{ key: 'phone', label: 'Phone', kind: 'phone' }, { key: 'temperature', label: 'Temperature', kind: 'chip', list: lists.temperatures }, { key: 'exec', label: 'Assigned to' }, { key: 'followUpDate', label: 'Follow-up', kind: 'date' }], statusKey: 'status', statusOpts: D.LEAD_STATUS,
-    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.channelPartners, String(v).trim()) : '–') }, { key: 'budget', label: 'Budget', w: 120, fmt: (v, row) => (row.budgetRange ? labelOf(lists.budgetRanges, row.budgetRange) : Number(v) > 0 ? inrShort(v) : '–'), hasValue: row => Boolean(row.budgetRange) || Number(row.budget) > 0 }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.cities, String(v).trim()) : '–') }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.channelPartners, String(v).trim()) : '–') }, { key: 'budget', label: 'Budget', w: 120, fmt: (v, row) => (row.budgetRange ? labelOf(lists.budgetRanges, row.budgetRange) : Number(v) > 0 ? inrShort(v) : '–'), hasValue: row => Boolean(row.budgetRange) || Number(row.budget) > 0 }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.cities, String(v).trim()) : '–') }, { key: 'score', label: 'Score', w: 110, fmt: (v, row) => (typeof v === 'number' ? `${BAND_LABEL[row.scoreBand as ScoreBand] ?? ''} ${v}`.trim() : '–'), hasValue: row => typeof row.score === 'number' }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
     fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), listSel('source', 'Source', lists.sources), listSel('budgetRange', 'Budget', lists.budgetRanges, true), listSel('config', 'Config', lists.configs, true), listSel('project', 'Project', lists.projects), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', []), listSel('city', 'City', lists.cities, true)] },
   { id: 'visits', label: 'Site Visits', singular: 'Site Visit', kind: 'visit', prefix: 'V-', titleKey: 'lead', seed: [], statusKey: 'status', statusOpts: ids(lists.visitStatuses), statusLabels: labelMap(lists.visitStatuses),
     cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
@@ -261,9 +266,9 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const patchDeal = (id: string, changes: Row) => updateDocument('deals', doc => RECORD_STORES.deals.patch(doc, id, changes))
   const changeDealStage = (deal: Row, nextStage: string) => deal.stage === nextStage || !crmSettings.lists.dealStages.some(stage => stage.id === nextStage) ? Promise.resolve() : askChange('deal', deal, nextStage)
   const closePending = () => { pending?.done(); setPending(null) }
-  const savePending = async (note: string) => {
+  const savePending = async (note: string, loss: LossChoice | null) => {
     if (!pending) return
-    if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
+    if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, loss, lists: crmSettings.lists, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
     if (pending.kind === 'lead' && orderedStatuses.find(status => status.id === pending.to)?.schedulesVisit && !hasOpenVisit(pending.record, store.visits)) { setScheduling({ lead: pending.record, kind: 'site_visit' }); notify('Pick a time to schedule the site visit') }
     else if (pending.kind === 'deal') await applyStageChange({ deal: pending.record, nextStage: pending.to, note, lists: crmSettings.lists, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
     closePending()
@@ -357,7 +362,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         })()}
         {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} staff={staff} onBack={() => go(recordConfig.module)} convert={recordConfig.module === 'leads' && inventory.canBook ? { units: inventory.bookableUnits, onBook: unitId => inventory.bookUnit(unitId, openRecord.id) } : undefined} leads={store.leads} onArchive={recordConfig.module === 'leads' && role.id === 'admin' && !isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: user.email }); logAudit('record_archived', `lead ${openRecord.id} ${openRecord.name}`); go('leads') } : undefined} onRestore={recordConfig.module === 'leads' && role.id === 'admin' && isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 0, archivedAt: '', archivedBy: '' }); logAudit('record_restored', `lead ${openRecord.id} ${openRecord.name}`) } : undefined} />}
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} leads={scopeRows(role, 'leads', store.leads)} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} archivedRows={cfg.id === 'leads' && role.id === 'admin' ? archivedLeads : undefined} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
-        {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
+        {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
@@ -370,7 +375,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
           {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} people={directory.users.filter(u => u.status !== 'Deactivated').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
           {settingsTab?.id === 'appearance' && <Settings directory={directory} appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
           {settingsTab?.id === 'activity' && <ActivityTab />}
-          {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} />}
+          {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} leadImport={{ staff, importer: author, defaultStatus: orderedStatuses[0]?.id ?? DEFAULT_STATUS_ID, newId: () => newId('L-'), onImport: rows => updateDocument('leads', doc => { let next = doc; for (const row of rows) next = RECORD_STORES.leads.add(next, row); return next }) }} />}
         </SettingsPage>}
       </main>
       <nav className="tabbar">
@@ -379,13 +384,15 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
       </nav>
     </div>
     {scheduling && <ScheduleModal initialKind={scheduling.kind} lead={scheduling.lead && { id: scheduling.lead.id, name: scheduling.lead.name, project: scheduling.lead.project, exec: scheduling.lead.exec }} staffNames={EN} lockExec={role.ownOnly ? user.name : undefined} onClose={() => { if (scheduling.kind) notify('No visit scheduled yet'); setScheduling(null) }} onSave={input => { setScheduling(null); schedule(input) }} />}
-    {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
+    {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} lossReasons={pending.kind === 'lead' && asksLossReason(orderedStatuses.find(status => status.id === pending.to), crmSettings.lists) ? lossReasonOptions(crmSettings.lists) : undefined} competitors={competitorOptions(crmSettings.lists)} />}
     <SyncNotice status={syncStatus} toast={toast} />
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 
 function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, rows: liveRows, archivedRows = [], actions, startOpen, onModalClosed }: { leads: Row[]; archivedRows?: Row[]; cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
-  const { lists, leadViews, fields: customDefs } = useCrmSettings()
+  const { lists, leadViews, fields: customDefs, assignment } = useCrmSettings()
+  const reasonRef = useRef('')
+  const [reason, setReason] = useState('')
   const customEntity = cfg.id === 'inventory' ? 'units' : cfg.id
   const customCols = useMemo(() => customListColumns(customDefs, customEntity, role.id, lists), [customDefs, customEntity, role.id, lists])
   const [showArchived, setShowArchived] = useState(false)
@@ -411,7 +418,7 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
   const [pickColumns, setPickColumns] = useState(false)
   const [bulk, setBulk] = useState<{ kind: BulkKind; detail: string; run: () => void | Promise<void> } | null>(null)
   const bulkSave = useSubmit()
-  const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true }), [email, tasks, visits, lists.visitStatuses, statuses])
+  const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true, neglectedDays: leadViews.neglected.days, isReactivatable: lead => resolveStatus(lead.status, statuses).status?.reactivatable === true }), [email, tasks, visits, lists.visitStatuses, statuses, leadViews.neglected.days])
   const viewRows = useMemo(() => (isLeads && view ? rows.filter(row => matchesLeadView(view, row, viewContext)) : rows), [isLeads, view, rows, viewContext])
   const keep = [cfg.titleKey, ...(cfg.statusKey ? [cfg.statusKey] : [])]
   const columns = useMemo(() => visibleColumns(allCols, rows, choices, keep), [allCols, rows, choices])
@@ -419,7 +426,10 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
   const list = useMemo(() => {
     const s = q.toLowerCase()
     let out = viewRows.filter(r => matchesCustomFilters(r, filterDefs, customFilter) && (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
-    if (sort) out = [...out].sort((a, b) => (a[sort.k] > b[sort.k] ? 1 : a[sort.k] < b[sort.k] ? -1 : 0) * sort.d)
+    if (sort) {
+      const value = (row: Row) => (sort.k === 'score' ? scoreRank(row) : row[sort.k])
+      out = [...out].sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * sort.d)
+    }
     if (!sort && phone && cfg.id === 'visits') {
       const today = istToday()
       const open = new Set(idsWhere(lists.visitStatuses, item => item.state === 'open'))
@@ -471,7 +481,8 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
       </div>}
       {isLeads && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 16px' }}>
         <b>{selectedRows(list, selected).length} selected</b>
-        {canBulkAssign(role) && <select aria-label="Assign to" value="" onChange={e => { const person = staff.find(item => item.email === e.target.value); if (person) askBulk('assign', person.name, ids => actions.patchMany?.(ids, assignChanges(person))) }}><option value="">Assign to…</option>{staff.map(person => <option key={person.email} value={person.email}>{person.name}</option>)}</select>}
+        {canBulkAssign(role) && <select aria-label="Assign to" value="" onChange={e => { const person = staff.find(item => item.email === e.target.value); if (person) { reasonRef.current = ''; setReason(''); askBulk('assign', person.name, ids => actions.patchMany?.(ids, assignChanges(person, reasonRef.current))) } }}><option value="">Assign to…</option>{staff.map(person => <option key={person.email} value={person.email}>{person.name}</option>)}</select>}
+        {canBulkAssign(role) && <select aria-label="Pin score band" value="" onChange={e => { const pick = e.target.value; if (pick) askBulk('pin', pick === 'auto' ? 'the automatic band' : BAND_LABEL[pick as ScoreBand], ids => actions.patchMany?.(ids, pinChanges(pick === 'auto' ? '' : (pick as ScoreBand)))) }}><option value="">Pin score band…</option>{SCORE_BANDS.map(band => <option key={band} value={band}>{BAND_LABEL[band]}</option>)}<option value="auto">Automatic (remove pin)</option></select>}
         <select aria-label="Change status" value="" onChange={e => { const next = bulkStatusOptions(statuses).find(item => item.id === e.target.value); if (next) askBulk('status', next.label, ids => actions.patchMany?.(ids, { status: next.id })) }}><option value="">Change status…</option>{bulkStatusOptions(statuses).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
         <button className="btn" onClick={() => askBulk('export', '', ids => exportLeads(ids))}>Export CSV</button>
         <button className="btn" onClick={() => setSelected(new Set())}>Clear</button>
@@ -523,8 +534,8 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
       {bulk && <div className="ov" onMouseDown={() => { if (!bulkSave.busy) setBulk(null) }}>
         <div className="modal" role="dialog" aria-label="Confirm bulk action" onMouseDown={e => e.stopPropagation()}>
           <div className="mo-h">Confirm<button className="ico" disabled={bulkSave.busy} onClick={() => setBulk(null)}><X size={16} /></button></div>
-          <div className="mo-b one"><p>{confirmText(bulk.kind, chosenIds().length, bulk.detail)}</p>{bulkSave.error && <em className="err">{bulkSave.error}</em>}</div>
-          <div className="mo-f"><button className="btn" disabled={bulkSave.busy} onClick={() => setBulk(null)}>Cancel</button><button className="btn pri" disabled={bulkSave.busy} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.busy ? 'Saving…' : bulkSave.error ? 'Retry' : 'Confirm'}</button></div>
+          <div className="mo-b one"><p>{confirmText(bulk.kind, chosenIds().length, bulk.detail)}</p>{bulk.kind === 'assign' && <label className="cset-field"><span>Reason{assignment.requireReason ? ' (required)' : ''}</span><textarea aria-label="Reassignment reason" maxLength={300} value={reason} onChange={e => { reasonRef.current = e.target.value; setReason(e.target.value) }} /></label>}{bulkSave.error && <em className="err">{bulkSave.error}</em>}</div>
+          <div className="mo-f"><button className="btn" disabled={bulkSave.busy} onClick={() => setBulk(null)}>Cancel</button><button className="btn pri" disabled={bulkSave.busy || (bulk.kind === 'assign' && reasonError(assignment, reason) !== '')} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.busy ? 'Saving…' : bulkSave.error ? 'Retry' : 'Confirm'}</button></div>
         </div>
       </div>}
       {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} leads={leads} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
@@ -702,6 +713,7 @@ function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; 
         <NoticesCard notify={notify} />
         {showTeam && <TeamCard store={store} />}
         <div className="kpis">{kpis.map(k => <div className="kpi" key={k.id}><small>{k.label}</small><b>{k.value}</b><span>{k.note}</span></div>)}</div>
+        <DashboardReports leads={store.leads} />
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>
             <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} style={{ fill: i === mv.length - 1 ? 'var(--accent)' : 'var(--chart)' }} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" style={{ fill: 'var(--tx-2)' }}>{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" style={{ fill: 'var(--mut)' }}>{months[i]}</text></g> })}</svg></div>

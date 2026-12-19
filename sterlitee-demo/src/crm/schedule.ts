@@ -38,3 +38,9 @@ export function buildScheduledRow(input: ScheduleInput, now = Date.now(), schedu
 // Timeline text for the lead record; the activity log is separate from the calendar event.
 export const scheduleNote = (input: ScheduleInput, scheduling: SchedulingSettings = DEFAULT_SCHEDULING): string =>
   `Scheduled ${kindLabel(input.kind, scheduling).toLowerCase()} for ${input.exec} on ${fmtDT(input.start)} (${input.minutes} min)${input.notes.trim() ? `: ${input.notes.trim()}` : ''}`
+
+// A lead has an open visit while one of its visits is still Scheduled or Rescheduled. Old visits without leadId match by name.
+export const hasOpenVisit = (lead: Record<string, any>, visits: Record<string, any>[]): boolean => {
+  const name = String(lead.name ?? '').trim().toLowerCase()
+  return visits.some(visit => (visit.leadId ? visit.leadId === lead.id : name !== '' && String(visit.lead ?? '').trim().toLowerCase() === name) && (visit.status === 'Scheduled' || visit.status === 'Rescheduled'))
+}

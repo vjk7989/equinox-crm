@@ -126,7 +126,7 @@ describe('payment schedule', () => {
 describe('terms', () => {
   it('quote the live rates', () => {
     const { terms } = sheet()
-    expect(terms[1]).toContain('₹4.00 per sq. ft. for two (2) years')
+    expect(terms[1]).toContain('₹4.00 per sq. ft. per month for two (2) years')
     expect(terms).toContain('     a. East Facing: ₹500/sft')
     expect(terms[terms.length - 1]).toBe('10. To calculate Construction cost, multiply BUA x 4,000/- psf')
   })

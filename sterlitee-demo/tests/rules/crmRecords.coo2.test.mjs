@@ -123,9 +123,8 @@ describe('lead create/update edges', () => {
     await assertFails(setDoc(doc(as(EXEC), 'crm_leads/o1'), noOwner))
     await assertFails(setDoc(doc(as(EXEC), 'crm_leads/o2'), lead({ execEmail: 'EXEC@example.com' })))
   })
-  it('lead delete: accounts and hr denied, manager denied, admin ok', async () => {
-    for (const who of [ACC, HR, MGR, EXEC]) await assertFails(deleteDoc(doc(as(who), 'crm_leads/theirs')))
-    await assertSucceeds(deleteDoc(doc(as(ADMIN), 'crm_leads/theirs')))
+  it('lead delete: denied for everyone, admin included (archive instead)', async () => {
+    for (const who of [ACC, HR, MGR, EXEC, ADMIN]) await assertFails(deleteDoc(doc(as(who), 'crm_leads/theirs')))
   })
   it('accounts can read leads but not write them', async () => {
     await assertFails(updateDoc(doc(as(ACC), 'crm_leads/theirs'), { status: 'Warm' }))

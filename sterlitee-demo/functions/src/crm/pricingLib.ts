@@ -22,13 +22,14 @@ export type Rates = {
   terms?: string[] // missing means the original terms
 }
 export type PricingInput = { plotArea: number; facing: string; dimension?: string; buaOverride?: number; plc?: string; plot1?: string }
-export type ScheduleRow = { particulars: string; percentage: string; timeline: string; amount: number | null; header?: boolean }
+export type ScheduleRow = { particulars: string; percentage: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
 export type CostSheet = {
   dimension: string
   basis: string
   bua: number
   plcLabel: string
   plcRate: number
+  plcWarning?: string // set when the stored PLC is a raw number or a type missing from the PLC table
   baseSalePrice: number
   plc: number
   villaPricing: number
@@ -77,14 +78,19 @@ function areaOf(input: PricingInput, dimension: string, rates: Rates): { bua: nu
   return { bua: excelRound(input.plotArea * rates.fallbackFactor, 2), basis: `Fallback × ${rates.fallbackFactor.toFixed(5)}` }
 }
 
-// A number is a typed ₹/sft rate; text is a PLC type name (unknown names price at zero).
-function plcOf(plc: string | undefined, rates: Rates): { rate: number; label: string } {
+// Stored PLC is a type name from the PLC table. A raw number (older data) still prices as a typed ₹/sft rate and an unknown type prices at zero; both raise a warning.
+function plcOf(plc: string | undefined, rates: Rates): { rate: number; label: string; warning?: string } {
   const value = (plc ?? '').trim()
   const plain = 'Preferred Location Charges (PLC)'
   if (!value) return { rate: 0, label: plain }
-  if (Number.isFinite(Number(value))) return { rate: Number(value), label: plain }
-  return { rate: rates.plc.find(item => same(item.type, value))?.rate ?? 0, label: `${plain} – ${value}` }
+  if (Number.isFinite(Number(value))) return { rate: Number(value), label: plain, warning: 'PLC not in the PLC table — choose a type' }
+  const found = rates.plc.find(item => same(item.type, value))
+  if (!found) return { rate: 0, label: `${plain} – ${value}`, warning: 'PLC not in the PLC table — choose a type' }
+  return { rate: found.rate, label: `${plain} – ${value}` }
 }
+
+// True when the built-up area was estimated from plot area × factor instead of the FAR table or an override.
+export const isBuaEstimated = (sheet: { basis: string } | null | undefined): boolean => Boolean(sheet?.basis.startsWith('Fallback'))
 
 // Returns null when the unit has no salable area, so no cost sheet can be shown.
 export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null {
@@ -140,7 +146,7 @@ export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null 
   })
 
   const schedule: ScheduleRow[] = [
-    { particulars: 'Booking Advance (will be shifted into ATB account)', percentage: 'Booking Amount', timeline: '0 days', amount: null },
+    { particulars: 'Booking Advance (will be shifted into ATB account)', percentage: 'Booking Amount', timeline: '0 days', amount: typeof settings.bookingAmount === 'number' && Number.isFinite(settings.bookingAmount) && settings.bookingAmount > 0 ? settings.bookingAmount : null, memo: true },
     { particulars: 'On Registered ATS (incl. Legal Charges)', percentage: `${settings.atsLandPercent}%`, timeline: '15 Days from Booking', amount: atsLand + rates.legal },
     { particulars: 'On Sale Deed Registration', percentage: `${100 - settings.atsLandPercent}%`, timeline: '30 Days from ATS', amount: landPart - atsLand },
     { particulars: 'ATB - AGREEMENT TO BUILD COMMENCES', percentage: '', timeline: '', amount: null, header: true },
@@ -154,6 +160,7 @@ export function priceVilla(input: PricingInput, rates: Rates): CostSheet | null 
     bua,
     plcLabel: plcPricing.label,
     plcRate: plcPricing.rate,
+    plcWarning: plcPricing.warning,
     baseSalePrice,
     plc,
     villaPricing,

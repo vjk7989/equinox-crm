@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from './staff'
+import { AssigneeOptions, assigneePatch, assigneeValue, pickableStaff, type Staff } from './staff'
 
 // A6: assignee options are active users by email (lower-case) labelled by name; picking one sets exec + execEmail.
 const staff: Staff[] = [{ email: 'ravi@x.com', name: 'Ravi Kumar' }, { email: 'meera@x.com', name: 'Meera' }]
@@ -56,9 +56,9 @@ describe('A6 assigneePatch', () => {
   it('upper-case pick still resolves', () => expect(assigneePatch(staff, 'MEERA@X.COM')).toEqual({ exec: 'Meera', execEmail: 'meera@x.com' }))
 })
 
-describe('A6 staff list is built from active users with lower-case emails', () => {
+describe('A6 staff list is built from pickable (Active or Invited) users with lower-case emails', () => {
   const app = readFileSync(fileURLToPath(new URL('../App.tsx', import.meta.url)), 'utf8')
   const line = app.split('\n').find(text => /const staff\s*:\s*Staff\[\]/.test(text)) ?? ''
-  it('filters to Active users', () => expect(line).toMatch(/status\s*===\s*'Active'/))
-  it('lower-cases the email used as the option value', () => expect(line).toMatch(/email\s*:\s*u\.email\.(trim\(\)\.)?toLowerCase\(\)/))
+  it('uses pickableStaff, which keeps Active and Invited', () => expect(line).toMatch(/pickableStaff\(directory\.users\)/))
+  it('pickableStaff lower-cases the email used as the option value', () => expect(pickableStaff([{ email: ' A@X.com', name: 'A', status: 'Invited' }])[0].email).toBe('a@x.com'))
 })

@@ -44,3 +44,19 @@ describe('summaryLib', () => {
     expect(computeKpis({}, DEFAULT_LISTS, DEFAULT_DASHBOARD, lateUtc, 'Asia/Kolkata').monthKeys.at(-1)).toBe('2026-12')
   })
 })
+
+describe('Site Visit funnel row counts completed visits', () => {
+  const leads = [{ id: 'L1' }, { id: 'L2' }, { id: 'L3' }]
+  const count = (visits: Array<Record<string, unknown>>, rows = leads, deals: Array<Record<string, unknown>> = []) =>
+    computeKpis({ leads: rows, deals, visits, inventory: [] }, DEFAULT_LISTS, DEFAULT_DASHBOARD, NOW).stageCounts.find(stage => stage.id === 'Site Visit')?.count
+  it('counts distinct leads with a done visit, ignoring open and cancelled ones', () => {
+    expect(count([
+      { leadId: 'L1', status: 'Completed' }, { leadId: 'L1', status: 'Completed' }, { leadId: 'L2', status: 'Completed' },
+      { leadId: 'L3', status: 'Scheduled' }, { leadId: 'L3', status: 'No-show' },
+    ])).toBe(2)
+  })
+  it('leaves out visits of leads that are not in the store (archived) and adds deals at the stage', () => {
+    expect(count([{ leadId: 'L1', status: 'Completed' }, { leadId: 'GONE', status: 'Completed' }])).toBe(1)
+    expect(count([{ leadId: 'L1', status: 'Completed' }], leads, [{ id: 'D', stage: 'Site Visit' }])).toBe(2)
+  })
+})

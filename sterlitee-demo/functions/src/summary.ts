@@ -3,6 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { sanitizeLists } from './crm/listsLib'
+import { isArchivedLead } from './archived'
 import { computeKpis, sanitizeDashboard } from './crm/summaryLib'
 
 const SUMMARY_PATH = 'shared_documents/dashboard_summary'
@@ -19,7 +20,7 @@ export async function recomputeSummary(db: Firestore, options: { reconcile?: boo
   ])
   const rows = (snapshot: typeof leads) => snapshot.docs.map(row => ({ ...plain(row.data()), id: row.id }))
   const config = (settings.data() as { doc?: { lists?: unknown; dashboard?: unknown } } | undefined)?.doc
-  const result = computeKpis({ leads: rows(leads), deals: rows(deals), inventory: rows(units), visits: rows(visits) }, sanitizeLists(config?.lists), sanitizeDashboard(config?.dashboard), new Date(), 'Asia/Kolkata')
+  const result = computeKpis({ leads: rows(leads).filter(lead => !isArchivedLead(lead)), deals: rows(deals), inventory: rows(units), visits: rows(visits) }, sanitizeLists(config?.lists), sanitizeDashboard(config?.dashboard), new Date(), 'Asia/Kolkata')
   const previous = (current.data() as { doc?: { kpis?: unknown; stageCounts?: unknown; reconciledAt?: string } } | undefined)?.doc
   const unchanged = JSON.stringify(previous?.kpis) === JSON.stringify(result.kpis) && JSON.stringify(previous?.stageCounts) === JSON.stringify(result.stageCounts)
   if (unchanged && !options.reconcile) return

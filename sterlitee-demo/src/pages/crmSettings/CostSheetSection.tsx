@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { DEFAULT_SCHEDULE, DEFAULT_TERMS, sanitizeSchedule, sanitizeTerms, type ConstructionRow, type PaymentScheduleSettings } from '../../crm/paymentSchedule'
 import { SectionFrame, type SectionProps } from './section'
 
-type Draft = { atsLandPercent: number; construction: ConstructionRow[]; terms: string }
+type Draft = { atsLandPercent: number; construction: ConstructionRow[]; bookingAmount?: number; terms: string }
 
 const toDraft = (schedule: PaymentScheduleSettings, terms: string[]): Draft => ({ ...schedule, construction: schedule.construction.map(row => ({ ...row })), terms: terms.join('\n') })
 const num = (value: string) => (value.trim() === '' ? 0 : Number(value))
@@ -10,13 +10,15 @@ const num = (value: string) => (value.trim() === '' ? 0 : Number(value))
 function problems(draft: Draft): string[] {
   const errors: string[] = []
   const rows = draft.construction
-  if (!sanitizeSchedule({ atsLandPercent: draft.atsLandPercent, construction: rows })) {
+  if (!sanitizeSchedule({ atsLandPercent: draft.atsLandPercent, construction: rows, bookingAmount: draft.bookingAmount })) {
     const lead = rows.slice(0, -1).reduce((sum, row) => sum + row.percent, 0)
     const pre = rows.reduce((sum, row) => sum + row.prePossessionPercent, 0)
     if (rows.length < 2) errors.push('Add at least two construction rows')
     if (rows.some(row => !row.particulars.trim())) errors.push('Every row needs a name')
     if (lead > 100) errors.push(`The rows before the last add up to ${lead}%, more than 100%`)
     if (Math.abs(pre - 100) > 1e-9) errors.push(`Pre-possession shares add up to ${pre}%, they must total 100%`)
+    const booking = draft.bookingAmount
+    if (booking !== undefined && (typeof booking !== 'number' || !Number.isFinite(booking) || booking < 0)) errors.push('Booking amount must be 0 or more')
     if (!errors.length) errors.push('Percentages must be between 0 and 100')
   }
   const lines = draft.terms.split('\n').map(line => line.trim()).filter(Boolean)
@@ -34,7 +36,7 @@ export function CostSheetSection({ rates, saveRates, notify }: SectionProps) {
   const shownPercent = (index: number) => (index === last ? 100 - draft.construction.slice(0, -1).reduce((sum, item) => sum + item.percent, 0) : draft.construction[index].percent)
   const errors = problems(draft)
   const save = () => {
-    const schedule = sanitizeSchedule({ atsLandPercent: draft.atsLandPercent, construction: draft.construction })
+    const schedule = sanitizeSchedule({ atsLandPercent: draft.atsLandPercent, construction: draft.construction, bookingAmount: draft.bookingAmount })
     const terms = sanitizeTerms(draft.terms.split('\n').map(line => line.trim()).filter(Boolean))
     if (!schedule || !terms) return
     if (saveRates({ ...rates, schedule, terms })) {
@@ -48,6 +50,7 @@ export function CostSheetSection({ rates, saveRates, notify }: SectionProps) {
   return (
     <SectionFrame title="Cost sheet" hint="The payment schedule and the terms printed on the cost sheet. Amounts are always worked out from the rates; the last construction row takes whatever is left." dirty={dirty} errors={errors} onSave={save} onReset={reset}>
       <label className="cset-field"><span>On ATS, share of the land part (%)</span><input type="number" min={0} max={100} value={draft.atsLandPercent} onChange={event => edit({ ...draft, atsLandPercent: num(event.target.value) })} /></label>
+      <label className="cset-field"><span>Booking amount (₹, shown on the sheet, not added to totals; 0 shows "As agreed")</span><input type="number" min={0} value={draft.bookingAmount ?? 0} onChange={event => edit({ ...draft, bookingAmount: num(event.target.value) })} /></label>
       <h3>Construction payments</h3>
       <div className="cset-list">
         {draft.construction.map((item, index) => (

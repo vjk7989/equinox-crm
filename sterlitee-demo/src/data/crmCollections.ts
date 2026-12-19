@@ -63,13 +63,14 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
   const previous = new Map(rowsOf(id, before).map(row => [String(row.id), row]))
   const next = rowsOf(id, after)
   const nextIds = new Set(next.map(row => String(row.id)))
-  const plan: Plan = { creates: [], updates: [], deletes: [...previous.keys()].filter(key => !nextIds.has(key)) }
+  // Leads are never deleted (archived instead); a lead that merely drops out of the doc keeps its Firestore row.
+  const plan: Plan = { creates: [], updates: [], deletes: id === 'leads' ? [] : [...previous.keys()].filter(key => !nextIds.has(key)) }
   for (const row of next) {
     const { id: rowId, created: _created, ...rest } = row
     const old = previous.get(String(rowId))
     if (!old) {
       const docId = id === 'inventory' ? normaliseUnitNo(String(row.unitNo ?? '')) : String(rowId)
-      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone) } : {}) } })
+      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone) } : {}), ...(id === 'leads' && 'archived' in rest ? { archived: rest.archived === 1 } : {}) } })
       continue
     }
     const fields: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([key, value]) => !same(value, old[key])))
@@ -80,6 +81,8 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
       delete fields.custom
     }
     if (id === 'leads' && 'phone' in fields) fields.phoneKey = phoneKey(row.phone)
+    // Rows carry archived as 0/1; Firestore holds a boolean.
+    if (id === 'leads' && 'archived' in fields) fields.archived = fields.archived === 1
     // The lead trigger reads this to say who changed a tracked field.
     if (id === 'leads' && editorEmail && Object.keys(fields).length) fields.updatedBy = editorEmail
     if (Object.keys(fields).length) plan.updates.push({ docId: String(rowId), fields, ...('status' in fields ? { guardStatus: String(old.status) } : {}) })
@@ -124,7 +127,8 @@ async function writeBatched(name: string, plan: Plan) {
   const operations = [
     ...plan.creates.map(item => (batch: ReturnType<typeof writeBatch>) => batch.set(doc(db, name, item.docId), item.fields)),
     ...plan.updates.map(item => (batch: ReturnType<typeof writeBatch>) => batch.update(doc(db, name, item.docId), item.fields)),
-    ...plan.deletes.map(docId => (batch: ReturnType<typeof writeBatch>) => batch.delete(doc(db, name, docId))),
+    // Leads are never deleted, even by a hand-built plan.
+    ...(name === COLLECTION_OF.leads ? [] : plan.deletes).map(docId => (batch: ReturnType<typeof writeBatch>) => batch.delete(doc(db, name, docId))),
   ]
   for (const group of chunks(operations)) {
     const batch = writeBatch(db)

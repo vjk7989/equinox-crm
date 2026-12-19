@@ -3,7 +3,7 @@ import { freshDefaultLists, sanitizeLists, type ConfigItem, type DealStageItem, 
 import { ListEditor, listErrors } from './ListEditor'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
-type SimpleName = 'sources' | 'configs' | 'projects' | 'temperatures' | 'paymentModes' | 'milestones' | 'cities' | 'budgetRanges'
+type SimpleName = 'sources' | 'configs' | 'projects' | 'temperatures' | 'paymentModes' | 'milestones' | 'cities' | 'budgetRanges' | 'channelPartners'
 const plain = (id: string): ConfigItem => ({ id, label: '', active: true })
 
 // Saves some lists of the document, normalised once more so flags stay consistent (for example the booking stage stays active).
@@ -38,7 +38,7 @@ function SimpleLists({ props, title, hint, lists }: { props: SectionProps; title
 
 export const LeadOptionsSection = (props: SectionProps) => (
   <SimpleLists props={props} title="Lead options" hint="The choices offered when a lead is created or edited. Built-in items can be renamed or hidden but not removed; Google Ads leads always use the Google Ads source."
-    lists={[{ name: 'sources', title: 'Lead sources', noun: 'Source' }, { name: 'projects', title: 'Projects', noun: 'Project' }, { name: 'configs', title: 'Configurations', noun: 'Configuration' }, { name: 'temperatures', title: 'Temperatures', noun: 'Temperature' }, { name: 'cities', title: 'Cities and areas', noun: 'City' }, { name: 'budgetRanges', title: 'Budget ranges', noun: 'Budget range' }]} />
+    lists={[{ name: 'sources', title: 'Lead sources', noun: 'Source' }, { name: 'projects', title: 'Projects', noun: 'Project' }, { name: 'configs', title: 'Configurations', noun: 'Configuration' }, { name: 'temperatures', title: 'Temperatures', noun: 'Temperature' }, { name: 'cities', title: 'Cities and areas', noun: 'City' }, { name: 'budgetRanges', title: 'Budget ranges', noun: 'Budget range' }, { name: 'channelPartners', title: 'Channel partners', noun: 'Channel partner' }]} />
 )
 
 export const CollectionsSection = (props: SectionProps) => (
@@ -53,11 +53,18 @@ const Flag = ({ label, checked, onChange, disabled }: { label: string; checked: 
 export function DealsSection(props: SectionProps) {
   const { draft, setDraft, dirty, save, reset } = useListsSection(props, ['dealStages', 'bookingStage'])
   const stages = (draft.dealStages ?? []) as DealStageItem[]
+  // Read from the saved lists: this section does not own (or save) the unit statuses.
+  const statuses = props.settings.lists.unitStatuses
   const booking = draft.bookingStage ?? ''
   return (
-    <SectionFrame title="Deals" hint="Pipeline stages. A stage that counts as a booking is included in bookings and revenue on the dashboard." dirty={dirty} errors={listErrors('Deal stages', stages)} onSave={save} onReset={reset}>
-      <ListEditor items={stages} noun="Stage" withColor blank={id => ({ ...plain(id), countsAsBooking: false })} onChange={items => setDraft({ ...draft, dealStages: items })}
-        extra={(item, update) => <Flag label="Counts as booking" checked={item.countsAsBooking || item.id === booking} disabled={item.id === booking} onChange={value => update({ countsAsBooking: value })} />} />
+    <SectionFrame title="Deals" hint="Pipeline stages. A stage that counts as a booking is included in bookings and revenue on the dashboard. Villa becomes: the status the deal's villa takes when the deal reaches that stage." dirty={dirty} errors={listErrors('Deal stages', stages)} onSave={save} onReset={reset}>
+      <ListEditor items={stages} noun="Stage" withColor blank={id => ({ ...plain(id), countsAsBooking: false, unitStatus: '' })} onChange={items => setDraft({ ...draft, dealStages: items })}
+        extra={(item, update) => <>
+          <Flag label="Counts as booking" checked={item.countsAsBooking || item.id === booking} disabled={item.id === booking} onChange={value => update({ countsAsBooking: value })} />
+          <label className="cset-field"><span>Villa becomes</span>
+            <select value={item.unitStatus} onChange={event => update({ unitStatus: event.target.value })}><option value="">Unchanged</option>{statuses.filter(status => status.active || status.id === item.unitStatus).map(status => <option key={status.id} value={status.id}>{status.label}{status.active ? "" : " (hidden)"}</option>)}</select>
+          </label>
+        </>} />
       <label className="cset-field"><span>Stage a deal moves to when a villa is booked</span>
         <select value={booking} onChange={event => setDraft({ ...draft, bookingStage: event.target.value })}>{stages.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
       </label>

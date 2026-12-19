@@ -80,8 +80,8 @@ describe('B3 defaults', () => {
     expect(DEFAULT_STATUSES.filter(status => status.followUp).map(status => status.label).sort()).toEqual(['Callback', 'Not reachable', 'RNR'])
   })
 
-  it('Negotiation and Sold are dealDriven, nothing else', () => {
-    expect(DEFAULT_STATUSES.filter(status => status.dealDriven).map(status => status.label).sort()).toEqual(['Negotiation', 'Sold'])
+  it('only Sold is dealDriven (Negotiation is selectable by hand)', () => {
+    expect(DEFAULT_STATUSES.filter(status => status.dealDriven).map(status => status.label).sort()).toEqual(['Sold'])
   })
 
   it('final statuses are exactly False enquiry, Not interested, Sold, Lost', () => {
@@ -91,17 +91,17 @@ describe('B3 defaults', () => {
   it('default follow-ups survive a round trip through the stored format', () => {
     const doc = LEAD_SETTINGS_SPEC.fromRemote(LEAD_SETTINGS_SPEC.toRemote({ statuses: DEFAULT_STATUSES, groups: ['Pre-sales', 'Sales'], dealStageRules: {} } as never))
     expect(doc.statuses.find(status => status.label === 'RNR')?.followUp).toEqual({ kind: 'call', dueInHours: 24 })
-    expect(doc.statuses.filter(status => status.dealDriven).length).toBe(2)
+    expect(doc.statuses.filter(status => status.dealDriven).length).toBe(1)
   })
 })
 
 describe('B3 handSelectableStatuses', () => {
   it('excludes dealDriven statuses from defaults', () => {
     const labels = handSelectableStatuses(DEFAULT_STATUSES).map(status => status.label)
-    expect(labels).not.toContain('Negotiation')
+    expect(labels).toContain('Negotiation')
     expect(labels).not.toContain('Sold')
     expect(labels).toContain('Lost')
-    expect(labels.length).toBe(DEFAULT_STATUSES.length - 2)
+    expect(labels.length).toBe(DEFAULT_STATUSES.length - 1)
   })
 
   it('empty list -> empty list', () => {

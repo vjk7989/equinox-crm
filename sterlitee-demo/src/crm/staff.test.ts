@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assigneePatch, assigneeValue } from './staff'
+import { assigneePatch, assigneeValue, pickableStaff } from './staff'
 
 const staff = [{ email: 'ravi@x.com', name: 'Ravi' }, { email: 'meera@x.com', name: 'Meera' }]
 
@@ -19,5 +19,12 @@ describe('assignee by email, shown by name (#15, #21)', () => {
   it('picking a person sets exec and execEmail together; an unknown value changes nothing', () => {
     expect(assigneePatch(staff, 'meera@x.com')).toEqual({ exec: 'Meera', execEmail: 'meera@x.com' })
     expect(assigneePatch(staff, 'Gone Person')).toEqual({})
+  })
+})
+
+describe('pickableStaff', () => {
+  it('keeps Active and Invited, drops Deactivated, lowercases email', () => {
+    const users = [{ email: 'A@x.com', name: 'A', status: 'Active' }, { email: 'B@X.com', name: 'B', status: 'Invited' }, { email: 'c@x.com', name: 'C', status: 'Deactivated' }]
+    expect(pickableStaff(users)).toEqual([{ email: 'a@x.com', name: 'A' }, { email: 'b@x.com', name: 'B' }])
   })
 })

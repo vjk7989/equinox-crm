@@ -144,11 +144,20 @@ describe('lead writes', () => {
     await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_leads/legacy'), { status: 'Warm' }))
     await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_leads/legacy'), { phone: '9876543210' }))
   })
-  it('delete is admin only', async () => {
-    await assertFails(deleteDoc(doc(as(EXEC), 'crm_leads/mine')))
-    await assertFails(deleteDoc(doc(as(MGR), 'crm_leads/mine')))
-    await assertSucceeds(deleteDoc(doc(as(ADMIN), 'crm_leads/mine')))
-    await assertSucceeds(deleteDoc(doc(as(OWNER), 'crm_leads/theirs')))
+  it('leads are never deleted, not even by admin or owner', async () => {
+    for (const who of [EXEC, MGR, ADMIN, OWNER]) await assertFails(deleteDoc(doc(as(who), 'crm_leads/mine')))
+  })
+  it('only admin can archive and restore', async () => {
+    const archive = { archived: true, archivedAt: '2026-05-01T00:00:00.000Z', archivedBy: ADMIN }
+    await assertFails(updateDoc(doc(as(EXEC), 'crm_leads/mine'), archive))
+    await assertFails(updateDoc(doc(as(MGR), 'crm_leads/mine'), { archived: true }))
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_leads/mine'), archive))
+    await assertFails(updateDoc(doc(as(EXEC), 'crm_leads/mine'), { archived: false, archivedAt: '', archivedBy: '' }))
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_leads/mine'), { archived: false, archivedAt: '', archivedBy: '' }))
+  })
+  it('admin can reassign an archived lead', async () => {
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_leads/mine'), { archived: true, archivedAt: 'x', archivedBy: ADMIN }))
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_leads/mine'), { exec: 'E2', execEmail: EXEC2 }))
   })
 })
 

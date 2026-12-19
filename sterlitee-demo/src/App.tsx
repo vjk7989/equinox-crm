@@ -7,7 +7,7 @@ import { assignChanges, auditDetail, bulkStatusOptions, canBulkAssign, confirmTe
 import { customFilterDefs, customListColumns, itemsOfList, loadChoices, matchesCustomFilters, saveChoices, SOURCE_COLUMNS, SOURCE_COLUMNS_HIDDEN, visibleColumns, withCustomColumns, type ColumnChoices } from './crm/columns'
 import { useSubmit } from './crm/useSubmit'
 import type { LeadViewId } from './crm/crmSettings'
-import { buildLeadViewContext, matchesLeadView, visibleLeadViews } from './crm/leadViews'
+import { buildLeadViewContext, isArchived, matchesLeadView, visibleLeadViews } from './crm/leadViews'
 import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
 import { istDate, istToday } from './pages/myDay'
 import { NoAccess } from './auth/Login'
@@ -32,10 +32,10 @@ import { RatesPage } from './pages/Rates'
 import { CrmSettingsPage } from './pages/CrmSettings'
 import { buildInventoryValue } from './crm/inventoryActions'
 import type { Deal, Lead, Payment } from './data'
-import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from './crm/staff'
+import { AssigneeOptions, assigneePatch, assigneeValue, pickableStaff, type Staff } from './crm/staff'
 import { NotificationBell } from './crm/NotificationBell'
 import { updatedLabel, useDashboardSummary } from './crm/dashboardSummary'
-import { RECORD_CONFIGS, digitsOnly, findDuplicatePhone, isBlank, isRecordModule, phoneProblem, recordHash } from './crm/recordConfig'
+import { RECORD_CONFIGS, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, isRecordModule, phoneProblem, recordHash } from './crm/recordConfig'
 import { applyStageChange, applyStatusChange } from './crm/statusFlow'
 import { announceRecordAdded } from './crm/whatsappTriggers'
 import { useWhatsAppReminders } from './crm/useWhatsAppReminders'
@@ -54,7 +54,7 @@ import { Tasks } from './pages/Tasks'
 import { CallLogs } from './pages/CallLogs'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { checkCustom, CustomFieldInputs, type CustomValues } from './crm/customFieldInputs'
-import { buildScheduledRow, scheduleNote, type ScheduleInput } from './crm/schedule'
+import { buildScheduledRow, hasOpenVisit, scheduleNote, type ScheduleInput } from './crm/schedule'
 import { createActivity } from './auth/leadActivities'
 import { LeadStatuses } from './pages/LeadStatuses'
 import { Templates } from './pages/Templates'
@@ -65,7 +65,7 @@ import { AccessDenied, AdminConsole, CollectionsOverview, MyDay } from './pages/
 type Row = Record<string, any>
 type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void; patchMany?: (ids: string[], changes: Row) => void | Promise<void> }
 type Col = { key: string; label: string; hasValue?: (row: Row) => boolean; w?: number; list?: readonly ConfigItem[]; kind?: 'chip' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
-type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus'; options?: readonly string[]; labels?: Record<string, string>; def?: any; optional?: boolean }
+type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus' | 'lead'; options?: readonly string[]; labels?: Record<string, string>; def?: any; optional?: boolean }
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; statusLabels?: Record<string, string>; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
 
 const sel = (key: string, label: string, options: readonly string[], optional?: boolean, labels?: Record<string, string>): Field => ({ key, label, type: 'select', options, optional, ...(labels ? { labels } : {}) })
@@ -82,11 +82,11 @@ const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typ
 function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
   const cfgs: Cfg[] = [
   { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: [], card: [{ key: 'phone', label: 'Phone', kind: 'phone' }, { key: 'temperature', label: 'Temperature', kind: 'chip', list: lists.temperatures }, { key: 'exec', label: 'Assigned to' }, { key: 'followUpDate', label: 'Follow-up', kind: 'date' }], statusKey: 'status', statusOpts: D.LEAD_STATUS,
-    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190 }, { key: 'budget', label: 'Budget', w: 120, fmt: (v, row) => (row.budgetRange ? labelOf(lists.budgetRanges, row.budgetRange) : Number(v) > 0 ? inrShort(v) : '–'), hasValue: row => Boolean(row.budgetRange) || Number(row.budget) > 0 }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100 }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
+    cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.channelPartners, String(v).trim()) : '–') }, { key: 'budget', label: 'Budget', w: 120, fmt: (v, row) => (row.budgetRange ? labelOf(lists.budgetRanges, row.budgetRange) : Number(v) > 0 ? inrShort(v) : '–'), hasValue: row => Boolean(row.budgetRange) || Number(row.budget) > 0 }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.cities, String(v).trim()) : '–') }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
     fields: [txt('name', 'Name'), txt('phone', 'Phone'), txt('email', 'Email'), listSel('source', 'Source', lists.sources), listSel('budgetRange', 'Budget', lists.budgetRanges, true), listSel('config', 'Config', lists.configs, true), listSel('project', 'Project', lists.projects), { key: 'status', label: 'Status', type: 'leadStatus' }, sel('exec', 'Assigned to', []), listSel('city', 'City', lists.cities, true)] },
   { id: 'visits', label: 'Site Visits', singular: 'Site Visit', kind: 'visit', prefix: 'V-', titleKey: 'lead', seed: [], statusKey: 'status', statusOpts: ids(lists.visitStatuses), statusLabels: labelMap(lists.visitStatuses),
     cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
-    fields: [txt('lead', 'Lead'), listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
+    fields: [{ key: 'lead', label: 'Lead', type: 'lead' }, listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
   { id: 'payments', label: 'Collections', singular: 'Payment', kind: 'payment', prefix: 'PM-', titleKey: 'customer', seed: [], statusKey: 'status', statusOpts: D.PAYMENT_STATUS,
     cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'paid', label: 'Paid', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
     fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), listSel('milestone', 'Milestone', lists.milestones), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
@@ -180,13 +180,17 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const [wsOpen, setWsOpen] = useState(false)
   const wsRef = useRef<HTMLDivElement>(null)
   const [newOn, setNewOn] = useState<string | null>(null)
-  const [scheduling, setScheduling] = useState<{ lead?: Row } | null>(null)
+  const [scheduling, setScheduling] = useState<{ lead?: Row; kind?: 'site_visit' } | null>(null)
   const [pending, setPending] = useState<{ kind: 'lead' | 'deal'; record: Row; to: string; done: () => void } | null>(null)
   const [localStore, setLocalStore] = useState<Record<string, Row[]>>(() => Object.fromEntries([...CFGS, DEALS].map(c => [c.id, c.seed])))
-  const store = useMemo<Record<string, Row[]>>(() => {
+  const everything = useMemo<Record<string, Row[]>>(() => {
     const merged = { ...localStore, ...Object.fromEntries(RECORD_IDS.map(id => [id, RECORD_STORES[id].merge(documents[id])])) }
     return merged
   }, [localStore, documents])
+  // Archived leads stay in the database but are hidden from every list, count and reminder; only admin can open or list them.
+  const archivedLeads = useMemo(() => everything.leads.filter(isArchived), [everything])
+  const archivedIds = useMemo(() => new Set(archivedLeads.map(lead => String(lead.id))), [archivedLeads])
+  const store = useMemo<Record<string, Row[]>>(() => ({ ...everything, leads: everything.leads.filter(lead => !isArchived(lead)), tasks: everything.tasks.filter(task => !archivedIds.has(String(task.leadId))) }), [everything, archivedIds])
   const { mode: colorMode, setMode: setColorMode } = useColorMode()
   useEffect(() => { applyAppearance(documents.appearance) }, [documents.appearance])
   // Any navigation, however triggered, closes the mobile More menu.
@@ -223,7 +227,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   if (!user || !role) return <><NoAccess email={email} loading={awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} /></>
   const page = resolveLegacyPage(hash && hash !== 'login' ? hash : role.home)
   const settingsTabs = settingsTabsFor(role)
-  const staff: Staff[] = directory.users.filter(u => u.status === 'Active').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))
+  const staff: Staff[] = pickableStaff(directory.users)
   const EN = staff.map(person => person.name)
   const baseCfg = [...built.cfgs, built.deals].find(c => c.id === page.split('/')[0])
   const cfg = baseCfg && withExecs(baseCfg, staff)
@@ -260,7 +264,8 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const savePending = async (note: string) => {
     if (!pending) return
     if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
-    else await applyStageChange({ deal: pending.record, nextStage: pending.to, note, lists: crmSettings.lists, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
+    if (pending.kind === 'lead' && orderedStatuses.find(status => status.id === pending.to)?.schedulesVisit && !hasOpenVisit(pending.record, store.visits)) { setScheduling({ lead: pending.record, kind: 'site_visit' }); notify('Pick a time to schedule the site visit') }
+    else if (pending.kind === 'deal') await applyStageChange({ deal: pending.record, nextStage: pending.to, note, lists: crmSettings.lists, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
     closePending()
   }
   const roleOf = (email: string, name: string) => {
@@ -299,7 +304,8 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const inventory = buildInventoryValue({ documents, updateDocument, store, role, user: author, notify, crm: crmSettings })
   const reassignLeads = (fromId: string, toId: string) => updateDocument('leads', doc => RECORD_STORES.leads.merge(doc).filter(lead => resolveStatus((lead as Row).status, orderedStatuses).id === fromId).reduce((next, lead) => RECORD_STORES.leads.patch(next, (lead as Row).id, { status: toId }), doc))
   const recordConfig = isRecordModule(pageBase) ? RECORD_CONFIGS[pageBase] : undefined
-  const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, store[recordConfig.module]).find(row => row.id === decodeURIComponent(pageParam)) : undefined
+  const openableRows = recordConfig ? (recordConfig.module === 'leads' && role.id === 'admin' ? everything.leads : store[recordConfig.module]) : []
+  const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, openableRows).find(row => row.id === decodeURIComponent(pageParam)) : undefined
   return (<CrmSettingsContext.Provider value={crmSettings}><CrmContext.Provider value={crm}>
     <div className={'app' + (openRecord ? ' in-record' : '')}>
       <aside className={'side' + (navOpen ? ' open' : '')}>
@@ -342,15 +348,15 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'my-day' && <MyDay store={store} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
         {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} notify={notify} />}
-        {allowed && recordConfig && pageParam && !openRecord && (store[recordConfig.module].some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
+        {allowed && recordConfig && pageParam && !openRecord && (openableRows.some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <div className="pad">Not found</div>)}
         {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} statuses={crmSettings.lists.unitStatuses} siteMapPath={crmSettings.inventory.siteMapPath} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
         {allowed && pageBase === 'inventory' && pageParam && (() => {
           const unit = inventory.units.find(item => item.id === decodeURIComponent(pageParam))
           if (!unit) return <div className="pad">Not found</div>
           return <UnitCostSheet key={unit.id} unit={unit} rates={inventory.rates} leads={store.leads as Lead[]} clubCandidates={inventory.units.filter(other => other.id !== unit.id && other.project === unit.project && !other.plot1 && idsWhere(crmSettings.lists.unitStatuses, item => item.bookable).includes(other.status))} statuses={crmSettings.lists.unitStatuses} canChangeStatus={inventory.canChangeStatus} canEditPricing={inventory.canEditPricing} canBook={inventory.canBook} onStatus={status => inventory.setStatus(unit.id, status)} onPricing={patch => inventory.patchPricing(unit.id, patch)} onBook={leadId => { inventory.bookUnit(unit.id, leadId).catch(() => notify("Couldn't book the villa. Check your connection and try again.")) }} onClub={otherId => { inventory.clubPlots(unit.id, otherId); go('inventory') }} onBack={() => go('inventory')} />
         })()}
-        {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} staff={staff} onBack={() => go(recordConfig.module)} convert={recordConfig.module === 'leads' && inventory.canBook ? { units: inventory.bookableUnits, onBook: unitId => inventory.bookUnit(unitId, openRecord.id) } : undefined} leads={store.leads} onDelete={recordConfig.module === 'leads' && role.id === 'admin' ? async () => { await actionsFor('leads').remove(openRecord.id); logAudit('record_deleted', `lead ${openRecord.id} ${openRecord.name}`); go('leads') } : undefined} />}
-        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
+        {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} staff={staff} onBack={() => go(recordConfig.module)} convert={recordConfig.module === 'leads' && inventory.canBook ? { units: inventory.bookableUnits, onBook: unitId => inventory.bookUnit(unitId, openRecord.id) } : undefined} leads={store.leads} onArchive={recordConfig.module === 'leads' && role.id === 'admin' && !isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: user.email }); logAudit('record_archived', `lead ${openRecord.id} ${openRecord.name}`); go('leads') } : undefined} onRestore={recordConfig.module === 'leads' && role.id === 'admin' && isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 0, archivedAt: '', archivedBy: '' }); logAudit('record_restored', `lead ${openRecord.id} ${openRecord.name}`) } : undefined} />}
+        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} leads={scopeRows(role, 'leads', store.leads)} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} archivedRows={cfg.id === 'leads' && role.id === 'admin' ? archivedLeads : undefined} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
@@ -372,16 +378,18 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         <button className={navOpen || !tabIds.includes(pageBase) ? 'on' : ''} onClick={() => setNavOpen(o => !o)}><Menu size={20} />More</button>
       </nav>
     </div>
-    {scheduling && <ScheduleModal lead={scheduling.lead && { id: scheduling.lead.id, name: scheduling.lead.name, project: scheduling.lead.project, exec: scheduling.lead.exec }} staffNames={EN} lockExec={role.ownOnly ? user.name : undefined} onClose={() => setScheduling(null)} onSave={input => { setScheduling(null); schedule(input) }} />}
+    {scheduling && <ScheduleModal initialKind={scheduling.kind} lead={scheduling.lead && { id: scheduling.lead.id, name: scheduling.lead.name, project: scheduling.lead.project, exec: scheduling.lead.exec }} staffNames={EN} lockExec={role.ownOnly ? user.name : undefined} onClose={() => { if (scheduling.kind) notify('No visit scheduled yet'); setScheduling(null) }} onSave={input => { setScheduling(null); schedule(input) }} />}
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} />}
     <SyncNotice status={syncStatus} toast={toast} />
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 
-function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows: baseRows, actions, startOpen, onModalClosed }: { cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
+function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, rows: liveRows, archivedRows = [], actions, startOpen, onModalClosed }: { leads: Row[]; archivedRows?: Row[]; cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
   const { lists, leadViews, fields: customDefs } = useCrmSettings()
   const customEntity = cfg.id === 'inventory' ? 'units' : cfg.id
   const customCols = useMemo(() => customListColumns(customDefs, customEntity, role.id, lists), [customDefs, customEntity, role.id, lists])
+  const [showArchived, setShowArchived] = useState(false)
+  const baseRows = showArchived ? archivedRows : liveRows
   const rows = useMemo(() => withCustomColumns(baseRows, customCols), [baseRows, customCols])
   const filterDefs = useMemo(() => customFilterDefs(customDefs, customEntity, role.id), [customDefs, customEntity, role.id])
   const [customFilter, setCustomFilter] = useState<Record<string, string>>({})
@@ -458,6 +466,7 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows: bas
         {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
       {isLeads && <div className="views" role="group" aria-label="Saved views" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '8px 16px 0' }}>
+        {archivedRows.length > 0 || showArchived ? <button className={'btn' + (showArchived ? ' pri' : '')} aria-pressed={showArchived} onClick={() => { setShowArchived(!showArchived); setView(''); setSelected(new Set()) }}>Archived <span className="count">{archivedRows.length}</span></button> : null}
         {visibleLeadViews(leadViews).map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span></button>)}
       </div>}
       {isLeads && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 16px' }}>
@@ -509,7 +518,7 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows: bas
           {!list.length && <div className="empty">No records match.</div>}
         </div>
       )}
-      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={() => { if (confirm(`Delete ${cfg.singular.toLowerCase()} "${open[cfg.titleKey]}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
+      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={cfg.id === 'leads' ? (role.id === 'admin' ? () => { if (confirm('Archive this lead? It will be hidden from lists but kept in the database; admin can restore it any time.')) { void actions.patch(open.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: email }); logAudit('record_archived', `lead ${open.id} ${open.name}`); setOpen(null) } } : undefined) : () => { if (confirm(`Delete ${cfg.singular.toLowerCase()} "${open[cfg.titleKey]}"? This cannot be undone.`)) { actions.remove(open.id); setOpen(null) } }} onClose={() => setOpen(null)} />}
       {open && !isRecordModule(cfg.id) && <Drawer key={open.id} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {bulk && <div className="ov" onMouseDown={() => { if (!bulkSave.busy) setBulk(null) }}>
         <div className="modal" role="dialog" aria-label="Confirm bulk action" onMouseDown={e => e.stopPropagation()}>
@@ -518,7 +527,7 @@ function ObjectView({ cfg, staff, email, loading, tasks, visits, role, rows: bas
           <div className="mo-f"><button className="btn" disabled={bulkSave.busy} onClick={() => setBulk(null)}>Cancel</button><button className="btn pri" disabled={bulkSave.busy} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.busy ? 'Saving…' : bulkSave.error ? 'Retry' : 'Confirm'}</button></div>
         </div>
       </div>}
-      {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
+      {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} leads={leads} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
 }
@@ -583,6 +592,7 @@ function validate(cfg: Cfg, v: Row, forms: FormSettings, phoneLength = 10) {
     if (need('name', true)) return 'Name is required'
     if (!filled('phone') && !filled('email')) return 'Enter a phone number or an email'
     if (filled('phone') && phoneProblem(String(v.phone).trim(), phoneLength)) return phoneProblem(String(v.phone).trim(), phoneLength)
+    if (filled('email') && !validEmail(String(v.email).trim())) return 'Enter a valid email address'
     if (need('config', false)) return 'Config is required'
     if (need('exec', true)) return 'Assigned to is required'
   }
@@ -594,7 +604,7 @@ function validate(cfg: Cfg, v: Row, forms: FormSettings, phoneLength = 10) {
     if (filled('email') && !validEmail(String(v.email).trim())) return 'Enter a valid email address'
   }
   if (cfg.id === 'visits') {
-    if (need('lead', true)) return 'Lead name is required'
+    if (!String(v.leadId ?? '').trim()) return 'Pick a lead'
     if (need('project', true)) return 'Project is required'
     if (!fromInput(String(v.when ?? ''))) return 'Date and time are required'
   }
@@ -611,7 +621,21 @@ function validate(cfg: Cfg, v: Row, forms: FormSettings, phoneLength = 10) {
 
 const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local', text: 'text' }
 
-function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; hidden: string[]; existing?: Row[]; onClose: () => void; onSave: (r: Row) => void }) {
+// Visits must point at a real lead: type to search by name or phone, then pick one.
+function LeadPicker({ leads, value, pickedId, onSearch, onPick }: { leads: Row[]; value: string; pickedId: string; onSearch: (text: string) => void; onPick: (lead: Row) => void }) {
+  const { lists } = useCrmSettings()
+  const picked = leads.find(lead => lead.id === pickedId)
+  const needle = value.trim().toLowerCase()
+  const matches = picked || !needle ? [] : leads.filter(lead => String(lead.name ?? '').toLowerCase().includes(needle) || (/\d/.test(needle) && String(lead.phone ?? '').replace(/\D/g, '').slice(-10).includes(needle.replace(/\D/g, '').replace(/^91(?=\d{5})/, '').slice(-10)))).slice(0, 8)
+  return <>
+    <input aria-label="Search lead" placeholder="Search lead by name or phone" autoComplete="off" value={value} onChange={e => onSearch(e.target.value)} />
+    {matches.length > 0 && <ul className="lead-pick" role="listbox">{matches.map(lead => <li key={lead.id}><button type="button" role="option" aria-selected={false} onClick={() => onPick(lead)}>{String(lead.name)} · {String(lead.phone || 'no phone')}</button></li>)}</ul>}
+    {!picked && needle !== '' && matches.length === 0 && <em className="muted">No matching lead</em>}
+    {picked && <small className="muted">Phone {String(picked.phone || '–')}{picked.source ? ` · Source ${labelOf(lists.sources, picked.source)}` : ''}</small>}
+  </>
+}
+
+function NewModal({ cfg, hidden, existing = [], leads = [], onClose, onSave }: { cfg: Cfg; hidden: string[]; existing?: Row[]; leads?: Row[]; onClose: () => void; onSave: (r: Row) => void }) {
   const { lists, forms, validation, fields: customDefs } = useCrmSettings()
   const [custom, setCustom] = useState<CustomValues>({})
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
@@ -620,6 +644,11 @@ function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; h
   const { statuses, role: customRole } = useCrm()
   const [v, setV] = useState<Row>(() => Object.fromEntries(cfg.fields.map(f => [f.key, f.type === 'leadStatus' ? statuses[0]?.id ?? DEFAULT_STATUS_ID : f.type === 'select' ? (f.optional ? '' : f.options![0] ?? '') : f.type === 'number' ? 0 : ''])))
   const [error, setError] = useState('')
+  const execOptions = cfg.fields.find(field => field.key === 'exec')?.options ?? []
+  const pickLead = (lead: Row) => {
+    const execEmail = String(lead.execEmail ?? '').trim().toLowerCase()
+    setV({ ...v, leadId: lead.id, lead: lead.name, ...(execOptions.includes(execEmail) ? { exec: execEmail } : {}) })
+  }
   const save = () => {
     const problem = validate(cfg, v, forms, validation.phoneLength)
     if (problem) return setError(problem)
@@ -632,7 +661,7 @@ function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; h
       // The assignee is picked by email; the record keeps the name and the email.
       const execLabels = cfg.fields.find(f => f.key === 'exec')?.labels
       if (execLabels?.[String(clean.exec)]) Object.assign(clean, { exec: execLabels[String(clean.exec)], execEmail: String(clean.exec) })
-      const extra: Row = cfg.id === 'deals' ? { unitId: '' } : cfg.id === 'payments' ? { paid: 0, mode: activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0], status: new Date(clean.due) < new Date() ? 'Overdue' : 'Due' } : {}
+      const extra: Row = cfg.id === 'deals' ? { unitId: '' } : cfg.id === 'payments' ? { paid: 0, mode: activeItems(lists.paymentModes)[0]?.id ?? D.PAYMENT_MODES[0], status: new Date(clean.due) < new Date() ? 'Overdue' : 'Due' } : cfg.id === 'visits' ? { leadId: String(v.leadId) } : {}
       return onSave({ ...clean, ...extra, ...customPart, created: new Date().toISOString() })
     }
     const row: Row = { ...v, created: new Date().toISOString(), when: new Date().toISOString(), due: new Date().toISOString(), paid: 0, leads: 0, bookings: 0, sba: v.sba ?? 0 }
@@ -644,9 +673,10 @@ function NewModal({ cfg, hidden, existing = [], onClose, onSave }: { cfg: Cfg; h
         <div className="mo-h">New {cfg.singular}<button className="ico" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b">{fields.map(f => (
           <label key={f.key} className="in"><span>{fieldLabel(forms, cfg.id as FormModule, f.key, f.label)}</span>
-            {f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
+            {f.type === 'lead' ? <LeadPicker leads={leads} value={String(v.lead ?? '')} pickedId={String(v.leadId ?? '')} onSearch={text => setV({ ...v, lead: text, leadId: '' })} onPick={lead => pickLead(lead)} /> : f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
               : <input type={f.key === 'phone' ? 'tel' : f.key === 'email' ? 'email' : INPUT_TYPES[f.type ?? 'text']} enterKeyHint="next" autoCapitalize={f.key === 'email' ? 'off' : (f.key === 'name' || f.key === 'customer' || f.key === 'lead') ? 'words' : undefined} autoCorrect={f.key === 'email' ? 'off' : undefined} maxLength={f.key === 'phone' && cfg.id === 'leads' ? validation.phoneLength : f.type === 'text' || !f.type ? 120 : undefined} inputMode={f.key === 'phone' ? 'tel' : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : f.key === 'phone' && cfg.id === 'leads' ? digitsOnly(e.target.value, validation.phoneLength) : e.target.value })} />}
             {f.key === 'phone' && cfg.id === 'leads' && String(v.phone) !== '' && (phoneProblem(String(v.phone), validation.phoneLength) ? <em className="err">{phoneProblem(String(v.phone), validation.phoneLength)}</em> : findDuplicatePhone(String(v.phone), existing) && <em className="muted">Another lead ({findDuplicatePhone(String(v.phone), existing)?.name}) has this number</em>)}
+            {f.key === 'email' && cfg.id === 'leads' && findDuplicateEmail(String(v.email), existing) && <em className="muted">Another lead ({findDuplicateEmail(String(v.email), existing)?.name}) has this email</em>}
           </label>))}<CustomFieldInputs entity={customEntity} values={custom} errors={customErrors} onChange={(id, value) => setCustom(current => ({ ...current, [id]: value }))} />{error && <p className="login-err">{error}</p>}</div>
         <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" onClick={save}>Create</button></div>
       </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fmtDT } from '../data/util'
-import { DEFAULT_MINUTES, MAX_MINUTES, MIN_MINUTES, buildScheduledRow, kindLabel, kindMinutes, scheduleNote, type ScheduleInput, type ScheduleKind } from './schedule'
+import { DEFAULT_MINUTES, MAX_MINUTES, MIN_MINUTES, buildScheduledRow, hasOpenVisit, kindLabel, kindMinutes, scheduleNote, type ScheduleInput, type ScheduleKind } from './schedule'
 import { DEFAULT_SCHEDULING, sanitizeScheduling } from '../../functions/src/crm/schedulingLib'
 
 const NOW = 1_765_000_000_000
@@ -129,5 +129,17 @@ describe('schedule with admin scheduling settings (T15)', () => {
     const result = ok(buildScheduledRow(input({ kind: 'site_visit', minutes: 60 }), NOW, sanitizeScheduling({ kinds: { site_visit: { label: 'Villa tour' } } })))
     expect(result.table).toBe('visits')
     expect(result.row.status).toBe('Scheduled')
+  })
+})
+
+describe('hasOpenVisit', () => {
+  const lead = { id: 'L-1', name: 'Asha' }
+  it('is true for a Scheduled or Rescheduled visit of the lead, by id or legacy name', () => {
+    expect(hasOpenVisit(lead, [{ leadId: 'L-1', status: 'Scheduled' }])).toBe(true)
+    expect(hasOpenVisit(lead, [{ lead: 'Asha', status: 'Rescheduled' }])).toBe(true)
+  })
+  it('is false for done, other leads or none', () => {
+    expect(hasOpenVisit(lead, [{ leadId: 'L-1', status: 'Completed' }, { leadId: 'L-2', status: 'Scheduled' }])).toBe(false)
+    expect(hasOpenVisit(lead, [])).toBe(false)
   })
 })

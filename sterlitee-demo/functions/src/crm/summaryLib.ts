@@ -94,12 +94,18 @@ export function computeKpis(store: Record<string, Row[]>, lists: Lists, dashboar
     revenue: { value: crore(revenue), note: withTarget('across all projects', revenueThisMonth, dashboard.targets.revenue, crore) },
     inventoryAvailable: { value: available, note: `of ${units.length} units` },
   }
+  // The Site Visit row counts leads with a completed visit (archived leads are not in the store), plus the leads of deals sitting at that stage, each lead once.
+  const doneStates = idsWhere(lists.visitStatuses, status => status.state === 'done')
+  const liveLeadIds = new Set(leads.map(lead => lead.id))
+  const siteVisitLeads = (store.visits ?? []).flatMap((visit, index) => (doneStates.includes(visit.status) && (!visit.leadId || liveLeadIds.has(visit.leadId)) ? [visit.leadId || `visit#${visit.id ?? index}`] : []))
+  const atSiteVisit = new Set([...siteVisitLeads, ...deals.filter(deal => deal.stage === 'Site Visit').map(deal => deal.leadId || `deal#${deal.id}`)])
+  const stageCount = (id: string) => (id === 'Site Visit' ? atSiteVisit.size : deals.filter(deal => deal.stage === id).length)
   const monthKeys = [5, 4, 3, 2, 1, 0].map(offset => monthKeyOf(now, offset, zone))
   const stages = lists.dealStages.filter(stage => stage.active || deals.some(deal => deal.stage === stage.id))
   return {
     kpis: orderedTiles(dashboard).map(id => ({ id, label: dashboard.tiles[id].label, ...tiles[id] })),
     bookings,
-    stageCounts: stages.map(stage => ({ id: stage.id, label: labelOf(lists.dealStages, stage.id), count: deals.filter(deal => deal.stage === stage.id).length })),
+    stageCounts: stages.map(stage => ({ id: stage.id, label: labelOf(lists.dealStages, stage.id), count: stageCount(stage.id) })),
     monthKeys,
   }
 }

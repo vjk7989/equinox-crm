@@ -29,8 +29,8 @@ describe('CrmValue (T12.9)', () => {
     expect(app).toContain('staffNames: EN')
   })
 
-  it('staffNames are the active directory users', () => {
-    expect(app).toMatch(/const staff: Staff\[\] = directory\.users\.filter\(u => u\.status === 'Active'\)\.map\(u => \(\{ email: u\.email\.trim\(\)\.toLowerCase\(\), name: u\.name \}\)\)/)
+  it('staffNames are the pickable directory users (Active and Invited, QA-01)', () => {
+    expect(app).toMatch(/const staff: Staff\[\] = pickableStaff\(directory\.users\)/)
     expect(app).toContain('const EN = staff.map(person => person.name)')
   })
 })
@@ -90,7 +90,7 @@ describe('Schedule entry points (T12.9)', () => {
 
   it('Cancel closes the modal without scheduling; Save closes then schedules', () => {
     expect(modal).toMatch(/<button className="btn" disabled=\{busy\} onClick=\{onClose\}>Cancel<\/button>/)
-    expect(app).toContain('onClose={() => setScheduling(null)}')
+    expect(app).toContain("onClose={() => { if (scheduling.kind) notify('No visit scheduled yet'); setScheduling(null) }}")
     expect(app).toContain('onSave={input => { setScheduling(null); schedule(input) }}')
   })
 })

@@ -112,7 +112,7 @@ const renderPage = (opts: { phone: boolean | null; record?: Row; config?: any; c
   if (opts.phone !== null) vi.stubGlobal('matchMedia', (query: string) => ({ matches: opts.phone && /max-width:\s*600px/.test(query), addEventListener() {}, removeEventListener() {} }))
   else vi.stubGlobal('matchMedia', undefined)
   return renderToStaticMarkup(createElement(CrmContext.Provider, { value: crm(opts.crmOverrides) },
-    createElement(RecordPage, { record: opts.record ?? LEAD, config: opts.config ?? LEAD_CONFIG, canAssign: true, staff: [], onBack: () => undefined, onDelete: opts.onDelete, convert: opts.convert })))
+    createElement(RecordPage, { record: opts.record ?? LEAD, config: opts.config ?? LEAD_CONFIG, canAssign: true, staff: [], onBack: () => undefined, onArchive: opts.onDelete, convert: opts.convert })))
 }
 const bar = (html: string) => {
   const from = html.indexOf('class="lead-actions"')
@@ -126,7 +126,7 @@ describe('A: phone (<=600px) lead record', () => {
     const html = renderPage({ phone: true, onDelete: () => undefined, convert: { units: [], onBook: () => undefined } })
     const items = labels(bar(html))
     expect(items).toEqual(expect.arrayContaining(['Call', 'WhatsApp', 'Log call', 'More']))
-    for (const gone of ['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Delete lead']) expect(items).not.toContain(gone)
+    for (const gone of ['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Archive lead']) expect(items).not.toContain(gone)
     expect(bar(html)).not.toContain('<select')
     expect(css).toMatch(/\.comm>:nth-child\(3\)\{display:none\}/)
   })
@@ -168,7 +168,7 @@ describe('A: desktop (>600px or no matchMedia) renders as before', () => {
   it.each([[false], [null]])('matchMedia=%s: status select and all actions inline, no More, no header tel link', phone => {
     const html = renderPage({ phone, onDelete: () => undefined, convert: { units: [], onBook: () => undefined } })
     const items = labels(bar(html))
-    for (const label of ['Log call', 'Convert to deal', 'Schedule visit', 'Add task', 'Send template', 'Edit', 'Delete lead', 'Call', 'WhatsApp', 'Email']) expect(items).toContain(label)
+    for (const label of ['Log call', 'Convert to deal', 'Schedule visit', 'Add task', 'Send template', 'Edit', 'Archive lead', 'Call', 'WhatsApp', 'Email']) expect(items).toContain(label)
     expect(items).not.toContain('More')
     expect(bar(html)).toContain('class="inline-sel"')
     expect(html).not.toContain('lead-tel')
@@ -183,24 +183,24 @@ describe('A: More menu contents and gating (source contract)', () => {
     .map(line => line.trim().match(/^\{(.*?) && <button .*\}\}>([^<]+)<\/button>\}$/)!)
     .map(m => ({ gate: m[1].trim(), label: m[2] }))
 
-  it('order: Schedule visit, Add task, Send template, Convert to deal, Edit, Email, Delete lead (last)', () => {
-    expect(items.map(item => item.label)).toEqual(['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Email', 'Delete lead'])
+  it('order: Schedule visit, Add task, Send template, Convert to deal, Edit, Email, Archive lead (last)', () => {
+    expect(items.map(item => item.label)).toEqual(['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Email', 'Archive lead'])
   })
-  it('gates match desktop: schedule by canSchedule, template/edit by lead && edit, convert by convert, delete by onDelete', () => {
+  it('gates match desktop: schedule by canSchedule, template/edit by lead && edit, convert by convert, archive by onArchive', () => {
     const gate = Object.fromEntries(items.map(item => [item.label, item.gate]))
     expect(gate['Schedule visit']).toBe('canSchedule')
     expect(gate['Add task']).toBe('canSchedule')
     expect(gate['Send template']).toBe('lead && edit')
     expect(gate['Convert to deal']).toBe('convert')
     expect(gate['Edit']).toBe('lead && edit')
-    expect(gate['Delete lead']).toBe('onDelete')
+    expect(gate['Archive lead']).toBe('onArchive')
   })
   it('Email only when the record has a non-blank email', () => {
     expect(items.find(item => item.label === 'Email')?.gate).toMatch(/String\(record\.email \?\? ''\)\.trim\(\)/)
   })
-  it('Delete keeps the confirm step (opens the deleting dialog, never deletes directly)', () => {
-    expect(menu).toMatch(/setDeleting\(true\) \}\}>Delete lead/)
-    expect(menu).not.toMatch(/onDelete\(\)/)
+  it('Archive keeps the confirm step (opens the deleting dialog, never archives directly)', () => {
+    expect(menu).toMatch(/setDeleting\(true\) \}\}>Archive lead/)
+    expect(menu).not.toMatch(/onArchive\(\)/)
   })
   it('each item closes the menu', () => {
     expect((menu.match(/setMore\(false\)/g) ?? []).length).toBe(items.length)

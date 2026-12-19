@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest'
 const source = readFileSync(fileURLToPath(new URL('./Inventory.tsx', import.meta.url)), 'utf8')
 
 describe('villa cards and site map (#46)', () => {
-  it('cards show area with a dash when zero, facing and the rate-card total villa cost', () => {
+  it('cards show area with a dash when zero, facing and the grand total', () => {
     expect(source).toContain("unit.plotArea > 0 ? `${unit.plotArea} sq ft` : '–'")
     expect(source).toContain("unit.facing || '–'")
-    expect(source).toContain("inr(sheets.get(unit.id)!.totalVillaCost) : '–'")
+    expect(source).toContain("inr(sheets.get(unit.id)!.grandTotal) : '–'")
   })
 
   it('the Site map tab shows the uploaded image from Storage, or a generated placeholder when no path is set', () => {

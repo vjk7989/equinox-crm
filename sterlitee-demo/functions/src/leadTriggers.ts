@@ -3,6 +3,7 @@ import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firesto
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { sanitizeLists } from './crm/listsLib'
 import { sanitizeFieldDefs } from './crm/customFieldsLib'
+import { isArchivedLead } from './archived'
 import { isOwnerEmail, normaliseEmail } from './lib'
 import { CANCELLED_VISIT_STATUS, REVERT_MARK, planCustomRevert, revertBody, changeBody, isOpenTask, parseStatusRules, planFieldChanges, planFirstSource, planLeadChange, planVisitDone, sanitizeHistory, type Row, type VisitStates } from './crm/leadTriggersLib'
 
@@ -63,7 +64,8 @@ export const leadStatusTriggers = onDocumentWritten('crm_leads/{leadId}', async 
   if (after && event.data) await recordHistory(db, event.params.leadId, before, after, new Date(event.time), event.data.after.ref)
   const rules = await loadRules(db)
   const plan = planLeadChange(before, after, event.params.leadId, rules, new Date(event.time))
-  if (plan.task) {
+  // Archived leads get no new follow-up tasks.
+  if (plan.task && !isArchivedLead(after)) {
     try {
       await db.doc(`crm_tasks/${plan.task.id}`).create({ ...plan.task.data, created: FieldValue.serverTimestamp() })
     } catch (error) {

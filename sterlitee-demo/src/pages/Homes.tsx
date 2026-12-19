@@ -170,7 +170,7 @@ function OffboardModal({ user, users, onClose, onDone }: { user: User; users: Us
   const [reassignTo, setReassignTo] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const options = users.filter(item => item.email !== user.email && item.status === 'Active')
+  const options = users.filter(item => item.email.toLowerCase() !== user.email.toLowerCase() && item.status !== 'Deactivated')
   const confirmOffboard = async () => {
     setBusy(true)
     setError('')

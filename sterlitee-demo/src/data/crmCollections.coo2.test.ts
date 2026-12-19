@@ -57,7 +57,7 @@ describe('planChanges edges', () => {
     const plan = planChanges('leads', before, after, null)
     expect(plan.creates.map(item => item.docId)).toEqual(['d'])
     expect(plan.updates).toEqual([{ docId: 'b', fields: { city: 'Mysuru' } }])
-    expect(plan.deletes).toEqual(['c'])
+    expect(plan.deletes).toEqual([])
   })
   it('a patch that sets the same value writes nothing', () => {
     expect(hasChanges(planChanges('leads', before, RECORD_STORES.leads.patch(before, 'a', { city: 'X' }), null))).toBe(false)
@@ -105,7 +105,7 @@ describe('writePlan edges', () => {
     await writePlan('leads', { creates: ops(400), updates: [], deletes: [] })
     expect(fs.batch.commit).toHaveBeenCalledTimes(1)
     fs.batch.commit.mockClear()
-    await writePlan('leads', { creates: ops(200), updates: ops(100), deletes: ops(101).map(item => item.docId) })
+    await writePlan('deals', { creates: ops(200), updates: ops(100), deletes: ops(101).map(item => item.docId) })
     expect(fs.batch.commit).toHaveBeenCalledTimes(2)
     expect(fs.batch.set).toHaveBeenCalledTimes(600)
     expect(fs.batch.update).toHaveBeenCalledTimes(100)

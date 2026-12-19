@@ -125,7 +125,7 @@ describe('terms (frozen)', () => {
     expect(sheet().terms).toMatchInlineSnapshot(`
       [
         "1. Applicable GST must be paid along with each installment.",
-        "2. Advance Maintenance Charges of ₹4.00 per sq. ft. for two (2) years, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.",
+        "2. Advance Maintenance Charges of ₹4.00 per sq. ft. per month for two (2) years, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.",
         "3. E-Stamping charges of 0.5% of the sale consideration value shall be applicable at the time of execution of the ATS.",
         "4. Sale Deed registration charges are payable as per actuals.",
         "5. TDS at 1% of the total land cost shall be deducted and paid directly to the Government through the online process using the builder’s PAN.",
@@ -143,7 +143,7 @@ describe('terms (frozen)', () => {
     expect(sheet({ ...RATES, maintenanceMonths: 18, plc: [{ type: 'Only', rate: 700 }], constructionRate: 4500 }).terms).toMatchInlineSnapshot(`
       [
         "1. Applicable GST must be paid along with each installment.",
-        "2. Advance Maintenance Charges of ₹4.00 per sq. ft. for 18 months, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.",
+        "2. Advance Maintenance Charges of ₹4.00 per sq. ft. per month for 18 months, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.",
         "3. E-Stamping charges of 0.5% of the sale consideration value shall be applicable at the time of execution of the ATS.",
         "4. Sale Deed registration charges are payable as per actuals.",
         "5. TDS at 1% of the total land cost shall be deducted and paid directly to the Government through the online process using the builder’s PAN.",
@@ -157,7 +157,7 @@ describe('terms (frozen)', () => {
     `)
   })
   it('a one-year period reads singular', () => {
-    expect(sheet({ ...RATES, maintenanceMonths: 12 }).terms[1]).toMatchInlineSnapshot(`"2. Advance Maintenance Charges of ₹4.00 per sq. ft. for one (1) year, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST."`)
+    expect(sheet({ ...RATES, maintenanceMonths: 12 }).terms[1]).toMatchInlineSnapshot(`"2. Advance Maintenance Charges of ₹4.00 per sq. ft. per month for one (1) year, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST."`)
   })
 })
 

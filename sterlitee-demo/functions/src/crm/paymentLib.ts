@@ -4,7 +4,8 @@ type TermsRates = { maintenanceMonths: number; maintenanceRate: number; construc
 
 // The construction-linked part of the payment schedule and the printed terms. Defaults reproduce the original cost sheet exactly.
 export type ConstructionRow = { particulars: string; percent: number; timeline: string; prePossessionPercent: number }
-export type PaymentScheduleSettings = { atsLandPercent: number; construction: ConstructionRow[] }
+// bookingAmount (₹) is shown on the cost sheet only; it is part of the ATB payment and is never added to the totals or the payment plan.
+export type PaymentScheduleSettings = { atsLandPercent: number; construction: ConstructionRow[]; bookingAmount?: number }
 
 const MILESTONE = 'On Milestone completion'
 export const DEFAULT_SCHEDULE: PaymentScheduleSettings = {
@@ -25,7 +26,7 @@ export const DEFAULT_SCHEDULE: PaymentScheduleSettings = {
 // Tokens: {maintenanceRate} {maintenancePeriod} {constructionRate}; a line that is exactly {plcList} becomes one line per PLC type.
 export const DEFAULT_TERMS: string[] = [
   '1. Applicable GST must be paid along with each installment.',
-  '2. Advance Maintenance Charges of ₹{maintenanceRate} per sq. ft. for {maintenancePeriod}, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.',
+  '2. Advance Maintenance Charges of ₹{maintenanceRate} per sq. ft. per month for {maintenancePeriod}, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.',
   '3. E-Stamping charges of 0.5% of the sale consideration value shall be applicable at the time of execution of the ATS.',
   '4. Sale Deed registration charges are payable as per actuals.',
   '5. TDS at 1% of the total land cost shall be deducted and paid directly to the Government through the online process using the builder’s PAN.',
@@ -59,7 +60,9 @@ export function sanitizeSchedule(raw: unknown): PaymentScheduleSettings | null {
   const pre = rows.reduce((sum, row) => sum + row.prePossessionPercent, 0)
   // Pre-possession charges must be fully placed or the schedule would not add up to the grand total.
   if (lead > 100 || Math.abs(pre - 100) > 1e-9) return null
-  return { atsLandPercent: raw.atsLandPercent, construction: rows }
+  const booking = raw.bookingAmount
+  if (booking !== undefined && (typeof booking !== 'number' || !Number.isFinite(booking) || booking < 0)) return null
+  return { atsLandPercent: raw.atsLandPercent, construction: rows, ...(booking && Math.round(booking) > 0 ? { bookingAmount: Math.round(booking) } : {}) }
 }
 
 export function sanitizeTerms(raw: unknown): string[] | null {
@@ -97,11 +100,11 @@ const dueFromBooking = (timeline: string, bookedOn: string): string => {
 }
 
 // Without a priced unit: one payment per construction row, split by the row's percent of the deal value (the last row takes the remainder so the amounts add up exactly).
-export type CostSheetRow = { particulars: string; timeline: string; amount: number | null; header?: boolean }
+export type CostSheetRow = { particulars: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
 
 // With a cost sheet the payments are exactly its priced rows (land/ATS, sale deed, construction, before possession), so they add up to the sheet's grand total.
 export function planPayments(deal: DealForPayments, settings: PaymentScheduleSettings | null, bookedOn: string, costSheet?: CostSheetRow[] | null): PlannedPayment[] {
-  const priced = (costSheet ?? []).filter(row => !row.header && typeof row.amount === 'number' && row.amount > 0)
+  const priced = (costSheet ?? []).filter(row => !row.header && !row.memo && typeof row.amount === 'number' && row.amount > 0)
   if (priced.length) {
     const sheetTotal = priced.reduce((sum, row) => sum + (row.amount as number), 0)
     const agreed = typeof deal.value === 'number' && Number.isFinite(deal.value) && deal.value > 0 ? Math.round(deal.value) : 0

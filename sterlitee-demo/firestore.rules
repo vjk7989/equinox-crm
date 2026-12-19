@@ -90,16 +90,20 @@ service cloud.firestore {
     function customStamped(before, after) { return !after.diff(before).affectedKeys().hasAny(['custom']) || after.get('updatedBy', '') == email(); }
     function sourceUntouched(before, after) { return after.diff(before).affectedKeys().hasAny(sourceLocked()) == false; }
 
+    function archiveOk(before, after) { return admin() || !after.diff(before).affectedKeys().hasAny(['archived', 'archivedAt', 'archivedBy']); }
+
     match /crm_leads/{id} {
       allow read: if readsRow(resource.data);
       allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data) && leadFieldsOk(request.resource.data)
-        && !request.resource.data.keys().hasAny(sourceLocked());
+        && !request.resource.data.keys().hasAny(sourceLocked())
+        && (admin() || !request.resource.data.keys().hasAny(['archived', 'archivedAt', 'archivedBy']));
       // Legacy rows with a bad phone stay editable as long as the phone itself is untouched.
       allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data)
-        && updateOk(resource.data, request.resource.data) && sourceUntouched(resource.data, request.resource.data) && customStamped(resource.data, request.resource.data)
+        && updateOk(resource.data, request.resource.data) && sourceUntouched(resource.data, request.resource.data) && archiveOk(resource.data, request.resource.data) && customStamped(resource.data, request.resource.data)
         && isNonEmptyString(request.resource.data.get('config', null)) && isNonEmptyString(request.resource.data.get('exec', null))
         && (request.resource.data.get('phone', '') == resource.data.get('phone', '') || leadFieldsOk(request.resource.data));
-      allow delete: if admin();
+      // Leads are archived, never deleted; only admin may archive or restore.
+      allow delete: if false;
     }
 
     match /crm_deals/{id} {

@@ -7,7 +7,7 @@ export const FOLLOW_UP_KINDS = ['call', 'task'] as const
 export type StatusFollowUp = { kind: (typeof FOLLOW_UP_KINDS)[number]; dueInHours: number }
 export const MIN_FOLLOW_UP_HOURS = 1
 export const MAX_FOLLOW_UP_HOURS = 720
-export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean; followUp?: StatusFollowUp; dealDriven?: boolean }
+export type LeadStatus = { id: string; label: string; group: string; color: string; order: number; requiresRecording?: boolean; autoTemplateId?: string; isFinal?: boolean; followUp?: StatusFollowUp; dealDriven?: boolean; schedulesVisit?: boolean }
 export type StageRule = { requiresRecording?: boolean; autoTemplateId?: string }
 export type DealStageRules = Record<string, StageRule>
 export type LeadSettingsDoc = { statuses: LeadStatus[]; groups: string[]; dealStageRules: DealStageRules }
@@ -128,6 +128,7 @@ function fromRemote(raw: unknown): LeadSettingsDoc {
     if (typeof item.autoTemplateId === 'string' && item.autoTemplateId) status.autoTemplateId = item.autoTemplateId.slice(0, 60)
     if (item.isFinal === true) status.isFinal = true
     if (item.dealDriven === true) status.dealDriven = true
+    if (item.schedulesVisit === true) status.schedulesVisit = true
     const followUp = sanitizeFollowUp(item.followUp)
     if (followUp) status.followUp = followUp
     statuses.push(status)
@@ -192,6 +193,7 @@ export const updateStatus = (doc: LeadSettingsDoc, id: string, changes: Partial<
     if (!sanitizeFollowUp(merged.followUp)) delete merged.followUp
     else merged.followUp = sanitizeFollowUp(merged.followUp)
     if (!merged.dealDriven) delete merged.dealDriven
+    if (!merged.schedulesVisit) delete merged.schedulesVisit
     if (!merged.requiresRecording) delete merged.requiresRecording
     if (!merged.autoTemplateId) delete merged.autoTemplateId
     if (!merged.isFinal) delete merged.isFinal

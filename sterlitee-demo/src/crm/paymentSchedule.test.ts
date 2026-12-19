@@ -116,7 +116,7 @@ function oldTermsOf(rates: Rates): string[] {
   const period = Number.isInteger(years) ? `${NUMBER_WORDS[years] ?? years} (${years}) ${years === 1 ? 'year' : 'years'}` : `${rates.maintenanceMonths} months`
   return [
     '1. Applicable GST must be paid along with each installment.',
-    `2. Advance Maintenance Charges of ₹${rates.maintenanceRate.toFixed(2)} per sq. ft. for ${period}, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.`,
+    `2. Advance Maintenance Charges of ₹${rates.maintenanceRate.toFixed(2)} per sq. ft. per month for ${period}, calculated on the saleable area, must be paid 15 days prior to the possession date, along with applicable GST.`,
     '3. E-Stamping charges of 0.5% of the sale consideration value shall be applicable at the time of execution of the ATS.',
     '4. Sale Deed registration charges are payable as per actuals.',
     '5. TDS at 1% of the total land cost shall be deducted and paid directly to the Government through the online process using the builder’s PAN.',

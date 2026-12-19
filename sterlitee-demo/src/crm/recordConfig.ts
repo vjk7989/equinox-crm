@@ -42,6 +42,29 @@ export type RecordConfig = {
 const optionalPhone = (value: string) => (value && !validPhone(value) ? 'Enter a valid phone number (8 to 16 digits)' : '')
 const optionalEmail = (value: string) => (value && !validEmail(value) ? 'Enter a valid email address' : '')
 
+// Follow-up and revisit dates run from today to one year ahead; stored legacy dates stay shown until edited.
+// "Today" is the Indian date whatever the device clock says; 29 Feb plus a year clamps to 28 Feb.
+const isoDay = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(date)
+export const dateWindow = (now = new Date()) => {
+  const min = isoDay(now)
+  const [year, month, day] = min.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(year + 1, month, 0)).getUTCDate()
+  return { min, max: `${year + 1}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}` }
+}
+export const dateWindowProblem = (value: string, now = new Date()) => {
+  const { min, max } = dateWindow(now)
+  return value && (value < min || value > max) ? 'Date must be from today to one year ahead' : ''
+}
+export const findDuplicateEmail = (email: string, leads: Row[], selfId?: string): Row | undefined => {
+  const key = isBlank(String(email).trim()) ? '' : email.trim().toLowerCase()
+  return key ? leads.find(lead => lead.id !== selfId && !isBlank(String(lead.email ?? '').trim()) && String(lead.email).trim().toLowerCase() === key) : undefined
+}
+// A lead keeps at least one way to be reached: clearing the last of phone and email is refused.
+export const lastContactProblem = (record: Row, key: 'phone' | 'email', next: string) => {
+  const other = key === 'phone' ? record.email : record.phone
+  return next.trim() === '' && isBlank(String(other ?? '').trim()) ? 'Keep a phone or an email' : ''
+}
+
 // Written by the server only (firestore.rules locks them); shown read-only, hidden while empty.
 export const ORIGINAL_SOURCE_FIELDS: DetailField[] = [
   { kind: 'readonly', key: 'firstSource', label: 'Original source' },
@@ -70,14 +93,14 @@ export const LEAD_CONFIG: RecordConfig = {
   details: [
     { kind: 'text', key: 'name', label: 'Name', maxLength: 120, required: true },
     { kind: 'text', key: 'phone', label: 'Phone' },
-    { kind: 'text', key: 'email', label: 'Email' },
+    { kind: 'text', key: 'email', label: 'Email', validate: optionalEmail },
     { kind: 'select', key: 'budgetRange', label: 'Budget', options: [] },
     { kind: 'readonly', key: 'budget', label: 'Budget (earlier entry)' },
     { kind: 'select', key: 'config', label: 'Config', options: D.CONFIGS },
     { kind: 'select', key: 'project', label: 'Project', options: D.PROJECTS },
     { kind: 'select', key: 'city', label: 'Location', options: [] },
     { kind: 'select', key: 'source', label: 'Source', options: D.SOURCES },
-    { kind: 'readonly', key: 'partner', label: 'CP company' },
+    { kind: 'select', key: 'partner', label: 'CP company', options: [] },
     { kind: 'select', key: 'temperature', label: 'Temperature', options: D.TEMPERATURES },
     { kind: 'text', key: 'altPhone', label: 'Alternate phone' },
     { kind: 'date', key: 'followUpDate', label: 'Follow-up date' },

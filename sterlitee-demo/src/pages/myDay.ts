@@ -16,11 +16,15 @@ export function myDayItems(store: Record<string, Row[]>, person: string, statuse
   const own = (row: Row) => person.trim() !== '' && row.exec === person
   const mine = store.leads.filter(own)
   const startDay = (task: Row) => String(task.start ?? '').slice(0, 10)
+  // store.leads is every live lead, so a task pointing at a lead missing from it belongs to an archived lead; the task stays open for a restore.
+  const liveIds = new Set(store.leads.map(lead => String(lead.id)))
+  // With no leads loaded there is nothing to compare against, so nothing is hidden (App already drops tasks of archived leads).
+  const tracked = (task: Row) => !task.leadId || liveIds.size === 0 || liveIds.has(String(task.leadId))
   return {
     visits: store.visits.filter(v => own(v) && v.status !== 'Cancelled' && String(v.when).startsWith(today)),
-    tasks: store.tasks.filter(t => own(t) && t.status === 'Open' && startDay(t) === today),
+    tasks: store.tasks.filter(t => own(t) && tracked(t) && t.status === 'Open' && startDay(t) === today),
     newLeads: mine.filter(lead => dayOf(lead.created) === today && open(lead)),
-    overdueTasks: store.tasks.filter(t => own(t) && t.status === 'Open' && startDay(t) !== '' && startDay(t) < today),
+    overdueTasks: store.tasks.filter(t => own(t) && tracked(t) && t.status === 'Open' && startDay(t) !== '' && startDay(t) < today),
     overdueLeads: mine.filter(lead => typeof lead.followUpDate === 'string' && lead.followUpDate !== '' && lead.followUpDate < today && open(lead)),
     leads: mine,
   }

@@ -5,7 +5,7 @@ import { CalendarCheck, CheckCircle2, Hourglass, Layers, LayoutGrid, List, Map a
 import type { Unit } from '../data'
 import { inr } from '../data/util'
 import { CUSTOM_ID, DEFAULT_LISTS, labelOf, type UnitStatusItem } from '../../functions/src/crm/listsLib'
-import { priceVilla, type PricingInput, type Rates } from '../crm/pricing'
+import { isBuaEstimated, priceVilla, type PricingInput, type Rates } from '../crm/pricing'
 import { Chip } from '../ui'
 import { isPlaceholder, layoutTiles, mapSize } from './siteMapSvg'
 import '../inventory.css'
@@ -61,7 +61,7 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
   const [selected, setSelected] = useState('')
 
   const sheets = useMemo(() => new Map(units.map(unit => [unit.id, rates ? priceVilla(unitPricingInput(unit), rates) : null])), [units, rates])
-  const cost = (unit: Unit) => sheets.get(unit.id)?.totalVillaCost ?? Infinity
+  const cost = (unit: Unit) => sheets.get(unit.id)?.grandTotal ?? Infinity
   const count = (status: string) => units.filter(unit => unit.status === status).length
 
   const shown = useMemo(() => {
@@ -69,8 +69,8 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
     const order: Record<SortKey, (a: Unit, b: Unit) => number> = {
       'plot-asc': (a, b) => firstPlot(a) - firstPlot(b),
       'plot-desc': (a, b) => firstPlot(b) - firstPlot(a),
-      'cost-asc': (a, b) => cost(a) - cost(b),
-      'cost-desc': (a, b) => (cost(b) === Infinity ? -1 : cost(a) === Infinity ? 1 : cost(b) - cost(a)),
+      'cost-asc': (a, b) => (cost(a) === cost(b) ? 0 : cost(a) - cost(b)),
+      'cost-desc': (a, b) => (cost(a) === cost(b) ? 0 : cost(b) === Infinity ? -1 : cost(a) === Infinity ? 1 : cost(b) - cost(a)),
     }
     return [...rows].sort(order[sort])
   }, [units, availability, facing, area, sort, sheets])
@@ -147,24 +147,26 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
             <button className={'inv-tile' + (selected === unit.id ? ' sel' : '')} key={unit.id} onClick={() => open(unit.id)}>
               <small>Villa</small><b>{unit.unitNo.replace(/\s*&\s*/, '/')}</b><StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} />
               <span>{unit.plotArea > 0 ? `${unit.plotArea} sq ft` : '–'} · {unit.facing || '–'}</span>
-              <span>{sheets.get(unit.id) ? inr(sheets.get(unit.id)!.totalVillaCost) : '–'}</span>
+              <span>{sheets.get(unit.id) ? inr(sheets.get(unit.id)!.grandTotal) : '–'}</span>
+              {sheets.get(unit.id) && <small className="muted">Villa cost (A+B) {inr(sheets.get(unit.id)!.totalVillaCost)}</small>}
               {isPlaceholder(unit) && <span className="muted">Placeholder — verify</span>}
+              {isBuaEstimated(sheets.get(unit.id)) && <span className="muted">BUA estimated — verify</span>}
             </button>
           ))}
         </div>
       ) : (
         <div className="inv-tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>Villa</th><th>Dimension</th><th>Facing</th><th className="num">Villa area</th><th className="num">BUA</th><th>Basis</th><th>PLC</th><th>Status</th><th className="num">Base sale price</th><th className="num">Total villa cost</th></tr></thead>
+            <thead><tr><th>Villa</th><th>Dimension</th><th>Facing</th><th className="num">Villa area</th><th className="num">BUA</th><th>Basis</th><th>PLC</th><th>Status</th><th className="num">Base sale price</th><th className="num">Villa cost (A+B)</th><th className="num">Grand total</th></tr></thead>
             <tbody>
               {shown.map(unit => {
                 const sheet = sheets.get(unit.id)
                 return (
                   <tr key={unit.id} onClick={() => open(unit.id)}>
                     <td>{unit.unitNo}</td><td>{sheet?.dimension ?? unit.dimension ?? '—'}</td><td>{unit.facing}</td>
-                    <td className="num">{unit.plotArea}</td><td className="num">{sheet ? sheet.bua : '—'}</td><td>{sheet?.basis ?? '—'}</td><td>{unit.plc || '—'}</td>
+                    <td className="num">{unit.plotArea}</td><td className="num">{sheet ? sheet.bua : '—'}</td><td>{sheet?.basis ?? '—'}{isBuaEstimated(sheet) && <small className="muted"> · BUA estimated — verify</small>}</td><td>{unit.plc || '—'}</td>
                     <td><StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></td>
-                    <td className="num">{sheet ? inr(sheet.baseSalePrice) : '—'}</td><td className="num">{sheet ? inr(sheet.totalVillaCost) : '—'}</td>
+                    <td className="num">{sheet ? inr(sheet.baseSalePrice) : '—'}</td><td className="num">{sheet ? inr(sheet.totalVillaCost) : '—'}</td><td className="num">{sheet ? inr(sheet.grandTotal) : '—'}</td>
                   </tr>
                 )
               })}

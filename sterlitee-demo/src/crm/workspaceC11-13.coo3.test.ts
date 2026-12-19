@@ -3,6 +3,7 @@ import { assignChanges, auditDetail, patchMany, selectedRows, toggleAll, toggleI
 import { buildLeadViewContext, istWeek, matchesLeadView, visibleLeadViews } from './leadViews'
 import { emptyColumnKeys, loadChoices, saveChoices, visibleColumns } from './columns'
 import { DEFAULT_LEAD_VIEWS, sanitizeLeadViews } from './crmSettings'
+import { LEAD_CONFIG, dateWindowProblem, findDuplicateEmail, lastContactProblem } from './recordConfig'
 
 // C11 bulk actions, C12 saved lead views, C13 auto-hidden columns.
 describe('C11 bulk actions', () => {
@@ -202,5 +203,32 @@ describe('C13 columns', () => {
       if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
       else delete (globalThis as { localStorage?: unknown }).localStorage
     }
+  })
+})
+
+describe('QA-10 lead page checks', () => {
+  const now = new Date(2026, 11, 19)
+  it('date window runs from today to one year ahead', () => {
+    expect(dateWindowProblem('2026-12-19', now)).toBe('')
+    expect(dateWindowProblem('2027-12-19', now)).toBe('')
+    expect(dateWindowProblem('2026-12-18', now)).not.toBe('')
+    expect(dateWindowProblem('2027-12-20', now)).not.toBe('')
+    expect(dateWindowProblem('', now)).toBe('')
+  })
+  it('finds a duplicate email, case-insensitive and trimmed, ignoring itself', () => {
+    const leads = [{ id: 'L-1', name: 'Asha', email: 'Asha@X.com ' }, { id: 'L-2', name: 'Ravi', email: 'r@x.com' }]
+    expect(findDuplicateEmail(' asha@x.COM', leads)?.name).toBe('Asha')
+    expect(findDuplicateEmail('asha@x.com', leads, 'L-1')).toBeUndefined()
+    expect(findDuplicateEmail('', leads)).toBeUndefined()
+  })
+  it('refuses clearing the last of phone and email', () => {
+    expect(lastContactProblem({ phone: '', email: 'a@x.com' }, 'email', '')).toBe('Keep a phone or an email')
+    expect(lastContactProblem({ phone: '9999999999', email: 'a@x.com' }, 'email', '')).toBe('')
+    expect(lastContactProblem({ phone: '', email: 'a@x.com' }, 'email', 'b@x.com')).toBe('')
+  })
+  it('lead email is validated on edit', () => {
+    const email = LEAD_CONFIG.details.find(field => field.kind === 'text' && field.key === 'email')
+    expect(email && email.kind === 'text' && email.validate?.('nope')).toBeTruthy()
+    expect(email && email.kind === 'text' && email.validate?.('a@x.com')).toBe('')
   })
 })

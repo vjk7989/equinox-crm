@@ -21,3 +21,11 @@ export function AssigneeOptions({ record, staff }: { record: Row; staff: Staff[]
     {staff.map(person => <option key={person.email} value={person.email.trim().toLowerCase()}>{person.name}</option>)}
   </>
 }
+
+// Invited users are real staff who have not signed in yet; only Deactivated ones are left out. One entry per email.
+export function pickableStaff(users: { email: string; name: string; status: string }[]): Staff[] {
+  const seen = new Set<string>()
+  return users.filter(user => user.status === 'Active' || user.status === 'Invited')
+    .map(user => ({ email: user.email.trim().toLowerCase(), name: user.name }))
+    .filter(person => !seen.has(person.email) && seen.add(person.email))
+}

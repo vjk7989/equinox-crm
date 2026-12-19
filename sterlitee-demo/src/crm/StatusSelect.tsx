@@ -8,13 +8,13 @@ export function StatusChip({ value }: { value: unknown }) {
   return <Chip v={status ? status.label : UNKNOWN_STATUS_LABEL} color={status ? status.color : 'gray'} />
 }
 
-// handOnly hides deal-driven statuses, except the one the lead is already in.
+// handOnly greys out deal-driven statuses ("set by booking") so they show but cannot be picked.
 export function StatusOptions({ exclude, handOnly, current }: { exclude?: string; handOnly?: boolean; current?: string }) {
   const { groups } = useCrm()
   return <>{groups.map(group => {
     const pickable = new Set(handSelectableStatuses(group.statuses).map(status => status.id))
-    const options = group.statuses.filter(status => status.id !== exclude && (!handOnly || pickable.has(status.id) || status.id === current))
-    return options.length ? <optgroup key={group.name} label={group.name}>{options.map(status => <option key={status.id} value={status.id}>{status.label}</option>)}</optgroup> : null
+    const options = group.statuses.filter(status => status.id !== exclude)
+    return options.length ? <optgroup key={group.name} label={group.name}>{options.map(status => { const locked = Boolean(handOnly) && !pickable.has(status.id) && status.id !== current; return <option key={status.id} value={status.id} disabled={locked}>{locked ? `${status.label} (set by booking)` : status.label}</option> })}</optgroup> : null
   })}</>
 }
 

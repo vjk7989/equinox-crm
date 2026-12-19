@@ -32,6 +32,8 @@ export function buildLeadViewContext(input: { email: string; today: string; task
   return { email: input.email.trim().toLowerCase(), today: input.today, weekStart: week.start, weekEnd: week.end, overdueTaskLeadIds, visitedLeadIds, isFinal: input.isFinal }
 }
 
+export const isArchived = (lead: Row) => lead.archived === 1
+
 export function matchesLeadView(id: LeadViewId, lead: Row, ctx: LeadViewContext): boolean {
   switch (id) {
     case 'my-leads': return ctx.email !== '' && String(lead.execEmail ?? '').trim().toLowerCase() === ctx.email

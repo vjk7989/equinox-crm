@@ -74,7 +74,8 @@
       "label": "Site visit scheduled",
       "group": "Sales",
       "color": "yellow",
-      "order": 0
+      "order": 0,
+      "schedulesVisit": true
     },
     {
       "id": "sm-fresh-visit-done",
@@ -102,8 +103,7 @@
       "label": "Negotiation",
       "group": "Sales",
       "color": "orange",
-      "order": 4,
-      "dealDriven": true
+      "order": 4
     },
     {
       "id": "sm-sold",

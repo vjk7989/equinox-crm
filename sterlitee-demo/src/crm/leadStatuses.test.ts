@@ -184,13 +184,13 @@ describe('status follow-up and deal-driven (B3)', () => {
 
   it('ships the default follow-ups, deal-driven and final flags', () => {
     for (const id of ['pre-rnr', 'pre-not-reachable', 'pre-callback']) expect(byId(id)?.followUp).toEqual({ kind: 'call', dueInHours: 24 })
-    expect(DEFAULT_STATUSES.filter(status => status.dealDriven).map(status => status.id)).toEqual(['sm-negotiation', 'sm-sold'])
+    expect(DEFAULT_STATUSES.filter(status => status.dealDriven).map(status => status.id)).toEqual(['sm-sold'])
     expect(DEFAULT_STATUSES.filter(status => status.isFinal).map(status => status.label)).toEqual(['False enquiry', 'Not interested', 'Sold', 'Lost'])
   })
 
   it('hand-selectable statuses exclude deal-driven ones', () => {
     const ids = handSelectableStatuses(DEFAULT_STATUSES).map(status => status.id)
-    expect(ids).not.toContain('sm-negotiation')
+    expect(ids).toContain('sm-negotiation')
     expect(ids).not.toContain('sm-sold')
     expect(ids).toContain('sm-lost')
   })
@@ -214,5 +214,16 @@ describe('status follow-up and deal-driven (B3)', () => {
     doc = updateStatus(doc, 'pre-fresh', { followUp: { kind: 'task', dueInHours: 9999 }, dealDriven: false })
     expect(doc.statuses.find(status => status.id === 'pre-fresh')).not.toHaveProperty('followUp')
     expect(doc.statuses.find(status => status.id === 'pre-fresh')).not.toHaveProperty('dealDriven')
+  })
+})
+
+describe('schedulesVisit flag', () => {
+  it('is on for Site visit scheduled by default and round-trips through sanitize and update', () => {
+    const doc = LEAD_SETTINGS_SPEC.fromRemote(null)
+    expect(doc.statuses.filter(status => status.schedulesVisit).map(status => status.id)).toEqual(['sm-sv-scheduled'])
+    const off = updateStatus(doc, 'sm-sv-scheduled', { schedulesVisit: false })
+    expect(off.statuses.find(status => status.id === 'sm-sv-scheduled')).not.toHaveProperty('schedulesVisit')
+    const on = updateStatus(off, 'pre-fresh', { schedulesVisit: true })
+    expect(LEAD_SETTINGS_SPEC.fromRemote(on).statuses.find(status => status.id === 'pre-fresh')?.schedulesVisit).toBe(true)
   })
 })

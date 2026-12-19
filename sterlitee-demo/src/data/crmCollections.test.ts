@@ -109,8 +109,12 @@ describe('planChanges', () => {
     expect(fs.batch.update).toHaveBeenCalledWith({ path: 'crm_leads/a' }, { city: 'Y' })
     expect(fs.batch.set).not.toHaveBeenCalled()
   })
-  it('remove -> delete', () => {
-    expect(planChanges('leads', before, RECORD_STORES.leads.remove(before, 'b'), null).deletes).toEqual(['b'])
+  it('a removed lead is never deleted from the database', () => {
+    expect(planChanges('leads', before, RECORD_STORES.leads.remove(before, 'b'), null).deletes).toEqual([])
+  })
+  it('remove -> delete (other collections)', () => {
+    const units = docOf('inventory', [{ id: 'u1', project: 'Regal Park', unitNo: 'V-1', status: 'Available', plotArea: 100 }])
+    expect(planChanges('inventory', units, RECORD_STORES.inventory.remove(units, 'u1'), null).deletes).toEqual(['u1'])
   })
   it('new unit gets normalised doc id; status change carries a guard', () => {
     const units = docOf('inventory', [{ id: 'u1', project: 'Regal Park', unitNo: 'V-1', status: 'Available', plotArea: 100 }])

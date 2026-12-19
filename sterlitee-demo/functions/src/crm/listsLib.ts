@@ -2,7 +2,8 @@
 // functions can all share it. Ids never change: built-in ("system") items keep their legacy string id and can be renamed or hidden but not
 // removed; items the admin adds get a generated `c-xxxx` id. Hidden means `active: false`; nothing is ever deleted.
 export type ConfigItem = { id: string; label: string; active: boolean; color?: string; system?: boolean }
-export type DealStageItem = ConfigItem & { countsAsBooking: boolean }
+// unitStatus: the status the deal's villa takes when the deal reaches this stage; '' leaves the villa as it is.
+export type DealStageItem = ConfigItem & { countsAsBooking: boolean; unitStatus: string }
 export type UnitStatusItem = ConfigItem & { bookable: boolean; locked: boolean; available: boolean; tile: boolean }
 export type VisitState = 'open' | 'done' | 'cancelled'
 export type VisitStatusItem = ConfigItem & { state: VisitState; removeEvent: boolean }
@@ -27,6 +28,7 @@ export type Lists = {
   milestones: ConfigItem[]
   cities: ConfigItem[]
   budgetRanges: ConfigItem[]
+  channelPartners: ConfigItem[]
 }
 
 export type ListName = Exclude<keyof Lists, 'bookingStage' | 'custom'>
@@ -37,6 +39,8 @@ export const MAX_ITEMS = 50
 export const MAX_LABEL = 60
 // A unit booked from a deal always moves to this status; it is fixed in code.
 export const BOOKED_UNIT_STATUS = 'Booked'
+
+const DEAL_UNIT_STATUS: Record<string, string> = { 'Token Paid': 'Booked', Agreement: 'Booked', Registration: 'Sold', Possession: 'Sold' }
 
 const system = (id: string): ConfigItem => ({ id, label: id, active: true, system: true })
 const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
@@ -55,7 +59,7 @@ const defaultLists = (): Lists => ({
   configs: plain('1BHK', '2BHK', '3BHK', '4BHK', 'Villa', 'Plot'),
   projects: plain('Sterlitee Regal Park', 'Sterlitee Heights', 'Sterlitee Greens', 'Sterlitee Business Bay'),
   temperatures: plain('Hot', 'Warm', 'Cold'),
-  dealStages: ['Enquiry', 'Site Visit', 'Negotiation', 'Token Paid', 'Agreement', 'Registration', 'Possession'].map(id => ({ ...system(id), countsAsBooking: ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(id) })),
+  dealStages: ['Enquiry', 'Site Visit', 'Negotiation', 'Token Paid', 'Agreement', 'Registration', 'Possession'].map(id => ({ ...system(id), countsAsBooking: ['Token Paid', 'Agreement', 'Registration', 'Possession'].includes(id), unitStatus: DEAL_UNIT_STATUS[id] ?? '' })),
   bookingStage: 'Token Paid',
   unitStatuses: [
     { ...system('Available'), bookable: true, locked: false, available: true, tile: true },
@@ -75,6 +79,7 @@ const defaultLists = (): Lists => ({
   milestones: plain('Booking amount', 'On agreement', 'Plinth', 'Slab 1', 'Slab 2', 'Slab 3', 'Slab 4', 'Possession'),
   cities: plain('Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'),
   budgetRanges: plain('Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'),
+  channelPartners: plain(),
 })
 
 const deepFreeze = <TValue>(value: TValue): TValue => {
@@ -89,6 +94,9 @@ const deepFreeze = <TValue>(value: TValue): TValue => {
 export const DEFAULT_LISTS: Lists = deepFreeze(defaultLists())
 export const freshDefaultLists = defaultLists
 
+// Lists the admin may leave with every item hidden (or empty); the rest always keep one item active.
+const OPTIONAL_LISTS: ListName[] = ['channelPartners']
+
 // Items other code depends on stay visible whatever the admin does.
 const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   sources: ['Google Ads', 'Website'],
@@ -97,7 +105,7 @@ const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   visitStatuses: ['Scheduled', 'Cancelled'],
 }
 
-const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges']
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
@@ -107,7 +115,7 @@ const colorOr = (value: unknown): string | undefined => (typeof value === 'strin
 type Flags<TItem extends ConfigItem> = (stored: Record<string, unknown>, base: TItem | undefined) => Omit<TItem, keyof ConfigItem>
 
 const FLAGS: { dealStages: Flags<DealStageItem>; unitStatuses: Flags<UnitStatusItem>; visitStatuses: Flags<VisitStatusItem> } = {
-  dealStages: (stored, base) => ({ countsAsBooking: flag(stored.countsAsBooking, base?.countsAsBooking ?? false) }),
+  dealStages: (stored, base) => ({ countsAsBooking: flag(stored.countsAsBooking, base?.countsAsBooking ?? false), unitStatus: typeof stored.unitStatus === 'string' ? stored.unitStatus : base?.unitStatus ?? '' }),
   unitStatuses: (stored, base) => ({ bookable: flag(stored.bookable, base?.bookable ?? false), locked: flag(stored.locked, base?.locked ?? false), available: flag(stored.available, base?.available ?? false), tile: flag(stored.tile, base?.tile ?? false) }),
   visitStatuses: (stored, base) => ({
     state: stored.state === 'open' || stored.state === 'done' || stored.state === 'cancelled' ? stored.state : base?.state ?? 'open',
@@ -139,7 +147,7 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
     const item = result.find(entry => entry.id === id)
     if (item) item.active = true
   }
-  if (!keepAllHidden && !result.some(item => item.active) && result[0]) result[0].active = true
+  if (!keepAllHidden && !OPTIONAL_LISTS.includes(name) && !result.some(item => item.active) && result[0]) result[0].active = true
   return result
 }
 
@@ -164,6 +172,9 @@ export function sanitizeLists(raw: unknown): Lists {
   const stored = isRecord(raw) ? raw : {}
   const defaults = defaultLists()
   const lists = Object.fromEntries(LIST_NAMES.map(name => [name, sanitizeList(name, stored[name], defaults[name] as ConfigItem[])])) as unknown as Lists
+  // A stage can only set a status that exists in the unit statuses list.
+  const unitStatusIds = new Set(lists.unitStatuses.map(status => status.id))
+  for (const stage of lists.dealStages) if (!unitStatusIds.has(stage.unitStatus)) stage.unitStatus = ''
   // Exactly one booking stage, and it has to be a real stage that counts as a booking.
   const requested = typeof stored.bookingStage === 'string' ? stored.bookingStage : defaults.bookingStage
   lists.custom = sanitizeCustomLists(stored.custom, defaults.custom)
@@ -176,7 +187,7 @@ export function sanitizeLists(raw: unknown): Lists {
   return lists
 }
 
-const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges' }
+const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners' }
 
 // Every list a dropdown field can point at: the built-in ones by name, the admin's by id.
 export const selectableLists = (lists: Lists): { id: string; label: string }[] => [

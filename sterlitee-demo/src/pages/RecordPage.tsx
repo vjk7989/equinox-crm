@@ -16,12 +16,12 @@ import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { fieldLabel, isFieldVisible, type FormModule } from '../crm/formSettings'
 import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
-import { digitsOnly, findDuplicatePhone, isBlank, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
+import { dateWindow, dateWindowProblem, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, lastContactProblem, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
 import { CommButtons, ComposeModal, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
 type Row = Record<string, any>
-type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; staff: Staff[]; onBack: () => void; convert?: { units: { id: string; unitNo: string; project: string; price: number }[]; onBook: (unitId: string) => void | Promise<void> }; onDelete?: () => void | Promise<void>; leads?: Row[] }
+type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; staff: Staff[]; onBack: () => void; convert?: { units: { id: string; unitNo: string; project: string; price: number }[]; onBook: (unitId: string) => void | Promise<void> }; onArchive?: () => void | Promise<void>; onRestore?: () => void | Promise<void>; leads?: Row[] }
 
 function SelectField({ label, value, options, labels, disabled, onChange }: { label: string; value: string; options: readonly string[]; labels?: Record<string, string>; disabled: boolean; onChange: (value: string) => void }) {
   const list = options.includes(value) ? options : [isBlank(value) ? '' : value, ...options]
@@ -29,7 +29,7 @@ function SelectField({ label, value, options, labels, disabled, onChange }: { la
 }
 
 // Detail fields whose choices are an admin-editable list.
-const LIST_OF_FIELD: Record<string, keyof Pick<Lists, 'configs' | 'projects' | 'sources' | 'temperatures' | 'cities' | 'budgetRanges'>> = { config: 'configs', project: 'projects', source: 'sources', temperature: 'temperatures', city: 'cities', budgetRange: 'budgetRanges' }
+const LIST_OF_FIELD: Record<string, keyof Pick<Lists, 'configs' | 'projects' | 'sources' | 'temperatures' | 'cities' | 'budgetRanges' | 'channelPartners'>> = { partner: 'channelPartners', config: 'configs', project: 'projects', source: 'sources', temperature: 'temperatures', city: 'cities', budgetRange: 'budgetRanges' }
 
 function usePhone() {
   const query = useMemo(() => typeof matchMedia === 'function' ? matchMedia('(max-width:600px)') : null, [])
@@ -43,7 +43,8 @@ function usePhone() {
   return phone
 }
 
-export function RecordPage({ record, config, canAssign, staff, onBack, convert, onDelete, leads = [] }: RecordPageProps) {
+export function RecordPage({ record, config, canAssign, staff, onBack, convert, onArchive, onRestore, leads = [] }: RecordPageProps) {
+  const archived = record.archived === 1
   const { notify, role, user, staffNames, schedule } = useCrm()
   const { lists, forms, validation, fields: customDefs } = useCrmSettings()
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
@@ -97,14 +98,22 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
       const items = LIST_OF_FIELD[field.key] ? lists[LIST_OF_FIELD[field.key]] : null
       return <SelectField key={field.key} label={label} value={String(value ?? '')} options={items ? activeItems(items).map(item => item.id) : field.options} labels={items ? Object.fromEntries(items.map(item => [item.id, item.label])) : undefined} disabled={!edit} onChange={next => patch({ [field.key]: next })} />
     }
-    if (field.kind === 'date') return <CommitInput key={field.key + value} label={label} type="date" disabled={!edit} value={String(value ?? '')} onCommit={next => patch({ [field.key]: next })} />
+    if (field.kind === 'date') {
+      const windowed = lead && (field.key === 'followUpDate' || field.key === 'revisitDate')
+      return <CommitInput key={field.key + value} label={label} type="date" disabled={!edit} min={windowed ? dateWindow().min : undefined} max={windowed ? dateWindow().max : undefined} error={fieldErrors[field.key]} value={String(value ?? '')} onCommit={next => {
+        const problem = windowed ? dateWindowProblem(next) : ''
+        setFieldErrors(current => ({ ...current, [field.key]: problem }))
+        if (!problem) patch({ [field.key]: next })
+      }} />
+    }
     if (field.kind === 'number') return <CommitInput key={field.key + value} label={label} type="number" disabled={!edit} placeholder="–" value={Number(value) > 0 ? String(value) : ''} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
     const isPhone = field.key === 'phone' || field.key === 'altPhone'
     const duplicate = isPhone && lead ? findDuplicatePhone(String(value ?? '').replace(/\D/g, ''), leads, record.id) : undefined
-    return <CommitInput key={field.key + value} label={label} maxLength={isPhone ? validation.phoneLength : field.maxLength ?? 120} disabled={!edit} placeholder="–" inputMode={isPhone ? 'numeric' : undefined} normalize={isPhone ? next => digitsOnly(next, validation.phoneLength) : undefined} error={fieldErrors[field.key]} warning={duplicate ? `Another lead (${duplicate.name}) has this number` : undefined} value={isBlank(value) ? '' : String(value)} onCommit={next => {
+    const duplicateEmail = field.key === 'email' && lead ? findDuplicateEmail(String(value ?? ''), leads, record.id) : undefined
+    return <CommitInput key={field.key + value} label={label} maxLength={isPhone ? validation.phoneLength : field.maxLength ?? 120} disabled={!edit} placeholder="–" inputMode={isPhone ? 'numeric' : undefined} normalize={isPhone ? next => digitsOnly(next, validation.phoneLength) : undefined} error={fieldErrors[field.key]} warning={duplicate ? `Another lead (${duplicate.name}) has this number` : duplicateEmail ? `Another lead (${duplicateEmail.name}) has this email` : undefined} value={isBlank(value) ? '' : String(value)} onCommit={next => {
       const clean = next.trim()
       if (!clean && field.required) return
-      const problem = isPhone ? phoneProblem(clean, validation.phoneLength) : field.validate?.(clean)
+      const problem = (lead && (field.key === 'phone' || field.key === 'email') ? lastContactProblem(record, field.key, clean) : '') || (isPhone ? phoneProblem(clean, validation.phoneLength) : field.validate?.(clean))
       setFieldErrors(current => ({ ...current, [field.key]: problem ?? '' }))
       if (problem) return
       patch({ [field.key]: clean })
@@ -120,6 +129,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         {deal && canAssign && edit
           ? <label className="inline-sel"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>
           : <span className="muted">Assigned to <b>{String(record.exec)}</b></span>}
+        {archived && <span className="chip">Archived</span>}
         {deal && <span className="muted">Value <b>{inr(Number(record.value) || 0)}</b></span>}
         <div className="spacer" />
         {phoneView && lead && <PhoneLink record={record} ctl={ctl} startCall={startCall} />}
@@ -127,13 +137,14 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         <div className="lead-actions">
           {edit && !phoneView && <label className="inline-sel"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
           {lead && <button className="btn log-call" disabled={!edit} onClick={() => { setOutcome(QUICK_CALL_OUTCOMES[0]); setCallNote(''); setLogging(true) }}>Log call</button>}
+          {archived && onRestore && <button className="btn" onClick={() => void onRestore()}>Restore</button>}
           {!phoneView && <>
           {convert && <button className="btn" onClick={() => { setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
           {canSchedule && <button className="btn" onClick={() => setScheduling('site_visit')}>Schedule visit</button>}
           {canSchedule && <button className="btn" onClick={() => setScheduling('task')}>Add task</button>}
           {lead && <button className="btn" disabled={!edit} onClick={() => ctl.setCompose('whatsapp')}>Send template</button>}
           {lead && <button className="btn" disabled={!edit} onClick={() => { setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
-          {onDelete && <button className="btn" onClick={() => setDeleting(true)}>Delete lead</button>}
+          {onArchive && <button className="btn" onClick={() => setDeleting(true)}>Archive lead</button>}
           </>}
           {phoneView && <div className="more-wrap">
             <button className="btn" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(open => !open)}><MoreHorizontal size={14} />More</button>
@@ -145,7 +156,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
               {convert && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
               {lead && edit && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
               {edit && String(record.email ?? '').trim() && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); ctl.setCompose('email') }}>Email</button>}
-              {onDelete && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDeleting(true) }}>Delete lead</button>}
+              {onArchive && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDeleting(true) }}>Archive lead</button>}
             </div>}
           </div>}
           <CommButtons record={record} ctl={ctl} onCall={startCall} />
@@ -188,11 +199,11 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
           <div className="mo-f"><button className="btn" disabled={callSave.busy} onClick={() => setLogging(false)}>Cancel</button><button className="btn pri" disabled={callSave.busy} onClick={() => { const entry = quickCallEntry(outcome, callNote); void callSave.submit(async () => { if (!(await ctl.log('call', entry.body, entry.meta))) throw new Error('log failed') }).then(ok => { if (ok) setLogging(false) }) }}>{callSave.busy ? 'Saving…' : callSave.error ? 'Retry' : 'Save call'}</button></div>
         </div>
       </div>}
-      {deleting && onDelete && <div className="ov" onMouseDown={() => setDeleting(false)}>
-        <div className="modal" role="dialog" aria-label="Delete lead" onMouseDown={event => event.stopPropagation()}>
-          <div className="mo-h">Delete lead<button className="ico" onClick={() => setDeleting(false)}><X size={16} /></button></div>
-          <div className="mo-b one"><p>Delete lead "{title}"? This cannot be undone.</p>{deleteSave.error && <em className="err">{deleteSave.error}</em>}</div>
-          <div className="mo-f"><button className="btn" disabled={deleteSave.busy} onClick={() => setDeleting(false)}>Cancel</button><button className="btn pri" disabled={deleteSave.busy} onClick={() => { void deleteSave.submit(onDelete).then(ok => { if (ok) setDeleting(false) }) }}>{deleteSave.busy ? 'Saving…' : deleteSave.error ? 'Retry' : 'Delete'}</button></div>
+      {deleting && onArchive && <div className="ov" onMouseDown={() => setDeleting(false)}>
+        <div className="modal" role="dialog" aria-label="Archive lead" onMouseDown={event => event.stopPropagation()}>
+          <div className="mo-h">Archive lead<button className="ico" onClick={() => setDeleting(false)}><X size={16} /></button></div>
+          <div className="mo-b one"><p>Archive this lead? It will be hidden from lists but kept in the database; admin can restore it any time.</p>{deleteSave.error && <em className="err">{deleteSave.error}</em>}</div>
+          <div className="mo-f"><button className="btn" disabled={deleteSave.busy} onClick={() => setDeleting(false)}>Cancel</button><button className="btn pri" disabled={deleteSave.busy} onClick={() => { void deleteSave.submit(onArchive).then(ok => { if (ok) setDeleting(false) }) }}>{deleteSave.busy ? 'Saving…' : deleteSave.error ? 'Retry' : 'Archive'}</button></div>
         </div>
       </div>}
     </>

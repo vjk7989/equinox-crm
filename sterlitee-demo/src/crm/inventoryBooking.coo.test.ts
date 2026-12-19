@@ -180,26 +180,27 @@ describe('A4 RecordPage convert / delete wiring', () => {
     expect(page).toMatch(/\{convert && <button[^\n]*>Convert to deal<\/button>\}/)
   })
 
-  it('Delete is passed only for leads and only for the admin role', () => {
-    expect(recordLine).toMatch(/onDelete=\{recordConfig\.module === 'leads' && role\.id === 'admin' \?/)
+  it('Archive is passed only for leads and only for the admin role', () => {
+    expect(recordLine).toMatch(/onArchive=\{recordConfig\.module === 'leads' && role\.id === 'admin' && !isArchived\(openRecord\) \?/)
   })
 
-  it('the Delete button opens a confirm modal; it does not delete directly', () => {
-    const button = page.split('\n').find(line => line.includes('>Delete lead</button>')) ?? ''
+  it('the Archive button opens a confirm modal; it does not archive directly', () => {
+    const button = page.split('\n').find(line => line.includes('>Archive lead</button>')) ?? ''
     expect(button).toMatch(/onClick=\{\(\) => setDeleting\(true\)\}/)
-    expect(button).not.toMatch(/onDelete\(/)
+    expect(button).not.toMatch(/onArchive\(/)
   })
 
-  it('the confirm modal is a dialog with Cancel and calls onDelete only from its Delete button', () => {
-    expect(page).toMatch(/\{deleting && onDelete && <div className="ov"/)
-    expect(page).toMatch(/role="dialog" aria-label="Delete lead"/)
-    expect(page).toMatch(/This cannot be undone/)
-    expect(page.match(/submit\(onDelete\)/g)?.length).toBe(1)
+  it('the confirm modal is a dialog with Cancel and calls onArchive only from its Archive button', () => {
+    expect(page).toMatch(/\{deleting && onArchive && <div className="ov"/)
+    expect(page).toMatch(/role="dialog" aria-label="Archive lead"/)
+    expect(page).toMatch(/kept in the database/)
+    expect(page.match(/submit\(onArchive\)/g)?.length).toBe(1)
   })
 
-  it('delete logs a record_deleted audit', () => {
-    const onDelete = recordLine.slice(recordLine.indexOf('onDelete='))
-    expect(onDelete).toMatch(/actionsFor\('leads'\)\.remove\(openRecord\.id\)/)
-    expect(onDelete).toMatch(/logAudit\('record_deleted', /)
+  it('archive patches the lead (never removes it) and logs a record_archived audit', () => {
+    const onArchive = recordLine.slice(recordLine.indexOf('onArchive='))
+    expect(onArchive).toMatch(/actionsFor\('leads'\)\.patch\(openRecord\.id, \{ archived: 1/)
+    expect(onArchive).not.toMatch(/\.remove\(/)
+    expect(onArchive).toMatch(/logAudit\('record_archived', /)
   })
 })

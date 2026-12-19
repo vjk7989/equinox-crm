@@ -3,7 +3,7 @@ import { ArrowLeft, MessageCircle, Printer, X } from 'lucide-react'
 import { DEFAULT_LISTS, labelOf, type UnitStatusItem } from '../../functions/src/crm/listsLib'
 import type { Lead, Unit } from '../data'
 import { inr } from '../data/util'
-import { priceVilla, type Rates } from '../crm/pricing'
+import { isBuaEstimated, priceVilla, type Rates } from '../crm/pricing'
 import { costSheetSummary, whatsappShareUrl, type PricingPatch } from '../crm/inventoryActions'
 import { StatusPill, unitPricingInput } from './Inventory'
 import { isPlaceholder } from './siteMapSvg'
@@ -72,7 +72,7 @@ function ClubModal({ candidates, onClub, onCancel }: { candidates: Unit[]; onClu
   )
 }
 
-function PricingEditor({ unit, onPricing }: { unit: Unit; onPricing: (patch: PricingPatch) => void }) {
+function PricingEditor({ unit, rates, onPricing }: { unit: Unit; rates: Rates | null | undefined; onPricing: (patch: PricingPatch) => void }) {
   const [plotArea, setPlotArea] = useState(String(unit.plotArea))
   const [facing, setFacing] = useState(unit.facing)
   const [buaOverride, setBuaOverride] = useState(String(unit.buaOverride || ''))
@@ -89,7 +89,13 @@ function PricingEditor({ unit, onPricing }: { unit: Unit; onPricing: (patch: Pri
         <label>Facing<input value={facing} onChange={event => setFacing(event.target.value)} /></label>
         <label>BUA override (0 = none)<input inputMode="decimal" value={buaOverride} onChange={event => setBuaOverride(event.target.value)} /></label>
         <label>Dimension (optional)<input value={dimension} onChange={event => setDimension(event.target.value)} /></label>
-        <label>PLC (rate or type)<input value={plc} onChange={event => setPlc(event.target.value)} /></label>
+        <label>PLC type
+          <select value={plc} onChange={event => setPlc(event.target.value)}>
+            <option value="">None</option>
+            {plc && !(rates?.plc ?? []).some(item => item.type.trim().toLowerCase() === plc.trim().toLowerCase()) && <option value={plc}>{plc} (not in PLC table)</option>}
+            {(rates?.plc ?? []).map(item => <option key={item.type} value={item.type}>{item.type}</option>)}
+          </select>
+        </label>
       </div>
       <button
         className="btn pri"
@@ -123,10 +129,10 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
         {canEditPricing && clubCandidates.length > 0 && <button className="btn" onClick={() => setClubbing(true)}>Club with…</button>}
       </div>
 
-      {canEditPricing && <PricingEditor key={unit.id + unit.plotArea + unit.buaOverride} unit={unit} onPricing={onPricing} />}
+      {canEditPricing && <PricingEditor key={unit.id + unit.plotArea + unit.buaOverride} unit={unit} rates={rates} onPricing={onPricing} />}
 
       <div className="cost-sheet">
-        <h2>Villa Cost Sheet — Villa No. {unit.unitNo}{isPlaceholder(unit) && <small className="muted"> · Placeholder — verify</small>}</h2>
+        <h2>Villa Cost Sheet — Villa No. {unit.unitNo}{isPlaceholder(unit) && <small className="muted"> · Placeholder — verify</small>}{isBuaEstimated(sheet) && <small className="muted"> · BUA estimated — verify</small>}</h2>
         <p className="sub">Sterlitee Regal Park · <StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></p>
         {!sheet ? (
           <p className="inv-empty">{rates ? 'No cost sheet: the built-up area could not be determined.' : 'Rates are not set yet.'}</p>
@@ -139,6 +145,7 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
               <Row label={`Built-up area (sq ft) · ${sheet.basis}`} value={sheet.bua} />
               <Row label="Base sale price" value={inr(sheet.baseSalePrice)} />
               <Row label={sheet.plcLabel} value={inr(sheet.plc)} />
+              {sheet.plcWarning && <tr className="no-print"><td colSpan={2} className="muted">{sheet.plcWarning}</td></tr>}
               <Row label="Villa pricing (A)" value={inr(sheet.villaPricing)} cls="sum" />
               <Row label="Clubhouse" value={inr(sheet.clubhouse)} />
               <Row label="Infrastructure" value={inr(sheet.infra)} />
@@ -171,14 +178,14 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
                 ) : (
                   <tr key={index}>
                     <td data-label="Particulars">{row.particulars}</td><td data-label="Percentage">{row.percentage}</td><td data-label="Timeline">{row.timeline}</td>
-                    <td className="num" data-label="Amount">{row.amount === null ? 'Adjusted in ATB' : inr(row.amount)}</td>
+                    <td className="num" data-label="Amount">{row.memo ? (row.amount === null ? 'As agreed' : `${inr(row.amount)} (adjusted in ATB)`) : row.amount === null ? 'Adjusted in ATB' : inr(row.amount)}</td>
                   </tr>
                 ))}
                 <tr className="sum"><td data-label="Total" colSpan={3}>Total</td><td className="num">{inr(sheet.grandTotal)}</td></tr>
               </tbody>
             </table>
             <h3>Terms and conditions</h3>
-            <ol className="cs-terms">{sheet.terms.map((term, index) => <li key={index}>{term}</li>)}</ol>
+            <ul className="cs-terms">{sheet.terms.map((term, index) => <li key={index} className={/^\d+\./.test(term) ? undefined : 'sub'}>{term}</li>)}</ul>
           </>
         )}
       </div>

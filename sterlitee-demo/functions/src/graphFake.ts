@@ -6,7 +6,7 @@ export type RecordedRequest = { method: string; path: string; query: Record<stri
 export type Injection = { status?: number; code?: number; subcode?: number; delay?: number; times?: number }
 
 // Route names double as keys for inject() and set(). Order matters: /:leadgenId is the catch-all.
-const ROUTES: { name: string; method: string; pattern: RegExp }[] = [
+const ROUTES: { name: string; method: string; pattern: RegExp; field?: string }[] = [
   { name: 'messages', method: 'POST', pattern: /^\/[^/]+\/messages$/ },
   { name: 'templates.get', method: 'GET', pattern: /^\/[^/]+\/message_templates$/ },
   { name: 'templates.post', method: 'POST', pattern: /^\/[^/]+\/message_templates$/ },
@@ -15,6 +15,7 @@ const ROUTES: { name: string; method: string; pattern: RegExp }[] = [
   { name: 'forms', method: 'GET', pattern: /^\/[^/]+\/leadgen_forms$/ },
   { name: 'insights', method: 'GET', pattern: /^\/act_[^/]+\/insights$/ },
   { name: 'subscribed_apps', method: 'POST', pattern: /^\/[^/]+\/subscribed_apps$/ },
+  { name: 'pageToken', method: 'GET', pattern: /^\/[^/]+$/, field: 'access_token' },
   { name: 'lead', method: 'GET', pattern: /^\/[^/]+$/ },
 ]
 
@@ -27,6 +28,7 @@ const DEFAULTS: Record<string, unknown> = {
   forms: { data: [] },
   insights: { data: [] },
   subscribed_apps: { success: true },
+  pageToken: { access_token: 'PAGE-TOKEN-FAKE', id: '555' },
   lead: {
     id: 'lead-1',
     created_time: '2026-01-01T00:00:00+0000',
@@ -83,7 +85,7 @@ export function createGraphFake() {
           let body: unknown = text || undefined
           try { if (text) body = JSON.parse(text) } catch { /* keep raw text */ }
           requests.push({ method: req.method ?? '', path: url.pathname, query, body })
-          const route = ROUTES.find((r) => r.method === req.method && r.pattern.test(url.pathname))
+          const route = ROUTES.find((r) => r.method === req.method && r.pattern.test(url.pathname) && (!r.field || query.fields === r.field))
           if (!route) { res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'no route', code: 100 } })); return }
           void handle(route.name, query, base, url.pathname).then(({ status, json }) => {
             res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json))

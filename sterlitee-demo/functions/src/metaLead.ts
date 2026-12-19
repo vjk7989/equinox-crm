@@ -29,9 +29,10 @@ export const metaLead = onRequest({ secrets: [META_APP_SECRET, META_PAGE_TOKEN] 
 
     const settings = await loadMetaSettings(db)
     let failed = false
+    const configuredPage = String((await db.doc('integrations/meta').get()).data()?.pageId ?? '')
     for (const change of parseLeadgens(req.body)) {
       try {
-        await processLeadgen(db, settings, change, META_PAGE_TOKEN.value())
+        await processLeadgen(db, settings, { ...change, pageId: change.pageId || configuredPage }, META_PAGE_TOKEN.value())
       } catch (error) {
         // Only infrastructure faults land here (Graph failures are stored); a 500 makes Meta redeliver and the dedupe doc keeps that safe.
         failed = true

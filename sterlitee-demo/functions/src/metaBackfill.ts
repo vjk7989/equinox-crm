@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore'
 import { graph, GRAPH_BASE } from './graphClient'
+import { withPageToken } from './metaToken'
 import { processLeadgen, type FetchLike } from './metaProcess'
 import type { MetaLead, MetaSettings } from './metaLib'
 
@@ -25,7 +26,8 @@ export async function backfillForm(
   let truncated = false
   for (let fetched = 0; fetched < MAX_PAGES; fetched++) {
     const pageCursor = typeof query.after === 'string' ? query.after : undefined
-    const page = await graph<Page>(`${opts.formId}/leads`, { token: opts.token, base: opts.base ?? GRAPH_BASE, query })
+    const base = opts.base ?? GRAPH_BASE
+    const page = await withPageToken(opts.token, opts.pageId ?? '', base, token => graph<Page>(`${opts.formId}/leads`, { token, base, query }))
     let capped = false
     for (const lead of page.data ?? []) {
       // Cap hit inside a page: resume from this page's own cursor; the re-read leads are skipped as duplicates.

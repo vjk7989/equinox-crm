@@ -3,6 +3,8 @@ import { FieldValue, type Firestore } from 'firebase-admin/firestore'
 import { chooseAssignee } from './assignStore'
 import { istDate, sanitizeGoogleAds } from './googleAdsLib'
 import { awayNames, execEmailFor, phoneKey } from './leadIntake'
+import { GRAPH_BASE } from './graphClient'
+import { withPageToken } from './metaToken'
 import { GRAPH_VERSION, DEFAULT_META, hasOwn, scrubToken, mapFieldData, sanitizeMeta, type Leadgen, type MetaLead, type MetaSettings } from './metaLib'
 
 const AUTHOR = 'meta@sterlitee.com'
@@ -105,7 +107,7 @@ export async function processLeadgen(db: Firestore, settings: { meta: MetaSettin
   }
   let lead: MetaLead
   try {
-    lead = await fetchMetaLead(change.leadgenId, token, fetchImpl)
+    lead = await withPageToken(token, change.pageId, GRAPH_BASE, leadToken => fetchMetaLead(change.leadgenId, leadToken, fetchImpl))
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     console.error('metaLead fetch failed', change.leadgenId, scrubToken(message, token))

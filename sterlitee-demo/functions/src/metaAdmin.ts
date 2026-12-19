@@ -6,6 +6,7 @@ import { graph, GraphError, GRAPH_BASE, pages } from './graphClient'
 import { requireActor } from './hr/auth'
 import { backfillForm } from './metaBackfill'
 import { istDay, mayRunAdSync } from './metaAdsLib'
+import { pageToken, withPageToken } from './metaToken'
 import { loadMetaSettings, processLeadgen, type FetchLike } from './metaProcess'
 
 const META_PAGE_TOKEN = defineSecret('META_PAGE_TOKEN')
@@ -30,7 +31,8 @@ export async function runMetaAdmin(db: Firestore, data: Row, token: string, base
   const action = text(data.action, 30)
   try {
     if (action === 'listForms') {
-      const forms = await pages<Row>(`${await pageIdOf(db)}/leadgen_forms`, { token, base, query: { fields: 'id,name,status,questions', limit: 100 } })
+      const pageId = await pageIdOf(db)
+      const forms = await withPageToken(token, pageId, base, pageTok => pages<Row>(`${pageId}/leadgen_forms`, { token: pageTok, base, query: { fields: 'id,name,status,questions', limit: 100 } }))
       return {
         forms: forms.map(form => ({
           id: String(form.id ?? ''), name: String(form.name ?? ''), status: String(form.status ?? ''),
@@ -44,8 +46,9 @@ export async function runMetaAdmin(db: Firestore, data: Row, token: string, base
       const stored = await db.doc(`meta_leads/${leadgenId}`).get()
       if (stored.data()?.status !== 'fetch_failed') throw new HttpsError('failed-precondition', 'Only a lead whose fetch failed can be retried')
       const change = { leadgenId, formId: text(stored.data()?.formId), pageId: text(stored.data()?.pageId), adId: text(stored.data()?.adId) }
+      const pageId = change.pageId || text((await db.doc('integrations/meta').get()).data()?.pageId)
       const rebased: FetchLike = (url, init) => fetch(url.replace(GRAPH_BASE, base), init)
-      return { outcome: await processLeadgen(db, await loadMetaSettings(db), change, token, base === GRAPH_BASE ? undefined : rebased) }
+      return { outcome: await processLeadgen(db, await loadMetaSettings(db), { ...change, pageId: ID.test(pageId) ? pageId : '' }, token, base === GRAPH_BASE ? undefined : rebased) }
     }
     if (action === 'backfill') {
       const formId = text(data.formId)
@@ -54,13 +57,15 @@ export async function runMetaAdmin(db: Firestore, data: Row, token: string, base
       const sinceMs = /^\d{4}-\d{2}-\d{2}$/.test(since) ? Date.parse(`${since}T00:00:00+05:30`) : NaN
       // Date.parse rolls 2026-02-30 over to March; the round trip catches that.
       if (Number.isNaN(sinceMs) || istDay(new Date(sinceMs)) !== since) throw new HttpsError('invalid-argument', 'since must be YYYY-MM-DD')
+      const pageId = await pageIdOf(db)
       const result = await backfillForm(db, await loadMetaSettings(db), {
-        formId, sinceSeconds: Math.floor(sinceMs / 1000), token, dryRun: data.dryRun !== false, cursor: text(data.cursor, 500) || undefined, pageId: await pageIdOf(db), base,
+        formId, sinceSeconds: Math.floor(sinceMs / 1000), token, dryRun: data.dryRun !== false, cursor: text(data.cursor, 500) || undefined, pageId, base,
       })
       return result
     }
     if (action === 'subscribePage') {
-      await graph(`${await pageIdOf(db)}/subscribed_apps`, { method: 'POST', token, base, query: { subscribed_fields: 'leadgen' } })
+      const pageId = await pageIdOf(db)
+      await withPageToken(token, pageId, base, pageTok => graph(`${pageId}/subscribed_apps`, { method: 'POST', token: pageTok, base, query: { subscribed_fields: 'leadgen' } }))
       return { subscribed: true }
     }
   } catch (error) {

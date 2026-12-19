@@ -76,7 +76,7 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'metalead', 'mcubecall', 'mcubeevent', 'websiteslots', 'logclienterror', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard', 'qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
+const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'metalead', 'metaadmin', 'metaadssyncnow', 'mcubecall', 'mcubeevent', 'websiteslots', 'logclienterror', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard', 'qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
 
 describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   const path = join(REPO, 'cloudbuild-smart.yaml')

@@ -19,7 +19,7 @@ const PREVIOUS_CRM_HOSTING = {
   rewrites: [{ source: '**', destination: '/index.html' }],
   headers: [{ source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] }],
 }
-const PREVIOUS_OPEN = 'admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard'.split(' ')
+const PREVIOUS_OPEN = 'admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead metaadmin metaadssyncnow mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard'.split(' ')
 const Q_ENDPOINTS = ['qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
 
 describe('hosting', () => {

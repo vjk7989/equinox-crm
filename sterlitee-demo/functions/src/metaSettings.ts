@@ -14,6 +14,8 @@ export type MetaSettings = {
   instagramSourceLabel: string
   formProjects: Record<string, string>
   fieldMap: Record<string, FieldTarget>
+  adAccountId?: string // 'act_' + digits
+  pageId?: string
 }
 
 export const DEFAULT_META: MetaSettings = {
@@ -21,7 +23,7 @@ export const DEFAULT_META: MetaSettings = {
   sourceLabel: 'Meta Lead Ad', instagramSourceLabel: 'Instagram Lead Ad', formProjects: {}, fieldMap: {},
 }
 
-const text = (value: unknown, fallback: string, max = 80): string => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : fallback)
+const text = (value: unknown, fallback: string, max = 80): string => (typeof value === 'string' && value.trim() ? value.slice(0, max).trim() : fallback)
 const MAX_ROWS = 50
 const has = (record: object, key: string) => Object.prototype.hasOwnProperty.call(record, key)
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -44,6 +46,8 @@ export function sanitizeMeta(raw: unknown): MetaSettings {
       if (key && FIELD_TARGETS.includes(target as FieldTarget)) fieldMap[key] = target as FieldTarget
     }
   }
+  const adAccountId = typeof rec.adAccountId === 'string' && /^act_\d{1,30}$/.test(rec.adAccountId.trim()) ? rec.adAccountId.trim() : undefined
+  const pageId = typeof rec.pageId === 'string' && /^\d{1,30}$/.test(rec.pageId.trim()) ? rec.pageId.trim() : undefined
   return {
     enabled: rec.enabled === undefined ? true : rec.enabled === true,
     ...(assignees ? { assignees } : {}),
@@ -55,6 +59,8 @@ export function sanitizeMeta(raw: unknown): MetaSettings {
     instagramSourceLabel: text(rec.instagramSourceLabel, DEFAULT_META.instagramSourceLabel, 40),
     formProjects,
     fieldMap,
+    ...(adAccountId ? { adAccountId } : {}),
+    ...(pageId ? { pageId } : {}),
   }
 }
 

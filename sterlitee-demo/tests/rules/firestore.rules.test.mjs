@@ -310,13 +310,14 @@ describe('shared_documents/rates (admin-only write)', () => {
 
 describe('integrations (server-only, default deny)', () => {
   it.each([
-    ['unauthenticated', () => anonymous()],
-    ['listed member', () => verified(MEMBER)],
-    ['admin', () => verified(ADMIN)],
-    ['owner', () => verified(OWNER)],
-  ])('%s is denied get, list and write', async (_label, dbOf) => {
+    ['unauthenticated', () => anonymous(), false],
+    ['listed member', () => verified(MEMBER), false],
+    ['admin', () => verified(ADMIN), true],
+    ['owner', () => verified(OWNER), true],
+  ])('%s is denied list and write; get too, except admin reading integrations/whatsapp', async (_label, dbOf, readsWhatsapp) => {
     const db = dbOf()
-    await assertFails(getDoc(doc(db, 'integrations', 'whatsapp')))
+    if (readsWhatsapp) await assertSucceeds(getDoc(doc(db, 'integrations', 'whatsapp')))
+    else await assertFails(getDoc(doc(db, 'integrations', 'whatsapp')))
     await assertFails(getDocs(collection(db, 'integrations')))
     await assertFails(setDoc(doc(db, 'integrations', 'whatsapp'), { token: 'y' }))
     await assertFails(setDoc(doc(db, 'integrations', 'new'), { token: 'y' }))

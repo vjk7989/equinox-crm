@@ -15,7 +15,7 @@ const preload = (pagesJson, status = 200) => 'data:text/javascript,' + encodeURI
     const u = new URL(url);
     process.stderr.write('FETCH ' + u.pathname + ' ' + u.searchParams.get('filtering') + '\\n');
     const body = pages[Math.min(i++, pages.length - 1)];
-    return { ok: ${status} < 400, status: ${status}, json: async () => body };
+    return { ok: ${status} < 400, status: ${status}, json: async () => body, text: async () => JSON.stringify(body) };
   };
 `)
 
@@ -80,7 +80,7 @@ describe('meta-backfill dry run', () => {
     const version = lib.match(/GRAPH_VERSION = '([^']+)'/)?.[1]
     expect(version).toBeTruthy()
     expect(out).toContain(`FETCH /${version}/123/leads `)
-    expect(out).toContain(`"value":${since}`)
+    expect(out).toContain(`"value":${since - 1}`)
   })
 
   it('a Graph error that echoes the token is printed scrubbed, exit 1', () => {

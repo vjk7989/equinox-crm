@@ -8,7 +8,7 @@ export * from './metaSettings'
 // Removes the token in every form it can appear in an error message or URL.
 export const scrubToken = (message: string, token: string): string => {
   let out = message
-  for (const form of [token, encodeURIComponent(token)]) if (form) out = out.split(form).join('***')
+  for (const form of [token, encodeURIComponent(token), new URLSearchParams({ t: token }).toString().slice(2)]) if (form) out = out.split(form).join('***')
   return out.replace(/access_token=[^&\s"]+/g, 'access_token=***')
 }
 
@@ -42,7 +42,10 @@ export type MetaLead = {
   form_id?: string
   ad_id?: string
   ad_name?: string
+  campaign_id?: string
   campaign_name?: string
+  adset_id?: string
+  adset_name?: string
   platform?: string
   field_data?: { name?: string; values?: string[] }[]
 }

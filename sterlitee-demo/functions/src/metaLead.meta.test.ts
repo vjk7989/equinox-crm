@@ -530,4 +530,15 @@ describe('intake assignment', () => {
     expect((await post(delivery())).statusCode).toBe(200)
     expect(crmLeads()[0]).toMatchObject({ source: DEFAULT_META.sourceLabel, project: DEFAULT_META.defaultProject })
   })
+
+  it('a new lead carries attribution, with missing values omitted, and the fetch asks for campaign and adset fields', async () => {
+    const fetchMock = stubGraph(graphLead({ campaign_id: 'C-1', adset_id: 'AS-1', adset_name: 'Pune 30+' }))
+    await post(delivery())
+    expect(String(fetchMock.mock.calls[0][0])).toContain('campaign_id,campaign_name,adset_id,adset_name')
+    expect(crmLeads()[0].attribution).toEqual({ channel: 'meta', campaignId: 'C-1', campaignName: 'Spring', adsetId: 'AS-1', adsetName: 'Pune 30+', adId: 'AD-1', adName: 'Spring ad', formId: 'F-1', platform: 'fb' })
+    fake.reset()
+    stubGraph(graphLead({ ad_name: undefined, campaign_name: undefined }))
+    await post(delivery('LG-2'))
+    expect(crmLeads()[0].attribution).toEqual({ channel: 'meta', adId: 'AD-1', formId: 'F-1', platform: 'fb' })
+  })
 })

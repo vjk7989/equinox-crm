@@ -1,11 +1,11 @@
-export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'call-logs' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'approvals' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings' | 'gre-desk'
+export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'call-logs' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'approvals' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings' | 'gre-desk' | 'meta' | 'whatsapp'
 export type Role = { id: string; label: string; person: string; email: string; description: string; home: PageId; view: PageId[]; create: PageId[]; ownOnly?: boolean; builtIn?: boolean }
 type Rows = Record<string, any>[]
 
 export const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard', leads: 'Leads', deals: 'Deals', inventory: 'Inventory', visits: 'Site Visits', payments: 'Collections', tasks: 'Tasks', 'call-logs': 'Call logs', team: 'Sales Team', settings: 'Settings',
   'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', rates: 'Rates', approvals: 'Approvals', 'crm-settings': 'CRM Settings', templates: 'Templates', 'lead-statuses': 'Statuses & Stages',
-  'my-hr': 'My HR', 'hr-employees': 'Employees', 'hr-recruitment': 'Recruitment', 'hr-attendance': 'Attendance & Leave', 'hr-payroll': 'Payroll', 'hr-performance': 'Performance', 'hr-exits': 'Exits', 'hr-settings': 'HR Settings', 'gre-desk': 'GRE Desk',
+  meta: 'Meta Ads', whatsapp: 'WhatsApp', 'my-hr': 'My HR', 'hr-employees': 'Employees', 'hr-recruitment': 'Recruitment', 'hr-attendance': 'Attendance & Leave', 'hr-payroll': 'Payroll', 'hr-performance': 'Performance', 'hr-exits': 'Exits', 'hr-settings': 'HR Settings', 'gre-desk': 'GRE Desk',
 }
 
 // my-hr is self-service for every signed-in user, so it is not a grantable module.
@@ -16,7 +16,7 @@ const OWN_PAGES: PageId[] = ['leads', 'deals', 'visits', 'tasks']
 const ALL_DATA_PAGES: PageId[] = ['leads', 'deals', 'inventory', 'visits', 'payments', 'tasks']
 
 export const ROLES: Role[] = ([
-  { id: 'admin', label: 'Admin', person: '', email: '', home: 'dashboard', description: 'Full access to every module including Settings and Sales Team. Can create records.', view: ['admin-console', 'dashboard', ...ALL_DATA_PAGES, 'call-logs', 'approvals', 'team', 'settings', 'templates', 'lead-statuses', 'rates', 'crm-settings', ...HR_PAGES], create: ['dashboard', ...ALL_DATA_PAGES, 'team', 'settings', 'templates', 'lead-statuses', 'rates', 'crm-settings', ...HR_PAGES] },
+  { id: 'admin', label: 'Admin', person: '', email: '', home: 'dashboard', description: 'Full access to every module including Settings and Sales Team. Can create records.', view: ['admin-console', 'dashboard', ...ALL_DATA_PAGES, 'call-logs', 'approvals', 'team', 'settings', 'templates', 'lead-statuses', 'rates', 'crm-settings', 'meta', 'whatsapp', ...HR_PAGES], create: ['dashboard', ...ALL_DATA_PAGES, 'team', 'settings', 'templates', 'lead-statuses', 'rates', 'crm-settings', ...HR_PAGES] },
   { id: 'manager', label: 'Sales Manager', person: '', email: '', home: 'dashboard', description: 'Team dashboard, pipeline, inventory and Sales Team. No Settings or Collections.', view: ['dashboard', 'leads', 'deals', 'inventory', 'visits', 'tasks', 'call-logs', 'approvals', 'team', 'templates', 'lead-statuses'], create: ['leads', 'deals', 'inventory', 'visits', 'tasks', 'templates'] },
   { id: 'executive', label: 'Sales Executive', person: '', email: '', home: 'my-day', description: 'Own leads, deals, site visits and tasks only. Inventory is read-only. Can create leads, visits and tasks.', view: ['my-day', 'leads', 'deals', 'visits', 'tasks', 'call-logs', 'inventory', 'templates'], create: ['leads', 'visits', 'tasks'] },
   { id: 'accounts', label: 'Accounts', person: '', email: '', home: 'collections-overview', description: 'CRM Finance. Records and manages Collections; dashboard, with read-only access to Deals and Inventory.', view: ['collections-overview', 'dashboard', 'payments', 'deals', 'inventory'], create: ['payments'] },
@@ -37,8 +37,8 @@ export function scopeRows(role: Role, page: PageId, rows: Rows): Rows {
 export const seesAllRecords = (role: Role, page: PageId) => !(role.ownOnly && OWN_PAGES.includes(page))
 
 // Which roles may do what beyond admin (who always can). Defaults reproduce the fixed rules this replaced.
-export type RolePermissions = { pricingRoles: string[]; unitStatusRoles: string[]; bookingRoles: string[]; releaseRoles: string[]; ownOnlyRoles: string[]; crmReadRoles: string[]; landing: Record<string, PageId> }
-export const DEFAULT_PERMISSIONS: RolePermissions = { pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], landing: Object.fromEntries(ROLES.map(role => [role.id, role.home])) }
+export type RolePermissions = { pricingRoles: string[]; unitStatusRoles: string[]; bookingRoles: string[]; releaseRoles: string[]; ownOnlyRoles: string[]; crmReadRoles: string[]; marketingRoles: string[]; landing: Record<string, PageId> }
+export const DEFAULT_PERMISSIONS: RolePermissions = { pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], marketingRoles: [], landing: Object.fromEntries(ROLES.map(role => [role.id, role.home])) }
 
 const idList = (value: unknown, fallback: string[]): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()))].slice(0, 100) : fallback
@@ -54,6 +54,8 @@ export function sanitizePermissions(raw: unknown): RolePermissions {
     ownOnlyRoles: idList(rec.ownOnlyRoles, DEFAULT_PERMISSIONS.ownOnlyRoles).filter(id => id !== 'admin'),
     // Admin always reads CRM data, so it stays in the list whatever was stored.
     crmReadRoles: [...new Set(['admin', ...idList(rec.crmReadRoles, DEFAULT_PERMISSIONS.crmReadRoles)])],
+    // Admin is always allowed by the rules and checks, so it is not stored; custom role ids are unknown here, so only blank or non-string ids are dropped.
+    marketingRoles: idList(rec.marketingRoles, DEFAULT_PERMISSIONS.marketingRoles).filter(id => id !== 'admin'),
     // Only built-in roles and known page ids are kept; whether the role may view the page is checked in withPermissions.
     landing: { ...DEFAULT_PERMISSIONS.landing, ...Object.fromEntries(Object.entries(typeof rec.landing === 'object' && rec.landing !== null && !Array.isArray(rec.landing) ? rec.landing : {}).filter(([id, page]) => ROLES.some(role => role.id === id) && typeof page === 'string' && isPageId(page))) as Record<string, PageId> },
   }
@@ -69,6 +71,7 @@ export const permissionChecks = (permissions: RolePermissions) => ({
   canReleaseUnit: (role: Role) => allowed(role, permissions.releaseRoles),
 })
 export const { canEditPricing, canChangeUnitStatus, canBookUnit, canReleaseUnit } = permissionChecks(DEFAULT_PERMISSIONS)
+export const canOpenMarketing = (role: Role, permissions: RolePermissions) => role.id === 'admin' || (Array.isArray(permissions?.marketingRoles) && permissions.marketingRoles.includes(role.id))
 
 // Applies the configurable own-records rule to built-in roles.
 // A landing page never grants access: it is used only when the role can already view it.

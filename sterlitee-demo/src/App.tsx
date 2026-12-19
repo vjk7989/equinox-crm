@@ -14,7 +14,7 @@ import { buildLeadViewContext, isArchived, matchesLeadView, visibleLeadViews } f
 import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
 import { istDate, istToday } from './pages/myDay'
 import { NoAccess } from './auth/Login'
-import { PAGE_LABELS, canCreate, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
+import { PAGE_LABELS, canCreate, canOpenMarketing, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
 import { buildDirectory, findUser, roleForUser, type Directory } from './auth/directory'
 import { logAudit, logEvent } from './auth/activityLog'
 import { useSharedDocuments } from './auth/useSharedDocuments'
@@ -59,6 +59,7 @@ import { NoticesCard } from './hr/NoticesCard'
 import { ApprovalsPage } from './pages/Approvals'
 import { Tasks } from './pages/Tasks'
 import { CallLogs } from './pages/CallLogs'
+import { MetaHub } from './pages/MetaHub'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { checkCustom, CustomFieldInputs, type CustomValues } from './crm/customFieldInputs'
 import { buildScheduledRow, hasOpenVisit, scheduleNote, type ScheduleInput } from './crm/schedule'
@@ -158,6 +159,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'payments', label: 'Collections', icon: Wallet },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'call-logs', label: 'Call logs', icon: PhoneCall },
+  { id: 'meta', label: 'Meta Ads', icon: Target },
   { id: 'approvals', label: 'Approvals', icon: ClipboardCheck },
   { id: 'team', label: 'Sales Team', icon: UserCog },
   { id: 'templates', label: 'Templates', icon: FileText },
@@ -245,10 +247,10 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const baseCfg = [...built.cfgs, built.deals].find(c => c.id === page.split('/')[0])
   const cfg = baseCfg && withExecs(baseCfg, staff)
   const known = isPageId(page.split('/')[0])
-  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : canView(role, page.split('/')[0] as PageId))
+  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : page.split('/')[0] === 'meta' ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'call-logs', 'approvals', 'team'])
+  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) && role.home !== 'meta' ? NAV.filter(n => n.id === 'meta') : [])]
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
   const admin = role.home !== 'settings' && settingsTabs.length ? NAV.filter(n => n.id === 'settings') : []
   const homeNav = NAV.find(n => n.id === role.home)!
@@ -374,6 +376,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'tasks' && <Tasks loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
+        {allowed && page === 'meta' && <MetaHub save={change => updateDocument('crm_settings', change)} notify={notify} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
         {allowed && pageBase === 'settings' && <SettingsPage tabs={settingsTabs} active={settingsTab?.id ?? ''} onTab={id => go('settings/' + id)}>
           {!settingsTab && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}

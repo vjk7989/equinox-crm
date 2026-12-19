@@ -85,8 +85,8 @@ describe('integrations/meta (verify token) is admin-only', () => {
     await assertFails(setDoc(doc(as(email), 'integrations/meta'), { verifyToken: 'mine' }))
   })
 
-  it('signed-out users cannot read it, and meta_leads stays server-only', async () => {
+  it('signed-out users cannot read it, and meta_leads is not client-writable', async () => {
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'integrations/meta')))
-    await assertFails(getDoc(doc(as(ADMIN), 'meta_leads/LG-1')))
+    await assertFails(setDoc(doc(as(ADMIN), 'meta_leads/LG-1'), { status: 'x' }))
   })
 })

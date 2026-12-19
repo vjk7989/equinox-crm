@@ -65,7 +65,7 @@ describe('integrations/meta edges', () => {
 
   it('meta_leads cannot be written or listed by admin or anyone signed out', async () => {
     await assertFails(setDoc(doc(as(ADMIN), 'meta_leads/LG-2'), { status: 'created' }))
-    await assertFails(getDocs(collection(as(ADMIN), 'meta_leads')))
+    await assertSucceeds(getDocs(collection(as(ADMIN), 'meta_leads'))) // admin reads since W0.1
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'meta_leads/LG-1')))
   })
 })

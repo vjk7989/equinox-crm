@@ -6,7 +6,7 @@ import { awayNames, execEmailFor, phoneKey } from './leadIntake'
 import { GRAPH_VERSION, DEFAULT_META, hasOwn, scrubToken, mapFieldData, sanitizeMeta, type Leadgen, type MetaLead, type MetaSettings } from './metaLib'
 
 const AUTHOR = 'meta@sterlitee.com'
-const FIELDS = 'created_time,field_data,form_id,ad_id,ad_name,campaign_name,platform'
+const FIELDS = 'created_time,field_data,form_id,ad_id,ad_name,campaign_id,campaign_name,adset_id,adset_name,platform'
 const DONE = ['created', 'duplicate']
 const TIMEOUT_MS = 10_000
 
@@ -56,6 +56,10 @@ export async function ingestMetaLead(db: Firestore, settings: { meta: MetaSettin
   const source = String(lead.platform).trim().toLowerCase() === 'ig' ? meta.instagramSourceLabel : meta.sourceLabel
   const project = hasOwn(meta.formProjects, formId) ? meta.formProjects[formId] : meta.defaultProject
   const tracking = { leadgenId: lead.id, formId, adId: lead.ad_id || change.adId || '', adName: lead.ad_name ?? '', campaignName: lead.campaign_name ?? '', platform: lead.platform ?? '' }
+  const attribution = Object.fromEntries(Object.entries({
+    channel: 'meta', campaignId: lead.campaign_id, campaignName: lead.campaign_name, adsetId: lead.adset_id, adsetName: lead.adset_name,
+    adId: tracking.adId, adName: lead.ad_name, formId, platform: lead.platform,
+  }).flatMap(([key, value]) => (typeof value === 'string' && value.trim() !== '' ? [[key, value.trim()]] : [])))
   const header = `${source} (form ${formId || 'unknown'}${tracking.campaignName ? `, campaign ${tracking.campaignName}` : ''}${tracking.adName ? `, ad ${tracking.adName}` : ''})`
   const now = new Date().toISOString()
   const leadsCol = db.collection('crm_leads')
@@ -81,7 +85,7 @@ export async function ingestMetaLead(db: Firestore, settings: { meta: MetaSettin
     const pick = meta.enabled ? await chooseAssignee(db, meta.assignees ?? settings.googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away, accessSnap.data()) : { exec: '', nextIndex }
     tx.create(leadsCol.doc(id), {
       id, name: mapped.name, phone: mapped.phone, phoneKey: phoneKey(mapped.phone), email: mapped.email, source, budget: 0, project, status: meta.defaultStatus,
-      exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), ...(mapped.city ? { city: mapped.city } : {}), created: FieldValue.serverTimestamp(),
+      exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), attribution, ...(mapped.city ? { city: mapped.city } : {}), created: FieldValue.serverTimestamp(),
     })
     tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
     tx.create(db.collection('lead_activities').doc(), activity(id, ['New ' + header, ...answers].join('\n')))

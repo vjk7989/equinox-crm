@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PERMISSIONS, HR_PAGES, MODULES, PAGE_LABELS, ROLES, canBookUnit, canChangeUnitStatus, canCreate, canEditPricing, canReleaseUnit, canView, isPageId, permissionChecks, sanitizePermissions, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './roles'
+import { DEFAULT_PERMISSIONS, HR_PAGES, MODULES, PAGE_LABELS, ROLES, canBookUnit, canChangeUnitStatus, canCreate, canEditPricing, canOpenMarketing, canReleaseUnit, canView, isPageId, permissionChecks, sanitizePermissions, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './roles'
 
 const role = (id: string, person = '') => ({ ...(ROLES.find(item => item.id === id) as Role), person })
 const custom = (id: string): Role => ({ id, label: 'Custom', person: '', email: '', description: '', home: 'dashboard', view: ['dashboard', 'inventory', 'rates'], create: ['inventory', 'rates'] })
@@ -158,7 +158,7 @@ describe('configurable permissions (T15)', () => {
   const everyone = [...ROLES, custom('site-lead'), custom('accounts-lead')]
 
   it('defaults', () => {
-    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance', 'gre-desk': 'gre-desk' } })
+    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], marketingRoles: [], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance', 'gre-desk': 'gre-desk' } })
   })
 
   it.each(['canEditPricing', 'canChangeUnitStatus', 'canBookUnit'] as const)('%s under defaults matches the old rule for every built-in and custom role', check => {
@@ -190,7 +190,7 @@ describe('configurable permissions (T15)', () => {
   })
 
   it('admin is always allowed, even with every list empty', () => {
-    const checks = permissionChecks({ pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [], crmReadRoles: [], landing: {} })
+    const checks = permissionChecks({ pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [], crmReadRoles: [], marketingRoles: [], landing: {} })
     expect([checks.canEditPricing, checks.canChangeUnitStatus, checks.canBookUnit, checks.canReleaseUnit].every(check => check(role('admin')))).toBe(true)
     expect(checks.canChangeUnitStatus(role('executive'))).toBe(false)
   })
@@ -272,4 +272,11 @@ describe('landing pages (#41)', () => {
     expect(applied.home).toBe('my-day')
     expect(canView(applied, 'settings')).toBe(false)
   })
+})
+
+describe('canOpenMarketing (W3.7)', () => {
+  const perms = (marketingRoles: string[]) => ({ ...DEFAULT_PERMISSIONS, marketingRoles })
+  it('admin always opens it', () => expect(canOpenMarketing(ROLES.find(r => r.id === 'admin')!, perms([]))).toBe(true))
+  it('executive is blocked by default', () => expect(canOpenMarketing(ROLES.find(r => r.id === 'executive')!, perms([]))).toBe(false))
+  it('a role listed in marketingRoles can open it', () => expect(canOpenMarketing(ROLES.find(r => r.id === 'manager')!, perms(['manager']))).toBe(true))
 })

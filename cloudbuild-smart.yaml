@@ -170,7 +170,7 @@ steps:
           echo "FAILED to open $$s"; return 1
         }
         export -f open_one
-        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard qconfig qload qsave quploadurl qsubmit; do echo $$s; done | xargs -P 12 -I{} bash -c 'open_one {}'
+        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead metaadmin metaadssyncnow mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard qconfig qload qsave quploadurl qsubmit; do echo $$s; done | xargs -P 12 -I{} bash -c 'open_one {}'
   - id: smoke
     waitFor: [open-callables]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim

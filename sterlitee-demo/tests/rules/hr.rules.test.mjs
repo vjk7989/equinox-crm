@@ -437,7 +437,13 @@ describe('shared_documents/hr_settings', () => {
 })
 
 describe('server-only collections', () => {
-  it.each(['hr_daily/state', 'calendar_sync/state', 'integrations/whatsapp'])('%s denied to everyone', async path => {
+  // Admin may read the WhatsApp integration doc (W0.1); nobody may write it.
+  it('integrations/whatsapp: admin reads, everyone else denied, nobody writes', async () => {
+    for (const db of [anonymous(), as(EMP), as(HR)]) await assertFails(getDoc(doc(db, 'integrations/whatsapp')))
+    for (const db of [anonymous(), as(EMP), as(HR), as(ADMIN), as(OWNER)]) await assertFails(setDoc(doc(db, 'integrations/whatsapp'), { x: 1 }))
+    for (const db of [as(ADMIN), as(OWNER)]) await assertSucceeds(getDoc(doc(db, 'integrations/whatsapp')))
+  })
+  it.each(['hr_daily/state', 'calendar_sync/state'])('%s denied to everyone', async path => {
     for (const db of [anonymous(), as(EMP), as(HR), as(ADMIN), as(OWNER)]) {
       await assertFails(getDoc(doc(db, path)))
       await assertFails(setDoc(doc(db, path), { x: 1 }))

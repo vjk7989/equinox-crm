@@ -34,6 +34,12 @@ const fake = vi.hoisted(() => {
             writes.push({ op: 'set', path: ref.path, data })
           })
         },
+        update: (ref: Ref, data: Data) => {
+          pending.push(() => {
+            docs.set(ref.path, { ...(docs.get(ref.path) ?? {}), ...data })
+            writes.push({ op: 'set', path: ref.path, data })
+          })
+        },
         create: (ref: Ref, data: Data) => {
           pending.push(() => {
             if (docs.has(ref.path)) throw new Error('ALREADY_EXISTS')
@@ -271,5 +277,46 @@ describe('leadgen intake', () => {
     const fetchMock = stubGraph(graphLead())
     expect((await post({ object: 'page', entry: [{ id: 'P', changes: [{ field: 'feed', value: {} }] }] })).statusCode).toBe(200)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('WhatsApp opt-in from the form', () => {
+  const consent = (answer: string) => graphLead({ field_data: [...(graphLead().field_data as Data[]), { name: 'wa_consent', values: [answer] }] })
+  const mapConsent = () => fake.docs.set('shared_documents/crm_settings', { doc: { meta: { fieldMap: { wa_consent: 'waOptIn' } } } })
+
+  it.each(['Yes', 'true', '1', 'I agree', 'I agree to receive WhatsApp updates'])('a mapped answer "%s" opts the new lead in', async answer => {
+    mapConsent()
+    stubGraph(consent(answer))
+    await post(delivery())
+    expect(crmLeads()[0]).toMatchObject({ waOptIn: true, waOptInAt: NOW.toISOString(), waOptInSource: 'meta_form' })
+    expect(activities()[0].data.body).not.toContain('wa consent')
+  })
+
+  it.each(['No', 'false', '0', 'maybe'])('a mapped answer "%s" does not opt in', async answer => {
+    mapConsent()
+    stubGraph(consent(answer))
+    await post(delivery())
+    expect(crmLeads()[0].waOptIn).toBeUndefined()
+  })
+
+  it('an unmapped consent question is only a note', async () => {
+    stubGraph(consent('Yes'))
+    await post(delivery())
+    expect(crmLeads()[0].waOptIn).toBeUndefined()
+  })
+
+  it('an existing lead with the same phone is opted in; an existing opt-in is never cleared', async () => {
+    mapConsent()
+    fake.docs.set('crm_leads/L-OLD', { id: 'L-OLD', phone: '9876543210', phoneKey: '9876543210', name: 'Old' })
+    stubGraph(consent('Yes'))
+    await post(delivery('LG-1'))
+    expect(fake.docs.get('crm_leads/L-OLD')).toMatchObject({ waOptIn: true, waOptInAt: NOW.toISOString(), waOptInSource: 'meta_form' })
+    fake.docs.set('crm_leads/L-OLD', { ...fake.docs.get('crm_leads/L-OLD'), waOptInAt: 'earlier', waOptInSource: 'website' })
+    stubGraph(consent('No'))
+    await post(delivery('LG-2'))
+    expect(fake.docs.get('crm_leads/L-OLD')).toMatchObject({ waOptIn: true, waOptInAt: 'earlier', waOptInSource: 'website' })
+    stubGraph(consent('Yes'))
+    await post(delivery('LG-3'))
+    expect(fake.docs.get('crm_leads/L-OLD')).toMatchObject({ waOptInAt: 'earlier', waOptInSource: 'website' })
   })
 })

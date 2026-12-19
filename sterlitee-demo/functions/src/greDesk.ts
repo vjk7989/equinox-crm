@@ -75,6 +75,7 @@ export const greConfig = onCall(async request => {
     hosts: ctx.hosts,
     permissions: ctx.gre.permissions,
     texts: ctx.gre.texts,
+    waOptIn: ctx.gre.waOptIn,
     phoneLength: ctx.phoneLength,
   }
 })

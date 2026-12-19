@@ -54,6 +54,7 @@ const config = (over: Partial<GreConfig> = {}): GreConfig => ({
   hosts: [{ email: 'a@x.in', name: 'Asha' }],
   permissions: { ...DEFAULT_GRE.permissions },
   texts: DEFAULT_GRE.texts,
+  waOptIn: DEFAULT_GRE.waOptIn,
   phoneLength: 10,
   ...over,
 })

@@ -93,6 +93,7 @@ export type WebsiteEnquiry = {
   phone: string
   rawMobile: string
   countryCode: string
+  waOptIn?: true // the visitor ticked the WhatsApp consent box
   source: string // the button on the site that was pressed
   pageUrl: string
   message: string
@@ -164,6 +165,7 @@ export function parseEnquiry(body: unknown): WebsiteEnquiry | { error: string } 
     origin: parseOrigin(b, pageUrl),
     tracking: TRACKING.map(([key, label]) => ({ label, value: clip(b[key], 200) })).filter(item => item.value),
     ...(b.visit !== undefined && b.visit !== null ? { visit: parseVisit(b.visit) } : {}),
+    ...(b.waOptIn === true ? { waOptIn: true } : {}),
   }
 }
 

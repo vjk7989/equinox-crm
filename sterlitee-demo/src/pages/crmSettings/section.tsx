@@ -15,6 +15,9 @@ export type SectionProps = {
   // The price list lives in its own document, so the cost sheet section edits it through these.
   rates?: Rates | null
   saveRates?: (rates: Rates) => boolean
+  // Admin or a marketing role; the WhatsApp section is read-only without it.
+  canManageMarketing?: boolean
+  isAdmin?: boolean
 }
 
 // A draft that follows the saved value until the admin edits it; Save writes it, Reset puts back the saved (or built-in) value.

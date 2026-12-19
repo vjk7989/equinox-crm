@@ -8,7 +8,7 @@ import { SectionFrame, useDraft, type SectionProps } from './section'
 
 const ENDPOINT = 'https://asia-south1-regal-park-crm.cloudfunctions.net/metaLead'
 const STATUS_IDS = (leadDefaults as { statuses: { id: string }[] }).statuses.map(status => status.id)
-const TARGET_LABELS: Record<FieldTarget, string> = { name: 'Name', phone: 'Phone', email: 'Email', city: 'City', note: 'Note' }
+const TARGET_LABELS: Record<FieldTarget, string> = { name: 'Name', phone: 'Phone', email: 'Email', city: 'City', note: 'Note', waOptIn: 'WhatsApp opt-in' }
 
 function problems(draft: MetaSettings): string[] {
   const errors: string[] = []

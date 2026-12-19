@@ -40,6 +40,7 @@ export const websiteLead = onRequest(async (req, res) => {
     const leadsCol = db.collection('crm_leads')
     const visitsCol = db.collection('crm_visits')
     const now = new Date().toISOString()
+    const optInStamp = { waOptIn: true, waOptInAt: now, waOptInSource: 'website' }
     const id = 'L-WS-' + randomUUID().replace(/-/g, '').slice(0, 10)
     const activity = (leadId: string, body: string) => ({
       lead_id: leadId, at: now, kind: 'note', author_email: AUTHOR, author_name: 'Website', body, meta: { website: true }, edited_at: null,
@@ -62,7 +63,7 @@ export const websiteLead = onRequest(async (req, res) => {
       }
       if (dup) {
         tx.create(db.collection('lead_activities').doc(), activity(dup.id, enquiryNote(matchedBy === 'phone' ? 'Website enquiry again' : 'Website enquiry again (same email)', enquiry)))
-        tx.update(leadsCol.doc(dup.id), { registrations: FieldValue.arrayUnion(registrationEntry(now, SOURCE, originFields(enquiry.origin).campaign ?? '', enquiry.source)) })
+        tx.update(leadsCol.doc(dup.id), { registrations: FieldValue.arrayUnion(registrationEntry(now, SOURCE, originFields(enquiry.origin).campaign ?? '', enquiry.source)), ...(enquiry.waOptIn && dup.data().waOptIn !== true ? optInStamp : {}) })
         const found = dup.data()
         if (!open) return { leadId: dup.id, visit: enquiry.visit ? 'unavailable' : undefined }
         if (String(found.status).startsWith('pre-')) tx.set(leadsCol.doc(dup.id), { status: VISIT_SCHEDULED_STATUS }, { merge: true })
@@ -73,7 +74,7 @@ export const websiteLead = onRequest(async (req, res) => {
       const pick = paused ? { exec: '', nextIndex } : await chooseAssignee(db, website.assignees ?? googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away, accessSnap.data())
       const execEmail = execEmailFor(accessSnap.data(), pick.exec, true)
       const lead = { id, name: enquiry.name, phone: enquiry.phone, phoneKey: phoneKey(enquiry.phone), email: enquiry.email, ...(emailKey(enquiry.email) ? { emailKey: emailKey(enquiry.email) } : {}), source: SOURCE, budget: 0, project: website.defaultProject, status: open ? VISIT_SCHEDULED_STATUS : website.defaultStatus, exec: pick.exec, execEmail, ...originFields(enquiry.origin), firstSourceAt: now, created: FieldValue.serverTimestamp() }
-      tx.create(leadsCol.doc(id), lead)
+      tx.create(leadsCol.doc(id), enquiry.waOptIn ? { ...lead, ...optInStamp } : lead)
       tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
       tx.create(db.collection('lead_activities').doc(), activity(id, enquiryNote('New website enquiry', enquiry)))
       if (!open) return { leadId: id, visit: enquiry.visit ? 'unavailable' : undefined }

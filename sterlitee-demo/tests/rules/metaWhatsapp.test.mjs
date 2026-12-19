@@ -34,7 +34,7 @@ beforeEach(async () => {
 })
 
 describe('meta and whatsapp rules', () => {
-  for (const path of ['meta_leads/a', 'meta_ad_stats/a', 'wa_templates/a']) {
+  for (const path of ['meta_leads/a', 'meta_ad_stats/a', 'wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']) {
     it(`${path} reads: admin, owner, marketing role yes; others no`, async () => {
       await assertSucceeds(getDoc(doc(as(ADMIN), path)))
       await assertSucceeds(getDoc(doc(as(OWNER), path)))
@@ -53,12 +53,16 @@ describe('meta and whatsapp rules', () => {
     await assertFails(getDoc(doc(as(OTHER), 'wa_messages/m1')))
     await assertFails(getDoc(doc(as(EXEC), 'wa_messages/m2')))
   })
-  for (const path of ['wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']) {
-    it(`${path} has no client read`, async () => {
-      await assertFails(getDoc(doc(as(ADMIN), path)))
-      await assertFails(getDoc(doc(as(OWNER), path)))
-    })
-  }
+  it('wa_templates: any signed-in CRM staff reads; signed-out and unlisted users do not', async () => {
+    await assertSucceeds(getDoc(doc(as(EXEC), 'wa_templates/a')))
+    await assertSucceeds(getDoc(doc(as(MKT), 'wa_templates/a')))
+    await assertSucceeds(getDoc(doc(as(ADMIN), 'wa_templates/a')))
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'wa_templates/a')))
+    await assertFails(getDoc(doc(as('stranger@example.com'), 'wa_templates/a')))
+  })
+  it('wa_outbox, wa_stats, wa_optouts: signed-out cannot read', async () => {
+    for (const path of ['wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']) await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), path)))
+  })
   it('integrations/whatsapp is readable by admin only', async () => {
     await assertSucceeds(getDoc(doc(as(ADMIN), 'integrations/whatsapp')))
     await assertFails(getDoc(doc(as(MKT), 'integrations/whatsapp')))

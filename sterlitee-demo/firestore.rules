@@ -398,19 +398,19 @@ service cloud.firestore {
       allow read, write: if admin();
     }
 
-    // Meta and WhatsApp data is written by the functions only. Queue, stats, opt-outs and the WhatsApp token are never client-readable.
+    // Meta and WhatsApp data is written by the functions only. Queue, stats and opt-outs are readable by marketing, template status by signed-in CRM staff; the WhatsApp token never is.
     match /meta_leads/{id} { allow read: if marketing(); allow write: if false; }
     match /meta_ad_stats/{id} { allow read: if marketing(); allow write: if false; }
-    match /wa_templates/{id} { allow read: if marketing(); allow write: if false; }
+    match /wa_templates/{id} { allow read: if marketing() || (listed() && crmReady() && myRole() != ''); allow write: if false; }
     match /wa_messages/{id} {
       allow read: if marketing() || (resource.data.get('leadId', '') != ''
         && exists(/databases/$(database)/documents/crm_leads/$(resource.data.leadId))
         && readsRow(get(/databases/$(database)/documents/crm_leads/$(resource.data.leadId)).data));
       allow write: if false;
     }
-    match /wa_outbox/{id} { allow read, write: if false; }
-    match /wa_stats/{id} { allow read, write: if false; }
-    match /wa_optouts/{id} { allow read, write: if false; }
+    match /wa_outbox/{id} { allow read: if marketing(); allow write: if false; }
+    match /wa_stats/{id} { allow read: if marketing(); allow write: if false; }
+    match /wa_optouts/{id} { allow read: if marketing(); allow write: if false; }
     match /integrations/whatsapp { allow read: if admin(); allow write: if false; }
 
     // MCube webhook key; the functions read it with the Admin SDK.

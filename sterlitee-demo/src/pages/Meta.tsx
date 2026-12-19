@@ -14,7 +14,7 @@ type MetaLead = { id: string; status: string; formId?: string; adName?: string; 
 type TabId = 'forms' | 'leads' | 'failed' | 'backfill'
 
 const TABS: { id: TabId; label: string }[] = [{ id: 'forms', label: 'Forms' }, { id: 'leads', label: 'Leads' }, { id: 'failed', label: 'Failed' }, { id: 'backfill', label: 'Backfill' }]
-const TARGET_LABELS: Record<FieldTarget, string> = { name: 'Name', phone: 'Phone', email: 'Email', city: 'City', note: 'Note' }
+const TARGET_LABELS: Record<FieldTarget, string> = { name: 'Name', phone: 'Phone', email: 'Email', city: 'City', note: 'Note', waOptIn: 'WhatsApp opt-in' }
 const TONE: Record<string, 'good' | 'warn' | 'bad' | 'mute'> = { created: 'good', duplicate: 'mute', paused: 'warn', fetch_failed: 'bad' }
 
 function useMetaLeads(source: () => Query) {

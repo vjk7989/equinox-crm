@@ -10,6 +10,7 @@ export type GreConfig = {
   hosts: GreHost[]
   permissions: GreSettings['permissions']
   texts: GreSettings['texts']
+  waOptIn: GreSettings['waOptIn']
   phoneLength: number
 }
 

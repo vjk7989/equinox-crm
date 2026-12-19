@@ -200,3 +200,33 @@ describe('greSubmit portrait', () => {
     expect(saves).toEqual([])
   })
 })
+
+describe('greSubmit WhatsApp opt-in', () => {
+  const leadWrite = () => fake.writes.find(item => item.path.startsWith('crm_leads/'))!.data
+  it('stamps the opt-in on a created lead when ticked', async () => {
+    await runCheckin(deps(), actor, budgetOk(), body({ waOptIn: true }))
+    expect(leadWrite()).toMatchObject({ waOptIn: true, waOptInAt: now.toISOString(), waOptInSource: 'gre_desk' })
+  })
+  it('leaves it off when not ticked', async () => {
+    await runCheckin(deps(), actor, budgetOk(), body())
+    expect(leadWrite()).not.toHaveProperty('waOptIn')
+  })
+  it('sets it on an existing lead, and an unticked box never clears it', async () => {
+    fake.docs.set('crm_leads/L-1', { id: 'L-1', name: 'Asha R', phoneKey: '9876543210', exec: 'Neha', execEmail: 'neha@x.com', status: 'sm-new' })
+    await runCheckin(deps(), actor, budgetOk(), body({ waOptIn: true }))
+    expect(leadWrite()).toMatchObject({ waOptIn: true, waOptInSource: 'gre_desk' })
+    fake.writes.length = 0
+    fake.docs.set('crm_leads/L-1', { id: 'L-1', name: 'Asha R', phoneKey: '9876543210', exec: 'Neha', execEmail: 'neha@x.com', status: 'sm-new', waOptIn: true, waOptInAt: 'earlier' })
+    await runCheckin(deps(), actor, budgetOk(), body({ waOptIn: false }, { clientRef: 'ref-00000002' }))
+    expect(leadWrite()).not.toHaveProperty('waOptIn')
+    expect(leadWrite()).not.toHaveProperty('waOptInAt')
+  })
+})
+
+describe('greSubmit WhatsApp opt-in setting', () => {
+  it('ignores a ticked opt-in when the admin hid the box', async () => {
+    const hidden = { ...budgetOk(), gre: { ...budgetOk().gre, waOptIn: { show: false, label: 'x' } } }
+    await runCheckin(deps(), actor, hidden, body({ waOptIn: true }))
+    expect(fake.writes.find(item => item.path.startsWith('crm_leads/'))!.data).not.toHaveProperty('waOptIn')
+  })
+})

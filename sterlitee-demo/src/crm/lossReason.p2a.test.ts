@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const activity = vi.hoisted(() => ({ createActivity: vi.fn(async (_input: unknown) => ({ ok: true as const })) }))
 vi.mock('../auth/leadActivities', () => activity)
-const whatsapp = vi.hoisted(() => ({ sendWhatsAppTemplate: vi.fn(async () => ({ ok: true as const })) }))
-vi.mock('./whatsappTriggers', () => whatsapp)
 
 import { DEFAULT_LISTS, type ConfigItem, type Lists } from '../../functions/src/crm/listsLib'
 import { DEFAULT_STATUSES, type LeadStatus } from './leadStatuses'
@@ -30,13 +28,12 @@ const STATUSES = [FRESH, OPEN, LOSS, LOSS_2]
 const run = async (lead: Record<string, unknown>, nextId: string, loss: { reason: string; competitor: string } | null, lists: Lists = LISTS) => {
   const patchLead = vi.fn()
   const notify = vi.fn()
-  await applyStatusChange({ lead, nextId, note: '', loss, lists, statuses: STATUSES, templates: [], visits: [], author: { email: 'a@x.com', name: 'A' }, patchLead, notify })
+  await applyStatusChange({ lead, nextId, note: '', loss, lists, statuses: STATUSES, author: { email: 'a@x.com', name: 'A' }, patchLead, notify })
   return { patchLead, notify, patch: patchLead.mock.calls[0]?.[1] as Record<string, unknown> | undefined }
 }
 
 beforeEach(() => {
   activity.createActivity.mockClear()
-  whatsapp.sendWhatsAppTemplate.mockClear()
 })
 
 describe('OA2.1 asksLossReason', () => {

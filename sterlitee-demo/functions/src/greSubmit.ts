@@ -89,6 +89,9 @@ export async function runCheckin(deps: SubmitDeps, actor: { email: string }, ctx
 
   const now = deps.now ?? new Date()
   const nowIso = now.toISOString()
+  // Only when the desk showed the box, and only ever turns WhatsApp opt-in on; an unticked box says nothing about an earlier opt-in.
+  const waOptIn = gre.waOptIn.show && isRecord(data.fields) && data.fields.waOptIn === true
+  const optInStamp = { waOptIn: true, waOptInAt: nowIso, waOptInSource: 'gre_desk' }
   const phoneKey = phoneKeyOf(value.mobile)
   const leadId = 'L-GRE-' + tail()
   const visitId = 'V-GRE-' + tail()
@@ -143,14 +146,14 @@ export async function runCheckin(deps: SubmitDeps, actor: { email: string }, ctx
         leadOutcome = 'existing'
         linkedLead = String(lead.id)
         leadName = text(lead.name) || value.name
-        tx.update(db.doc(`crm_leads/${linkedLead}`), { ...planLeadUpdate(lead, value, plan), registrations: FieldValue.arrayUnion(registrationEntry(nowIso, 'GRE desk', '', value.category)) })
+        tx.update(db.doc(`crm_leads/${linkedLead}`), { ...planLeadUpdate(lead, value, plan), ...(waOptIn && lead.waOptIn !== true ? optInStamp : {}), registrations: FieldValue.arrayUnion(registrationEntry(nowIso, 'GRE desk', '', value.category)) })
         const title = `${leadName} checked in at the GRE desk (host ${value.host.name})`
         if (execEmail && execEmail !== value.host.email) notify(execEmail, title, linkedLead)
         notify(value.host.email, title, linkedLead)
       } else {
         leadOutcome = 'created'
         linkedLead = leadId
-        tx.create(db.doc(`crm_leads/${leadId}`), { id: leadId, ...planLeadCreate(value, plan), created: FieldValue.serverTimestamp() })
+        tx.create(db.doc(`crm_leads/${leadId}`), { id: leadId, ...planLeadCreate(value, plan), ...(waOptIn ? optInStamp : {}), created: FieldValue.serverTimestamp() })
       }
       tx.create(db.doc(`crm_visits/${visitId}`), { id: visitId, ...planVisit(doneStatus as string, value, { leadId: linkedLead, leadName, project: plan.project, nowIso, deskEmail: actor.email }) })
       activity(linkedLead, leadNote(value, gre, entryId))

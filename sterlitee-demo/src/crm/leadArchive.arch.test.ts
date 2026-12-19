@@ -75,9 +75,8 @@ describe('AC3: App wiring (source)', () => {
     expect(uses.some(line => line.includes('archivedLeads'))).toBe(true)
     expect(uses.some(line => /role\.id === 'admin' \? everything\.leads/.test(line))).toBe(true)
   })
-  it('dashboard, My Day, reminders and list views get store, not everything', () => {
+  it('dashboard, My Day and list views get store, not everything', () => {
     expect(app).toMatch(/<MyDay store=\{store\}/)
-    expect(app.split('\n').find(line => line.includes('useWhatsAppReminders({'))).toContain('leads: store.leads')
     expect(app).not.toMatch(/<MyDay store=\{everything\}/)
   })
   it('only admin gets archivedRows (the Archived toggle)', () => {

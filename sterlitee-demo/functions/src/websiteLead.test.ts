@@ -364,3 +364,33 @@ describe('repeat enquiries: email match and registrations (OA2.11)', () => {
     expect(leads()).toHaveLength(2)
   })
 })
+
+describe('WhatsApp opt-in', () => {
+  const stamp = { waOptIn: true, waOptInAt: expect.any(String), waOptInSource: 'website' }
+
+  it('waOptIn true stamps a new lead', async () => {
+    await call(enquiry({ waOptIn: true }))
+    expect(leads()[0]).toMatchObject(stamp)
+  })
+
+  it.each([[false], ['true'], [1], [undefined]])('waOptIn %s does not opt in', async value => {
+    await call(enquiry({ waOptIn: value }))
+    expect(leads()[0].waOptIn).toBeUndefined()
+  })
+
+  it('opts in an existing lead, and never clears an earlier opt-in', async () => {
+    seedLeads([{ id: 'L-EXIST', phone: '9876500001', name: 'Old' }])
+    await call(enquiry({ waOptIn: true }))
+    expect(fake.docs.get('crm_leads/L-EXIST')).toMatchObject(stamp)
+    const first = (fake.docs.get('crm_leads/L-EXIST') as Data).waOptInAt
+    await call(enquiry({ waOptIn: false }))
+    await call(enquiry({ waOptIn: true }))
+    expect(fake.docs.get('crm_leads/L-EXIST')).toMatchObject({ waOptIn: true, waOptInAt: first, waOptInSource: 'website' })
+  })
+
+  it('does not overwrite an opt-in from another source', async () => {
+    seedLeads([{ id: 'L-EXIST', phone: '9876500001', name: 'Old', waOptIn: true, waOptInAt: 'x', waOptInSource: 'gre_desk' }])
+    await call(enquiry({ waOptIn: true }))
+    expect(fake.docs.get('crm_leads/L-EXIST')).toMatchObject({ waOptInAt: 'x', waOptInSource: 'gre_desk' })
+  })
+})

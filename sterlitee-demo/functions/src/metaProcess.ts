@@ -79,6 +79,7 @@ export async function ingestMetaLead(db: Firestore, settings: { meta: MetaSettin
     if ((seen.exists && DONE.includes(String(seen.data()?.status))) || existing.exists) return 'skipped'
     const dup = dupSnap?.docs[0]
     if (dup) {
+      if (mapped.waOptIn && dup.data().waOptIn !== true) tx.update(leadsCol.doc(dup.id), { waOptIn: true, waOptInAt: now, waOptInSource: 'meta_form' })
       tx.create(db.collection('lead_activities').doc(), activity(dup.id, [`${source} enquiry again (form ${formId || 'unknown'}${tracking.campaignName ? `, campaign ${tracking.campaignName}` : ''})`, ...answers].join('\n')))
       tx.set(metaDoc(db, lead.id), { status: 'duplicate', leadId: dup.id, ...tracking, at: now })
       return 'duplicate'
@@ -87,7 +88,7 @@ export async function ingestMetaLead(db: Firestore, settings: { meta: MetaSettin
     const pick = meta.enabled ? await chooseAssignee(db, meta.assignees ?? settings.googleAdsAssignees ?? adsSnap.data()?.assignees, nextIndex, away, accessSnap.data()) : { exec: '', nextIndex }
     tx.create(leadsCol.doc(id), {
       id, name: mapped.name, phone: mapped.phone, phoneKey: phoneKey(mapped.phone), email: mapped.email, source, budget: 0, project, status: meta.defaultStatus,
-      exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), attribution, ...(mapped.city ? { city: mapped.city } : {}), created: FieldValue.serverTimestamp(),
+      exec: pick.exec, execEmail: execEmailFor(accessSnap.data(), pick.exec, true), attribution, ...(mapped.city ? { city: mapped.city } : {}), ...(mapped.waOptIn ? { waOptIn: true, waOptInAt: now, waOptInSource: 'meta_form' } : {}), created: FieldValue.serverTimestamp(),
     })
     tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
     tx.create(db.collection('lead_activities').doc(), activity(id, ['New ' + header, ...answers].join('\n')))

@@ -18,7 +18,7 @@ describe('sanitizeWhatsApp', () => {
     expect(sanitizeWhatsApp({ quietHours: { start: '22:30', end: '07:15' } }).quietHours).toMatchObject({ start: '22:30', end: '07:15' })
   })
   it('clamps caps', () => {
-    expect(sanitizeWhatsApp({ limits: { dailyRecipientCap: 0, perLeadMarketingPerWeek: 99, minGapSeconds: 1 } }).limits).toEqual({ dailyRecipientCap: 1, perLeadMarketingPerWeek: 14, minGapSeconds: 6 })
+    expect(sanitizeWhatsApp({ limits: { dailyRecipientCap: 0, perLeadMarketingPerWeek: 99, minGapSeconds: 1 } }).limits).toEqual({ dailyRecipientCap: 0, perLeadMarketingPerWeek: 14, minGapSeconds: 6 })
     expect(sanitizeWhatsApp({ limits: { dailyRecipientCap: 1e9, perLeadMarketingPerWeek: -1, minGapSeconds: 99999 } }).limits).toEqual({ dailyRecipientCap: 100000, perLeadMarketingPerWeek: 0, minGapSeconds: 3600 })
     expect(sanitizeWhatsApp({ limits: { dailyRecipientCap: 'x', minGapSeconds: NaN } }).limits.dailyRecipientCap).toBe(200)
   })

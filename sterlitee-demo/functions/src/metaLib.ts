@@ -52,15 +52,20 @@ export type MetaLead = {
 
 const BUILT_IN: Record<string, FieldTarget | 'firstName' | 'lastName'> = { full_name: 'name', first_name: 'firstName', last_name: 'lastName', phone_number: 'phone', email: 'email', city: 'city' }
 
+// A consent answer counts as yes for: yes, true, 1, y, on, checked, agree, or any answer starting "I agree" / "I consent" (custom disclaimers).
+export const isConsentAnswer = (value: string): boolean => /^(yes|true|1|y|on|checked|agree|ok)$/i.test(value.trim()) || /^i (agree|consent)\b/i.test(value.trim())
+
 export function mapFieldData(fieldData: MetaLead['field_data'], fieldMap: Record<string, FieldTarget>, phoneLength = 10) {
   const got = { name: '', firstName: '', lastName: '', phone: '', email: '', city: '' }
   const notes: { q: string; a: string }[] = []
+  let waOptIn = false
   for (const field of Array.isArray(fieldData) ? fieldData : []) {
     const key = str(field?.name).toLowerCase()
     const value = (Array.isArray(field?.values) ? field.values : []).map(str).filter(Boolean).join(', ')
     if (!key || !value) continue
     const target = has(fieldMap, key) ? fieldMap[key] : has(BUILT_IN, key) ? BUILT_IN[key] : 'note'
-    if (target === 'note') notes.push({ q: str(field.name).replace(/_/g, ' '), a: value })
+    if (target === 'waOptIn') waOptIn = waOptIn || isConsentAnswer(value)
+    else if (target === 'note') notes.push({ q: str(field.name).replace(/_/g, ' '), a: value })
     else if (!got[target]) got[target] = value
   }
   const digits = normalisePhone(got.phone, '91', phoneLength)
@@ -72,5 +77,5 @@ export function mapFieldData(fieldData: MetaLead['field_data'], fieldMap: Record
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
   if (email && !emailOk) flags.push(`Email given: ${got.email}`)
   const name = got.name || [got.firstName, got.lastName].filter(Boolean).join(' ') || (phone ? `Meta lead ${phone.slice(-4)}` : 'Meta lead')
-  return { name, phone, email: emailOk ? email : '', city: got.city, notes, flags }
+  return { name, phone, email: emailOk ? email : '', city: got.city, notes, flags, waOptIn }
 }

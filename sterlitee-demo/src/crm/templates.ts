@@ -24,7 +24,7 @@ export const CHANNEL_LABELS: Record<TemplateChannel, string> = { whatsapp: 'What
 export const MAX_TEMPLATE_NAME = 60
 export const MAX_TEMPLATE_BODY = 1500
 export const MAX_TEMPLATE_SUBJECT = 150
-export const MAX_API_NAME = 60
+export const MAX_API_NAME = 512
 export const MAX_TRIGGERS_PER_TEMPLATE = 20
 export const MIN_REMINDER_HOURS = 1
 export const MAX_REMINDER_HOURS = 72
@@ -299,3 +299,24 @@ export function renderTemplate(text: string, context: TemplateContext): string {
 }
 
 export const SAMPLE_CONTEXT: TemplateContext = { name: 'Rohan Mehta', phone: '+91 98765 43210', project: 'Sterlitee Regal Park', config: '2BHK', budget: 8500000, exec: 'Shruti Phadke', city: 'Pune', siteVisitDate: '28 Nov 2026, 11:00 AM', unit: 'Tower A · 1204 · 3BHK', value: 12500000 }
+
+// Meta approval, as shown next to a WhatsApp template. `meta` is the wa_templates document for the template's API name and language, when it exists.
+export type MetaApproval = { label: string; color: 'green' | 'yellow' | 'red' | 'gray'; status: string; reason: string }
+type MetaStatusDoc = { status: string; reason: string }
+
+export function metaApproval(meta: MetaStatusDoc | undefined): MetaApproval {
+  if (!meta) return { label: 'Not submitted', color: 'gray', status: '', reason: '' }
+  const status = meta.status.toUpperCase()
+  if (status === 'APPROVED') return { label: 'Approved', color: 'green', status, reason: '' }
+  if (status === 'PENDING' || status === 'IN_APPEAL') return { label: 'Pending', color: 'yellow', status, reason: '' }
+  if (status === 'REJECTED') return { label: 'Rejected', color: 'red', status, reason: meta.reason }
+  if (status === 'PAUSED' || status === 'DISABLED') return { label: status === 'PAUSED' ? 'Paused' : 'Disabled', color: 'gray', status, reason: meta.reason }
+  return { label: status ? status.charAt(0) + status.slice(1).toLowerCase() : 'Not submitted', color: 'gray', status, reason: meta.reason }
+}
+
+export const WILL_NOT_SEND = 'Will not send until Meta approves it'
+export const NEEDS_RESUBMIT = 'This template is approved at Meta. Changing the text means it must be resubmitted for approval, and Meta may pause it until it is approved again.'
+
+// A trigger on a template Meta has not approved never sends.
+export const triggerBlocked = (triggerCount: number, approval: MetaApproval) => triggerCount > 0 && approval.status !== 'APPROVED'
+export const approvedBodyEdited = (approval: MetaApproval, savedBody: string, editedBody: string) => approval.status === 'APPROVED' && savedBody.trim() !== editedBody.trim()

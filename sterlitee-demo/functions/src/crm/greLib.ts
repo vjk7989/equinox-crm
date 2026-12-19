@@ -95,6 +95,7 @@ export type GreSettings = {
   lists: Record<GreListedField, string>
   hostRoles: string[]
   texts: { consent: string; doneMessage: string }
+  waOptIn: { show: boolean; label: string }
 }
 
 export type GreSeedList = { label: string; items: string[] }
@@ -128,6 +129,7 @@ export const DEFAULT_GRE: GreSettings = {
   fields: Object.fromEntries(FIELD_DEFS.map(entry => [entry.key, { enabled: true, required: entry.defaultRequired, label: entry.label }])) as Record<GreFieldKey, GreFieldSetting>,
   lists: Object.fromEntries(FIELD_DEFS.filter(entry => entry.list).map(entry => [entry.key, entry.list])) as Record<GreListedField, string>,
   hostRoles: ['manager', 'executive'],
+  waOptIn: { show: true, label: 'I agree to receive updates about Regal Park on WhatsApp' },
   texts: {
     consent: 'I agree that the sales team may record my details and photograph for this visit, and contact me about the project by call, SMS, WhatsApp or email. My information will be used only for this purpose, and I may ask for it to be deleted at any time.',
     doneMessage: '{host} will be with you shortly.',
@@ -150,6 +152,7 @@ const SYS_LISTS = ['budgetRanges', 'sources', 'configs', 'temperatures', 'cities
 const CUSTOM_REF = /^custom:c-[a-z0-9]{4,24}$/
 const isListRef = (value: unknown): value is string =>
   typeof value === 'string' && (value === 'villaTypes' || CUSTOM_REF.test(value) || (value.startsWith('sys:') && SYS_LISTS.includes(value.slice(4))))
+export const MAX_WA_OPT_IN_LABEL = 200
 export const DESK_ROLE_ID = 'gre-desk'
 
 export function sanitizeGre(raw: unknown): GreSettings {
@@ -159,6 +162,7 @@ export function sanitizeGre(raw: unknown): GreSettings {
   const fields = isRecord(stored.fields) ? stored.fields : {}
   const lists = isRecord(stored.lists) ? stored.lists : {}
   const texts = isRecord(stored.texts) ? stored.texts : {}
+  const waOptIn = isRecord(stored.waOptIn) ? stored.waOptIn : {}
   const roles = Array.isArray(stored.hostRoles)
     ? [...new Set(stored.hostRoles.filter((id): id is string => typeof id === 'string').map(id => id.trim().slice(0, 60)).filter(id => id && id !== DESK_ROLE_ID))].slice(0, 30)
     : []
@@ -178,6 +182,7 @@ export function sanitizeGre(raw: unknown): GreSettings {
     })) as Record<GreFieldKey, GreFieldSetting>,
     lists: Object.fromEntries(LISTED_FIELDS.map(key => [key, isListRef(lists[key]) ? lists[key] : DEFAULT_GRE.lists[key]])) as Record<GreListedField, string>,
     hostRoles: roles.length ? roles : [...DEFAULT_GRE.hostRoles],
+    waOptIn: { show: flag(waOptIn.show, DEFAULT_GRE.waOptIn.show), label: oneLine(waOptIn.label, MAX_WA_OPT_IN_LABEL, DEFAULT_GRE.waOptIn.label) },
     texts: { consent: block(texts.consent, 2000, DEFAULT_GRE.texts.consent), doneMessage: block(texts.doneMessage, 300, DEFAULT_GRE.texts.doneMessage) },
   }
 }

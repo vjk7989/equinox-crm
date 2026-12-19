@@ -22,6 +22,7 @@ import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
 import { dateWindow, dateWindowProblem, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, lastContactProblem, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
 import { GreCheckinPanel } from '../gre/GreCheckinPanel'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
+import { WhatsAppThread } from '../crm/WhatsAppThread'
 import { CommButtons, ComposeModal, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
 type Row = Record<string, any>
@@ -183,6 +184,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         <div className="lead-col">
           <RecordingPrompt record={record} ctl={ctl} />
           <div className="panel"><h3>Timeline</h3><RecordComposer record={record} ctl={ctl} /><RecordTimeline record={record} ctl={ctl} /></div>
+          {lead && <WhatsAppThread lead={record} canSend={edit && !archived} />}
         </div>
       </div>
       {ctl.compose && <ComposeModal key={ctl.compose} record={record} ctl={ctl} />}

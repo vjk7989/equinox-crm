@@ -267,6 +267,10 @@ export function GreSteps(props: Props) {
             <input type="checkbox" checked={values.consent === '1'} onChange={e => onValue('consent', e.target.checked ? '1' : '')} />
             <p>{config.texts.consent}</p>
           </label>
+          {config.waOptIn.show && <label className="gd-consent">
+            <input type="checkbox" checked={values.waOptIn === '1'} onChange={e => onValue('waOptIn', e.target.checked ? '1' : '')} />
+            <p>{config.waOptIn.label}</p>
+          </label>}
         </div>
       )}
     </section>

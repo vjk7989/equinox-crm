@@ -10,6 +10,7 @@ const config = (over: Partial<GreConfig> = {}): GreConfig => ({
   hosts: [{ email: 'a@x.in', name: 'Asha' }],
   permissions: { ...DEFAULT_GRE.permissions },
   texts: DEFAULT_GRE.texts,
+  waOptIn: DEFAULT_GRE.waOptIn,
   phoneLength: 10,
   ...over,
 })
@@ -111,5 +112,12 @@ describe('applyLookup', () => {
   })
   it('returns no note for an empty reply', () => {
     expect(applyLookup({}, { returning: null, registration: null }, 'direct').note).toBeNull()
+  })
+})
+
+describe('collect WhatsApp opt-in', () => {
+  it('sends waOptIn only when ticked', () => {
+    expect(collect(config(), { name: 'R', waOptIn: '1' }, 'direct').waOptIn).toBe(true)
+    expect(collect(config(), { name: 'R', waOptIn: '' }, 'direct')).not.toHaveProperty('waOptIn')
   })
 })

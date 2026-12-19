@@ -107,9 +107,9 @@ describe('W0.1/W0.2 crm settings expose permissions.marketingRoles and whatsapp'
     const out = sanitizeCrmSettings({ permissions: { marketingRoles: ['admin', 'manager', 'manager'] }, whatsapp: { enabled: true, limits: { dailyRecipientCap: 0 }, quietHours: { start: '24:00' }, junk: 1 } })
     expect(out.permissions.marketingRoles).toEqual(['manager'])
     expect(out.whatsapp.enabled).toBe(true)
-    expect(out.whatsapp.limits.dailyRecipientCap).toBe(1)
+    expect(out.whatsapp.limits.dailyRecipientCap).toBe(0)
     expect(out.whatsapp.quietHours.start).toBe('21:00')
-    expect(out.whatsapp).not.toHaveProperty('junk')
+    expect(out.whatsapp).toHaveProperty('junk', 1)
   })
 
   it('a malformed whatsapp block gives the defaults', () => {

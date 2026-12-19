@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
+import { MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
 import * as D from './data'
 import { inr, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -43,8 +43,6 @@ import { NotificationBell } from './crm/NotificationBell'
 import { updatedLabel, useDashboardSummary } from './crm/dashboardSummary'
 import { RECORD_CONFIGS, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, isRecordModule, phoneProblem, recordHash } from './crm/recordConfig'
 import { applyStageChange, applyStatusChange } from './crm/statusFlow'
-import { announceRecordAdded } from './crm/whatsappTriggers'
-import { useWhatsAppReminders } from './crm/useWhatsAppReminders'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
 import { RecordPage } from './pages/RecordPage'
 import { CrmSettingsContext, useCrmSettings } from './crm/crmSettings'
@@ -60,6 +58,7 @@ import { ApprovalsPage } from './pages/Approvals'
 import { Tasks } from './pages/Tasks'
 import { CallLogs } from './pages/CallLogs'
 import { MetaHub } from './pages/MetaHub'
+import { WhatsApp } from './pages/WhatsApp'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { checkCustom, CustomFieldInputs, type CustomValues } from './crm/customFieldInputs'
 import { buildScheduledRow, hasOpenVisit, scheduleNote, type ScheduleInput } from './crm/schedule'
@@ -160,6 +159,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'call-logs', label: 'Call logs', icon: PhoneCall },
   { id: 'meta', label: 'Meta Ads', icon: Target },
+  { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
   { id: 'approvals', label: 'Approvals', icon: ClipboardCheck },
   { id: 'team', label: 'Sales Team', icon: UserCog },
   { id: 'templates', label: 'Templates', icon: FileText },
@@ -225,7 +225,6 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const built = useMemo(() => buildCfgs(crmSettings.lists), [crmSettings.lists])
   // Admin-set permissions decide which built-in roles are limited to their own records.
   const role = user ? withPermissions(roleForUser(directory, user), crmSettings.permissions) : null
-  useWhatsAppReminders({ enabled: Boolean(user && role && canView(role, 'payments')) && syncStatus.lastSynced !== null, templates: documents.templates.templates, leads: store.leads, deals: store.deals, visits: store.visits, payments: store.payments, authorEmail: user?.email ?? '', authorName: user?.name ?? '', notify })
   const lastUser = useRef('')
   useEffect(() => {
     if (!user || !role || lastUser.current === user.email) return
@@ -247,10 +246,10 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const baseCfg = [...built.cfgs, built.deals].find(c => c.id === page.split('/')[0])
   const cfg = baseCfg && withExecs(baseCfg, staff)
   const known = isPageId(page.split('/')[0])
-  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : page.split('/')[0] === 'meta' ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
+  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : ['meta', 'whatsapp'].includes(page.split('/')[0]) ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) && role.home !== 'meta' ? NAV.filter(n => n.id === 'meta') : [])]
+  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
   const admin = role.home !== 'settings' && settingsTabs.length ? NAV.filter(n => n.id === 'settings') : []
   const homeNav = NAV.find(n => n.id === role.home)!
@@ -260,7 +259,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const actionsFor = (id: string): RowActions => {
     if (isRecordId(id)) {
       const recordStore = RECORD_STORES[id]
-      return { add: row => { updateDocument(id, doc => recordStore.add(doc, row)); if (id === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))) setScheduling({ lead: row }); void announceRecordAdded(id, row, { templates: documents.templates.templates, leads: store.leads, visits: store.visits, author: { email: user.email, name: user.name }, notify }) }, patch: (rowId, changes) => updateDocument(id, doc => recordStore.patch(doc, rowId, changes)), remove: rowId => updateDocument(id, doc => recordStore.remove(doc, rowId)), patchMany: (ids, changes) => updateDocument(id, doc => ids.reduce((next, rowId) => recordStore.patch(next, rowId, changes), doc)), patchEach: items => updateDocument(id, doc => items.reduce((next, item) => recordStore.patch(next, item.id, item.changes), doc)) }
+      return { add: row => { updateDocument(id, doc => recordStore.add(doc, row)); if (id === 'leads' && (canCreate(role, 'tasks') || canCreate(role, 'visits'))) setScheduling({ lead: row }) }, patch: (rowId, changes) => updateDocument(id, doc => recordStore.patch(doc, rowId, changes)), remove: rowId => updateDocument(id, doc => recordStore.remove(doc, rowId)), patchMany: (ids, changes) => updateDocument(id, doc => ids.reduce((next, rowId) => recordStore.patch(next, rowId, changes), doc)), patchEach: items => updateDocument(id, doc => items.reduce((next, item) => recordStore.patch(next, item.id, item.changes), doc)) }
     }
     const update = (f: (rows: Row[]) => Row[]) => setLocalStore(s => ({ ...s, [id]: f(s[id]) }))
     return { add: row => update(rows => [row, ...rows]), patch: (rowId, changes) => update(rows => rows.map(r => r.id === rowId ? { ...r, ...changes } : r)), remove: rowId => update(rows => rows.filter(r => r.id !== rowId)) }
@@ -278,9 +277,9 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const closePending = () => { pending?.done(); setPending(null) }
   const savePending = async (note: string, loss: LossChoice | null) => {
     if (!pending) return
-    if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, loss, lists: crmSettings.lists, statuses: orderedStatuses, templates: documents.templates.templates, visits: store.visits, author, patchLead, notify })
+    if (pending.kind === 'lead') await applyStatusChange({ lead: pending.record, nextId: pending.to, note, loss, lists: crmSettings.lists, statuses: orderedStatuses, author, patchLead, notify })
     if (pending.kind === 'lead' && orderedStatuses.find(status => status.id === pending.to)?.schedulesVisit && !hasOpenVisit(pending.record, store.visits)) { setScheduling({ lead: pending.record, kind: 'site_visit' }); notify('Pick a time to schedule the site visit') }
-    else if (pending.kind === 'deal') await applyStageChange({ deal: pending.record, nextStage: pending.to, note, lists: crmSettings.lists, rules: leadsDocument.dealStageRules, templates: documents.templates.templates, author, patchDeal, notify })
+    else if (pending.kind === 'deal') await applyStageChange({ deal: pending.record, nextStage: pending.to, note, lists: crmSettings.lists, author, patchDeal, notify })
     closePending()
   }
   const roleOf = (email: string, name: string) => {
@@ -377,6 +376,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
         {allowed && page === 'meta' && <MetaHub save={change => updateDocument('crm_settings', change)} notify={notify} />}
+        {allowed && page === 'whatsapp' && <WhatsApp notify={notify} templates={documents.templates.templates} statuses={orderedStatuses.map(status => ({ id: status.id, label: status.label }))} canBulk={canOpenMarketing(role, crmSettings.permissions)} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
         {allowed && pageBase === 'settings' && <SettingsPage tabs={settingsTabs} active={settingsTab?.id ?? ''} onTab={id => go('settings/' + id)}>
           {!settingsTab && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
@@ -384,7 +384,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
           {settingsTab?.id === 'statuses' && <LeadStatuses leads={store.leads} onChange={mutation => updateDocument('lead_settings', mutation)} onReassign={reassignLeads} />}
           {settingsTab?.id === 'templates' && <Templates onChange={mutation => updateDocument('templates', mutation)} onSettingsChange={mutation => updateDocument('lead_settings', mutation)} />}
           {settingsTab?.id === 'rates' && <RatesPage value={inventory.ratesDoc} onSave={rates => void inventory.saveRates(rates)} />}
-          {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} people={directory.users.filter(u => u.status !== 'Deactivated' && u.roleId !== 'gre-desk').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
+          {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} canManageMarketing={canOpenMarketing(role, crmSettings.permissions)} isAdmin={role.id === 'admin'} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} people={directory.users.filter(u => u.status !== 'Deactivated' && u.roleId !== 'gre-desk').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
           {settingsTab?.id === 'appearance' && <Settings directory={directory} appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
           {settingsTab?.id === 'activity' && <ActivityTab />}
           {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} leadImport={{ staff, importer: author, defaultStatus: orderedStatuses[0]?.id ?? DEFAULT_STATUS_ID, newId: () => newId('L-'), onImport: rows => updateDocument('leads', doc => { let next = doc; for (const row of rows) next = RECORD_STORES.leads.add(next, row); return next }) }} />}

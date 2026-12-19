@@ -116,3 +116,13 @@ describe('hostsFrom', () => {
     expect(hostsFrom({ doc: { users: [null, 5, { name: 'x' }] } }, ['executive'])).toEqual([])
   })
 })
+
+describe('sanitizeGre waOptIn', () => {
+  it('defaults to shown with the standard label', () => {
+    expect(sanitizeGre({}).waOptIn).toEqual({ show: true, label: 'I agree to receive updates about Regal Park on WhatsApp' })
+  })
+  it('trims, caps at 200 and falls back when empty', () => {
+    expect(sanitizeGre({ waOptIn: { show: false, label: `  ${'a'.repeat(250)}  ` } }).waOptIn).toEqual({ show: false, label: 'a'.repeat(200) })
+    expect(sanitizeGre({ waOptIn: { show: 'yes', label: '   ' } }).waOptIn.label).toBe(DEFAULT_GRE.waOptIn.label)
+  })
+})

@@ -1,6 +1,6 @@
 // Pure Meta settings (no Node imports) so the browser bundle can share it.
 export const GRAPH_VERSION = 'v23.0'
-export const FIELD_TARGETS = ['name', 'phone', 'email', 'city', 'note'] as const
+export const FIELD_TARGETS = ['name', 'phone', 'email', 'city', 'note', 'waOptIn'] as const
 export type FieldTarget = (typeof FIELD_TARGETS)[number]
 
 export type MetaSettings = {

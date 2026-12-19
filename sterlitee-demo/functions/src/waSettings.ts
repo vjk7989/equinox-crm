@@ -42,17 +42,21 @@ export function sanitizeWhatsApp(raw: unknown): WhatsAppSettings {
   const inbound = isRecord(rec.inbound) ? rec.inbound : {}
   const d = DEFAULT_WHATSAPP
   const optOut = keywords(rec.optOutKeywords, d.optOutKeywords)
+  // Unknown keys (from a newer server) survive; the cleaned known fields are laid over them.
   return {
+    ...rec,
     enabled: flag(rec.enabled, d.enabled),
     wabaId: typeof rec.wabaId === 'string' ? rec.wabaId.replace(/\D/g, '').slice(0, 30) : '',
     quietHours: {
+      ...quiet,
       enabled: flag(quiet.enabled, d.quietHours.enabled),
       start: hhmm(quiet.start, d.quietHours.start),
       end: hhmm(quiet.end, d.quietHours.end),
       appliesTo: quiet.appliesTo === 'all' ? 'all' : 'automated',
     },
     limits: {
-      dailyRecipientCap: clamp(limits.dailyRecipientCap, 1, 100000, d.limits.dailyRecipientCap),
+      ...limits,
+      dailyRecipientCap: clamp(limits.dailyRecipientCap, 0, 100000, d.limits.dailyRecipientCap),
       perLeadMarketingPerWeek: clamp(limits.perLeadMarketingPerWeek, 0, 14, d.limits.perLeadMarketingPerWeek),
       minGapSeconds: clamp(limits.minGapSeconds, 6, 3600, d.limits.minGapSeconds),
     },
@@ -61,6 +65,7 @@ export function sanitizeWhatsApp(raw: unknown): WhatsAppSettings {
     optInKeywords: keywords(rec.optInKeywords, d.optInKeywords),
     optOutReply: text(rec.optOutReply, d.optOutReply, 300),
     inbound: {
+      ...inbound,
       createLeadsFromUnknown: flag(inbound.createLeadsFromUnknown, d.inbound.createLeadsFromUnknown),
       source: text(inbound.source, d.inbound.source, 40),
       project: text(inbound.project, d.inbound.project, 80),

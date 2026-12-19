@@ -466,7 +466,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   }
   const remove = () => { if (confirm('Delete this note?')) void ctl.remove(entry.id) }
   const role = entry.authorName ? roleOf(entry.authorEmail, entry.authorName) : ''
-  const via = entry.kind === 'whatsapp' && meta.via === 'API (demo)'
+  const via = entry.kind === 'whatsapp' && meta.via === 'WhatsApp Cloud'
   const apiSummary = entry.kind === 'whatsapp' && typeof meta.apiTemplate === 'string' ? [`API template ${meta.apiTemplate}`, typeof meta.language === 'string' ? meta.language : '', typeof meta.trigger === 'string' ? `Trigger: ${meta.trigger}` : '', typeof meta.status === 'string' ? meta.status : ''].filter(Boolean).join(' · ') : ''
   const move = entry.kind === 'status' && typeof meta.from === 'string' && typeof meta.to === 'string' ? { from: meta.from, to: meta.to } : null
   const color = AVATAR_COLORS[[...entry.authorName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COLORS.length]
@@ -474,7 +474,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
     <li className={'tl-item k-' + entry.kind}>
       {entry.authorName ? <span className="av" style={{ background: color }}>{initials(entry.authorName)}</span> : <span className="tl-ico"><Icon size={13} /></span>}
       <div className="tl-main">
-        <div className="tl-head"><b>{entry.authorName || KIND_LABELS[entry.kind]}</b>{role && <span className="tl-role">{role}</span>}<span className="tl-kind">{KIND_LABELS[entry.kind]}</span>{via && <span className="tl-kind">via API (demo)</span>}<small>{fmtRelative(entry.at)} · {fmtDT(entry.at)}{entry.editedAt && ' · edited'}</small>
+        <div className="tl-head"><b>{entry.authorName || KIND_LABELS[entry.kind]}</b>{role && <span className="tl-role">{role}</span>}<span className="tl-kind">{KIND_LABELS[entry.kind]}</span>{via && <span className="tl-kind">via WhatsApp Cloud</span>}<small>{fmtRelative(entry.at)} · {fmtDT(entry.at)}{entry.editedAt && ' · edited'}</small>
           {mine && !editing && <span className="tl-acts"><button className="ico" title="Edit note" onClick={() => { setDraft(entry.body); setEditing(true) }}><Pencil size={13} /></button><button className="ico" title="Delete note" onClick={remove}><Trash2 size={13} /></button></span>}</div>
         {move && <div className="tl-move"><RecordStatusChip config={ctl.config} value={move.from} /><span>→</span><RecordStatusChip config={ctl.config} value={move.to} /></div>}
         {editing ? <>

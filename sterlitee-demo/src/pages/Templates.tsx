@@ -9,8 +9,10 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { activeItems, labelOf } from '../../functions/src/crm/listsLib'
 import { statusName, type DealStageRules, type LeadStatus } from '../crm/leadStatuses'
 import { recordHash } from '../crm/recordConfig'
-import { API_CATEGORIES, API_LANGUAGE_LABELS, apiBody, apiVariables, BLANK_API, CHANNEL_LABELS, formatIndianPhone, isValidIndianPhone, MAX_API_NAME, MAX_PAYMENT_DAYS, MAX_REMINDER_HOURS, MAX_TEMPLATE_BODY, MAX_TEMPLATE_NAME, MAX_TEMPLATE_SUBJECT, MAX_TRIGGERS_PER_TEMPLATE, MIN_PAYMENT_DAYS, MIN_REMINDER_HOURS, newTemplateId, normalizeIndianPhone, PLACEHOLDERS, PROVIDER_LABELS, removeTemplate, renderTemplate, SAMPLE_CONTEXT, triggerProblem, updateWhatsAppConfig, upsertTemplate, validateTemplate, type ApiCategory, type ApiLanguage, type Template, type TemplateApi, type TemplateChannel, type TemplateInput, type TemplatesDoc, type TemplateTrigger, type WhatsAppProvider } from '../crm/templates'
+import { API_CATEGORIES, approvedBodyEdited, metaApproval, NEEDS_RESUBMIT, triggerBlocked, WILL_NOT_SEND, type MetaApproval, API_LANGUAGE_LABELS, apiBody, apiVariables, BLANK_API, CHANNEL_LABELS, formatIndianPhone, isValidIndianPhone, MAX_API_NAME, MAX_PAYMENT_DAYS, MAX_REMINDER_HOURS, MAX_TEMPLATE_BODY, MAX_TEMPLATE_NAME, MAX_TEMPLATE_SUBJECT, MAX_TRIGGERS_PER_TEMPLATE, MIN_PAYMENT_DAYS, MIN_REMINDER_HOURS, newTemplateId, normalizeIndianPhone, PLACEHOLDERS, PROVIDER_LABELS, removeTemplate, renderTemplate, SAMPLE_CONTEXT, triggerProblem, updateWhatsAppConfig, upsertTemplate, validateTemplate, type ApiCategory, type ApiLanguage, type Template, type TemplateApi, type TemplateChannel, type TemplateInput, type TemplatesDoc, type TemplateTrigger, type WhatsAppProvider } from '../crm/templates'
 import { assignTemplateTriggers, clearTemplateTriggers, type LeadSettingsDoc } from '../crm/leadStatuses'
+import { canOpenMarketing } from '../auth/roles'
+import { deleteAtMeta, friendlyWaError, submitTemplate, syncTemplates, useWaTemplates, waTemplateKey } from '../crm/waTemplatesClient'
 import { TRIGGER_LOG_LIMIT, templateTriggerLabels } from '../crm/whatsappTriggers'
 
 type TemplatesProps = { onChange: (mutation: (doc: TemplatesDoc) => TemplatesDoc) => void; onSettingsChange: (mutation: (doc: LeadSettingsDoc) => LeadSettingsDoc) => void }
@@ -124,7 +126,7 @@ function TriggerEditor({ drafts, readOnly, owners, onChange }: TriggerEditorProp
 type ModalSave = (input: TemplateInput, statusIds: string[], stages: string[]) => void
 type Tab = 'message' | 'api'
 
-function TemplateModal({ editing, readOnly, onClose, onSave }: { editing: Editing; readOnly: boolean; onClose: () => void; onSave: ModalSave }) {
+function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editing: Editing; readOnly: boolean; approval: MetaApproval; onClose: () => void; onSave: ModalSave }) {
   const { templates, statuses, dealStageRules } = useCrm()
   const [input, setInput] = useState(editing.input)
   const [tab, setTab] = useState<Tab>('message')
@@ -178,7 +180,7 @@ function TemplateModal({ editing, readOnly, onClose, onSave }: { editing: Editin
               <label className="in"><span>Channel</span><select value={input.channel} disabled={readOnly || !editing.isNew} onChange={event => setInput({ ...input, channel: event.target.value as TemplateChannel })}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
               <label className="in"><span>Name</span><input value={input.name} maxLength={MAX_TEMPLATE_NAME} disabled={readOnly} onChange={event => setInput({ ...input, name: event.target.value })} autoFocus />{errors.name && <em className="err">{errors.name}</em>}</label>
               {input.channel === 'email' && <label className="in"><span>Subject</span><input value={input.subject} maxLength={MAX_TEMPLATE_SUBJECT} disabled={readOnly} onChange={event => setInput({ ...input, subject: event.target.value })} />{errors.subject && <em className="err">{errors.subject}</em>}</label>}
-              <label className="in"><span>Body ({input.body.length}/{MAX_TEMPLATE_BODY})</span><textarea ref={bodyRef} rows={10} value={input.body} disabled={readOnly} onChange={event => setInput({ ...input, body: event.target.value })} />{errors.body && <em className="err">{errors.body}</em>}</label>
+              <label className="in"><span>Body ({input.body.length}/{MAX_TEMPLATE_BODY})</span><textarea ref={bodyRef} rows={10} value={input.body} disabled={readOnly} onChange={event => setInput({ ...input, body: event.target.value })} />{errors.body && <em className="err">{errors.body}</em>}{isWhatsApp && approvedBodyEdited(approval, editing.input.body, input.body) && <p className="note-inline" role="alert">{NEEDS_RESUBMIT}</p>}</label>
               {!readOnly && <div className="in"><span>Insert placeholder</span><div className="ph-btns">{PLACEHOLDERS.map(name => <button key={name} type="button" className="btn" onClick={() => insert(name)}>{`{{${name}}}`}</button>)}</div></div>}
             </div>
             <div className="tpl-preview">
@@ -193,12 +195,13 @@ function TemplateModal({ editing, readOnly, onClose, onSave }: { editing: Editin
               <div className="wa-section">
                 <h4>WhatsApp API</h4>
                 <label className="chk-inline"><input type="checkbox" disabled={readOnly} checked={input.api.enabled} onChange={event => setApi({ enabled: event.target.checked })} />Enabled for API</label>
-                <label className="in"><span>Provider template name</span><input className="mono" value={input.api.name} maxLength={MAX_API_NAME} placeholder="sterlitee_project_info" disabled={readOnly} onChange={event => setApi({ name: event.target.value.toLowerCase().replace(/\s+/g, '_') })} />{errors.apiName ? <em className="err">{errors.apiName}</em> : <small className="muted">The approved name at your provider. Lowercase letters, numbers and underscores. Required to enable API sending.</small>}</label>
+                <label className="in"><span>Provider template name</span><input className="mono" value={input.api.name} maxLength={MAX_API_NAME} placeholder="sterlitee_project_info" disabled={readOnly} onChange={event => setApi({ name: event.target.value.toLowerCase().replace(/\s+/g, '_') })} />{errors.apiName ? <em className="err">{errors.apiName}</em> : <small className="muted">The name registered at Meta. Lowercase letters, numbers and underscores, starting with a letter, up to {MAX_API_NAME} characters. Required to enable API sending.</small>}</label>
                 <div className="two-col">
                   <label className="in"><span>Language</span><select disabled={readOnly} value={input.api.language} onChange={event => setApi({ language: event.target.value as ApiLanguage })}>{Object.entries(API_LANGUAGE_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
                   <label className="in"><span>Category</span><select disabled={readOnly} value={input.api.category} onChange={event => setApi({ category: event.target.value as ApiCategory })}>{API_CATEGORIES.map(category => <option key={category}>{category}</option>)}</select></label>
                 </div>
                 {!input.api.enabled && drafts.length > 0 && <p className="note-inline">Triggers will not send until API is enabled.</p>}
+                {triggerBlocked(drafts.length, approval) && <p className="note-inline">{WILL_NOT_SEND}.</p>}
               </div>
               <div className="wa-section">
                 <h4>Triggers</h4>
@@ -237,7 +240,7 @@ function ApiSettings({ canEdit, onChange }: { canEdit: boolean; onChange: Templa
       <div className="wa-api-grid">
         <label className="in"><span>Provider</span><select disabled={!canEdit} value={whatsappConfig.provider} onChange={event => onChange(doc => updateWhatsAppConfig(doc, { provider: event.target.value as WhatsAppProvider }))}>{Object.entries(PROVIDER_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
         <label className="in"><span>Sender phone number</span><input inputMode="tel" disabled={!canEdit} placeholder="+91 98765 43210" value={phone} onChange={event => setPhone(event.target.value)} onBlur={commitPhone} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />{error && <em className="err">{error}</em>}</label>
-        <div className="in"><span>Connection status</span><p className="wa-status"><Chip v="Demo mode" color="yellow" /><small className="muted">Sends are simulated and logged on the lead timeline as Sent (demo). API credentials are never stored in this app.</small></p></div>
+        <div className="in"><span>Connection status</span><p className="wa-status"><Chip v="Cloud API" color="green" /><small className="muted">Messages are sent from the server and logged on the lead timeline. API credentials are never stored in this app.</small></p></div>
       </div>
     </div>
   )
@@ -295,7 +298,7 @@ function AutomationLog() {
               <td>{recipientLink(entry, text(entry.meta?.recipient))}</td>
               <td>{text(entry.meta?.template)}<small className="muted block mono">{[text(entry.meta?.apiTemplate), text(entry.meta?.language)].filter(Boolean).join(' · ')}</small></td>
               <td>{text(entry.meta?.trigger) || '—'}</td>
-              <td><Chip v={text(entry.meta?.status) || 'Sent (demo)'} color={text(entry.meta?.status).startsWith('Logged') ? 'gray' : 'green'} /></td>
+              <td><Chip v={text(entry.meta?.status) || 'Sent'} color={text(entry.meta?.status).startsWith('Logged') ? 'gray' : 'green'} /></td>
             </tr>))}</tbody>
         </table>
       </div>}
@@ -303,16 +306,49 @@ function AutomationLog() {
   )
 }
 
-function TriggerSummary({ template, statuses, rules }: { template: Template; statuses: LeadStatus[]; rules: DealStageRules }) {
+function TriggerSummary({ template, statuses, rules, approval }: { template: Template; statuses: LeadStatus[]; rules: DealStageRules; approval: MetaApproval }) {
   if (template.channel !== 'whatsapp') return <span className="muted">—</span>
   const labels = templateTriggerLabels(template, statuses, rules)
   if (!labels.length) return <span className="muted">None</span>
-  return <span className="trg-sum" title={labels.join('\n')}><span className="chip c-blue trg-badge"><Zap size={11} />{labels.length} {labels.length === 1 ? 'trigger' : 'triggers'}</span><small className="muted">{labels.slice(0, 2).join(' · ')}{labels.length > 2 ? ` · +${labels.length - 2} more` : ''}</small></span>
+  return <span className="trg-sum" title={labels.join('\n')}><span className="chip c-blue trg-badge"><Zap size={11} />{labels.length} {labels.length === 1 ? 'trigger' : 'triggers'}</span><small className="muted">{labels.slice(0, 2).join(' · ')}{labels.length > 2 ? ` · +${labels.length - 2} more` : ''}</small>{triggerBlocked(labels.length, approval) && <small className="err block">{WILL_NOT_SEND}</small>}</span>
+}
+
+const syncedText = (stamp: number | null) => (stamp ? new Date(stamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
+
+function MetaCell({ approval, syncedAt }: { approval: MetaApproval; syncedAt: number | null }) {
+  return (
+    <>
+      <Chip v={approval.label} color={approval.color} />
+      {approval.reason && <small className="err block">{approval.reason}</small>}
+      {syncedAt && <small className="muted block">Synced {syncedText(syncedAt)}</small>}
+    </>
+  )
 }
 
 export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
-  const { templates, statuses, dealStageRules, role, user } = useCrm()
+  const { templates, statuses, dealStageRules, role, user, notify } = useCrm()
+  const { permissions } = useCrmSettings()
   const canEdit = role.create.includes('templates')
+  const canMeta = canOpenMarketing(role, permissions)
+  const waDocs = useWaTemplates(canMeta)
+  const [busy, setBusy] = useState('')
+  const approvalOf = (template: Template) => {
+    const meta = template.api?.name ? waDocs[waTemplateKey(template.api.name, template.api.language)] : undefined
+    return { approval: metaApproval(meta), syncedAt: meta?.syncedAt ?? null }
+  }
+  const approvalOfInput = (editing: Editing) => metaApproval(editing.input.api.name ? waDocs[waTemplateKey(editing.input.api.name, editing.input.api.language)] : undefined)
+  const run = async (key: string, work: () => Promise<string>) => {
+    if (busy) return
+    setBusy(key)
+    try { notify(await work()) } catch (error) { notify(friendlyWaError(error)) } finally { setBusy('') }
+  }
+  const syncAll = () => run('sync', async () => { const { synced } = await syncTemplates(); return `Synced ${synced} ${synced === 1 ? 'template' : 'templates'} from Meta` })
+  const submitToMeta = (template: Template) => run(template.id, async () => { const { status } = await submitTemplate(template.id); return `Submitted "${template.name}" to Meta: ${metaApproval({ status, reason: '' }).label}` })
+  const deleteFromMeta = (template: Template) => {
+    const name = template.api?.name ?? ''
+    if (!name || !confirm(`Delete "${name}" at Meta?\n\nThis removes it for every language at Meta. The template stays in the CRM, but it cannot send until it is submitted and approved again.`)) return
+    void run(template.id, async () => { const { deleted, removed } = await deleteAtMeta(name); return deleted ? `Deleted ${name} at Meta (${removed} removed)` : `${name} was not found at Meta` })
+  }
   const [view, setView] = useState<'templates' | 'automations'>('templates')
   const [channel, setChannel] = useState<'' | TemplateChannel>('')
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -354,19 +390,21 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
           <span className="count">{list.length}</span>
           <label className="sel"><select aria-label="Channel" value={channel} onChange={event => setChannel(event.target.value as '' | TemplateChannel)}><option value="">All channels</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
           {canEdit && <button className="btn pri" onClick={() => setEditing(blank(channel || 'whatsapp'))}><Plus size={14} />New</button>}
+          {canMeta && <button className="btn" disabled={busy !== ''} onClick={() => void syncAll()}><RefreshCw size={14} />{busy === 'sync' ? 'Syncing…' : 'Sync all'}</button>}
         </>}
       </TopBar>
       {view === 'automations' ? <AutomationLog /> : <div className="tpl-page">
         <ApiSettings canEdit={canEdit} onChange={onChange} />
         <div className="tbl-wrap">
           <table className="tbl small">
-            <thead><tr><th style={{ minWidth: 200 }}>Name</th><th>Channel</th><th>API</th><th style={{ minWidth: 220 }}>Triggers</th><th style={{ minWidth: 320 }}>Preview</th><th>Updated by</th><th>Updated</th><th>Actions</th></tr></thead>
+            <thead><tr><th style={{ minWidth: 200 }}>Name</th><th>Channel</th><th>API</th><th style={{ minWidth: 150 }}>Meta approval</th><th style={{ minWidth: 220 }}>Triggers</th><th style={{ minWidth: 320 }}>Preview</th><th>Updated by</th><th>Updated</th><th>Actions</th></tr></thead>
             <tbody>{list.map(template => (
               <tr key={template.id}>
                 <td>{template.name}</td>
                 <td><Chip v={CHANNEL_LABELS[template.channel]} color={template.channel === 'whatsapp' ? 'green' : 'blue'} /></td>
                 <td>{template.channel === 'whatsapp' ? <><Chip v={template.api?.enabled ? 'API on' : 'API off'} color={template.api?.enabled ? 'green' : 'gray'} />{template.api?.name && <small className="muted block mono">{template.api.name}</small>}</> : <span className="muted">—</span>}</td>
-                <td><TriggerSummary template={template} statuses={statuses} rules={dealStageRules} /></td>
+                <td>{template.channel === 'whatsapp' ? <MetaCell approval={approvalOf(template).approval} syncedAt={approvalOf(template).syncedAt} /> : <span className="muted">—</span>}</td>
+                <td><TriggerSummary template={template} statuses={statuses} rules={dealStageRules} approval={approvalOf(template).approval} /></td>
                 <td className="muted">{template.channel === 'email' && template.subject ? template.subject + ' · ' : ''}{template.body.replace(/\s+/g, ' ')}</td>
                 <td>{template.updatedBy || '—'}</td>
                 <td>{formatDate(template.updatedAt)}</td>
@@ -374,13 +412,15 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
                   <button className="ico solo" title={canEdit ? 'Edit' : 'View'} aria-label={`${canEdit ? 'Edit' : 'View'} ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => setEditing(open(template))}><Pencil size={14} /></button>
                   {canEdit && <button className="ico solo" title="Duplicate" aria-label={`Duplicate ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => duplicate(template)}><Copy size={14} /></button>}
                   {canEdit && <button className="ico solo" title="Delete" aria-label={`Delete ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => remove(template)}><Trash2 size={14} /></button>}
+                  {canMeta && template.channel === 'whatsapp' && template.api?.name && <button className="btn" disabled={busy !== ''} onClick={() => void submitToMeta(template)}>{busy === template.id ? 'Working…' : 'Submit for approval'}</button>}
+                  {canMeta && template.channel === 'whatsapp' && template.api?.name && approvalOf(template).approval.status !== '' && <button className="btn" disabled={busy !== ''} onClick={() => deleteFromMeta(template)}>Delete at Meta</button>}
                 </span></td>
               </tr>))}</tbody>
           </table>
           {!list.length && <div className="empty">No templates yet.</div>}
         </div>
       </div>}
-      {editing && <TemplateModal key={editing.id} editing={editing} readOnly={!canEdit} onClose={() => setEditing(null)} onSave={save} />}
+      {editing && <TemplateModal key={editing.id} editing={editing} readOnly={!canEdit} approval={approvalOfInput(editing)} onClose={() => setEditing(null)} onSave={save} />}
     </>
   )
 }

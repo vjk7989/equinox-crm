@@ -82,9 +82,9 @@ describe('W0.2 sanitizeWhatsApp: wrong types', () => {
 
 describe('W0.2 sanitizeWhatsApp: limits clamped (AC 1..100000, 0..14, 6..3600)', () => {
   it('dailyRecipientCap: boundaries on both sides', () => {
-    expect(limitsOf({ dailyRecipientCap: 0 }).dailyRecipientCap).toBe(1)
+    expect(limitsOf({ dailyRecipientCap: 0 }).dailyRecipientCap).toBe(0)
     expect(limitsOf({ dailyRecipientCap: 1 }).dailyRecipientCap).toBe(1)
-    expect(limitsOf({ dailyRecipientCap: -50 }).dailyRecipientCap).toBe(1)
+    expect(limitsOf({ dailyRecipientCap: -50 }).dailyRecipientCap).toBe(0)
     expect(limitsOf({ dailyRecipientCap: 100000 }).dailyRecipientCap).toBe(100000)
     expect(limitsOf({ dailyRecipientCap: 100001 }).dailyRecipientCap).toBe(100000)
     expect(limitsOf({ dailyRecipientCap: 1e308 }).dailyRecipientCap).toBe(100000)
@@ -109,7 +109,7 @@ describe('W0.2 sanitizeWhatsApp: limits clamped (AC 1..100000, 0..14, 6..3600)',
   })
 
   it('fractions are rounded to whole numbers inside the range', () => {
-    expect(limitsOf({ dailyRecipientCap: 0.4, perLeadMarketingPerWeek: 2.5, minGapSeconds: 5.5 })).toEqual({ dailyRecipientCap: 1, perLeadMarketingPerWeek: 3, minGapSeconds: 6 })
+    expect(limitsOf({ dailyRecipientCap: 0.4, perLeadMarketingPerWeek: 2.5, minGapSeconds: 5.5 })).toEqual({ dailyRecipientCap: 0, perLeadMarketingPerWeek: 3, minGapSeconds: 6 })
     expect(limitsOf({ dailyRecipientCap: 199.6 }).dailyRecipientCap).toBe(200)
   })
 
@@ -198,12 +198,10 @@ describe('W0.2 sanitizeWhatsApp: text lengths', () => {
 })
 
 describe('W0.2 sanitizeWhatsApp: unknown keys and idempotence', () => {
-  it('drops unknown keys at every level', () => {
-    const out = sanitizeWhatsApp({ evil: 1, __proto__x: 2, quietHours: { tz: 'UTC' }, limits: { burst: 9 }, inbound: { owner: 'x' } }) as unknown as Record<string, Record<string, unknown>>
-    expect(Object.keys(out).sort()).toEqual(Object.keys(DEFAULT_WHATSAPP).sort())
-    expect(Object.keys(out.quietHours).sort()).toEqual(['appliesTo', 'enabled', 'end', 'start'])
-    expect(Object.keys(out.limits).sort()).toEqual(['dailyRecipientCap', 'minGapSeconds', 'perLeadMarketingPerWeek'])
-    expect(Object.keys(out.inbound).sort()).toEqual(['createLeadsFromUnknown', 'project', 'source', 'status'])
+  it('keeps unknown keys at every level and still cleans the known ones', () => {
+    const out = sanitizeWhatsApp({ evil: 1, enabled: 'yes', quietHours: { tz: 'UTC' }, limits: { burst: 9 }, inbound: { owner: 'x' } }) as unknown as Record<string, Record<string, unknown>>
+    expect(out).toMatchObject({ evil: 1, enabled: DEFAULT_WHATSAPP.enabled, quietHours: { tz: 'UTC', start: '21:00' }, limits: { burst: 9, minGapSeconds: 10 }, inbound: { owner: 'x', source: 'WhatsApp' } })
+    for (const key of Object.keys(DEFAULT_WHATSAPP)) expect(out).toHaveProperty(key)
   })
 
   it('does not change its input', () => {

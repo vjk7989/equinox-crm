@@ -96,6 +96,7 @@ export function collect(config: GreConfig, values: GreValues, category: GreCateg
       out[def.key] = def.kind === 'phone' && raw ? lastDigits(raw, config.phoneLength) : raw
     }
   }
+  if (values.waOptIn === '1') out.waOptIn = true
   if (category === 'cp') {
     out.location = (out.officeLocation as string) ?? ''
     delete out.officeLocation

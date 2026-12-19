@@ -12,9 +12,9 @@ const GRE = 'gre@example.com'
 const STRANGER = 'nobody@example.com'
 const UNVERIFIED = 'unverified@example.com'
 
-const MARKETING_READ = ['meta_leads/a', 'meta_ad_stats/a', 'wa_templates/a']
-const NO_CLIENT_READ = ['wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']
-const ALL = [...MARKETING_READ, 'wa_messages/m1', 'wa_messages/m2', ...NO_CLIENT_READ, 'integrations/whatsapp']
+const MARKETING_READ = ['meta_leads/a', 'meta_ad_stats/a', 'wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']
+const STAFF_READ = ['wa_templates/a']
+const ALL = [...MARKETING_READ, ...STAFF_READ, 'wa_messages/m1', 'wa_messages/m2', 'integrations/whatsapp']
 
 let env
 const as = email => env.authenticatedContext(email, { email, email_verified: true }).firestore()
@@ -39,7 +39,7 @@ beforeEach(async () => {
     await setDoc(doc(db, `allowlist/${UNVERIFIED}`), { role: 'marketing' })
     await setDoc(doc(db, 'shared_documents/crm_settings'), { doc: { permissions: { marketingRoles: ['marketing'] } } })
     await setDoc(doc(db, 'crm_leads/L1'), { execEmail: EXEC })
-    for (const path of [...MARKETING_READ, ...NO_CLIENT_READ, 'integrations/whatsapp']) await setDoc(doc(db, path), { x: 1 })
+    for (const path of [...MARKETING_READ, ...STAFF_READ, 'integrations/whatsapp']) await setDoc(doc(db, path), { x: 1 })
     await setDoc(doc(db, 'wa_messages/m1'), { leadId: 'L1' })
     await setDoc(doc(db, 'wa_messages/m2'), { leadId: '' })
   })
@@ -92,19 +92,7 @@ describe('W0.1 rules matrix: wa_messages', () => {
   })
 })
 
-describe('W0.1 rules matrix: no client read', () => {
-  for (const path of NO_CLIENT_READ) {
-    it(`${path}: nobody reads from the client, admin and owner included`, async () => {
-      for (const db of [anon(), unverified(), as(STRANGER), as(EXEC), as(GRE), as(MGR_OUT), as(MGR_IN), as(ADMIN), as(OWNER)]) await assertFails(getDoc(doc(db, path)))
-    })
-  }
-  it('an executive listed in marketingRoles still cannot read wa_outbox or wa_optouts', async () => {
-    await setSettings({ doc: { permissions: { marketingRoles: ['executive'] } } })
-    await assertFails(getDoc(doc(as(EXEC), 'wa_outbox/a')))
-    await assertFails(getDoc(doc(as(EXEC), 'wa_optouts/a')))
-    await assertFails(getDocs(collection(as(EXEC), 'wa_outbox')))
-    await assertFails(getDocs(collection(as(EXEC), 'wa_optouts')))
-  })
+describe('W0.1 rules matrix: integrations/whatsapp', () => {
   it('integrations/whatsapp: admin and owner read, nobody else', async () => {
     await assertSucceeds(getDoc(doc(as(ADMIN), 'integrations/whatsapp')))
     await assertSucceeds(getDoc(doc(as(OWNER), 'integrations/whatsapp')))
@@ -112,6 +100,25 @@ describe('W0.1 rules matrix: no client read', () => {
   })
 })
 
+describe('rules: wa_templates are readable by signed-in CRM staff', () => {
+  it('executive and marketing read; signed-out, unverified, unlisted and gre-desk do not', async () => {
+    await assertSucceeds(getDoc(doc(as(EXEC), 'wa_templates/a')))
+    await assertSucceeds(getDoc(doc(as(MGR_OUT), 'wa_templates/a')))
+    await assertSucceeds(getDoc(doc(as(MGR_IN), 'wa_templates/a')))
+    await assertFails(getDoc(doc(anon(), 'wa_templates/a')))
+    await assertFails(getDoc(doc(unverified(), 'wa_templates/a')))
+    await assertFails(getDoc(doc(as(STRANGER), 'wa_templates/a')))
+    await assertFails(getDoc(doc(as(GRE), 'wa_templates/a')))
+    await assertSucceeds(getDocs(collection(as(EXEC), 'wa_templates')))
+  })
+  it('an executive still cannot read the queue, stats or opt-outs; one listed in marketingRoles can', async () => {
+    for (const path of ['wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']) await assertFails(getDoc(doc(as(EXEC), path)))
+    await assertFails(getDocs(collection(as(EXEC), 'wa_outbox')))
+    await setSettings({ doc: { permissions: { marketingRoles: ['executive'] } } })
+    for (const path of ['wa_outbox/a', 'wa_stats/a', 'wa_optouts/a']) await assertSucceeds(getDoc(doc(as(EXEC), path)))
+    await assertSucceeds(getDocs(collection(as(EXEC), 'wa_outbox')))
+  })
+})
 describe('W0.1 rules matrix: every client write refused', () => {
   const writers = () => [['anon', anon()], ['unverified', unverified()], ['stranger', as(STRANGER)], ['executive', as(EXEC)], ['gre', as(GRE)], ['manager out', as(MGR_OUT)], ['marketing in', as(MGR_IN)], ['admin', as(ADMIN)], ['owner', as(OWNER)]]
   for (const path of ALL) {
@@ -134,7 +141,7 @@ describe('W0.1 rules matrix: every client write refused', () => {
 describe('W0.1 rules: marketingRoles missing or malformed', () => {
   const managerDenied = async () => {
     await assertFails(getDoc(doc(as(MGR_IN), 'meta_leads/a')))
-    await assertFails(getDoc(doc(as(MGR_IN), 'wa_templates/a')))
+    await assertFails(getDoc(doc(as(MGR_IN), 'wa_outbox/a')))
     await assertSucceeds(getDoc(doc(as(ADMIN), 'meta_leads/a')))
     await assertSucceeds(getDoc(doc(as(OWNER), 'meta_leads/a')))
   }

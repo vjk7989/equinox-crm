@@ -1,4 +1,4 @@
-import { DEFAULT_GRE, FIELD_DEFS, GRE_CATEGORY_IDS, GRE_PERMISSION_KEYS, DESK_ROLE_ID, MAX_GRE_LABEL, sanitizeGre, type GreCategoryId, type GreFieldKey, type GrePermissionKey, type GreSettings } from '../../../functions/src/crm/greLib'
+import { DEFAULT_GRE, FIELD_DEFS, GRE_CATEGORY_IDS, GRE_PERMISSION_KEYS, DESK_ROLE_ID, MAX_GRE_LABEL, MAX_WA_OPT_IN_LABEL, sanitizeGre, type GreCategoryId, type GreFieldKey, type GrePermissionKey, type GreSettings } from '../../../functions/src/crm/greLib'
 import { MAX_CUSTOM_LISTS, sanitizeLists } from '../../../functions/src/crm/listsLib'
 import type { CrmSettings } from '../../crm/crmSettings'
 import { GreListsPanel, greCustomDraft, greListErrors } from './GreListsPanel'
@@ -25,6 +25,7 @@ export function greErrors(draft: GreSettings): string[] {
   for (const id of GRE_CATEGORY_IDS) if (!draft.categories[id].label.trim()) found.push(`${CATEGORY_NAMES[id]}: name is required`)
   if (!draft.texts.consent.trim()) found.push('Consent text is required')
   if (!draft.texts.doneMessage.trim()) found.push('Done message is required')
+  if (draft.waOptIn.show && !draft.waOptIn.label.trim()) found.push('WhatsApp opt-in text is required')
   if (!draft.hostRoles.length) found.push('Pick at least one host role')
   return found
 }
@@ -99,6 +100,8 @@ export function GreDeskSection(props: SectionProps) {
 
       <h3>Texts</h3>
       <label><span>Consent</span><textarea rows={4} maxLength={2000} value={draft.texts.consent} onChange={event => setDraft({ ...draft, texts: { ...draft.texts, consent: event.target.value } })} /></label>
+      <label className="hr-check"><input type="checkbox" checked={draft.waOptIn.show} onChange={event => setDraft({ ...draft, waOptIn: { ...draft.waOptIn, show: event.target.checked } })} /> Show a WhatsApp opt-in tick box on the last step</label>
+      <label><span>WhatsApp opt-in text</span><input maxLength={MAX_WA_OPT_IN_LABEL} value={draft.waOptIn.label} onChange={event => setDraft({ ...draft, waOptIn: { ...draft.waOptIn, label: event.target.value } })} /></label>
       <label><span>Done message (use {'{host}'} for the host's name)</span><input maxLength={300} value={draft.texts.doneMessage} onChange={event => setDraft({ ...draft, texts: { ...draft.texts, doneMessage: event.target.value } })} /></label>
     </SectionFrame>
   )

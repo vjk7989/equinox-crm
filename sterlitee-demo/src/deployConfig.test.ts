@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+// @ts-expect-error plain ESM module without types
+import { publicFunctionNames } from '../../ci/callables.mjs'
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
 const REPO = join(APP, '..')
@@ -18,16 +20,7 @@ const parseSteps = (text: string) =>
   })
 
 // Lower-cased names of functions exported from functions/src/index.ts, directly or re-exported from a sibling module.
-function exportedFunctions(): string[] {
-  const dir = join(APP, 'functions', 'src')
-  const index = read(join(dir, 'index.ts'))
-  const direct = [...index.matchAll(/export const (\w+) = on(?:Call|Request)\(/g)].map(match => match[1])
-  const reexported = [...index.matchAll(/export \{ ([\w, ]+) \} from '\.\/([\w/]+)'/g)].flatMap(([, names, file]) => {
-    const target = read(join(dir, `${file}.ts`))
-    return names.split(',').map(name => name.trim()).filter(name => new RegExp(`export const ${name} = on(?:Call|Request)\\(`).test(target))
-  })
-  return [...direct, ...reexported].map(name => name.toLowerCase())
-}
+const exportedFunctions = (): string[] => publicFunctionNames(join(APP, 'functions', 'src'))
 
 describe('firebase.json (C1)', () => {
   const config = json<FirebaseConfig>(join(APP, 'firebase.json'))
@@ -76,7 +69,6 @@ describe('firebase.json (C1)', () => {
   })
 })
 
-const CALLABLES = ['admincreateuser', 'adminresetpassword', 'adminsetdisabled', 'admindeleteuser', 'signinwithusername', 'changeownpassword', 'googleadslead', 'websitelead', 'metalead', 'metaadmin', 'metaadssyncnow', 'mcubecall', 'mcubeevent', 'websiteslots', 'logclienterror', 'hrsubmit', 'hrdecide', 'hrclear', 'hrpayrollcompute', 'hrpayrollapprove', 'hrfnf', 'hrissueletter', 'hroffboard', 'qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
 
 describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   const path = join(REPO, 'cloudbuild-smart.yaml')
@@ -164,10 +156,45 @@ describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
   })
 
   // Service names are the lower-cased export names; a renamed or added public function would silently stay closed.
-  it('open-callables lists exactly the exported onCall/onRequest functions', () => {
-    const listed = /for\s+\w+\s+in\s+([^;\n]+);/.exec(body('open-callables'))?.[1].trim().split(/\s+/) ?? []
-    expect([...listed].sort()).toEqual([...exportedFunctions()].sort())
-    expect([...listed].sort()).toEqual([...CALLABLES].sort())
+  it('open-callables opens the list derived from index.ts (PLAN_CALLABLES), with no hand-typed names', () => {
+    const script = body('open-callables')
+    expect(script).toMatch(/for\s+s\s+in\s+\$\$PLAN_CALLABLES;/)
+    expect(script).not.toMatch(/for\s+s\s+in\s+[a-z]+ [a-z]+/)
+    expect(read(join(REPO, 'ci', 'plan.mjs'))).toMatch(/PLAN_CALLABLES=/)
+    expect(read(join(REPO, 'ci', 'plan.mjs'))).toMatch(/publicFunctionNames\(/)
+  })
+
+  it('the derived list holds every public onCall/onRequest function, including ones reached through `export *`', () => {
+    const names = exportedFunctions()
+    expect(new Set(names).size).toBe(names.length)
+    expect(names.length).toBeGreaterThanOrEqual(37)
+    for (const name of ['admincreateuser', 'metaadmin', 'metaadssyncnow', 'mcubeevent', 'qsubmit', 'hrsubmit', 'crmapprovalsubmit', 'unitcontrol', 'issuecostsheet', 'greconfig', 'gresubmit']) {
+      expect(names, name).toContain(name)
+    }
+  })
+
+  it('deploy tolerates only invoker-only failures, then open-callables and deploy-converge finish the deploy', () => {
+    const deploy = body('deploy')
+    expect(deploy).toContain('ci/invoker-errors.mjs')
+    expect(deploy).toMatch(/touch \/workspace\/\.ci\/invoker-retry/)
+    expect(deploy).toMatch(/else\s+exit "\$\$rc"/)
+    const converge = body('deploy-converge')
+    expect(converge).toContain('invoker-retry')
+    expect(converge).toMatch(/firebase deploy --only "\$\$PLAN_DEPLOY"/)
+    expect(ids.indexOf('deploy-converge')).toBeGreaterThan(ids.indexOf('open-callables'))
+    expect(ids.indexOf('smoke')).toBeGreaterThan(ids.indexOf('deploy-converge'))
+    expect(body('smoke')).toMatch(/waitFor:\s*\[deploy-converge\]/)
+    expect(body('record-deployed')).toMatch(/waitFor:[^\n]*deploy-converge/)
+  })
+
+  it('the rules tests run as three shards: deploy and record wait for all, only shard 1 saves the emulator cache', () => {
+    for (const shard of [1, 2, 3]) {
+      expect(body(`test-rules-${shard}`)).toContain(`rules-shard.sh ${shard} 3`)
+      expect(body('deploy')).toMatch(new RegExp(`waitFor:[^\\n]*test-rules-${shard}\\b`))
+      expect(body('record-deployed')).toMatch(new RegExp(`waitFor:[^\\n]*test-rules-${shard}\\b`))
+    }
+    expect(body('save-emulators')).toMatch(/waitFor:\s*\[test-rules-1\]/)
+    expect(body('save-emulators')).toContain('/workspace/home-1/.cache/firebase/emulators')
   })
 
   // Scheduled jobs must stay private (only Cloud Scheduler may invoke them).
@@ -336,7 +363,8 @@ describe('pipeline speed and safety (cloudbuild-smart.yaml, cloudbuild-gate.yaml
   })
 
   it('the gate runs every test and build the deploy pipeline guards, read-only on the cache', () => {
-    for (const needle of ["'npm', 'run', 'build'", "'q:build'", "'functions/src'", "'scripts'", "'test-rules'", 'restore', 'E2_HIGHCPU']) expect(gate).toContain(needle)
+    for (const needle of ["'npm', 'run', 'build'", "'q:build'", "'functions/src'", "'scripts'", "'test-rules-1'", "'test-rules-2'", "'test-rules-3'", 'rules-shard.sh', 'restore', 'E2_HIGHCPU']) expect(gate).toContain(needle)
+    expect(gate).toMatch(/waitFor: \[[^\]]*g-test-rules-1, g-test-rules-2, g-test-rules-3/)
     expect(gate).not.toMatch(/cache\.sh save/)
   })
 })

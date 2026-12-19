@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-19T18:00:00+05:30",
+ "updated": "2026-12-19T23:00:00+05:30",
  "sections": [
   {
    "id": "03",
@@ -8,9 +8,9 @@
     {
      "id": "03-0",
      "title": "Leads arrive automatically from every channel",
-     "detail": "Website and CSV import live; ad platforms built, awaiting keys",
+     "detail": "Website, CSV import and Meta lead ads live; Google Ads awaiting key",
      "status": "blocked",
-     "needed": "Meta lead-ads app, admin access and business verification; Google Ads lead form key",
+     "needed": "Google Ads lead-form key; a Meta Instant Form to receive real Meta leads",
      "phase": "3P"
     },
     {
@@ -93,9 +93,9 @@
     {
      "id": "04-0",
      "title": "Pull ad campaign data from Meta and Google",
-     "detail": "Needs ad account access from you",
+     "detail": "Meta ad stats sync live (daily 6:30 am); Google Ads awaiting access",
      "status": "blocked",
-     "needed": "Meta and Google Ads account access",
+     "needed": "Google Ads account access",
      "phase": "3P"
     },
     {
@@ -304,7 +304,7 @@
      "id": "06-4",
      "title": "Separate land and construction prices per villa",
      "detail": "Land and construction prices can be overridden per villa",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {
@@ -318,21 +318,21 @@
      "id": "06-6",
      "title": "Price history with effective dates and reasons",
      "detail": "Every rate change is dated, with the reason and who made it",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {
      "id": "06-7",
      "title": "Discounts above a limit need approval",
      "detail": "Discounts above the admin-set limit go to approval; the approved figure is kept on the deal",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {
      "id": "06-8",
      "title": "Timed blocks that expire, with a block log",
      "detail": "Block a villa for a set time, extend or release; expired blocks free the villa automatically, with a log",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {
@@ -346,14 +346,14 @@
      "id": "06-10",
      "title": "Cost sheet as PDF with versions",
      "detail": "Each issued cost sheet is kept as a numbered PDF version",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {
      "id": "06-11",
      "title": "Inventory movement, sales speed and unsold value reports",
      "detail": "Movement, sales speed against target and unsold value by owner, with CSV export",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     }
    ]
@@ -1149,14 +1149,14 @@
      "id": "15-11",
      "title": "Tags on leads, villas, deals and customers",
      "detail": "Coloured tags you define, with filters and bulk tagging",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {
      "id": "15-12",
      "title": "Admin-editable lists and settings for villa controls",
      "detail": "Villa types, restriction types, owner parties, status tracks, approval chains and discount limits are all edited by admin",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     }
    ]
@@ -1348,7 +1348,7 @@
      "id": "18-5",
      "title": "Notifications and pending approvals together",
      "detail": "One approvals inbox beside notifications; discounts, price changes, restriction lifts and transfers follow admin-set approval chains",
-     "status": "in-testing",
+     "status": "done",
      "phase": "P3"
     },
     {

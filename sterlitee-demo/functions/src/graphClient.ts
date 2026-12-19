@@ -2,7 +2,7 @@ import { scrubToken } from './metaLib'
 
 export const GRAPH_BASE = 'https://graph.facebook.com/v23.0'
 const TIMEOUT_MS = 10_000
-const RETRYABLE_CODES = new Set([130429, 131056])
+const RETRYABLE_CODES = new Set([4, 17, 32, 80008, 130429, 131056])
 
 export type GraphOptions = {
   method?: 'GET' | 'POST' | 'DELETE'
@@ -21,6 +21,7 @@ export class GraphError extends Error {
     readonly subcode: number,
     readonly title: string,
     readonly retryable: boolean,
+    readonly userMsg = '',
   ) {
     super(message)
     this.name = 'GraphError'
@@ -61,8 +62,9 @@ async function request<TData>(url: URL, options: GraphOptions): Promise<TData> {
     const code = num(err.code)
     const message = typeof err.message === 'string' ? err.message : `Graph HTTP ${response.status}`
     const title = typeof err.error_user_title === 'string' ? err.error_user_title : typeof err.type === 'string' ? err.type : ''
+    const userMsg = typeof err.error_user_msg === 'string' ? err.error_user_msg : ''
     const retryable = response.status === 429 || response.status >= 500 || RETRYABLE_CODES.has(code)
-    throw new GraphError(scrubToken(message, token).slice(0, 300), response.status, code, num(err.error_subcode), scrubToken(title, token), retryable)
+    throw new GraphError(scrubToken(message, token).slice(0, 300), response.status, code, num(err.error_subcode), scrubToken(title, token), retryable, scrubToken(userMsg, token).slice(0, 300))
   }
   return json as TData
 }

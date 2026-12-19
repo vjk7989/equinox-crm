@@ -220,7 +220,8 @@ describe('AC4: retryable = 429 / 130429 / 131056 / 5xx / timeout', () => {
     [500, 0, true],
     [599, 1, true],
     [499, 1, false],
-    [404, 4, false],
+    [404, 4, true],
+    [404, 5, false],
     [400, 130428, false],
     [400, 131057, false],
   ])('status %i code %i -> retryable %s', async (status, code, retryable) => {

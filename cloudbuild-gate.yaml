@@ -73,14 +73,28 @@ steps:
     entrypoint: bash
     env: ['GATE_FILTER=${_FILTER}']
     args: ['../ci/gate-step.sh', 'full', 'test-scripts', 'npx', 'vitest', 'run', 'scripts']
-  - id: g-test-rules
+  # Three shards of whole test files on their own emulators; ci/rules-shard.sh installs the Java 21 the emulators need.
+  - id: g-test-rules-1
     waitFor: [install]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
-    env: ['GATE_FILTER=${_FILTER}', 'HOME=/workspace/home']
-    # node:22 has no Java 21; the emulators need it (ci/install-java.sh)
-    args: ['../ci/gate-step.sh', 'full', 'test-rules', 'bash', '-c', 'source ../ci/install-java.sh && npm run test:rules']
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'test-rules-1', 'bash', '../ci/rules-shard.sh', '1', '3']
+  - id: g-test-rules-2
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'test-rules-2', 'bash', '../ci/rules-shard.sh', '2', '3']
+  - id: g-test-rules-3
+    waitFor: [install]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    env: ['GATE_FILTER=${_FILTER}']
+    args: ['../ci/gate-step.sh', 'full', 'test-rules-3', 'bash', '../ci/rules-shard.sh', '3', '3']
   - id: g-tsc-filter
     waitFor: [install]
     name: node:22
@@ -96,11 +110,11 @@ steps:
     env: ['GATE_FILTER=${_FILTER}']
     args: ['../ci/gate-step.sh', 'filter', 'test-filter', 'bash', '-c', 'npx vitest run $$GATE_FILTER']
   - id: summary
-    waitFor: [g-build, g-build-functions, g-build-questionnaire, g-test-app, g-test-functions, g-test-scripts, g-test-rules, g-tsc-filter, g-test-filter]
+    waitFor: [g-build, g-build-functions, g-build-questionnaire, g-test-app, g-test-functions, g-test-scripts, g-test-rules-1, g-test-rules-2, g-test-rules-3, g-tsc-filter, g-test-filter]
     name: node:22
     entrypoint: bash
     env: ['RUN_NAME=${_RUN}']
-    args: ['ci/gate-summary.sh', 'build', 'build-functions', 'build-questionnaire', 'test-app', 'test-functions', 'test-scripts', 'test-rules', 'tsc', 'test-filter']
+    args: ['ci/gate-summary.sh', 'build', 'build-functions', 'build-questionnaire', 'test-app', 'test-functions', 'test-scripts', 'test-rules-1', 'test-rules-2', 'test-rules-3', 'tsc', 'test-filter']
 logsBucket: gs://regal-park-crm-build-src/gate-logs
 options:
   machineType: E2_HIGHCPU_8

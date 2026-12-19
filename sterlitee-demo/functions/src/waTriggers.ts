@@ -1,0 +1,121 @@
+import './options'
+import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { sanitizeWhatsApp } from './waSettings'
+import {
+  CP_SOURCE, buildOutbox, dealContext, dedupeKeyOf, formatVisit, leadContext, matchTemplates, templateById,
+  type Candidate, type Context, type Row, type TemplateLite, type TriggerEvent,
+} from './waTriggerLib'
+
+const ALREADY_EXISTS = 6
+
+type Config = { templates: TemplateLite[]; statuses: Row[]; stageRules: Row }
+
+const record = (value: unknown): Row => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Row) : {})
+
+// Null when WhatsApp is off, so nothing is enqueued.
+export async function loadConfig(db: Firestore): Promise<Config | null> {
+  const [settings, templates, leadSettings] = await Promise.all(['crm_settings', 'templates', 'lead_settings'].map(id => db.doc(`shared_documents/${id}`).get()))
+  if (!sanitizeWhatsApp(record(settings.data()?.doc).whatsapp).enabled) return null
+  const lead = record(leadSettings.data()?.doc)
+  const list = record(templates.data()?.doc).templates
+  const objects = (value: unknown) => (Array.isArray(value) ? value.filter(item => typeof item === 'object' && item !== null && !Array.isArray(item)) : [])
+  return { templates: objects(list) as TemplateLite[], statuses: objects(lead.statuses) as Row[], stageRules: record(lead.dealStageRules) }
+}
+
+// The outbox id is sha1(dedupeKey), so a repeated trigger or a re-run creates nothing new.
+export async function enqueue(db: Firestore, candidates: Candidate[], now = Date.now()): Promise<number> {
+  let created = 0
+  for (const candidate of candidates) {
+    const item = buildOutbox(candidate, now)
+    try {
+      await db.doc(`wa_outbox/${item.id}`).create(item.data)
+      created += 1
+    } catch (error) {
+      const code = (error as { code?: unknown }).code
+      if (code !== ALREADY_EXISTS && !/ALREADY_EXISTS/.test(String((error as Error).message))) throw error
+    }
+  }
+  return created
+}
+
+const candidate = (event: TriggerEvent, recordId: string, template: TemplateLite, qualifier: string, leadId: string, context: Context): Candidate =>
+  ({ dedupeKey: dedupeKeyOf(event, recordId, template.id, qualifier), template, event, leadId, context })
+
+export async function onLeadCreated(db: Firestore, leadId: string, lead: Row, now = Date.now()): Promise<number> {
+  const config = await loadConfig(db)
+  if (!config) return 0
+  const context = leadContext(lead)
+  const source = String(lead.source ?? '')
+  const items = [
+    ...matchTemplates(config.templates, 'new_lead', source).map(template => candidate('new_lead', leadId, template, 'created', leadId, context)),
+    ...(source === CP_SOURCE ? matchTemplates(config.templates, 'cp_registration').map(template => candidate('cp_registration', leadId, template, 'created', leadId, context)) : []),
+  ]
+  return enqueue(db, items, now)
+}
+
+export async function onLeadStatusChanged(db: Firestore, leadId: string, before: Row, after: Row, now = Date.now()): Promise<number> {
+  if (before.status === after.status || typeof after.status !== 'string') return 0
+  const config = await loadConfig(db)
+  if (!config) return 0
+  const template = templateById(config.templates, config.statuses.find(status => status.id === after.status)?.autoTemplateId)
+  return template ? enqueue(db, [candidate('lead_status', leadId, template, after.status, leadId, leadContext(after))], now) : 0
+}
+
+export async function resolveDealLead(db: Firestore, deal: Row): Promise<string> {
+  if (typeof deal.leadId === 'string' && deal.leadId) return deal.leadId
+  const name = String(deal.customer ?? '').trim()
+  if (!name) return ''
+  // Firestore cannot match case-insensitively, so query the usual spellings and compare in memory.
+  const titled = name.toLowerCase().replace(/(^|\s)\S/g, letter => letter.toUpperCase())
+  const spellings = [...new Set([name, name.toLowerCase(), name.toUpperCase(), titled])]
+  const snaps = await Promise.all(spellings.map(spelling => db.collection('crm_leads').where('name', '==', spelling).limit(3).get()))
+  const wanted = name.toLowerCase()
+  const matches = new Map<string, string>()
+  for (const snap of snaps) for (const doc of snap.docs) if (String(doc.data()?.name ?? '').trim().toLowerCase() === wanted) matches.set(doc.id, doc.id)
+  if (matches.size > 1) {
+    console.warn('ambiguous_customer', { matches: matches.size })
+    return ''
+  }
+  return [...matches.keys()][0] ?? ''
+}
+
+export async function onDealStageChanged(db: Firestore, dealId: string, before: Row, after: Row, now = Date.now()): Promise<number> {
+  if (before.stage === after.stage || typeof after.stage !== 'string') return 0
+  const config = await loadConfig(db)
+  if (!config) return 0
+  const template = templateById(config.templates, record(config.stageRules[after.stage]).autoTemplateId)
+  if (!template) return 0
+  const leadId = await resolveDealLead(db, after)
+  return leadId ? enqueue(db, [candidate('deal_stage', dealId, template, after.stage, leadId, dealContext(after))], now) : 0
+}
+
+export async function onVisitCreated(db: Firestore, visitId: string, visit: Row, now = Date.now()): Promise<number> {
+  if (visit.status !== 'Scheduled' || typeof visit.leadId !== 'string' || !visit.leadId) return 0
+  const config = await loadConfig(db)
+  if (!config) return 0
+  const templates = matchTemplates(config.templates, 'site_visit_scheduled')
+  if (!templates.length) return 0
+  const lead = (await db.doc(`crm_leads/${visit.leadId}`).get()).data()
+  if (!lead) return 0
+  const context = { ...leadContext(lead, formatVisit(visit.when)), project: String(visit.project ?? lead.project ?? '') }
+  return enqueue(db, templates.map(template => candidate('site_visit_scheduled', visitId, template, String(visit.when ?? ''), visit.leadId as string, context)), now)
+}
+
+export const waTriggerLeadCreated = onDocumentCreated('crm_leads/{leadId}', async event => {
+  await onLeadCreated(getFirestore(), event.params.leadId, event.data?.data() ?? {})
+})
+
+export const waTriggerLeadStatus = onDocumentUpdated('crm_leads/{leadId}', async event => {
+  if (!event.data) return
+  await onLeadStatusChanged(getFirestore(), event.params.leadId, event.data.before.data(), event.data.after.data())
+})
+
+export const waTriggerDealStage = onDocumentUpdated('crm_deals/{dealId}', async event => {
+  if (!event.data) return
+  await onDealStageChanged(getFirestore(), event.params.dealId, event.data.before.data(), event.data.after.data())
+})
+
+export const waTriggerVisitScheduled = onDocumentCreated('crm_visits/{visitId}', async event => {
+  await onVisitCreated(getFirestore(), event.params.visitId, event.data?.data() ?? {})
+})

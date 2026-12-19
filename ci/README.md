@@ -26,6 +26,14 @@ Content hashes work the same for local `gcloud builds submit` and for a GitHub t
 
 The rules tests run on deploy when rules or their tests changed (`_RULES_TESTS=skip` is the kill switch). `ci/install-java.sh` fetches a Temurin JRE 21 because `node:22` has none; the emulator jars are cached in the state bucket like `node_modules`. Run locally with `npm run test:rules`.
 
+In Cloud Build they run as three parallel shards (`test-rules-1..3`, `ci/rules-shard.sh <i> 3`): whole files split by size (`ci/rules-shards.mjs`), each shard on its own emulator ports, HOME and JRE. Only shard 1 saves the emulator cache.
+
+## Callables and first deploys
+
+`ci/plan.mjs` derives the public (onCall/onRequest) function list from `functions/src/index.ts` (`ci/callables.mjs`, follows `export *`) and passes it as `PLAN_CALLABLES`; open-callables and nothing else needs a list edit when you add a callable.
+
+firebase-tools always requests an allUsers invoker binding when it creates a callable (the `invoker` option is ignored for `onCall`), which the deployer cannot set. `deploy` therefore tolerates a failure whose errors are all `Failed to set invoker function X` (`ci/invoker-errors.mjs`, fails closed on anything else); `open-callables` opens the new services and `deploy-converge` re-runs the same deploy to finish it.
+
 ## Cloud gate (nothing heavy on the PC)
 
 `bash ci/cloud-gate.sh [vitest-filter]` (or `npm run gate` in `sterlitee-demo`) uploads the tree and runs `cloudbuild-gate.yaml` on E2_HIGHCPU_8: build (tsc + vite), functions build, q:build, the three vitest suites and the rules tests, in parallel. A filter runs only tsc plus `vitest run <filter>`. Each call is its own build on its own VM, tagged with the branch/worktree name, so several can run at once. The cache is read-only there; only the deploy pipeline refreshes it. It prints a PASS/FAIL line per step and exits non-zero on failure. Logs go to `gs://regal-park-crm-build-src/gate-logs`.

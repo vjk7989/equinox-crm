@@ -82,7 +82,7 @@ export async function applyStatus(db: Firestore, status: Record<string, unknown>
 
 export async function applyTemplateStatus(db: Firestore, event: TemplateEvent): Promise<void> {
   const id = `${event.name}_${event.language}`
-  await db.doc(`wa_templates/${id}`).set({ status: event.status, reason: event.reason === 'NONE' ? '' : event.reason, statusAt: new Date().toISOString() }, { merge: true })
+  await db.doc(`wa_templates/${id}`).set({ name: event.name, language: event.language, status: event.status, reason: event.reason === 'NONE' ? '' : event.reason, statusAt: new Date().toISOString() }, { merge: true })
 }
 
 // One inbound message. The wa_messages doc is the idempotency record: a second delivery of the same wamid finds it and stops.

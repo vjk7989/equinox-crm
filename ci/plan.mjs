@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { computeHashes, computePlan, planToEnv } from './affected.mjs'
+import { publicFunctionNames } from './callables.mjs'
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'lib', '.firebase'])
 
@@ -29,7 +30,9 @@ const plan = computePlan(current, deployed, { forceAll })
 
 mkdirSync(outDir, { recursive: true })
 writeFileSync(join(outDir, 'plan.json'), JSON.stringify(plan, null, 2))
-writeFileSync(join(outDir, 'plan.env'), planToEnv(plan))
+// derived from functions/src/index.ts so a new callable needs no list edit; open-callables and smoke read it
+const callables = publicFunctionNames(join(appDir, 'functions', 'src'))
+writeFileSync(join(outDir, 'plan.env'), `${planToEnv(plan)}PLAN_CALLABLES="${callables.join(' ')}"\n`)
 writeFileSync(join(outDir, 'next-hashes.json'), JSON.stringify(current, null, 2))
 console.log(deployed ? 'deployed state found' : 'no deployed state: full run')
 console.log(JSON.stringify(plan, null, 2))

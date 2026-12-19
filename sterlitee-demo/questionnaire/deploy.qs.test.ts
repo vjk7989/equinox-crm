@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain ESM module without types
 import { computeHashes, computePlan } from '../../ci/affected.mjs'
+// @ts-expect-error plain ESM module without types
+import { publicFunctionNames } from '../../ci/callables.mjs'
 
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8')
 type Site = { target: string; public: string; ignore: string[]; rewrites: unknown[]; headers?: unknown[] }
@@ -19,7 +21,6 @@ const PREVIOUS_CRM_HOSTING = {
   rewrites: [{ source: '**', destination: '/index.html' }],
   headers: [{ source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] }],
 }
-const PREVIOUS_OPEN = 'admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead metaadmin metaadssyncnow mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard'.split(' ')
 const Q_ENDPOINTS = ['qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
 
 describe('hosting', () => {
@@ -43,9 +44,9 @@ describe('hosting', () => {
 })
 
 describe('open callables', () => {
-  const list = (cloudbuild.match(/for s in ([a-z ]+); do/) ?? [])[1]?.trim().split(/\s+/) ?? []
-  it('adds exactly the five q* endpoints to the previous public list, in no other change', () => {
-    expect(list.filter(name => !Q_ENDPOINTS.includes(name))).toEqual(PREVIOUS_OPEN)
+  const list: string[] = publicFunctionNames(fileURLToPath(new URL('../functions/src', import.meta.url)))
+  it('opens the list derived from index.ts, which includes the five q* endpoints once each', () => {
+    expect(cloudbuild).toContain('for s in $$PLAN_CALLABLES;')
     expect(list.filter(name => Q_ENDPOINTS.includes(name)).sort()).toEqual([...Q_ENDPOINTS].sort())
     expect(new Set(list).size).toBe(list.length)
   })

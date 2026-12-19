@@ -110,24 +110,43 @@ steps:
     dir: sterlitee-demo
     entrypoint: bash
     args: ['../ci/run.sh', 'PLAN_TEST_SCRIPTS', 'npx', 'vitest', 'run', 'scripts']
-  - id: test-rules
+  # Three shards of whole test files, each on its own emulators (ci/rules-shard.sh); node:22 has no Java 21, the script installs it.
+  - id: test-rules-1
     waitFor: [install, restore-emulators]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
-    env: ['HOME=/workspace/home']
     args:
       - -c
       - |
         source /workspace/.ci/plan.env
-        if [ "$$PLAN_TEST_RULES" != "1" ] || [ "${_RULES_TESTS}" != "run" ]; then
-          echo "skip rules tests (needed=$$PLAN_TEST_RULES, _RULES_TESTS=${_RULES_TESTS})"; exit 0
-        fi
-        # node:22 has no Java 21; the Firestore/Storage emulators need it
-        source ../ci/install-java.sh
-        npm run test:rules
+        [ "$$PLAN_TEST_RULES" = "1" ] && [ "${_RULES_TESTS}" = "run" ] || { echo "skip rules tests (needed=$$PLAN_TEST_RULES, _RULES_TESTS=${_RULES_TESTS})"; exit 0; }
+        bash ../ci/rules-shard.sh 1 3
+  - id: test-rules-2
+    waitFor: [install, restore-emulators]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        source /workspace/.ci/plan.env
+        [ "$$PLAN_TEST_RULES" = "1" ] && [ "${_RULES_TESTS}" = "run" ] || { echo "skip rules tests (needed=$$PLAN_TEST_RULES, _RULES_TESTS=${_RULES_TESTS})"; exit 0; }
+        bash ../ci/rules-shard.sh 2 3
+  - id: test-rules-3
+    waitFor: [install, restore-emulators]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        source /workspace/.ci/plan.env
+        [ "$$PLAN_TEST_RULES" = "1" ] && [ "${_RULES_TESTS}" = "run" ] || { echo "skip rules tests (needed=$$PLAN_TEST_RULES, _RULES_TESTS=${_RULES_TESTS})"; exit 0; }
+        bash ../ci/rules-shard.sh 3 3
+  # Only shard 1 saves the emulator jars (its HOME is where a cache miss downloads them).
   - id: save-emulators
-    waitFor: [test-rules]
+    waitFor: [test-rules-1]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     env: ['CACHE_BUCKET=${_STATE_BUCKET}']
@@ -136,9 +155,9 @@ steps:
       - |
         source .ci/plan.env
         [ "$$PLAN_TEST_RULES" = "1" ] && [ "${_RULES_TESTS}" = "run" ] || exit 0
-        bash ci/cache.sh save emulators emulators /workspace/home/.cache/firebase/emulators sterlitee-demo/package-lock.json
+        bash ci/cache.sh save emulators emulators /workspace/home-1/.cache/firebase/emulators sterlitee-demo/package-lock.json
   - id: deploy
-    waitFor: [build-functions, build, build-questionnaire, test-app, test-functions, test-scripts, test-rules]
+    waitFor: [build-functions, build, build-questionnaire, test-app, test-functions, test-scripts, test-rules-1, test-rules-2, test-rules-3]
     name: node:22
     dir: sterlitee-demo
     entrypoint: bash
@@ -147,7 +166,20 @@ steps:
       - |
         source /workspace/.ci/plan.env
         [ -n "$$PLAN_DEPLOY" ] || { echo "skip: nothing to deploy"; exit 0; }
-        npx firebase deploy --only "$$PLAN_DEPLOY" --project regal-park-crm --non-interactive
+        # firebase-tools always asks for an allUsers binding on a NEW callable and the deployer may not set it. That
+        # fails the deploy after the services exist; open-callables then opens them and deploy-converge re-deploys.
+        # Any other error still fails the build (ci/invoker-errors.mjs fails closed).
+        set +e
+        npx firebase deploy --only "$$PLAN_DEPLOY" --project regal-park-crm --non-interactive 2>&1 | tee /workspace/.ci/deploy.log
+        rc=$${PIPESTATUS[0]}
+        set -e
+        [ "$$rc" -ne 0 ] || exit 0
+        if node ../ci/invoker-errors.mjs /workspace/.ci/deploy.log; then
+          touch /workspace/.ci/invoker-retry
+          echo "deploy hit only invoker errors (rc=$$rc): continuing to open-callables and deploy-converge"
+        else
+          exit "$$rc"
+        fi
   - id: open-callables
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
@@ -170,9 +202,23 @@ steps:
           echo "FAILED to open $$s"; return 1
         }
         export -f open_one
-        for s in admincreateuser adminresetpassword adminsetdisabled admindeleteuser signinwithusername changeownpassword googleadslead websitelead metalead metaadmin metaadssyncnow mcubecall mcubeevent websiteslots logclienterror hrsubmit hrdecide hrclear hrpayrollcompute hrpayrollapprove hrfnf hrissueletter hroffboard qconfig qload qsave quploadurl qsubmit; do echo $$s; done | xargs -P 12 -I{} bash -c 'open_one {}'
-  - id: smoke
+        # PLAN_CALLABLES is derived from functions/src/index.ts by ci/plan.mjs (ci/callables.mjs)
+        for s in $$PLAN_CALLABLES; do echo $$s; done | xargs -P 12 -I{} bash -c 'open_one {}'
+  # Runs only after deploy tolerated invoker-only errors: the services now exist and are open, so this deploy takes the
+  # update path (no invoker call), skips unchanged functions and completes what the first one cut short.
+  - id: deploy-converge
     waitFor: [open-callables]
+    name: node:22
+    dir: sterlitee-demo
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        source /workspace/.ci/plan.env
+        [ -f /workspace/.ci/invoker-retry ] || { echo "skip: first deploy was clean"; exit 0; }
+        npx firebase deploy --only "$$PLAN_DEPLOY" --project regal-park-crm --non-interactive
+  - id: smoke
+    waitFor: [deploy-converge]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     args:
@@ -194,7 +240,7 @@ steps:
         exit $$fail
   # Last step: reached only if every earlier step succeeded.
   - id: record-deployed
-    waitFor: [deploy, open-callables, smoke, save-cache, save-emulators]
+    waitFor: [deploy, open-callables, deploy-converge, smoke, save-cache, save-emulators, test-rules-1, test-rules-2, test-rules-3]
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     args:

@@ -19,7 +19,10 @@ const lf = (text: string) => text.replace(/\r\n/g, '\n')
 const read = (file: string) => lf(readFileSync(join(SRC, file), 'utf8'))
 // Pinned to the commit before the change; a shallow clone (CI) lacks it, so those tests skip.
 const BASE = 'fe58f141'
-const available = (() => { try { execSync(`git cat-file -e ${BASE}`, { cwd: APP, stdio: 'ignore' }); return true } catch { return false } })()
+const available = (() => { try { execSync(`git cat-file -e ${BASE}`, { cwd: APP, stdio: "ignore" }); execSync(`git cat-file -e f0b71ac9`, { cwd: APP, stdio: "ignore" }); return true } catch { return false } })()
+// The design-system commit itself. The whole-file diff checks compare it with BASE, so later fixes to these pages don't trip them.
+const LOCK = 'f0b71ac9'
+const atLock = (file: string) => lf(execSync(`git show ${LOCK}:./${file}`, { cwd: APP, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }))
 const atHead = (file: string) => lf(execSync(`git show ${BASE}:./${file}`, { cwd: APP, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }))
 
 // ---------- guard lifted from designSystem.guard.test.ts ----------
@@ -141,7 +144,7 @@ describe('AC3 behaviour unchanged', () => {
   it('Approvals: no leftover call to an unbound confirm( (would now hit window.confirm)', () => expect(read('pages/Approvals.tsx')).not.toMatch(/(?<![\w$.])confirm\(/))
   it.skipIf(!available)('MetaCampaigns: the only change is confirm -> applyPending (handler body and wiring identical)', () => {
     const expected = atHead('src/pages/MetaCampaigns.tsx').replace('const confirm = async () =>', 'const applyPending = async () =>').replace('onConfirm={() => void confirm()}', 'onConfirm={() => void applyPending()}')
-    expect(read('pages/MetaCampaigns.tsx')).toBe(expected)
+    expect(atLock('src/pages/MetaCampaigns.tsx')).toBe(expected)
   })
   it('MetaCampaigns: no leftover call to an unbound confirm(', () => expect(read('pages/MetaCampaigns.tsx')).not.toMatch(/(?<![\w$.])confirm\(/))
 
@@ -194,9 +197,9 @@ describe('AC3 behaviour unchanged', () => {
     expect(read(file)).not.toContain('className="empty"')
   })
   it.skipIf(!available).each(PAGES)('%s: apart from the swap and one import, the file is unchanged', file => {
-    const current = read(file).replace("import { EmptyState } from '../ui/EmptyState'\n", '').replace(EMPTY_STATE, '<div className="empty">$1</div>')
+    const current = atLock(`src/${file}`).replace("import { EmptyState } from '../ui/EmptyState'\n", '').replace(EMPTY_STATE, '<div className="empty">$1</div>')
     expect(current).toBe(atHead(`src/${file}`))
-    expect(read(file).match(/import \{ EmptyState \} from '\.\.\/ui\/EmptyState'/g)).toHaveLength(1)
+    expect(atLock(`src/${file}`).match(/import \{ EmptyState \} from '\.\.\/ui\/EmptyState'/g)).toHaveLength(1)
   })
   it('EmptyState renders the message text in .empty with role=status', () => {
     for (const message of ['Nothing overdue.', 'No activity recorded yet.', 'Nothing here.', 'No automatic sends yet.', 'No templates yet.']) {

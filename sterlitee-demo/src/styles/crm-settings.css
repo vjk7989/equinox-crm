@@ -8,6 +8,7 @@
 .cset-body{padding:14px 16px;display:flex;flex-direction:column;gap:14px}
 .cset-body h3{margin:0;font-size:13px;color:var(--primary-tx)}
 .cset-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:10px 16px;border-top:1px solid var(--line)}
+.cset-actions .cset-reset{margin-right:auto;color:var(--bad-strong)}
 .cset-list{display:flex;flex-direction:column;gap:6px}
 .cset-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .cset-row.off input[aria-label$=name]{opacity:.55}

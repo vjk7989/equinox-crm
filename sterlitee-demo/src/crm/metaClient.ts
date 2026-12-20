@@ -32,10 +32,13 @@ export async function runBackfill(
   return totals
 }
 
+// A server message can end in a bare status like " [503]"; people should not see it.
+export const stripErrorCode = (message: string) => message.replace(/\s*\[\d{3}\]\s*$/, '')
+
 export function friendlyMetaError(error: unknown): string {
   const raw = (error ?? {}) as { code?: unknown; message?: unknown }
   const code = typeof raw.code === 'string' ? raw.code : ''
-  const message = typeof raw.message === 'string' ? raw.message : ''
+  const message = typeof raw.message === 'string' ? stripErrorCode(raw.message) : ''
   if (code.endsWith('permission-denied')) return 'You do not have permission to manage Meta.'
   if (code.endsWith('unauthenticated')) return 'Please sign in again.'
   if (code.endsWith('failed-precondition')) return message || 'Meta is not set up yet: add the Page id first.'

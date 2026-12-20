@@ -35,6 +35,8 @@ const KIND_OPTIONS: { kind: DraftKind; label: string }[] = [
   { kind: 'cp_registration', label: 'Channel partner lead registered' },
   { kind: 'missed_call', label: 'Missed inbound call' },
 ]
+const CHOOSE_EVENT = 'Choose when to send…'
+const NO_EVENT = 'Choose when this trigger sends'
 const DEFAULT_REMINDER_HOURS = 24
 const DEFAULT_PAYMENT_DAYS = 3
 const newTriggerId = () => 'trg-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
@@ -64,14 +66,8 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
   const add = () => {
     if (drafts.length >= MAX_TRIGGERS_PER_TEMPLATE) return notify(`A template can have at most ${MAX_TRIGGERS_PER_TEMPLATE} triggers`)
     const id = newTriggerId()
-    if (kind === 'status') {
-      const free = statuses.find(status => !owners.statuses.has(status.id) && !chosenStatuses.includes(status.id))
-      return free ? onChange([...drafts, { id, kind, statusId: free.id }]) : notify('Every lead status already sends a template')
-    }
-    if (kind === 'stage') {
-      const free = stageIds.find(stage => !owners.stages.has(stage) && !chosenStages.includes(stage))
-      return free ? onChange([...drafts, { id, kind, stage: free }]) : notify('Every deal stage already sends a template')
-    }
+    if (kind === 'status') return onChange([...drafts, { id, kind, statusId: '' }])
+    if (kind === 'stage') return onChange([...drafts, { id, kind, stage: '' }])
     if (kind === 'new_lead') return onChange([...drafts, { id, kind, source: '' }])
     if (kind === 'site_visit') return onChange([...drafts, { id, kind, onScheduled: true, reminderHours: null }])
     if (kind === 'payment_due') return onChange([...drafts, { id, kind, daysBefore: DEFAULT_PAYMENT_DAYS, onOverdue: true }])
@@ -88,12 +84,13 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
       {!drafts.length && <p className="muted trg-empty">No triggers yet. This template is only sent manually.</p>}
       {drafts.map((draft, position) => {
         const title = `trigger ${position + 1}`
-        const problem = draft.kind === 'status' || draft.kind === 'stage' ? '' : triggerProblem(draft)
+        const problem = draft.kind === 'status' ? (draft.statusId ? '' : NO_EVENT) : draft.kind === 'stage' ? (draft.stage ? '' : NO_EVENT) : triggerProblem(draft)
         return (
           <div className="trg-row" key={draft.id}>
             <div className="trg-main">
               {draft.kind === 'status' && <label className="trg-field"><span>Lead status becomes</span>
                 <select aria-label={`Lead status for ${title}`} disabled={readOnly} value={draft.statusId} onChange={event => replace(draft.id, { ...draft, statusId: event.target.value })}>
+                  <option value="">{CHOOSE_EVENT}</option>
                   {groups.map(group => <optgroup key={group.name} label={group.name}>{group.statuses.map(status => {
                     const owner = owners.statuses.get(status.id)
                     return <option key={status.id} value={status.id} disabled={status.id !== draft.statusId && (Boolean(owner) || chosenStatuses.includes(status.id))}>{statusName(status, statuses)}{owner ? ` (sends ${owner})` : ''}</option>
@@ -101,6 +98,7 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
                 </select></label>}
               {draft.kind === 'stage' && <label className="trg-field"><span>Deal stage becomes</span>
                 <select aria-label={`Deal stage for ${title}`} disabled={readOnly} value={draft.stage} onChange={event => replace(draft.id, { ...draft, stage: event.target.value })}>
+                  <option value="">{CHOOSE_EVENT}</option>
                   {stageIds.map(stage => {
                     const owner = owners.stages.get(stage)
                     return <option key={stage} value={stage} disabled={stage !== draft.stage && (Boolean(owner) || chosenStages.includes(stage))}>{labelOf(lists.dealStages, stage)}{owner ? ` (sends ${owner})` : ''}</option>
@@ -182,6 +180,7 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
     const ownTriggers = drafts.filter((draft): draft is TemplateTrigger => draft.kind !== 'status' && draft.kind !== 'stage')
     const next: TemplateInput = { ...input, triggers: ownTriggers }
     const found = validateTemplate(next, templates, editing.isNew ? undefined : editing.id)
+    if (drafts.some(draft => (draft.kind === 'status' && !draft.statusId) || (draft.kind === 'stage' && !draft.stage))) found.triggers = found.triggers ?? NO_EVENT
     setErrors(found)
     if (Object.keys(found).length) return setTab(found.apiName || found.triggers ? 'api' : 'message')
     onSave(next, drafts.flatMap(draft => (draft.kind === 'status' ? [draft.statusId] : [])), drafts.flatMap(draft => (draft.kind === 'stage' ? [draft.stage] : [])))

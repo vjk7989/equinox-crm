@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Copy, Eye, Pause, Pencil, Play, Plus, RefreshCw } from 'lucide-react'
 import { MetaConfirm } from '../components/MetaConfirm'
 import { MetaWizard } from './MetaWizard'
-import { friendlyMetaError } from '../crm/metaClient'
+import { friendlyMetaError, stripErrorCode } from '../crm/metaClient'
 import {
   APPROVALS_HASH, PREVIEW_FORMATS, RANGES, duplicateCampaign, duplicateOutcome, isSafePreviewSrc, loadPreview, type PreviewFormat, budgetField, budgetText, changeBudget, changeSpendCap, changeStatus, flattenTree, healthIssues, isPreview, loadHealth, loadTree, moneyText,
   outcomeOf, parseRupees, rupees, verdictKind, type AccountHealth, type ChangeResult, type FlatRow, type MetaTree, type TreeRange, type VerdictKind,
@@ -24,7 +24,7 @@ const LEVEL_LABEL = { campaign: 'campaign', adset: 'ad set', ad: 'ad' } as const
 // A callable error carries the server's plain message; fall back to the shared wording.
 const errorText = (error: unknown) => {
   const message = (error as { message?: unknown } | null)?.message
-  return typeof message === 'string' && message.trim() && !/^functions\//.test(message) ? message : friendlyMetaError(error)
+  return typeof message === 'string' && message.trim() && !/^functions\//.test(message) ? stripErrorCode(message) : friendlyMetaError(error)
 }
 
 export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: string) => void; isAdmin?: boolean }) {
@@ -32,6 +32,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
   const [tree, setTree] = useState<MetaTree | null>(null)
   const [health, setHealth] = useState<AccountHealth | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loadError, setLoadError] = useState({ message: '' })
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -59,7 +60,9 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
       setHealth(nextHealth)
       setState('ready')
     } catch (error) {
-      notify(errorText(error))
+      const text = errorText(error)
+      notify(text)
+      setLoadError({ message: `Couldn't load the campaigns. ${text}` })
       setState('error')
     }
   }, [notify])
@@ -168,7 +171,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
         </div>
       )}
       {state === 'loading' && <SkeletonRows label="Loading campaigns" />}
-      {state === 'error' && <LoadError message="Couldn't load the campaigns." onRetry={() => void refresh(range)} />}
+      {state === 'error' && <LoadError message={loadError.message} onRetry={() => void refresh(range)} />}
       {state === 'ready' && !rows.length && <EmptyState message="No campaigns yet. Create one with New lead campaign." />}
       {state === 'ready' && rows.length > 0 && (
         <div className="tbl-wrap">

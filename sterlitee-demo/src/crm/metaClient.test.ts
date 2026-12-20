@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('firebase/functions', () => ({ httpsCallable: vi.fn() }))
 vi.mock('../firebase', () => ({ functions: {} }))
 
-import { friendlyMetaError, runBackfill } from './metaClient'
+import { readFileSync } from 'node:fs'
+import { friendlyMetaError, runBackfill, stripErrorCode } from './metaClient'
 
 describe('runBackfill', () => {
   it('follows the cursor and sums every page', async () => {
@@ -37,5 +38,20 @@ describe('friendlyMetaError', () => {
   it('falls back for unknown errors', () => {
     expect(friendlyMetaError(undefined)).toMatch(/Something went wrong/)
     expect(friendlyMetaError(new Error('x'))).toBe('x')
+  })
+})
+
+describe('error text shown to people', () => {
+  it('strips a trailing [NNN] code only', () => {
+    expect(stripErrorCode('Meta: API access blocked. [503]')).toBe('Meta: API access blocked.')
+    expect(stripErrorCode('Meta: Invalid token')).toBe('Meta: Invalid token')
+    expect(stripErrorCode('Error [503] in the middle')).toBe('Error [503] in the middle')
+    expect(friendlyMetaError({ code: 'functions/unavailable', message: 'Meta: API access blocked. [503]' })).toBe('Meta: API access blocked.')
+  })
+  it('the Campaigns tab shows the server message with Retry, not only a fixed line', () => {
+    const page = readFileSync(new URL('../pages/MetaCampaigns.tsx', import.meta.url), 'utf8')
+    expect(page).toContain('<LoadError message={loadError.message} onRetry')
+    expect(page).toContain("setLoadError({ message: `Couldn't load the campaigns. ${text}` })")
+    expect(page).toContain('stripErrorCode(message)')
   })
 })

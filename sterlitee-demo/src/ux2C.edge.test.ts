@@ -548,6 +548,13 @@ describe('UX2-C4 unsaved changes', () => {
     expect(onReset).not.toHaveBeenCalled()
     expect(askReset).toHaveBeenCalledWith(onReset)
   })
+  it('Reset sits apart from Undo and Save: it is first, with its own class', () => {
+    sectionHost.current = { setDirty: vi.fn(), undo: vi.fn(), askReset: vi.fn() }
+    const tree = SectionFrame({ title: 'X', dirty: true, errors: [], onSave: vi.fn(), onReset: vi.fn(), children: null }) as El
+    expect(button(tree, 'Reset to defaults').props.className).toContain('cset-reset')
+    const labels = all(tree, el => el.type === 'button').map(el => el.props.children)
+    expect(labels).toEqual(['Reset to defaults', 'Undo changes', 'Save'])
+  })
   it('reset dialog: Cancel does nothing, Reset runs the section reset once', () => {
     const run = vi.fn()
     const { tree, setters } = page('whatsapp', { [P.resetting]: run })

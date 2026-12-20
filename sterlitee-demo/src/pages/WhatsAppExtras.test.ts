@@ -1,5 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BLANK_API, type TemplateInput } from '../crm/templates'
 import { WhatsAppExtras } from './WhatsAppExtras'
@@ -27,5 +28,21 @@ describe('WhatsAppExtras', () => {
   it('shows the button rule error', () => {
     const b = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'quick_reply' as const, label: `b${i}`, value: '' }))
     expect(html({ buttons: b(4) })).toMatch(/At most 3 quick-reply/)
+  })
+})
+
+describe('Add trigger starts with no event chosen', () => {
+  const page = readFileSync(new URL('./Templates.tsx', import.meta.url), 'utf8')
+  it('a new status or stage trigger is empty, with a placeholder option', () => {
+    expect(page).toContain("onChange([...drafts, { id, kind, statusId: '' }])")
+    expect(page).toContain("onChange([...drafts, { id, kind, stage: '' }])")
+    expect(page.match(/<option value="">\{CHOOSE_EVENT\}<\/option>/g)).toHaveLength(2)
+    expect(page).toContain("const CHOOSE_EVENT = 'Choose when to send…'")
+  })
+  it('shows the inline error and blocks saving until an event is picked', () => {
+    expect(page).toContain("const NO_EVENT = 'Choose when this trigger sends'")
+    expect(page).toContain("draft.statusId ? '' : NO_EVENT")
+    expect(page).toContain("draft.stage ? '' : NO_EVENT")
+    expect(page).toContain('found.triggers = found.triggers ?? NO_EVENT')
   })
 })

@@ -112,7 +112,7 @@ export function CrmSettingsPage({ section, onSection, ...props }: CrmSettingsPag
         </select>
       </label>
       <Active key={`${active.id}:${undone}`} {...props} />
-      {resetting && <ConfirmDialog title="Reset to defaults?" body="This replaces everything in this section with the built-in values. Save to keep it." confirmLabel="Reset" destructive
+      {resetting && <ConfirmDialog title="Reset to defaults?" body="This replaces everything in this section with the built-in values. Your saved settings stay until you press Save." confirmLabel="Reset" destructive
         onCancel={() => setResetting(null)} onConfirm={() => { const run = resetting; setResetting(null); run() }} />}
       {leaving && <ConfirmDialog title="Leave without saving?" body={`${active.title} has changes that are not saved.`} confirmLabel="Discard changes" cancelLabel="Stay" destructive
         onCancel={() => setLeaving(null)} onConfirm={() => { const id = leaving; setLeaving(null); dirtyRef.current = false; setDirty(false); onSection(id) }} />}

@@ -53,7 +53,7 @@ export function SectionFrame({ title, hint, dirty, errors, onSave, onReset, chil
       <div className="cset-body">{children}</div>
       <div className="cset-actions">
         {errors.slice(0, 3).map(error => <Banner tone="bad" key={error}>{error}</Banner>)}
-        <button className="btn" onClick={() => (host ? host.askReset(onReset) : onReset())}>Reset to defaults</button>
+        <button className="btn cset-reset" onClick={() => (host ? host.askReset(onReset) : onReset())}>Reset to defaults</button>
         {host && <button className="btn" disabled={!dirty} onClick={host.undo}>Undo changes</button>}
         <button className="btn pri" disabled={!dirty || errors.length > 0} onClick={onSave}>Save</button>
       </div>

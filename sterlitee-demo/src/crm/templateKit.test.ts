@@ -40,8 +40,8 @@ describe('parseKit', () => {
   })
   it('enforces button counts', () => {
     expect(errorsOf(wa({ buttons: 'a|b|c|d' })).join()).toMatch(/3/)
-    expect(errorsOf(wa({ buttons: 'a=https://x.com|b=https://y.com|c=https://z.com' })).join()).toMatch(/2/)
-    expect(errorsOf(wa({ buttons: 'a|b=https://x.com' })).join()).toMatch(/mix/)
+    expect(errorsOf(wa({ buttons: 'a=https://x.com|b=https://y.com|c=https://z.com' })).join()).toMatch(/2 URL/)
+    expect(errorsOf(wa({ buttons: 'a|b=https://x.com|c' })).join()).toMatch(/together/)
   })
   it('reports row numbers and keeps valid rows', () => {
     const result = parseKit(`${HEAD}\n${wa()}\n${wa({ name: 'BAD' })}`, 'csv')
@@ -60,5 +60,34 @@ describe('parseKit', () => {
     expect(result.invalid).toEqual([])
     expect(result.valid[0].template.triggers).toEqual([{ event: 'new_lead', value: 'Website' }, { event: 'status', value: 'Lost' }])
     expect(parseKit('{', 'json').invalid[0].errors[0]).toMatch(/JSON/)
+  })
+})
+
+describe('C1 kit v2', () => {
+  it('reads qr:Label=nodeId, a location header and a missed_call trigger', () => {
+    const line = wa({ header_type: 'location', buttons: 'qr:Explore=info|qr:Call me=call|Map=https://maps.example.com/x', triggers: 'missed_call' })
+    const r = parseKit(`${HEAD}\n${line}`, 'csv')
+    expect(r.invalid).toEqual([])
+    expect(r.valid[0].template.headerType).toBe('location')
+    expect(r.valid[0].template.buttons.map(b => [b.type, b.value])).toEqual([['quick_reply', 'info'], ['quick_reply', 'call'], ['url', 'https://maps.example.com/x']])
+    expect(r.valid[0].template.triggers).toEqual([{ event: 'missed_call', value: '' }])
+    expect(errorsOf(wa({ buttons: 'qr:Bad=Not An Id' })).join()).toMatch(/bot step/)
+  })
+})
+
+describe('C2 docs/wa-flow-v2-kit.csv', () => {
+  it('imports with no errors: 8 WhatsApp and 8 email templates, all new', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { planKit } = await import('./templateKit')
+    const text = readFileSync(new URL('../../docs/wa-flow-v2-kit.csv', import.meta.url), 'utf8')
+    const { valid, invalid } = parseKit(text, 'csv')
+    expect(invalid).toEqual([])
+    expect(valid.filter(row => row.template.channel === 'whatsapp')).toHaveLength(8)
+    expect(valid.filter(row => row.template.channel === 'email')).toHaveLength(8)
+    const plan = planKit(valid, [])
+    expect(plan.filter(row => row.action !== 'new').map(row => [row.template.name, row.errors])).toEqual([])
+    expect(valid.every(row => row.template.footer === 'K-RERA: PRM/KA/RERA/XXXX' || row.template.channel === 'email')).toBe(true)
+    expect(valid.filter(row => row.template.channel === 'email').every(row => row.template.body.endsWith('K-RERA: PRM/KA/RERA/XXXX'))).toBe(true)
+    expect(plan.filter(row => row.template.channel === 'whatsapp').flatMap(row => row.notes)).toEqual([])
   })
 })

@@ -5,6 +5,7 @@ import type { PtSlab, TaxSlab } from '../../../functions/src/hr/statutoryLib'
 import { CHAIN_TYPES, MAX_LETTER_BODY, sanitizeHrSettings, type ChainStep, type HrSettings, type LeaveType } from '../settings'
 import { REQUEST_LABELS } from '../hrUi'
 import type { HrEnv } from '../env'
+import { Banner } from '../../ui/Banner'
 import '../../styles/hr.css'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -358,7 +359,7 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
       </Section>
 
       <div className="hr-savebar">
-        {errors.slice(0, 3).map(error => <span className="hr-error" key={error}>{error}</span>)}
+        {errors.slice(0, 3).map(error => <Banner key={error} tone="bad">{error}</Banner>)}
         {notice && <span className="hr-muted">{notice}</span>}
         <button className="btn pri" disabled={!dirty || errors.length > 0} onClick={save}>Save settings</button>
       </div>

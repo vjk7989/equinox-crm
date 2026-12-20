@@ -280,7 +280,8 @@ describe('B4 MetaHub: the URL drives the tab', () => {
   it.each([['forms', 'leads', 'Leads &amp; forms'], ['campaigns', 'campaigns', 'Campaigns'], ['alerts', 'alerts', 'Alerts'], ['stats', 'ads', 'Ad stats']])('#/meta/%s opens %s', (link, tab, label) => {
     const html = render(link)
     expect(html).toContain(`TAB=${tab}`)
-    expect(html).toContain(`aria-selected="true" class="on">${label}</button>`)
+    expect(html).toContain('class="ds-tabs"')
+    expect(html).toContain(`aria-selected="true" tabindex="0" class="on">${label}</button>`)
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
   })
   it.each([[undefined], [''], ['unknown'], ['ads'], ['leads'], ['FORMS'], ['__proto__'], ['constructor'], ['toString']])('%j falls back to Leads & forms', link => {
@@ -319,9 +320,9 @@ describe('B5 LoadError', () => {
   })
   it('Retry calls onRetry once per press', () => {
     const onRetry = vi.fn()
-    const tree = LoadError({ message: 'x', onRetry }) as ReactElement<{ children: ReactElement<{ onClick?: () => void }>[] }>
-    const button = tree.props.children.find(child => child.type === 'button')!
-    button.props.onClick!()
+    const tree = LoadError({ message: 'x', onRetry }) as ReactElement<{ action?: { label: string; onClick: () => void } }>
+    expect(tree.props.action?.label).toBe('Retry')
+    tree.props.action!.onClick()
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
   it('Call logs Retry shows the skeleton and re-runs the load', () => {
@@ -433,14 +434,14 @@ describe('B11 My Day: overdue first only when there is something overdue', () =>
   it('nothing overdue: no .late, no late tile, "All caught up."', () => {
     const html = render({})
     expect(html).toContain('class="pad myday"')
-    expect(html).not.toContain('kpi-late')
+    expect(html).not.toContain('stat-bad')
     expect(html).toContain('All caught up.')
   })
   it('a task due today is not overdue (boundary)', () => expect(render({ tasks: [task(`${TODAY}T00:00:00`)] })).not.toContain('myday late'))
   it('a task from yesterday is overdue: .late and the tile reads Overdue with its icon', () => {
     const html = render({ tasks: [task('2026-12-19T23:59:00')] })
     expect(html).toContain('class="pad myday late"')
-    expect(html).toMatch(/class="kpi kpi-late"[^>]*><small><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg> Overdue<\/small><b>1<\/b>/)
+    expect(html).toMatch(/class="stat-tile stat-bad stat-act"[^>]*><span class="stat-label"><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg> Overdue<\/span><strong class="stat-value">1<\/strong>/)
   })
   it("someone else's or a done task does not make the day late", () => {
     expect(render({ tasks: [task('2026-12-10T09:00:00', { exec: 'Other' })] })).not.toContain('myday late')
@@ -449,7 +450,7 @@ describe('B11 My Day: overdue first only when there is something overdue', () =>
   it('an overdue follow-up counts; tile total adds tasks and leads', () => {
     const html = render({ tasks: [task('2026-12-18T09:00:00')], leads: [{ id: 'L9', name: 'Bala', exec: 'Ravi', status: 'New', followUpDate: '2026-12-19' }] })
     expect(html).toContain('myday late')
-    expect(html).toMatch(/ Overdue<\/small><b>2<\/b>/)
+    expect(html).toMatch(/ Overdue<\/span><strong class="stat-value">2<\/strong>/)
   })
   it('phone CSS: Overdue gets order 1 only under .late; otherwise it sorts last', () => {
     const css = read('./styles/mobile-admin.css')
@@ -467,7 +468,7 @@ describe('B12 Collections overview', () => {
   afterEach(() => vi.restoreAllMocks())
   const pay = (id: string, amount: number, due: string, status = 'Overdue') => ({ id, customer: 'Cust ' + id, booking: 'B' + id, milestone: 'Slab', due, amount, paid: 0, status })
   const render = (payments: unknown[]) => renderToStaticMarkup(createElement(CollectionsOverview, { store: { payments } as never, onOpenCollections: () => {} }))
-  const tile = (html: string) => html.match(/<small>Overdue<\/small><b>([^<]+)<\/b>/)?.[1]
+  const tile = (html: string) => html.match(/<span class="stat-label">Overdue<\/span><strong class="stat-value">([^<]+)<\/strong>/)?.[1]
   const total = (html: string) => html.match(/Total overdue<\/b><\/div><span class="co-amt"><b>([^<]+)<\/b>/)?.[1]
   it('the total row equals the Overdue tile', () => {
     const html = render([pay('1', 150000, '2026-12-01'), pay('2', 250000, '2026-12-10'), pay('3', 999999, '2026-12-01', 'Due')])

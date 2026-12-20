@@ -5,7 +5,11 @@ function grp(n: number) {
   rest = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',')
   return rest + ',' + last
 }
-export const inr = (n: number) => '₹' + grp(n)
+export const inr = (n: number) => {
+  if (!Number.isFinite(n)) return '–'
+  const rounded = Math.round(n)
+  return (rounded < 0 ? '-₹' : '₹') + grp(Math.abs(rounded))
+}
 // For money being recorded: whole rupees read as inr (₹4,29,32,480), an amount with paise shows both digits (₹1,000.50) so it is never misstated.
 export const inrExact = (n: number) => {
   const cents = Math.round(Math.abs(n) * 100)
@@ -22,16 +26,26 @@ export const validPhone = (value: string) => {
   return /^[+\d\s]+$/.test(value) && digits >= 8 && digits <= 16
 }
 export const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-export const fmtDate = (iso: string) => {
+const IST = 'Asia/Kolkata'
+type When = string | { seconds: number } | null | undefined
+const toDate = (value: When) => {
+  if (value === null || value === undefined || value === '') return null
+  const d = new Date(typeof value === 'object' ? value.seconds * 1000 : value)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+export const fmtDate = (value: When) => toDate(value)?.toLocaleDateString('en-IN', { timeZone: IST, day: '2-digit', month: 'short', year: 'numeric' }) ?? '—'
+export const fmtTime = (value: When) => toDate(value)?.toLocaleTimeString('en-IN', { timeZone: IST, hour: '2-digit', minute: '2-digit', hour12: true }) ?? '—'
+// YYYY-MM-DD of the India calendar day; empty for an invalid time.
+export const istDate = (iso: string) => {
   const d = new Date(iso)
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-CA', { timeZone: IST })
 }
 // A date-only value (or exactly midnight UTC) carries no real time; showing it would read as 05:30 am in IST.
 const NO_TIME = /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/
-export const fmtDT = (iso: string) => {
-  if (NO_TIME.test(iso)) return fmtDate(iso)
-  const d = new Date(iso)
-  return fmtDate(iso) + ', ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+export const fmtDT = (value: When) => {
+  if (!toDate(value)) return '—'
+  if (typeof value === 'string' && NO_TIME.test(value)) return fmtDate(value)
+  return fmtDate(value) + ', ' + fmtTime(value)
 }
 export const fmtRelative = (iso: string) => {
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
@@ -50,7 +64,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const fmtStamp = (iso: string) => {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
-  return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  const part = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: IST, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).map(p => [p.type, p.value]))
+  return `${part.day} ${MONTHS[Number(istDate(iso).slice(5, 7)) - 1]} ${part.year} ${part.hour}:${part.minute}:${part.second}`
 }
 export const toInputDate = (iso: string) => {
   const d = new Date(iso)

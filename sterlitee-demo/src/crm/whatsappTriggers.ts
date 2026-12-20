@@ -6,6 +6,7 @@ export const TRIGGER_LOG_LIMIT = 200
 export function describeTrigger(trigger: TemplateTrigger): string {
   if (trigger.kind === 'new_lead') return trigger.source ? `New lead from ${trigger.source}` : 'New lead created'
   if (trigger.kind === 'cp_registration') return 'Channel partner lead registered'
+  if (trigger.kind === 'missed_call') return 'Missed inbound call'
   if (trigger.kind === 'site_visit') return [trigger.onScheduled ? 'Site visit scheduled' : '', trigger.reminderHours !== null ? `Site visit reminder ${trigger.reminderHours}h before` : ''].filter(Boolean).join(' + ')
   return [trigger.daysBefore !== null ? `Payment due ${trigger.daysBefore === 0 ? 'today' : `${trigger.daysBefore}d before`}` : '', trigger.onOverdue ? 'Payment overdue' : ''].filter(Boolean).join(' + ')
 }

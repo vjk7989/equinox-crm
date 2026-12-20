@@ -84,7 +84,7 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
               <div style={{ whiteSpace: 'pre-wrap' }}>{message.text}</div>
               <small className="muted" aria-label={message.direction === 'in' ? 'Received' : `Status: ${tick}`}>
                 {message.direction === 'in' ? 'Received' : 'Sent'} {when(message.at)}
-                {message.direction === 'out' && <span style={{ marginLeft: 6, color: tick === 'read' ? '#2563eb' : tick === 'failed' ? '#b91c1c' : undefined }}>{TICK_MARKS[tick]}</span>}
+                {message.direction === 'out' && <span style={{ marginLeft: 6, color: tick === 'read' ? 'var(--info)' : tick === 'failed' ? 'var(--bad)' : undefined }}>{TICK_MARKS[tick]}</span>}
               </small>
               {tick === 'failed' && <small className="err" style={{ display: 'block' }}>Failed{message.error ? `: ${message.error}` : ''}</small>}
             </div>

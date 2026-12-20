@@ -9,16 +9,17 @@ import { sanitizeWhatsApp, type WhatsAppSettings } from './waSettings'
 
 // wa_outbox/{id}: written by triggers and callables, owned by this module after creation.
 export type OutboxStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'held'
+export type TemplateHeader = { type: 'document'; link: string; filename: string } | { type: 'image'; link: string } | { type: 'location'; latitude: number; longitude: number; name: string; address: string }
 export type Outbox = {
   leadId: string
   category?: 'marketing' | 'utility' | 'service' // defaults to 'service'
   ignoreOptOut?: boolean // the STOP confirmation reply: skips the opt-out hold
-  template?: { name: string; language: string; params: string[] }
+  template?: { name: string; language: string; params: string[]; header?: TemplateHeader; buttons?: { index: number; payload: string }[] }
   seq?: number // position inside one multi-part reply
   after?: string // outbox id that must settle before this item is sent
   source?: 'bot' // written by the WhatsApp bot: its messages carry bot: true on the timeline
   text?: string
-  interactive?: { type: 'list' | 'button'; header?: string; body: string; footer?: string; button?: string; rows?: { id: string; title: string; description?: string }[]; buttons?: { id: string; title: string }[] }
+  interactive?: { type: 'list' | 'button' | 'cta_url'; header?: string; body: string; footer?: string; button?: string; section?: string; rows?: { id: string; title: string; description?: string }[]; buttons?: { id: string; title: string }[]; cta?: { label: string; url: string } }
   media?: { type: 'document' | 'image' | 'video'; link: string; filename?: string; caption?: string }
   body?: string // rendered text for the lead timeline
   to?: string // defaults to the lead phone
@@ -138,8 +139,14 @@ const retry = (previous: number | undefined, now: number, error: string): [Outbo
 
 // Meta rejects malformed interactive and media payloads, and an http link would go out unencrypted: refuse them locally.
 function validPayload(item: Outbox): boolean {
+  const header = item.template?.header
+  if (header && header.type !== 'location' && !/^https:\/\//i.test(header.link)) return false
+  if (header?.type === 'location' && !(Number.isFinite(header.latitude) && Number.isFinite(header.longitude))) return false
   const ui = item.interactive
+  if ((ui?.footer?.length ?? 0) > BOT_LIMITS.header) return false
+  if (ui?.type === 'cta_url') return (ui.header?.length ?? 0) <= BOT_LIMITS.header && !!ui.body && ui.body.length <= BOT_LIMITS.interactiveText && !!ui.cta?.label && ui.cta.label.length <= 20 && /^https:\/\/\S+$/i.test(ui.cta.url ?? '')
   if (ui) {
+    if ((ui.section?.length ?? 0) > BOT_LIMITS.rowTitle) return false
     const options = ui.type === 'list' ? ui.rows : ui.buttons
     const max = ui.type === 'list' ? BOT_LIMITS.children : BOT_LIMITS.buttons
     const titleMax = ui.type === 'list' ? BOT_LIMITS.rowTitle : BOT_LIMITS.buttonTitle
@@ -149,18 +156,26 @@ function validPayload(item: Outbox): boolean {
   return !item.media || /^https:\/\//i.test(item.media.link)
 }
 
+const headerParameter = (header: TemplateHeader) => header.type === 'document' ? { type: 'document', document: { link: header.link, filename: header.filename } }
+  : header.type === 'image' ? { type: 'image', image: { link: header.link } }
+  : { type: 'location', location: { latitude: header.latitude, longitude: header.longitude, name: header.name, address: header.address } }
+
 function payload(item: Outbox, to: string): Record<string, unknown> {
   if (item.template) {
-    const { name, language, params } = item.template
-    return {
-      messaging_product: 'whatsapp', to, type: 'template',
-      template: { name, language: { code: language }, ...(params?.length ? { components: [{ type: 'body', parameters: (params ?? []).map(text => ({ type: 'text', text: text == null ? '' : String(text) })) }] } : {}) },
-    }
+    const { name, language, params, header, buttons } = item.template
+    const components = [
+      ...(header ? [{ type: 'header', parameters: [headerParameter(header)] }] : []),
+      ...(params?.length ? [{ type: 'body', parameters: (params ?? []).map(text => ({ type: 'text', text: text == null ? '' : String(text) })) }] : []),
+      ...(buttons ?? []).map(({ index, payload }) => ({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload }] })),
+    ]
+    return { messaging_product: 'whatsapp', to, type: 'template', template: { name, language: { code: language }, ...(components.length ? { components } : {}) } }
   }
   const ui = item.interactive
   if (ui) {
-    const action = ui.type === 'list'
-      ? { button: ui.button ?? 'Choose', sections: [{ title: 'Options', rows: (ui.rows ?? []).map(({ id, title, description }) => ({ id, title, ...(description ? { description } : {}) })) }] }
+    const action = ui.type === 'cta_url'
+      ? { name: 'cta_url', parameters: { display_text: ui.cta?.label ?? '', url: ui.cta?.url ?? '' } }
+      : ui.type === 'list'
+      ? { button: ui.button ?? 'Choose', sections: [{ title: ui.section || 'Options', rows: (ui.rows ?? []).map(({ id, title, description }) => ({ id, title, ...(description ? { description } : {}) })) }] }
       : { buttons: (ui.buttons ?? []).map(({ id, title }) => ({ type: 'reply', reply: { id, title } })) }
     return {
       messaging_product: 'whatsapp', to, type: 'interactive',
@@ -179,7 +194,7 @@ function payload(item: Outbox, to: string): Record<string, unknown> {
 const timelineBody = (item: Outbox): string => {
   if (item.body ?? item.text) return item.body ?? item.text ?? ''
   const ui = item.interactive
-  if (ui) return [ui.body, ...(ui.rows ?? ui.buttons ?? []).map(row => `• ${row.title}`)].join('\n')
+  if (ui) return [ui.body, ...(ui.cta ? [`• ${ui.cta.label}`] : (ui.rows ?? ui.buttons ?? []).map(row => `• ${row.title}`))].join('\n')
   return item.media?.caption || item.media?.filename || (item.media ? `[${item.media.type}]` : '')
 }
 

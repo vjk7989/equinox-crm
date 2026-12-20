@@ -4,11 +4,12 @@ import { getFirestore, type Firestore, type Transaction } from 'firebase-admin/f
 import { onDocumentCreated } from 'firebase-functions/v2/firestore'
 import { phoneKey } from './leadIntake'
 import { startHandover } from './waBotHandover'
-import { bookInput, nodeAt, optInSpecs, startBooking } from './waBotBook'
+import { bookInput, bookingUrl, nodeAt, optInSpecs, startBooking } from './waBotBook'
 import { renderNode, sanitizeBot, type BotNode, type BotSpec, type WaBotSettings } from './waBotLib'
 import { sanitizeWhatsApp } from './waSettings'
 import { sanitizeWebsite, type WebsiteSettings } from './websiteLib'
 import { sanitizeGoogleAds } from './googleAdsLib'
+import { sanitizeLists } from './crm/listsLib'
 
 // wa_bot_sessions/{phoneKey}: server-only conversation state.
 export type BotSession = {
@@ -26,7 +27,7 @@ export type BotSession = {
 }
 type Data = Record<string, unknown>
 export type BotInput = { text: string; upper: string; replyId: string }
-export type StepCtx = { db: Firestore; tx: Transaction; bot: WaBotSettings; website: WebsiteSettings; googleAdsAssignees?: string[]; lead: Data; leadId: string; key: string; wamid: string; now: number; session: BotSession; write: (apply: (tx: Transaction) => void) => void }
+export type StepCtx = { db: Firestore; tx: Transaction; bot: WaBotSettings; website: WebsiteSettings; doneVisitStatuses: Set<string>; googleAdsAssignees?: string[]; lead: Data; leadId: string; key: string; wamid: string; now: number; session: BotSession; write: (apply: (tx: Transaction) => void) => void }
 export type StepResult = { session: Partial<BotSession>; specs: BotSpec[]; choice: string; nodeId: string }
 export type BotOutcome = 'off' | 'skip' | 'duplicate' | 'paused' | 'replied'
 
@@ -54,9 +55,28 @@ function landing(bot: WaBotSettings, start: BotNode): BotNode {
   }
 }
 
-async function goto(ctx: StepCtx, id: string, choice: string): Promise<StepResult> {
-  const target = nodeAt(ctx.bot, id) ?? nodeAt(ctx.bot, ctx.bot.rootId)
+async function qualified(ctx: StepCtx): Promise<boolean> {
+  const { bands, visitDone } = ctx.bot.qualify
+  if (typeof ctx.lead.scoreBand === 'string' && (bands as string[]).includes(ctx.lead.scoreBand)) return true
+  if (!visitDone) return false
+  // "Done" is whatever statuses the admin marked as done in the visit status list.
+  const visits = await ctx.tx.get(ctx.db.collection('crm_visits').where('leadId', '==', ctx.leadId))
+  return visits.docs.some(visit => ctx.doneVisitStatuses.has(String((visit.data() as Data).status)))
+}
+
+async function goto(ctx: StepCtx, id: string, choice: string, depth = 0): Promise<StepResult> {
+  let target = nodeAt(ctx.bot, id) ?? nodeAt(ctx.bot, ctx.bot.rootId)
   if (!target) return { session: {}, specs: [], choice, nodeId: id }
+  if (target.kind === 'qualify') {
+    const branch = target.branch
+    if (!branch || depth >= 3) return goto(ctx, ctx.bot.rootId, choice, 3)
+    return goto(ctx, (await qualified(ctx)) ? branch.yes : branch.no, choice, depth + 1)
+  }
+  if (target.link?.booking) {
+    const base = ctx.bot.websiteBookingUrl
+    if (!base) return { session: { nodeId: ctx.bot.rootId, step: 'menu', draft: null, invalid: 0 }, specs: [{ kind: 'text', body: `${target.text}\n\nOur team will share the booking link with you shortly. Type AGENT and they will arrange it.`.slice(0, 4096) }], choice, nodeId: target.id }
+    target = { ...target, link: { ...target.link, url: bookingUrl(ctx) } }
+  }
   if (target.kind === 'handover') return startHandover(ctx, 'customer', target.id, choice)
   if (target.kind === 'book_visit' || target.kind === 'book_call') return startBooking(ctx, target)
   const specs = renderNode(target, ctx.bot.nodes)
@@ -126,8 +146,8 @@ const outboxDoc = (leadId: string, spec: BotSpec, now: number, seq: number, afte
 })
 
 async function loadSettings(db: Firestore) {
-  const doc = (await db.doc('shared_documents/crm_settings').get()).data()?.doc as { waBot?: unknown; whatsapp?: unknown; website?: unknown; googleAds?: unknown } | undefined
-  return { bot: sanitizeBot(doc?.waBot), whatsapp: sanitizeWhatsApp(doc?.whatsapp), website: sanitizeWebsite(doc?.website), googleAdsAssignees: sanitizeGoogleAds(doc?.googleAds).assignees }
+  const doc = (await db.doc('shared_documents/crm_settings').get()).data()?.doc as { waBot?: unknown; whatsapp?: unknown; website?: unknown; googleAds?: unknown; lists?: unknown } | undefined
+  return { bot: sanitizeBot(doc?.waBot), whatsapp: sanitizeWhatsApp(doc?.whatsapp), website: sanitizeWebsite(doc?.website), googleAdsAssignees: sanitizeGoogleAds(doc?.googleAds).assignees, doneVisitStatuses: new Set(sanitizeLists(doc?.lists).visitStatuses.filter(item => item.state === 'done').map(item => item.id)) }
 }
 
 // One transaction per inbound message: session, outbox replies and activity all commit together or not at all.
@@ -135,7 +155,7 @@ export async function handleBotInbound(db: Firestore, wamid: string, message: Da
   const leadId = typeof message.leadId === 'string' ? message.leadId : ''
   const key = typeof message.phoneKey === 'string' ? message.phoneKey : ''
   if (message.direction !== 'in' || !leadId || !key) return 'skip'
-  const { bot, whatsapp, website, googleAdsAssignees } = await loadSettings(db)
+  const { bot, whatsapp, website, googleAdsAssignees, doneVisitStatuses } = await loadSettings(db)
   if (!bot.enabled) return 'off'
   if (bot.testNumbers.length && !bot.testNumbers.map(phoneKey).includes(key)) return 'skip'
   const body = typeof message.text === 'string' ? message.text.trim() : ''
@@ -162,7 +182,7 @@ export async function handleBotInbound(db: Firestore, wamid: string, message: Da
     }
     const resumed = session.pausedBy !== null
     const expired = !stored || now - session.updatedAt > bot.sessionTtlHours * HOUR || session.leadId !== leadId || !session.nodeId
-    const ctx: StepCtx = { db, tx, bot, website, googleAdsAssignees, lead, leadId, key, wamid, now, session, write: apply => void writes.push(apply) }
+    const ctx: StepCtx = { db, tx, bot, website, doneVisitStatuses, googleAdsAssignees, lead, leadId, key, wamid, now, session, write: apply => void writes.push(apply) }
     const result = await step(ctx, input, expired || resumed)
     // A resumed or expired session restarts; clear the pause marker either way.
     tx.set(sessionRef, { ...track, ...(resumed ? { pausedUntil: 0, pausedBy: null } : {}), ...result.session }, { merge: true })
@@ -170,7 +190,10 @@ export async function handleBotInbound(db: Firestore, wamid: string, message: Da
     if (resumed) tx.update(db.doc(`crm_leads/${leadId}`), { waBotPausedUntil: 0 })
     writes.forEach(apply => apply(tx))
     const outboxId = (index: number) => sha(`bot:${wamid}:${index}`)
-    result.specs.forEach((spec, index) => tx.create(db.doc(`wa_outbox/${outboxId(index)}`), outboxDoc(leadId, spec, now, index, index ? outboxId(index - 1) : null)))
+    // The brand footer (K-RERA line) goes on every interactive message, wherever it was built.
+    const footer = bot.brand.footer
+    const specs = result.specs.map((spec): BotSpec => (footer && spec.kind === 'interactive' && !spec.interactive.footer ? { ...spec, interactive: { ...spec.interactive, footer } } : spec))
+    specs.forEach((spec, index) => tx.create(db.doc(`wa_outbox/${outboxId(index)}`), outboxDoc(leadId, spec, now, index, index ? outboxId(index - 1) : null)))
     const label = result.nodeId && nodeAt(bot, result.nodeId)?.title
     tx.create(db.doc(`lead_activities/bot-${sha(wamid)}`), {
       lead_id: leadId, at: new Date(now).toISOString(), kind: 'whatsapp', body: `Bot: ${label || result.choice}`,

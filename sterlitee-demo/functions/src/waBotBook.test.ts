@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_WA_BOT } from './waBotLib'
+import { LEGACY_WA_BOT as DEFAULT_WA_BOT } from './waBotLegacy.testutil'
 import { makeDb } from './waFakeDb.testutil'
 import { computeSlots, DEFAULT_WEBSITE } from './websiteLib'
 

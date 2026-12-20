@@ -4,10 +4,12 @@ import { db } from '../firebase'
 import { useCrmSettings } from '../crm/crmSettings'
 import { campaignLabel, changeText, istTime, kindLabel, newestFirst, parseAlert, parseAudit, resultKind, resultLabel, sourceLabel, valueText, type AlertRow, type AuditRow } from '../crm/metaAlertsClient'
 import { SkeletonRows } from '../ui'
+import { Badge } from '../ui/Badge'
+import { EmptyState } from '../ui/EmptyState'
 import '../styles/pages.css'
 import { LoadError } from '../ui/LoadError'
 
-const CHIP = { ok: 'c-green', warn: 'c-orange', bad: 'c-red' } as const
+const CHIP = { ok: 'green', warn: 'orange', bad: 'red' } as const
 type Feed<TRow> = { rows: TRow[]; state: 'loading' | 'ready' | 'error' }
 
 function useFeed<TRow>(name: string, max: number, parse: (id: string, data: Record<string, unknown>) => TRow): Feed<TRow> & { retry: () => void } {
@@ -45,7 +47,7 @@ export function MetaAlerts({ isAdmin = false }: { isAdmin?: boolean }) {
       <h3>Alerts</h3>
       {alerts.state === 'loading' && <SkeletonRows label="Loading alerts" rows={4} />}
       {alerts.state === 'error' && <LoadError message="Couldn't load the alerts." onRetry={alerts.retry} />}
-      {alerts.state === 'ready' && !alerts.rows.length && <div className="empty">No alerts yet. You'll see one here when spend or cost per lead crosses your limits.</div>}
+      {alerts.state === 'ready' && !alerts.rows.length && <EmptyState message="No alerts yet. You'll see one here when spend or cost per lead crosses your limits." />}
       {alerts.state === 'ready' && alerts.rows.length > 0 && (
         <><div className="tbl-wrap wa-table">
           <table className="tbl small">
@@ -53,7 +55,7 @@ export function MetaAlerts({ isAdmin = false }: { isAdmin?: boolean }) {
             <tbody>{newestFirst(alerts.rows).map(row => (
               <tr key={row.id}>
                 <td>{istTime(row.at)}</td>
-                <td><span className="chip c-orange"><i />{kindLabel(row.kind)}</span>{row.autoPaused && <> <span className="chip c-red"><i />Auto-paused</span></>}</td>
+                <td><Badge color="orange">{kindLabel(row.kind)}</Badge>{row.autoPaused && <> <Badge color="red">Auto-paused</Badge></>}</td>
                 <td>{campaignLabel(row)}</td>
                 <td>{valueText(row)}</td>
                 <td>{row.text}</td>
@@ -62,15 +64,15 @@ export function MetaAlerts({ isAdmin = false }: { isAdmin?: boolean }) {
           </table>
         </div>
         <ul className="rc-list wa-cards">{newestFirst(alerts.rows).map(row => (
-          <li key={row.id} className="rc"><div className="rc-h"><b>{campaignLabel(row)}</b><span className="chip c-orange"><i />{kindLabel(row.kind)}</span></div>
-            <div className="rc-m"><span>{istTime(row.at)}</span>{row.autoPaused && <span className="chip c-red"><i />Auto-paused</span>}</div><div>{valueText(row)}</div>{row.text && <small className="muted">{row.text}</small>}</li>
+          <li key={row.id} className="rc"><div className="rc-h"><b>{campaignLabel(row)}</b><Badge color="orange">{kindLabel(row.kind)}</Badge></div>
+            <div className="rc-m"><span>{istTime(row.at)}</span>{row.autoPaused && <Badge color="red">Auto-paused</Badge>}</div><div>{valueText(row)}</div>{row.text && <small className="muted">{row.text}</small>}</li>
         ))}</ul></>
       )}
 
       <h3>Recent changes</h3>
       {audit.state === 'loading' && <SkeletonRows label="Loading recent changes" rows={4} />}
       {audit.state === 'error' && <LoadError message="Couldn't load the recent changes." onRetry={audit.retry} />}
-      {audit.state === 'ready' && !audit.rows.length && <div className="empty">No changes made from the CRM yet.</div>}
+      {audit.state === 'ready' && !audit.rows.length && <EmptyState message="No changes made from the CRM yet." />}
       {audit.state === 'ready' && audit.rows.length > 0 && (
         <><div className="tbl-wrap wa-table">
           <table className="tbl small">
@@ -81,14 +83,14 @@ export function MetaAlerts({ isAdmin = false }: { isAdmin?: boolean }) {
                 <td>{row.by}</td>
                 <td>{row.objectName}</td>
                 <td>{changeText(row)}</td>
-                <td><span className={'chip ' + CHIP[resultKind(row.result)]}><i />{resultLabel(row.result)}</span>{row.error && <small className="muted" style={{ display: 'block' }}>{row.error}</small>}</td>
+                <td><Badge color={CHIP[resultKind(row.result)]}>{resultLabel(row.result)}</Badge>{row.error && <small className="muted" style={{ display: 'block' }}>{row.error}</small>}</td>
                 <td>{sourceLabel(row.source)}</td>
               </tr>
             ))}</tbody>
           </table>
         </div>
         <ul className="rc-list wa-cards">{newestFirst(audit.rows).map(row => (
-          <li key={row.id} className="rc"><div className="rc-h"><b>{row.objectName}</b><span className={'chip ' + CHIP[resultKind(row.result)]}><i />{resultLabel(row.result)}</span></div>
+          <li key={row.id} className="rc"><div className="rc-h"><b>{row.objectName}</b><Badge color={CHIP[resultKind(row.result)]}>{resultLabel(row.result)}</Badge></div>
             <div>{changeText(row)}</div>{row.error && <small className="muted">{row.error}</small>}<div className="rc-m"><span>{istTime(row.at)}</span><span>{row.by}</span><span>{sourceLabel(row.source)}</span></div></li>
         ))}</ul></>
       )}

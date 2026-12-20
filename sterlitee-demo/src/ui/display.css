@@ -1,0 +1,36 @@
+/* Display components: Badge, Panel, StatTile, DataList (DESIGN-SYSTEM.md). */
+.chip.chip-good{background:var(--good-bg);color:var(--good)}
+.chip.chip-warn{background:var(--warn-bg);color:var(--warn)}
+.chip.chip-bad{background:var(--bad-bg);color:var(--bad)}
+.chip.chip-info{background:var(--info-bg);color:var(--info)}
+.chip.chip-mute{background:var(--mute-bg);color:var(--mute)}
+
+.ds-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);min-width:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
+.panel-head h3{margin:0;font-size:var(--fs-lg);font-weight:600;color:var(--tx)}
+.panel-actions{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.panel-body{padding:var(--sp-4)}
+
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--sp-2)}
+@media(max-width:600px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stat-tile{display:flex;flex-direction:column;gap:var(--sp-1);min-width:0;padding:var(--sp-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);color:var(--tx);text-align:left;font:inherit;text-decoration:none}
+.stat-label{font-size:var(--fs-sm);color:var(--mut)}
+.stat-value{font-size:var(--fs-xl);font-weight:600;overflow-wrap:anywhere}
+.stat-note{font-size:var(--fs-sm);color:var(--mut)}
+.stat-bad{border-color:var(--bad)}
+.stat-bad .stat-label{color:var(--bad);font-weight:600}
+.stat-act{cursor:pointer;min-height:var(--h-touch)}
+.stat-act:hover{background:var(--hov)}
+
+.dl-narrow{display:none}
+.dl-cards{gap:var(--sp-2);padding:var(--sp-3)}
+.dl-sort{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;min-height:var(--h-ctl-sm)}
+.dl-cards .card{cursor:default;margin:0}
+.dl-cards .dl-open,.tbl tr.dl-open{cursor:pointer}
+.dl-wide .tbl tbody tr:not(.dl-open){cursor:default}
+.dl-open:hover{background:var(--hov)}
+.dl-title{font-weight:600;color:var(--tx)}
+.dl-field{display:flex;justify-content:space-between;gap:var(--sp-3);font-size:var(--fs-md)}
+.dl-field span:first-child{color:var(--mut)}
+@media(max-width:600px){.dl-wide{display:none}.dl-narrow{display:block}.dl-cards{display:grid}.dl-open{min-height:var(--h-touch)}}
+@media(max-width:600px),(pointer:coarse){.dl-sort{min-height:var(--h-touch)}}

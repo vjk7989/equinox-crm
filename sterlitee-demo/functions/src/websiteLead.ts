@@ -5,7 +5,7 @@ import { onRequest } from 'firebase-functions/v2/https'
 import { chooseAssignee } from './assignStore'
 import { istDate, sanitizeGoogleAds } from './googleAdsLib'
 import { awayNames, emailKey, execEmailFor, phoneKey, registrationEntry, sameKey } from './leadIntake'
-import { DEFAULT_WEBSITE, enquiryNote, isSlotOpen, originFields, parseEnquiry, sanitizeWebsite, slotInstant, visitDoc, visitNote, VISIT_SCHEDULED_STATUS, type WebsiteSettings } from './websiteLib'
+import { DEFAULT_WEBSITE, bookingTokenOf, enquiryNote, isSlotOpen, originFields, parseEnquiry, sanitizeWebsite, slotInstant, visitDoc, visitNote, VISIT_SCHEDULED_STATUS, type WebsiteSettings } from './websiteLib'
 
 const AUTHOR = 'website@sterlitee.com'
 const SOURCE = 'Website'
@@ -22,7 +22,7 @@ async function loadSettings(db: Firestore): Promise<{ website: WebsiteSettings; 
 
 // Server-to-server: the marketing site posts each enquiry with a shared key kept only in integrations/website.
 export const websiteLead = onRequest(async (req, res) => {
-  if (req.method !== 'POST') { res.status(405).json({ message: 'POST only' }); return }
+  if (req.method !== 'POST' && req.method !== 'GET') { res.status(405).json({ message: 'POST or GET only' }); return }
   try {
     const db = getFirestore()
     const integRef = db.doc('integrations/website')
@@ -30,6 +30,14 @@ export const websiteLead = onRequest(async (req, res) => {
     if (typeof expected !== 'string' || !expected) { res.status(503).json({ message: 'Not configured' }); return }
     const sent = req.get('x-webhook-key') ?? ''
     if (!sameKey(sent, expected)) { res.status(401).json({ message: 'Unauthorized' }); return }
+    if (req.method === 'GET') {
+      // Prefills the booking form from a WhatsApp link. Same key as POST (it returns a phone number); the token is never logged.
+      const token = bookingTokenOf(req.query.lt)
+      const found = token ? (await db.collection('crm_leads').where('bookingToken', '==', token).limit(1).get()).docs[0]?.data() : undefined
+      if (!found) { res.status(404).json({ message: 'Not found' }); return }
+      res.status(200).json({ name: String(found.name ?? ''), phone: String(found.phone ?? '') })
+      return
+    }
     const enquiry = parseEnquiry(req.body)
     if ('error' in enquiry) { res.status(400).json({ message: enquiry.error }); return }
 
@@ -47,11 +55,13 @@ export const websiteLead = onRequest(async (req, res) => {
 
     const result = await db.runTransaction(async tx => {
       const byEmail = website.matchEmail ? emailKey(enquiry.email) : ''
-      const [dupSnap, integSnap, adsSnap, accessSnap, emailKeySnap, emailSnap] = await Promise.all([tx.get(leadsCol.where('phoneKey', '==', phoneKey(enquiry.rawMobile))), tx.get(integRef), tx.get(db.doc('integrations/googleAds')), tx.get(db.doc('shared_documents/access')),
-        byEmail ? tx.get(leadsCol.where('emailKey', '==', byEmail)) : undefined, byEmail ? tx.get(leadsCol.where('email', '==', byEmail)) : undefined])
-      // Phone wins; otherwise a lead with the same email (older leads have no emailKey, so the plain email is tried too).
-      const dup = dupSnap.docs[0] ?? emailKeySnap?.docs[0] ?? emailSnap?.docs[0]
-      const matchedBy = dupSnap.docs[0] ? 'phone' : 'email'
+      const [dupSnap, integSnap, adsSnap, accessSnap, emailKeySnap, emailSnap, tokenSnap] = await Promise.all([tx.get(leadsCol.where('phoneKey', '==', phoneKey(enquiry.rawMobile))), tx.get(integRef), tx.get(db.doc('integrations/googleAds')), tx.get(db.doc('shared_documents/access')),
+        byEmail ? tx.get(leadsCol.where('emailKey', '==', byEmail)) : undefined, byEmail ? tx.get(leadsCol.where('email', '==', byEmail)) : undefined,
+        enquiry.leadToken ? tx.get(leadsCol.where('bookingToken', '==', enquiry.leadToken).limit(1)) : undefined])
+      // A booking token wins over everything; otherwise phone, then a lead with the same email (older leads have no emailKey, so the plain email is tried too).
+      const tokenLead = tokenSnap?.docs[0]
+      const dup = tokenLead ?? dupSnap.docs[0] ?? emailKeySnap?.docs[0] ?? emailSnap?.docs[0]
+      const matchedBy = tokenLead ? 'token' : dupSnap.docs[0] ? 'phone' : 'email'
       const wanted = enquiry.visit ? slotInstant(enquiry.visit.date, enquiry.visit.time) : null
       const open = !!enquiry.visit && !!wanted && isSlotOpen(website.visitSlots, enquiry.visit.date, enquiry.visit.time, new Date())
       const book = (leadId: string, lead: { name: string; exec: string; execEmail: string }) => {
@@ -61,7 +71,11 @@ export const websiteLead = onRequest(async (req, res) => {
         return visitId
       }
       if (dup) {
-        tx.create(db.collection('lead_activities').doc(), activity(dup.id, enquiryNote(matchedBy === 'phone' ? 'Website enquiry again' : 'Website enquiry again (same email)', enquiry)))
+        // Reads come before writes: the visits this booking replaces are found now.
+        const replaced = tokenLead && open ? (await tx.get(visitsCol.where('leadId', '==', dup.id))).docs.filter(visit => ['Scheduled', 'Rescheduled'].includes(String(visit.data().status)) && Date.parse(String(visit.data().when)) > Date.now()) : []
+        tx.create(db.collection('lead_activities').doc(), activity(dup.id, enquiryNote(matchedBy === 'phone' ? 'Website enquiry again' : matchedBy === 'token' ? 'Website enquiry again (WhatsApp link)' : 'Website enquiry again (same email)', enquiry)))
+        for (const visit of replaced) tx.update(visitsCol.doc(visit.id), { status: 'Cancelled' })
+        if (replaced.length) tx.create(db.collection('lead_activities').doc(), activity(dup.id, 'Rescheduled via WhatsApp link'))
         tx.update(leadsCol.doc(dup.id), { registrations: FieldValue.arrayUnion(registrationEntry(now, SOURCE, originFields(enquiry.origin).campaign ?? '', enquiry.source)), ...(enquiry.waOptIn && dup.data().waOptIn !== true ? optInStamp : {}) })
         const found = dup.data()
         if (!open) return { leadId: dup.id, visit: enquiry.visit ? 'unavailable' : undefined }

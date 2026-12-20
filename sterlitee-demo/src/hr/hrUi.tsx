@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 import { weekdayOf } from '../../functions/src/hr/attendanceLib'
 import type { RequestRecord } from './store'
+import { inr } from '../data/util'
+import { Badge, type BadgeTone } from '../ui/Badge'
+import { EmptyState } from '../ui/EmptyState'
 
 export const todayIst = () => new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10)
 export const monthOf = (date: string) => date.slice(0, 7)
@@ -12,20 +15,14 @@ export const shiftMonth = (month: string, delta: number): string => {
 export const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 export const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
 export const timeOf = (instant?: number) => (instant ? new Date(instant).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—')
-export const money = (value: number) => 'Rs. ' + Math.round(value).toLocaleString('en-IN')
+export const money = inr
 
-export type Tone = 'good' | 'warn' | 'bad' | 'mute' | 'info'
-export const Pill = ({ tone = 'mute', children }: { tone?: Tone; children: ReactNode }) => <span className={'hr-pill ' + tone}>{children}</span>
+export type Tone = BadgeTone
+export const Pill = ({ tone = 'mute', children }: { tone?: Tone; children: ReactNode }) => <Badge tone={tone}>{children}</Badge>
 
-export function Tabs<TId extends string>({ tabs, active, onChange }: { tabs: { id: TId; label: string }[]; active: TId; onChange: (id: TId) => void }) {
-  return (
-    <div className="hr-tabs" role="tablist">
-      {tabs.map(tab => <button key={tab.id} role="tab" aria-selected={tab.id === active} className={tab.id === active ? 'on' : ''} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
-    </div>
-  )
-}
+export { Tabs } from '../ui/Tabs'
 
-export const Empty = ({ children }: { children: ReactNode }) => <p className="hr-empty">{children}</p>
+export const Empty = ({ children }: { children: string }) => <EmptyState message={children} />
 
 export const STATUS_TONE: Record<string, Tone> = { pending: 'warn', approved: 'good', rejected: 'bad', present: 'good', late: 'warn', 'half-day': 'warn', absent: 'bad', leave: 'info', 'half-leave': 'info', holiday: 'mute', 'weekly-off': 'mute' }
 

@@ -41,7 +41,7 @@ describe('kit import plan', () => {
     expect(applyKit(doc([]), plan, 'Admin').templates).toHaveLength(1)
   })
   it('carries header, footer, buttons and samples into the template', () => {
-    const plan = planKit(kit('whatsapp,t_three,utility,en,,"Hi {{1}}, hello there {{2}} ok",A|B,text,Hello,,Footer,Yes|No,'), [])
+    const plan = planKit(kit('whatsapp,t_three,utility,en,,"Hi {{first_name}}, hello there {{project}} ok",A|B,text,Hello,,Footer,Yes|No,'), [])
     expect(plan[0].notes).toEqual([])
     const saved = applyKit(doc([]), plan, 'Admin').templates[0]
     expect(saved.header).toEqual({ type: 'text', text: 'Hello' })
@@ -49,9 +49,11 @@ describe('kit import plan', () => {
     expect(saved.buttons?.map(button => button.label)).toEqual(['Yes', 'No'])
     expect(saved.samples).toEqual(['A', 'B'])
   })
-  it('warns that media headers cannot be submitted yet', () => {
-    const plan = planKit(kit('whatsapp,t_img,utility,en,,"Hi {{1}}, hello there {{2}} ok",A|B,image,,https://x.com/a.png,,,'), [])
-    expect(plan[0].notes.join()).toMatch(/Image headers: upload in WhatsApp Manager/)
+  it('warns only about video headers, which cannot be submitted yet', () => {
+    const row = (type: string, url: string) => planKit(kit(`whatsapp,t_img,utility,en,,"Hi {{1}}, hello there {{2}} ok",A|B,${type},,${url},,,`), [])[0]
+    expect(row('video', 'https://x.com/a.mp4').notes.join()).toMatch(/Video headers: upload in WhatsApp Manager/)
+    expect(row('image', 'https://x.com/a.png').notes.join()).not.toMatch(/upload in WhatsApp Manager/)
+    expect(row('document', 'https://x.com/a.pdf').notes.join()).not.toMatch(/upload in WhatsApp Manager/)
   })
 })
 
@@ -59,5 +61,43 @@ describe('bulk submit skipping', () => {
   it('skips templates Meta already has', async () => {
     const { skipSubmit } = await import('../crm/templateKit')
     expect([skipSubmit('APPROVED'), skipSubmit('pending'), skipSubmit('REJECTED'), skipSubmit('')]).toEqual([true, true, false, false])
+  })
+})
+
+describe('fields column, keep and clear, numbered variables', () => {
+  const FHEAD = 'channel,name,category,language,subject,body,samples,fields,header_type,header_text,header_media_url,footer,buttons,triggers'
+  const fkit = (...lines: string[]) => parseKit([FHEAD, ...lines].join('\n'), 'csv')
+  it('turns {{1}} into the named CRM fields', () => {
+    const { valid, invalid } = fkit('whatsapp,named_one,utility,en,,"Hi {{1}}, welcome to {{2}} today",,first_name|project,,,,,,')
+    expect(invalid).toEqual([])
+    expect(valid[0].template.body).toBe('Hi {{first_name}}, welcome to {{project}} today')
+    expect(planKit(valid, [])[0].notes).toEqual([])
+  })
+  it('rejects a fields column with the wrong count or an unknown field', () => {
+    expect(fkit('whatsapp,named_one,utility,en,,"Hi {{1}}, welcome to {{2}} today",,first_name,,,,,,').invalid[0].errors.join()).toMatch(/needs 2 names/)
+    expect(fkit('whatsapp,named_one,utility,en,,"Hi {{1}}, welcome to {{2}} today",,first_name|nope,,,,,,').invalid[0].errors.join()).toMatch(/Unknown CRM field/)
+  })
+  it('keeps numbered variables without fields and says triggers will not use them', () => {
+    const plan = planKit(fkit('whatsapp,num_one,utility,en,,"Hi {{1}}, welcome to {{2}} today",A|B,,,,,,,').valid, [])
+    expect(plan[0].notes.join()).toMatch(/Manual send only/)
+  })
+  it('an update keeps blank cells and clears (none)', () => {
+    const base = { ...existing, header: { type: 'text' as const, text: 'Old' }, footer: 'Old footer', buttons: [{ type: 'quick_reply' as const, label: 'Yes', value: '' }] }
+    const body = '"Hi {{first_name}}, welcome to {{project}} today"'
+    const keep = planKit(fkit(`whatsapp,welcome_visit,utility,en,,${body},,,,,,,,`).valid, [base])[0]
+    expect(keep.action).toBe('update')
+    expect(keep.input.footer).toBe('Old footer')
+    expect(keep.input.buttons).toEqual(base.buttons)
+    expect(keep.input.header).toEqual(base.header)
+    expect(keep.input.triggers).toEqual(base.triggers)
+    const clear = planKit(fkit(`whatsapp,welcome_visit,utility,en,,${body},,,none,,,(none),(none),(none)`).valid, [base])[0]
+    expect(clear.input.footer).toBeUndefined()
+    expect(clear.input.buttons).toBeUndefined()
+    expect(clear.input.header).toBeUndefined()
+    expect(clear.input.triggers).toEqual([])
+  })
+  it('rejects URLs with no host or with spaces', async () => {
+    const { isHttpUrl } = await import('../crm/templates')
+    expect([isHttpUrl('https://a.com/x'), isHttpUrl('https://'), isHttpUrl('https://a b.com'), isHttpUrl('ftp://a.com'), isHttpUrl('a.com')]).toEqual([true, false, false, false, false])
   })
 })

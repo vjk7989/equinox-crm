@@ -1,10 +1,15 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useCrmSettings } from './crmSettings'
-import { Info, Mail, MessageCircle, Mic, Pencil, Phone, RefreshCw, Square, StickyNote, Trash2, Video, X } from 'lucide-react'
+import { Info, Mail, MessageCircle, Mic, Pencil, Phone, RefreshCw, Square, StickyNote, Trash2, Video } from 'lucide-react'
 import { fmtDT, fmtRelative, toInputDateTime } from '../data/util'
 import { initials } from '../ui'
+import { Dialog } from '../ui/Dialog'
+import { Banner } from '../ui/Banner'
+import { Button, IconButton } from '../ui/Button'
+import { Segmented } from '../ui/Segmented'
 import { createActivity, listActivities, isRepeatCallStart, MAX_ACTIVITY_BODY, removeActivity, updateActivity, type ActivityKind, type ActivityMeta, type LeadActivity } from '../auth/leadActivities'
 import { CrmContext, useCrm } from './context'
+import { MergeLeadsDialog } from './MergeLeadsDialog'
 import { canHearRecordings, canUseMcube, mcubeCallSummary, readMcubeCall, startMcubeCall } from './mcube'
 import { RecordStatusChip } from './RecordStatus'
 import { AUDIO_ACCEPT, audioTypeOf, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
@@ -22,10 +27,11 @@ export type RecordActivityController = ReturnType<typeof useRecordActivity>
 const POLL_MS = 10000
 // The server refuses a second call within 30 s, so the button stays off at least that long after a click.
 const CALL_COOLDOWN_MS = 30000
+const UNDO_MS = 7000
 const MEETING_TYPES = ['Google Meet', 'On-site meeting', 'Site visit', 'Office meeting', 'Other']
 const TABS: { id: Tab; label: string }[] = [{ id: 'note', label: 'Note' }, { id: 'call', label: 'Call log' }, { id: 'meeting', label: 'Meeting' }, { id: 'recording', label: 'Recording' }]
 const KIND_ICONS: Record<ActivityKind, typeof Info> = { note: StickyNote, call: Phone, whatsapp: MessageCircle, email: Mail, status: RefreshCw, recording: Mic, meeting: Video, system: Info }
-const AVATAR_COLORS = ['#181545', '#8a6a00', '#23773f', '#7a3e8e', '#b5523b', '#1f6f78', '#5b4bb7', '#a23b5c']
+const AVATAR_COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `var(--av-${n})`)
 const KIND_LABELS: Record<ActivityKind, string> = { note: 'Note', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', status: 'Status', recording: 'Recording', meeting: 'Meeting', system: 'System' }
 
 export function telNumber(phone: string): string {
@@ -50,12 +56,18 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
   const [compose, setCompose] = useState<TemplateChannel | null>(null)
   const composerRef = useRef<HTMLDivElement>(null)
   const alive = useRef(true)
+  const pendingRemoval = useRef(new Set<string>())
+  const undoTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const removed = useRef(new Set<string>())
 
   const reload = useCallback(async () => {
+    // Notes deleted for good stay hidden through the poll that was already in flight when the delete committed.
+    const tombstones = new Set(removed.current)
     const result = await listActivities(leadId)
     if (!alive.current) return
     if (result.ok) {
-      setItems(result.data)
+      setItems(result.data.filter(entry => !pendingRemoval.current.has(entry.id) && !removed.current.has(entry.id)))
+      tombstones.forEach(id => removed.current.delete(id))
       setState('ready')
       setError('')
     } else {
@@ -97,14 +109,32 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
     return true
   }, [notify])
 
-  const remove = useCallback(async (id: string) => {
-    const result = await removeActivity(id)
-    if (!result.ok) {
-      notify(`Couldn't delete the note: ${result.error}`)
-      return
+  // Deleting a note is reversible: it leaves the list now and is removed for good after UNDO_MS unless Undo is tapped.
+  const remove = useCallback((id: string) => {
+    const item = items.find(entry => entry.id === id)
+    if (!item) return
+    clearTimeout(undoTimers.current.get(id))
+    pendingRemoval.current.add(id)
+    setItems(previous => previous.filter(entry => entry.id !== id))
+    const reinstate = () => { pendingRemoval.current.delete(id); if (alive.current) setItems(previous => (previous.some(entry => entry.id === id) ? previous : [item, ...previous])) }
+    let started = false
+    const restore = () => {
+      if (started) return
+      clearTimeout(undoTimers.current.get(id))
+      undoTimers.current.delete(id)
+      reinstate()
     }
-    if (alive.current) setItems(previous => previous.filter(item => item.id !== id))
-  }, [notify])
+    notify('Note deleted', { label: 'Undo', run: restore, ms: UNDO_MS })
+    undoTimers.current.set(id, setTimeout(() => {
+      undoTimers.current.delete(id)
+      started = true
+      void removeActivity(id).then(result => {
+        pendingRemoval.current.delete(id)
+        if (result.ok) removed.current.add(id)
+        else { reinstate(); notify(`Couldn't delete the note: ${result.error}`) }
+      })
+    }, UNDO_MS))
+  }, [items, notify])
 
   const openTab = (next: Tab) => {
     setTab(next)
@@ -152,7 +182,9 @@ export function PhoneLink({ record, ctl, startCall }: { record: Row; ctl: Record
   return <a className="lead-tel" href={'tel:' + tel} onClick={startCall}><Phone size={14} />{phone}</a>
 }
 
-export function CommButtons({ record, ctl, onCall }: { record: Row; ctl: RecordActivityController; onCall?: StartCall }) {
+export function CommButtons({ record, ctl, onCall, leads }: { record: Row; ctl: RecordActivityController; onCall?: StartCall; leads?: Row[] }) {
+  const crm = useContext(CrmContext)
+  const [merging, setMerging] = useState(false)
   const noun = ctl.config.singular.toLowerCase()
   const phone = String(record.phone ?? '').trim()
   const email = String(record.email ?? '').trim()
@@ -168,6 +200,8 @@ export function CommButtons({ record, ctl, onCall }: { record: Row; ctl: RecordA
       {callReason ? <button className="btn" disabled title={callReason}><Phone size={14} />Call</button> : startCall.mcube ? <button className="btn" disabled={startCall.calling} title={'Call ' + phone + ' from your MCube number'} onClick={startCall}><Phone size={14} />{startCall.calling ? 'Calling\u2026' : 'Call'}</button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
       <button className="btn" disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')}><MessageCircle size={14} /><span>WhatsApp</span></button>
       <button className="btn" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')}><Mail size={14} /><span>Email</span></button>
+      {crm?.isAdmin && ctl.config.module === 'leads' && leads && <button className="btn" onClick={() => setMerging(true)}>Merge with another lead</button>}
+      {merging && leads && crm && <MergeLeadsDialog primary={record} leads={leads} notify={crm.notify} onClose={() => setMerging(false)} onMerged={() => setMerging(false)} />}
     </div>
   )
 }
@@ -206,19 +240,14 @@ export function ComposeModal({ record, ctl }: { record: Row; ctl: RecordActivity
     close()
   }
   return (
-    <div className="ov" onMouseDown={close}>
-      <div className="modal wide" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">{channel === 'whatsapp' ? 'WhatsApp' : 'Email'} to {String(record[ctl.config.titleKey])}<button className="ico" onClick={close}><X size={16} /></button></div>
-        <div className="mo-b one">
-          <label className="in"><span>Template</span>
-            <select value={templateId} onChange={event => choose(event.target.value)}><option value="">No template</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          {channel === 'email' && <label className="in"><span>Subject</span><input value={subject} maxLength={150} onChange={event => setSubject(event.target.value)} /></label>}
-          <label className="in"><span>Message</span><textarea rows={9} value={text} maxLength={MAX_ACTIVITY_BODY} onChange={event => setText(event.target.value)} /></label>
-          {error && <em className="err">{error}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" onClick={close}>Cancel</button><button className="btn pri" onClick={send}>{channel === 'whatsapp' ? 'Open WhatsApp' : 'Open email app'}</button></div>
-      </div>
-    </div>
+    <Dialog title={`${channel === 'whatsapp' ? 'WhatsApp' : 'Email'} to ${String(record[ctl.config.titleKey])}`} onClose={close} size="wide" dirty={text.trim() !== ''}
+      footer={requestClose => <><Button onClick={requestClose}>Cancel</Button><Button variant="primary" onClick={send}>{channel === 'whatsapp' ? 'Open WhatsApp' : 'Open email app'}</Button></>}>
+        <label className="in"><span>Template</span>
+          <select value={templateId} onChange={event => choose(event.target.value)}><option value="">No template</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        {channel === 'email' && <label className="in"><span>Subject</span><input value={subject} maxLength={150} onChange={event => setSubject(event.target.value)} /></label>}
+        <label className="in"><span>Message</span><textarea rows={9} value={text} maxLength={MAX_ACTIVITY_BODY} onChange={event => setText(event.target.value)} /></label>
+        {error && <Banner tone="bad">{error}</Banner>}
+    </Dialog>
   )
 }
 
@@ -435,7 +464,7 @@ export function RecordComposer({ record, ctl }: { record: Row; ctl: RecordActivi
   if (!ctl.canWrite) return <p className="muted">You have view-only access, so notes and calls cannot be added.</p>
   return (
     <div className="composer composer-main" ref={ctl.composerRef}>
-      <div className="seg">{TABS.map(item => <button key={item.id} className={ctl.tab === item.id ? 'on' : ''} onClick={() => ctl.setTab(item.id)}>{item.label}</button>)}</div>
+      <Segmented options={TABS} value={ctl.tab} onChange={ctl.setTab} label="Activity type" />
       <div className="composer-body">
         {ctl.tab === 'note' && <NoteForm ctl={ctl} />}
         {ctl.tab === 'call' && <CallForm ctl={ctl} />}
@@ -465,7 +494,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const save = async () => {
     if (draft.trim() && (await ctl.edit(entry.id, draft))) setEditing(false)
   }
-  const remove = () => { if (confirm('Delete this note?')) void ctl.remove(entry.id) }
+  const remove = () => ctl.remove(entry.id)
   const role = entry.authorName ? roleOf(entry.authorEmail, entry.authorName) : ''
   const via = entry.kind === 'whatsapp' && meta.via === 'WhatsApp Cloud'
   const apiSummary = entry.kind === 'whatsapp' && typeof meta.apiTemplate === 'string' ? [`API template ${meta.apiTemplate}`, typeof meta.language === 'string' ? meta.language : '', typeof meta.trigger === 'string' ? `Trigger: ${meta.trigger}` : '', typeof meta.status === 'string' ? meta.status : ''].filter(Boolean).join(' · ') : ''
@@ -476,7 +505,7 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
       {entry.authorName ? <span className="av" style={{ background: color }}>{initials(entry.authorName)}</span> : <span className="tl-ico"><Icon size={13} /></span>}
       <div className="tl-main">
         <div className="tl-head"><b>{entry.authorName || KIND_LABELS[entry.kind]}</b>{role && <span className="tl-role">{role}</span>}<span className="tl-kind">{KIND_LABELS[entry.kind]}</span>{via && <span className="tl-kind">via WhatsApp Cloud</span>}<small>{fmtRelative(entry.at)} · {fmtDT(entry.at)}{entry.editedAt && ' · edited'}</small>
-          {mine && !editing && <span className="tl-acts"><button className="ico" title="Edit note" onClick={() => { setDraft(entry.body); setEditing(true) }}><Pencil size={13} /></button><button className="ico" title="Delete note" onClick={remove}><Trash2 size={13} /></button></span>}</div>
+          {mine && !editing && <span className="tl-acts"><IconButton label="Edit note" icon={<Pencil size={13} />} onClick={() => { setDraft(entry.body); setEditing(true) }} /><IconButton label="Delete note" icon={<Trash2 size={13} />} onClick={remove} /></span>}</div>
         {move && <div className="tl-move"><RecordStatusChip config={ctl.config} value={move.from} /><span>→</span><RecordStatusChip config={ctl.config} value={move.to} /></div>}
         {editing ? <>
           <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={draft} onChange={event => setDraft(event.target.value)} />

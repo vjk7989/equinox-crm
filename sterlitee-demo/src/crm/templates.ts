@@ -5,7 +5,7 @@ import { DEFAULT_PROJECT_INFO_TEMPLATE_ID, PAYMENT_REMINDER_TEMPLATE_ID, SITE_VI
 import { createSpec, isRecord } from './spec'
 
 export type TemplateChannel = 'whatsapp' | 'email'
-export type ApiLanguage = 'en' | 'hi' | 'mr'
+export type ApiLanguage = 'en' | 'hi' | 'mr' | 'kn'
 export type ApiCategory = 'Marketing' | 'Utility'
 export type TemplateApi = { enabled: boolean; name: string; language: ApiLanguage; category: ApiCategory }
 // Lead status and deal stage triggers are not stored here: lead_settings owns them (autoTemplateId, dealStageRules).
@@ -14,7 +14,9 @@ export type TemplateTrigger =
   | { id: string; kind: 'site_visit'; onScheduled: boolean; reminderHours: number | null }
   | { id: string; kind: 'payment_due'; daysBefore: number | null; onOverdue: boolean }
   | { id: string; kind: 'cp_registration' }
-export type TemplateHeader = { type: 'text' | 'image' | 'document' | 'video'; text?: string; mediaUrl?: string }
+  | { id: string; kind: 'missed_call' }
+// A location header carries no text or link; the address comes from the bot's brand centre when the template is sent.
+export type TemplateHeader = { type: 'text' | 'image' | 'document' | 'video' | 'location'; text?: string; mediaUrl?: string }
 export type TemplateButton = { type: 'quick_reply' | 'url' | 'phone'; label: string; value: string }
 export type TemplateExtras = { header?: TemplateHeader; footer?: string; buttons?: TemplateButton[]; samples?: string[] }
 export type Template = TemplateExtras & { id: string; name: string; channel: TemplateChannel; subject?: string; body: string; updatedBy: string; updatedAt: number; api?: TemplateApi; triggers?: TemplateTrigger[] }
@@ -32,6 +34,9 @@ export const MAX_FOOTER = 60
 export const MAX_BUTTON_LABEL = 25
 export const MAX_QUICK_REPLIES = 3
 export const MAX_LINK_BUTTONS = 2
+export const MAX_PHONE_BUTTONS = 1
+export const MAX_BUTTONS = 10
+export const BOT_NODE_ID = /^[a-z0-9_-]{1,40}$/
 export const MAX_SAMPLE = 100
 export const MAX_API_NAME = 512
 export const MAX_TRIGGERS_PER_TEMPLATE = 20
@@ -39,7 +44,7 @@ export const MIN_REMINDER_HOURS = 1
 export const MAX_REMINDER_HOURS = 72
 export const MIN_PAYMENT_DAYS = 0
 export const MAX_PAYMENT_DAYS = 30
-export const API_LANGUAGE_LABELS: Record<ApiLanguage, string> = { en: 'English (en)', hi: 'Hindi (hi)', mr: 'Marathi (mr)' }
+export const API_LANGUAGE_LABELS: Record<ApiLanguage, string> = { en: 'English (en)', hi: 'Hindi (hi)', mr: 'Marathi (mr)', kn: 'Kannada (kn)' }
 export const API_CATEGORIES: ApiCategory[] = ['Marketing', 'Utility']
 export const PROVIDER_LABELS: Record<WhatsAppProvider, string> = { meta: 'Meta Cloud API', gupshup: 'Gupshup', interakt: 'Interakt', wati: 'WATI' }
 export const DEFAULT_WHATSAPP_CONFIG: WhatsAppConfig = { provider: 'meta', senderPhone: '' }
@@ -55,7 +60,7 @@ export function unknownPlaceholders(...texts: string[]): string[] {
   return [...found]
 }
 
-const MAX_TEMPLATES = 200
+export const MAX_TEMPLATES = 200
 
 const DEFAULT_APIS: Record<string, TemplateApi> = {
   [DEFAULT_PROJECT_INFO_TEMPLATE_ID]: { enabled: true, name: 'sterlitee_project_info', language: 'en', category: 'Marketing' },
@@ -112,10 +117,22 @@ function cleanApi(raw: unknown, id: string, name: string): TemplateApi {
   return {
     enabled: raw.enabled === true && valid,
     name: valid ? apiName : '',
-    language: raw.language === 'hi' || raw.language === 'mr' ? raw.language : 'en',
+    language: raw.language === 'hi' || raw.language === 'mr' || raw.language === 'kn' ? raw.language : 'en',
     category: raw.category === 'Marketing' ? 'Marketing' : 'Utility',
   }
 }
+
+// http(s) with a real host and no spaces; new URL alone accepts some forms Meta refuses.
+export function isHttpUrl(value: string): boolean {
+  if (/\s/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname !== ''
+  } catch { return false }
+}
+
+// Meta refuses any { or } that is not part of a {{variable}}.
+export const hasStrayBraces = (text: string) => /[{}]/.test(text.replace(/\{\{\s*\w+\s*\}\}/g, ''))
 
 const MEDIA_HEADERS = ['image', 'document', 'video']
 const clipLine = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/[\r\n]+/g, ' ').trim().slice(0, max) : '')
@@ -123,7 +140,8 @@ const clipLine = (value: unknown, max: number) => (typeof value === 'string' ? v
 // Header, footer, buttons and samples only exist on WhatsApp templates; bad entries are dropped, not repaired.
 export function cleanExtras(raw: Record<string, unknown>): TemplateExtras {
   const out: TemplateExtras = {}
-  if (isRecord(raw.header) && (raw.header.type === 'text' || MEDIA_HEADERS.includes(raw.header.type as string))) {
+  if (isRecord(raw.header) && raw.header.type === 'location') out.header = { type: 'location' }
+  else if (isRecord(raw.header) && (raw.header.type === 'text' || MEDIA_HEADERS.includes(raw.header.type as string))) {
     const type = raw.header.type as TemplateHeader['type']
     const header: TemplateHeader = { type }
     if (type === 'text') header.text = clipLine(raw.header.text, MAX_HEADER_TEXT)
@@ -137,8 +155,10 @@ export function cleanExtras(raw: Record<string, unknown>): TemplateExtras {
       const type = button.type
       const label = clipLine(button.label, MAX_BUTTON_LABEL)
       if (!label || (type !== 'quick_reply' && type !== 'url' && type !== 'phone')) return []
-      return [{ type, label, value: type === 'quick_reply' ? '' : clipLine(button.value, 500) }]
-    }).slice(0, MAX_QUICK_REPLIES)
+      const value = clipLine(button.value, 500)
+      // A quick reply's value is the bot step it opens; anything that is not a step id is dropped.
+      return [{ type, label, value: type === 'quick_reply' ? (BOT_NODE_ID.test(value) ? value : '') : value }]
+    }).slice(0, MAX_BUTTONS)
     if (buttons.length) out.buttons = buttons
   }
   if (Array.isArray(raw.samples)) {
@@ -148,19 +168,32 @@ export function cleanExtras(raw: Record<string, unknown>): TemplateExtras {
   return out
 }
 
+// One rule for the editor, the kit and the server: up to 3 quick replies, 2 URL, 1 phone, 10 in all, and the quick replies sit together.
+export function buttonRuleError(buttons: TemplateButton[]): string {
+  if (buttons.some(button => !button.label.trim() || button.label.length > MAX_BUTTON_LABEL)) return `Button labels must be 1 to ${MAX_BUTTON_LABEL} characters`
+  if (buttons.length > MAX_BUTTONS) return `At most ${MAX_BUTTONS} buttons`
+  const count = (type: TemplateButton['type']) => buttons.filter(button => button.type === type).length
+  if (count('quick_reply') > MAX_QUICK_REPLIES) return `At most ${MAX_QUICK_REPLIES} quick-reply buttons`
+  if (count('url') > MAX_LINK_BUTTONS) return `At most ${MAX_LINK_BUTTONS} URL buttons`
+  if (count('phone') > MAX_PHONE_BUTTONS) return `At most ${MAX_PHONE_BUTTONS} phone button`
+  const kinds = buttons.map(button => button.type === 'quick_reply')
+  const first = kinds.indexOf(true)
+  if (first >= 0 && kinds.lastIndexOf(true) - first + 1 !== count('quick_reply')) return 'Keep the quick replies together, before or after the URL and phone buttons'
+  return ''
+}
+
 export function validateExtras(input: TemplateExtras): Record<string, string> {
   const errors: Record<string, string> = {}
   const { header, footer, buttons = [] } = input
   if (header?.type === 'text' && (header.text ?? '').length > MAX_HEADER_TEXT) errors.header = `Header must be at most ${MAX_HEADER_TEXT} characters`
-  else if (header && header.type !== 'text' && !/^https:\/\//i.test(header.mediaUrl ?? '')) errors.header = 'A media header needs an https:// link'
+  else if (header?.type === 'text' && /[{}]/.test(header.text ?? '')) errors.header = 'A header cannot contain variables or braces'
+  else if (header && header.type !== 'text' && header.type !== 'location' && !(/^https:\/\//i.test(header.mediaUrl ?? '') && isHttpUrl(header.mediaUrl ?? ''))) errors.header = 'A media header needs an https:// link'
   if ((footer ?? '').length > MAX_FOOTER) errors.footer = `Footer must be at most ${MAX_FOOTER} characters`
-  const quick = buttons.filter(button => button.type === 'quick_reply').length
-  if (buttons.some(button => !button.label.trim() || button.label.length > MAX_BUTTON_LABEL)) errors.buttons = `Button labels must be 1 to ${MAX_BUTTON_LABEL} characters`
-  else if (quick && quick !== buttons.length) errors.buttons = 'Do not mix quick replies with URL or phone buttons'
-  else if (quick > MAX_QUICK_REPLIES) errors.buttons = `At most ${MAX_QUICK_REPLIES} quick-reply buttons`
-  else if (!quick && buttons.length > MAX_LINK_BUTTONS) errors.buttons = `At most ${MAX_LINK_BUTTONS} URL or phone buttons`
-  else if (buttons.some(button => button.type === 'url' && !/^https?:\/\//i.test(button.value))) errors.buttons = 'A URL button needs an http(s) link'
+  const rule = buttonRuleError(buttons)
+  if (rule) errors.buttons = rule
+  else if (buttons.some(button => button.type === 'url' && !isHttpUrl(button.value))) errors.buttons = 'A URL button needs an http(s) link'
   else if (buttons.some(button => button.type === 'phone' && !/^\+?[0-9 ()-]{7,20}$/.test(button.value))) errors.buttons = 'A phone button needs a phone number'
+  else if (buttons.some(button => button.type === 'quick_reply' && button.value && !BOT_NODE_ID.test(button.value))) errors.buttons = 'A quick reply can only open a bot step by its id (lowercase letters, numbers, - and _)'
   return errors
 }
 
@@ -170,6 +203,7 @@ function cleanTrigger(raw: unknown): TemplateTrigger | null {
   if (!id) return null
   if (raw.kind === 'new_lead') return { id, kind: 'new_lead', source: (SOURCES as readonly string[]).includes(raw.source as string) || (typeof raw.source === 'string' && CUSTOM_ID.test(raw.source)) ? (raw.source as string) : '' }
   if (raw.kind === 'cp_registration') return { id, kind: 'cp_registration' }
+  if (raw.kind === 'missed_call') return { id, kind: 'missed_call' }
   if (raw.kind === 'site_visit') {
     const reminderHours = clampInteger(raw.reminderHours, MIN_REMINDER_HOURS, MAX_REMINDER_HOURS)
     return raw.onScheduled === true || reminderHours !== null ? { id, kind: 'site_visit', onScheduled: raw.onScheduled === true, reminderHours } : null
@@ -249,7 +283,10 @@ export function validateTemplate(input: TemplateInput, templates: Template[], ig
     if (!input.subject.trim()) errors.subject = 'Subject is required for email templates'
     else if (input.subject.trim().length > MAX_TEMPLATE_SUBJECT) errors.subject = `Subject must be at most ${MAX_TEMPLATE_SUBJECT} characters`
   }
-  if (input.channel === 'whatsapp') Object.assign(errors, validateApi(input, templates, ignoreId), validateExtras(input))
+  if (input.channel === 'whatsapp') {
+    Object.assign(errors, validateApi(input, templates, ignoreId), validateExtras(input))
+    if (!errors.body && hasStrayBraces(input.body)) errors.body = 'Body has a stray { or }. Use {{name}} style variables only'
+  }
   else {
     const problem = input.triggers.map(triggerProblem).find(Boolean)
     if (problem) errors.triggers = problem

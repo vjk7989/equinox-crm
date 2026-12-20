@@ -60,8 +60,10 @@ export function messageText(message: Record<string, unknown>): string {
 const badId = (id: string) => id.includes('/') || id.length > 200
 
 function replyFields(message: Record<string, unknown>): { replyId?: string; replyTitle?: string } {
-  if (str(message.type) !== 'interactive') return {}
-  const picked = pickedReply(message)
+  const type = str(message.type)
+  // A template quick reply arrives as type 'button' with the payload we put on it; an interactive reply carries its row id.
+  const picked = type === 'interactive' ? pickedReply(message) : type === 'button' ? { id: fieldOf(message, 'button').payload, title: fieldOf(message, 'button').text } : null
+  if (!picked) return {}
   const replyId = str(picked.id)
   return { ...(replyId && !badId(replyId) ? { replyId } : {}), replyTitle: str(picked.title) }
 }
@@ -104,6 +106,7 @@ export async function ingestInbound(db: Firestore, message: Record<string, unkno
   const key = phoneKey(from)
   const at = iso(message.timestamp)
   const text = messageText(message)
+  const reply = replyFields(message)
   const word = text.toUpperCase().replace(/[^\p{L}\p{N} ]/gu, '').trim()
   const config = sanitizeWhatsApp(((await db.doc('shared_documents/crm_settings').get()).data() as { doc?: { whatsapp?: unknown } } | undefined)?.doc?.whatsapp)
   const optOut = config.optOutKeywords.includes(word)
@@ -136,11 +139,11 @@ export async function ingestInbound(db: Firestore, message: Record<string, unkno
       const previous = str(existing?.data().waLastInboundAt)
       tx.update(leadsCol.doc(leadId), { ...(previous > at ? {} : { waLastInboundAt: at }), ...(optOut ? { waOptOut: true } : {}), ...(optIn ? { waOptOut: false } : {}) })
     }
-    tx.create(msgRef, { direction: 'in', leadId, phoneKey: key, type: str(message.type), text, at, status: 'received', ...replyFields(message) })
+    tx.create(msgRef, { direction: 'in', leadId, phoneKey: key, type: str(message.type), text, at, status: 'received', ...reply })
     if (leadId) {
       tx.create(db.collection('lead_activities').doc(), {
         lead_id: leadId, at: now, kind: 'whatsapp', body: text, author_email: AUTHOR, author_name: 'WhatsApp', edited_at: null,
-        meta: { direction: 'in', wamid, via: 'WhatsApp Cloud', status: 'received' },
+        meta: { direction: 'in', wamid, via: 'WhatsApp Cloud', status: 'received', ...(reply.replyId ? { replyId: reply.replyId } : {}) },
       })
     }
     if (optOut) {

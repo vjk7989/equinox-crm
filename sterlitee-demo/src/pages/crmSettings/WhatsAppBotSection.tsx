@@ -1,18 +1,38 @@
 import { useMemo, useRef, useState } from 'react'
+import { ExternalLink, FileText, Image as ImageIcon, List, Reply } from 'lucide-react'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { storage } from '../../firebase'
-import { BOT_LIMITS, renderNode, sanitizeBotWithWarnings, DEFAULT_WA_BOT, type BotKind, type BotMediaItem, type BotNode, type BotRouteMode, type WaBotSettings } from '../../../functions/src/waBotLib'
+import { BOT_LIMITS, renderNode, sanitizeBotWithWarnings, DEFAULT_WA_BOT, type BotKind, type BotSpec, type BotMediaItem, type BotNode, type BotRouteMode, type WaBotSettings } from '../../../functions/src/waBotLib'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { EmptyState } from '../../ui'
+import { Field } from '../../ui/Field'
+import { Select } from '../../ui/Select'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 import { addChildNode, botProblems, KIND_LABELS, linkChild, mediaPath, mediaTypeOf, moveChild, newNodeId, orphanIds, removeNode, ROUTE_LABELS, setNode, unlinkChild, upperList, validateMediaFile, WEEKDAYS, parseList } from './waBotEditor'
 
+const BANDS: { id: 'hot' | 'warm' | 'cold'; label: string }[] = [{ id: 'hot', label: 'Hot leads' }, { id: 'warm', label: 'Warm leads' }, { id: 'cold', label: 'Cold leads' }]
 const KINDS = Object.keys(KIND_LABELS) as BotKind[]
 const ADD_KINDS = KINDS.filter(kind => kind !== 'optin')
 const num = (value: string) => (value === '' ? NaN : Math.round(Number(value)))
 const Counter = ({ value, max }: { value: string | undefined; max: number }) => {
-  const length = Array.from(value ?? '').length
+  const length = (value ?? '').length
   return <small className={length > max ? 'cset-error' : 'hr-muted'} style={{ textAlign: 'left' }}>{length}/{max}</small>
+}
+
+// Keeps what is typed ("12.", "-") as text, and turns it into a number once it is complete or the field loses focus.
+function CoordInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [text, setText] = useState(Number.isFinite(value) ? String(value) : '')
+  const [last, setLast] = useState(value)
+  if (value !== last && !(Number.isNaN(value) && Number.isNaN(last))) {
+    setLast(value)
+    if (Number(text) !== value) setText(Number.isFinite(value) ? String(value) : '')
+  }
+  const commit = (next: number) => { setLast(next); onChange(next) }
+  return (
+    <input inputMode="decimal" value={text}
+      onChange={event => { const raw = event.target.value; setText(raw); const number = Number(raw); if (raw.trim() !== '' && Number.isFinite(number) && !/[.-]$/.test(raw)) commit(number) }}
+      onBlur={() => commit(text.trim() === '' ? NaN : Number(text))} />
+  )
 }
 
 function Tree({ bot, id, depth, selected, onSelect, seen }: { bot: WaBotSettings; id: string; depth: number; selected: string; onSelect: (id: string) => void; seen: Set<string> }) {
@@ -25,30 +45,55 @@ function Tree({ bot, id, depth, selected, onSelect, seen }: { bot: WaBotSettings
       <button type="button" className={'wabot-item' + (selected === id ? ' on' : '')} style={{ paddingLeft: 8 + depth * 16 }} aria-current={selected === id} onClick={() => onSelect(id)}>
         {node.title || id}<span className="wabot-kind">{again ? 'see above' : KIND_LABELS[node.kind]}</span>
       </button>
-      {!again && [...(node.children ?? []), ...(node.next ? [node.next] : [])].map(child => <Tree key={child} bot={bot} id={child} depth={depth + 1} selected={selected} onSelect={onSelect} seen={nextSeen} />)}
+      {!again && [...(node.children ?? []), ...(node.next ? [node.next] : []), ...(node.branch ? [node.branch.yes, node.branch.no] : [])].map(child => <Tree key={child} bot={bot} id={child} depth={depth + 1} selected={selected} onSelect={onSelect} seen={nextSeen} />)}
     </>
   )
 }
 
+function Bubble({ spec, footer, section }: { spec: BotSpec; footer: string; section: string }) {
+  const [open, setOpen] = useState(false)
+  if (spec.kind === 'text') return <div className="wabot-bubble"><p>{spec.body}</p></div>
+  if (spec.kind === 'media') {
+    return (
+      <div className="wabot-bubble">
+        <div className="wabot-card">{spec.media.type === 'document' ? <FileText size={18} /> : <ImageIcon size={18} />}<span>{spec.media.filename ?? spec.media.type}</span></div>
+        {spec.media.caption && <p>{spec.media.caption}</p>}
+      </div>
+    )
+  }
+  const { interactive } = spec
+  const line = interactive.footer ?? footer
+  return (
+    <div className="wabot-bubble">
+      {interactive.header && <b>{interactive.header}</b>}
+      <p>{interactive.body}</p>
+      {line && <small className="wabot-foot">{line}</small>}
+      {interactive.type === 'button' && <div className="wabot-btns">{interactive.buttons.map(button => <span className="wabot-btn" key={button.id}><Reply size={14} />{button.title}</span>)}</div>}
+      {interactive.type === 'cta_url' && <div className="wabot-btns"><span className="wabot-btn"><ExternalLink size={14} />{interactive.cta.label}</span></div>}
+      {interactive.type === 'list' && <>
+        <div className="wabot-btns"><button type="button" className="wabot-btn" aria-expanded={open} onClick={() => setOpen(!open)}><List size={14} />{interactive.button}</button></div>
+        {open && <div className="wabot-sheet" role="group" aria-label="Options">
+          <b>{interactive.section ?? section}</b>
+          {interactive.rows.map(row => <div className="wabot-row" key={row.id}><span>{row.title}</span>{row.description && <small>{row.description}</small>}</div>)}
+        </div>}
+      </>}
+    </div>
+  )
+}
+
 function Phone({ node, bot }: { node: BotNode; bot: WaBotSettings }) {
-  const specs = useMemo(() => renderNode(node, bot.nodes), [node, bot])
+  // A booking link's address is completed with the lead's token when it is sent; the preview shows the page it will open.
+  const specs = useMemo(() => {
+    const book = (step: BotNode): BotNode => (step.link?.booking && !step.link.url ? { ...step, link: { ...step.link, url: bot.websiteBookingUrl || 'https://example.com/book' } } : step)
+    return renderNode(book(node), Object.fromEntries(Object.entries(bot.nodes).map(([id, step]) => [id, book(step)])))
+  }, [node, bot])
   return (
     <div className="wabot-phone" aria-label="Phone preview">
-      {specs.length === 0 && <p className="hr-muted">Nothing is sent for this step yet.</p>}
-      {specs.map((spec, index) => (
-        <div className="wabot-bubble" key={index}>
-          {spec.kind === 'text' && <p>{spec.body}</p>}
-          {spec.kind === 'media' && <p><b>{spec.media.type}</b> {spec.media.filename ?? spec.media.link}{spec.media.caption ? ` · ${spec.media.caption}` : ''}</p>}
-          {spec.kind === 'interactive' && <>
-            {spec.interactive.header && <b>{spec.interactive.header}</b>}
-            <p>{spec.interactive.body}</p>
-            {spec.interactive.type === 'button' ? spec.interactive.buttons.map(button => <span className="wabot-btn" key={button.id}>{button.title}</span>) : <>
-              <span className="wabot-btn">{spec.interactive.button}</span>
-              <ol>{spec.interactive.rows.map(row => <li key={row.id}>{row.title}{row.description ? <small> · {row.description}</small> : null}</li>)}</ol>
-            </>}
-          </>}
-        </div>
-      ))}
+      <div className="wabot-bar"><b>Sterlitee Regal Park</b><small>Business account</small></div>
+      <div className="wabot-chat">
+        {specs.length === 0 && <p className="hr-muted">Nothing is sent for this step yet.</p>}
+        {specs.map((spec, index) => <Bubble key={index} spec={spec} footer={bot.brand.footer} section={node.section ?? node.title} />)}
+      </div>
     </div>
   )
 }
@@ -110,6 +155,8 @@ function NodeEditor({ bot, node, change, people, roles, notify, onSelect, askRem
   const setBooking = (changes: Partial<NonNullable<BotNode['booking']>>) => booking && set({ booking: { ...booking, ...changes } })
   const setRoute = (changes: Partial<NonNullable<BotNode['booking']>['route']>) => booking && setBooking({ route: { ...booking.route, ...changes } })
   const canHaveChildren = node.kind === 'menu' || node.kind === 'ai'
+  const setLink = (changes: Partial<NonNullable<BotNode['link']>>) => set({ link: { url: node.link?.url ?? '', preview: node.link?.preview ?? true, ...node.link, ...changes } })
+  const stepChoices = [{ value: '', label: 'Choose a step' }, ...Object.values(bot.nodes).filter(other => other.id !== node.id).map(other => ({ value: other.id, label: other.title }))]
   const others = Object.values(bot.nodes).filter(other => other.id !== node.id && !children.includes(other.id) && other.id !== bot.optIn.nodeId)
   const isRoot = node.id === bot.rootId
   const locked = isRoot || node.id === bot.optIn.nodeId
@@ -136,13 +183,26 @@ function NodeEditor({ bot, node, change, people, roles, notify, onSelect, askRem
       {(node.kind === 'menu' || node.kind === 'ai' || node.kind === 'optin') && (
         <div className="cset-grid">
           <label>Heading<input value={node.header ?? ''} onChange={event => set({ header: event.target.value || undefined })} /><Counter value={node.header} max={BOT_LIMITS.header} /></label>
+          {node.kind !== 'optin' && <label>List section title<input value={node.section ?? ''} onChange={event => set({ section: event.target.value || undefined })} /><Counter value={node.section} max={BOT_LIMITS.rowTitle} /></label>}
           {node.kind !== 'optin' && <label>List button text<input value={node.buttonLabel ?? ''} placeholder="Choose" onChange={event => set({ buttonLabel: event.target.value || undefined })} /><Counter value={node.buttonLabel} max={BOT_LIMITS.buttonTitle} /></label>}
         </div>
       )}
       {node.kind === 'link' && (
         <div className="cset-grid">
-          <label>Link<input value={node.link?.url ?? ''} placeholder="https://" onChange={event => set({ link: { url: event.target.value, preview: node.link?.preview ?? true } })} /></label>
-          <label className="hr-check"><input type="checkbox" checked={node.link?.preview ?? true} onChange={event => set({ link: { url: node.link?.url ?? '', preview: event.target.checked } })} />Show a link preview</label>
+          <Field label="Button text" hint="Shows the link as a button instead of plain text. Leave empty for a plain link."><input value={node.link?.cta ?? ''} onChange={event => setLink({ cta: event.target.value || undefined })} /></Field>
+          <Counter value={node.link?.cta} max={BOT_LIMITS.buttonTitle} />
+          <label className="hr-check"><input type="checkbox" checked={node.link?.booking === true} onChange={event => setLink({ booking: event.target.checked || undefined })} />Use the booking page</label>
+          {node.link?.booking
+            ? <small className="hr-muted">The booking page link comes from "Website booking link" below, with this lead's token added.</small>
+            : <Field label="Link"><input value={node.link?.url ?? ''} placeholder="https://" onChange={event => setLink({ url: event.target.value })} /></Field>}
+          <label className="hr-check"><input type="checkbox" checked={node.link?.preview ?? true} onChange={event => setLink({ preview: event.target.checked })} />Show a link preview</label>
+        </div>
+      )}
+      {node.kind === 'qualify' && (
+        <div className="cset-grid">
+          <Select label="Qualified leads go to" value={node.branch?.yes ?? ''} options={stepChoices} onChange={value => set({ branch: { yes: value, no: node.branch?.no ?? '' } })} />
+          <Select label="Other leads go to" value={node.branch?.no ?? ''} options={stepChoices} onChange={value => set({ branch: { yes: node.branch?.yes ?? '', no: value } })} />
+          <small className="hr-muted">Who counts as qualified is set under "Who counts as qualified" below.</small>
         </div>
       )}
       {node.kind === 'media' && <MediaEditor node={node} notify={notify} onChange={media => set({ media: media.length ? media : undefined })} />}
@@ -200,8 +260,11 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
   const [removing, setRemoving] = useState('')
   const readOnly = !isAdmin
   const set = (changes: Partial<WaBotSettings>) => setDraft({ ...draft, ...changes })
+  const setBrand = (changes: Partial<WaBotSettings['brand']>) => set({ brand: { ...draft.brand, ...changes } })
+  const setCentre = (changes: Partial<WaBotSettings['brand']['centre']>) => setBrand({ centre: { ...draft.brand.centre, ...changes } })
   const node = draft.nodes[selected] ?? draft.nodes[draft.rootId]
-  const errors = [...botProblems(draft), ...orphanIds(draft).map(id => `"${draft.nodes[id]?.title ?? id}" is not linked from any step and will be removed on save`)]
+  const errors = botProblems(draft)
+  const orphans = orphanIds(draft).map(id => draft.nodes[id]?.title ?? id)
   const commit = () => {
     if (readOnly) return
     const { bot, warnings } = sanitizeBotWithWarnings(draft)
@@ -213,6 +276,7 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
   return (
     <SectionFrame title="WhatsApp bot" hint={readOnly ? 'Read only. Only admins can change the bot.' : 'The menu customers see when they message the WhatsApp number.'} dirty={dirty && !readOnly} errors={errors} onSave={commit} onReset={() => { if (!readOnly) { setDraft(DEFAULT_WA_BOT); setSelected(DEFAULT_WA_BOT.rootId) } }}>
       {removing && <ConfirmDialog title="Remove this step?" body={`"${draft.nodes[removing]?.title ?? removing}" and every link to it will be removed. Steps only reachable through it are dropped on save.`} confirmLabel="Remove step" destructive onConfirm={() => { setDraft(removeNode(draft, removing)); setSelected(draft.rootId); setRemoving('') }} onCancel={() => setRemoving('')} />}
+      {orphans.length > 0 && <p className="hr-muted" role="status">Not linked from any step, so removed on save: {orphans.join(', ')}.</p>}
       <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
         <div className="cset-grid">
           <label className="hr-check"><input type="checkbox" checked={draft.enabled} onChange={event => set({ enabled: event.target.checked })} />Bot is on</label>
@@ -220,13 +284,33 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
             <textarea rows={2} aria-label="Test numbers" value={draft.testNumbers.join(', ')} onChange={event => set({ testNumbers: parseList(event.target.value).slice(0, 20) })} />
           </label>
         </div>
+      </fieldset>
         <div>
           <h3>Flow</h3>
           <div className="wabot-flow">
             <div className="wabot-tree" role="navigation" aria-label="Bot steps"><Tree bot={draft} id={draft.rootId} depth={0} selected={node?.id ?? ''} onSelect={setSelected} seen={new Set()} /></div>
-            <div>{node ? <NodeEditor key={node.id} bot={draft} node={node} change={setDraft} people={people} roles={roles} notify={notify} onSelect={setSelected} askRemove={setRemoving} /> : <EmptyState message="Pick a step on the left." />}</div>
+            <div>{node ? <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}><NodeEditor key={node.id} bot={draft} node={node} change={setDraft} people={people} roles={roles} notify={notify} onSelect={setSelected} askRemove={setRemoving} /></fieldset> : <EmptyState message="Pick a step on the left." />}</div>
             {node && <Phone node={node} bot={draft} />}
           </div>
+        </div>
+      <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
+        <div>
+          <h3>Brand</h3>
+          <div className="cset-grid">
+            <Field label={`Footer line on every menu (${draft.brand.footer.length}/${BOT_LIMITS.header})`} hint="For example the K-RERA number."><input value={draft.brand.footer} onChange={event => setBrand({ footer: event.target.value })} /></Field>
+            <Field label="Experience centre name"><input value={draft.brand.centre.name} onChange={event => setCentre({ name: event.target.value })} /></Field>
+            <Field label="Address"><input value={draft.brand.centre.address} onChange={event => setCentre({ address: event.target.value })} /></Field>
+            <Field label="Latitude"><CoordInput value={draft.brand.centre.latitude} onChange={latitude => setCentre({ latitude })} /></Field>
+            <Field label="Longitude"><CoordInput value={draft.brand.centre.longitude} onChange={longitude => setCentre({ longitude })} /></Field>
+          </div>
+        </div>
+        <div>
+          <h3>Who counts as qualified</h3>
+          <div className="cset-grid">
+            {BANDS.map(band => <label className="hr-check" key={band.id}><input type="checkbox" checked={draft.qualify.bands.includes(band.id)} onChange={event => set({ qualify: { ...draft.qualify, bands: event.target.checked ? [...draft.qualify.bands, band.id] : draft.qualify.bands.filter(item => item !== band.id) } })} />{band.label}</label>)}
+            <label className="hr-check"><input type="checkbox" checked={draft.qualify.visitDone} onChange={event => set({ qualify: { ...draft.qualify, visitDone: event.target.checked } })} />Has a completed site visit</label>
+          </div>
+          <small className="hr-muted">A lead who asks for senior leadership goes to the "yes" step when its score band is ticked here, or when it has a completed visit.</small>
         </div>
         <div>
           <h3>Answers and fallbacks</h3>

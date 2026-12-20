@@ -1,15 +1,18 @@
-import { DEFAULT_CRM_BASE_URL, TIME_ZONE, sanitizeScheduling } from '../../../functions/src/crm/schedulingLib'
+import { DEFAULT_CRM_BASE_URL, DEFAULT_FOLLOW_UP_WINDOW, TIME_ZONE, sanitizeFollowUpWindow, sanitizeScheduling } from '../../../functions/src/crm/schedulingLib'
 import { DEFAULT_LEAD_VIEWS, DEFAULT_TOTAL_LABEL, DEFAULT_VALIDATION, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeTotalLabel, sanitizeSupport, sanitizeValidation, type LeadViewId } from '../../crm/crmSettings'
 import { publishSupportContact } from '../../crm/publicLogin'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 export function SystemSection(props: SectionProps) {
   const { settings } = props
-  const saved = { crmBaseUrl: settings.system.crmBaseUrl, phoneLength: String(settings.validation.phoneLength), countryCode: settings.validation.countryCode, siteMapPath: settings.inventory.siteMapPath, totalLabel: settings.inventory.totalLabel, supportEmail: settings.support.email, supportPhone: settings.support.phone, leadViews: settings.leadViews }
+  const saved = { crmBaseUrl: settings.system.crmBaseUrl, phoneLength: String(settings.validation.phoneLength), countryCode: settings.validation.countryCode, siteMapPath: settings.inventory.siteMapPath, totalLabel: settings.inventory.totalLabel, supportEmail: settings.support.email, supportPhone: settings.support.phone, leadViews: settings.leadViews, startHour: String(settings.scheduling.followUpWindow.startHour), endHour: String(settings.scheduling.followUpWindow.endHour), slotMinutes: String(settings.scheduling.followUpWindow.slotMinutes) }
   const { draft, setDraft, dirty } = useDraft(saved)
   const validation = sanitizeValidation({ phoneLength: Number(draft.phoneLength), countryCode: draft.countryCode })
   const support = sanitizeSupport({ email: draft.supportEmail, phone: draft.supportPhone })
+  const followUpWindow = sanitizeFollowUpWindow({ startHour: Number(draft.startHour), endHour: Number(draft.endHour), slotMinutes: Number(draft.slotMinutes) })
+  const windowOk = [draft.startHour, draft.endHour, draft.slotMinutes].every(value => value.trim() !== '') && followUpWindow.startHour === Number(draft.startHour) && followUpWindow.endHour === Number(draft.endHour) && followUpWindow.slotMinutes === Number(draft.slotMinutes)
   const errors = [
+    ...(windowOk ? [] : ['Follow-up window: start 0-23, end after start (up to 24), slot 5-240 minutes and fitting in the window']),
     ...(sanitizeScheduling({ crmBaseUrl: draft.crmBaseUrl }).crmBaseUrl === draft.crmBaseUrl.trim().replace(/\/+$/, '') ? [] : ['The CRM address must be a full https:// address']),
     ...(validation.phoneLength === Number(draft.phoneLength) ? [] : ['Phone length must be a whole number from 7 to 15']),
     ...(validation.countryCode === draft.countryCode.replace(/^\+/, '').trim() ? [] : ['Country code must be 1 to 4 digits']),
@@ -19,11 +22,11 @@ export function SystemSection(props: SectionProps) {
   ]
   const save = () => {
     const crmBaseUrl = sanitizeScheduling({ crmBaseUrl: draft.crmBaseUrl }).crmBaseUrl
-    props.save(current => ({ ...current, system: { crmBaseUrl }, scheduling: { ...current.scheduling, crmBaseUrl }, validation, leadViews: sanitizeLeadViews(draft.leadViews), inventory: { siteMapPath: sanitizeSiteMapPath(draft.siteMapPath), totalLabel: sanitizeTotalLabel(draft.totalLabel) }, support }))
+    props.save(current => ({ ...current, system: { crmBaseUrl }, scheduling: { ...current.scheduling, crmBaseUrl, followUpWindow }, validation, leadViews: sanitizeLeadViews(draft.leadViews), inventory: { siteMapPath: sanitizeSiteMapPath(draft.siteMapPath), totalLabel: sanitizeTotalLabel(draft.totalLabel) }, support }))
     props.notify('Saved')
     void publishSupportContact(support.email, support.phone).then(ok => { if (!ok) props.notify("Saved, but the sign-in page support contact couldn't be updated") })
   }
-  const reset = () => setDraft({ crmBaseUrl: DEFAULT_CRM_BASE_URL, phoneLength: String(DEFAULT_VALIDATION.phoneLength), countryCode: DEFAULT_VALIDATION.countryCode, siteMapPath: '', totalLabel: DEFAULT_TOTAL_LABEL, supportEmail: '', supportPhone: '', leadViews: DEFAULT_LEAD_VIEWS })
+  const reset = () => setDraft({ crmBaseUrl: DEFAULT_CRM_BASE_URL, phoneLength: String(DEFAULT_VALIDATION.phoneLength), countryCode: DEFAULT_VALIDATION.countryCode, siteMapPath: '', totalLabel: DEFAULT_TOTAL_LABEL, supportEmail: '', supportPhone: '', leadViews: DEFAULT_LEAD_VIEWS, startHour: String(DEFAULT_FOLLOW_UP_WINDOW.startHour), endHour: String(DEFAULT_FOLLOW_UP_WINDOW.endHour), slotMinutes: String(DEFAULT_FOLLOW_UP_WINDOW.slotMinutes) })
   const view = (id: LeadViewId, change: Partial<{ label: string; visible: boolean; days: number }>) => setDraft({ ...draft, leadViews: { ...draft.leadViews, [id]: { ...draft.leadViews[id], ...change } } })
   return (
     <SectionFrame title="System" hint="Links, phone rules, support contact, lead views and the site map. Everything else here is fixed for security." dirty={dirty} errors={errors} onSave={save} onReset={reset}>
@@ -36,6 +39,13 @@ export function SystemSection(props: SectionProps) {
       </div>
       <label className="cset-field"><span>Inventory total tile label</span><input maxLength={40} placeholder={DEFAULT_TOTAL_LABEL} value={draft.totalLabel} onChange={event => setDraft({ ...draft, totalLabel: event.target.value })} /></label>
       <label className="cset-field"><span>Inventory site map (Storage path)</span><input autoCapitalize="none" placeholder="inventory/sitemap.png" value={draft.siteMapPath} onChange={event => setDraft({ ...draft, siteMapPath: event.target.value })} /></label>
+      <h3>Follow-up window</h3>
+      <p className="hr-muted">Automatic follow-up tasks are placed inside these hours (India time), one slot apart.</p>
+      <div className="cset-grid">
+        <label><span>Start hour (0-23)</span><input inputMode="numeric" value={draft.startHour} onChange={event => setDraft({ ...draft, startHour: event.target.value })} /></label>
+        <label><span>End hour (1-24)</span><input inputMode="numeric" value={draft.endHour} onChange={event => setDraft({ ...draft, endHour: event.target.value })} /></label>
+        <label><span>Slot length (minutes)</span><input inputMode="numeric" value={draft.slotMinutes} onChange={event => setDraft({ ...draft, slotMinutes: event.target.value })} /></label>
+      </div>
       <h3>Lead views</h3>
       <div className="cset-grid">
         {(Object.keys(DEFAULT_LEAD_VIEWS) as LeadViewId[]).map(id => (

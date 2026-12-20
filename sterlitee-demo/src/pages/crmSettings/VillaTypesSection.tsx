@@ -4,7 +4,6 @@ import { uploadFloorPlan } from '../../crm/floorPlanUpload'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
-const tap = { minHeight: 44 } as const
 const num = (value: string) => (value.trim() === '' ? 0 : Number(value))
 const shown = (value: number | undefined) => (value ? String(value) : '')
 
@@ -73,18 +72,18 @@ export function VillaTypesSection({ settings, save, notify, rates }: SectionProp
       onReset={() => setDraft(DEFAULT_VILLA_TYPES)}>
       {removing && <ConfirmDialog title="Delete this villa type?" body='Villas using it will show "no type". Hiding it (untick Active) is safer.' confirmLabel="Delete villa type" destructive
         onCancel={() => setRemoving('')} onConfirm={() => { setDraft(draft.filter(item => item.id !== removing)); setOpen(''); setRemoving('') }} />}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-        <button className="btn pri" style={tap} disabled={draft.length >= MAX_VILLA_TYPES} onClick={add}>Add villa type</button>
-        <button className="btn" style={tap} disabled={!rates} onClick={fromRates}>Start from rate card</button>
+      <div className="cset-vt-bar">
+        <button className="btn pri cset-tap" disabled={draft.length >= MAX_VILLA_TYPES} onClick={add}>Add villa type</button>
+        <button className="btn cset-tap" disabled={!rates} onClick={fromRates}>Start from rate card</button>
       </div>
       {draft.length === 0 && <p className="hr-muted">No villa types yet.</p>}
       {draft.map(type => (
-        <div key={type.id} className="cset-field" style={{ maxWidth: '100%', border: '1px solid var(--line)', borderRadius: 6, padding: 8, marginBottom: 8, opacity: type.active ? 1 : 0.7 }}>
-          <button className="btn" style={{ ...tap, justifyContent: 'space-between', width: '100%' }} aria-expanded={open === type.id} onClick={() => setOpen(open === type.id ? '' : type.id)}>
-            <b style={{ overflowWrap: 'anywhere', textAlign: 'left' }}>{type.label || type.id}</b><span>{type.active ? '' : 'Hidden · '}{type.bua || '—'} sq ft</span>
+        <div key={type.id} className={'cset-field cset-vt' + (type.active ? '' : ' is-off')}>
+          <button className="btn cset-tap cset-vt-head" aria-expanded={open === type.id} onClick={() => setOpen(open === type.id ? '' : type.id)}>
+            <b>{type.label || type.id}</b><span>{type.active ? '' : 'Hidden · '}{type.bua || '—'} sq ft</span>
           </button>
           {open === type.id && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
+            <div className="cset-vt-body">
               <div className="cset-grid">
                 {field('Name', <input value={type.label} onChange={event => change(type.id, { label: event.target.value })} />)}
                 {field('Configuration (e.g. 3 BHK)', <input value={type.config} onChange={event => change(type.id, { config: event.target.value })} />)}
@@ -94,7 +93,7 @@ export function VillaTypesSection({ settings, save, notify, rates }: SectionProp
                 {field('Dimension', <input value={type.dimension ?? ''} onChange={event => change(type.id, { dimension: event.target.value || undefined })} />)}
                 {field('Facing', <input value={type.facing ?? ''} onChange={event => change(type.id, { facing: event.target.value || undefined })} />)}
               </div>
-              <label className="hr-check" style={tap}><input type="checkbox" checked={type.active} onChange={event => change(type.id, { active: event.target.checked })} />Active (hidden types cannot be assigned to new villas)</label>
+              <label className="hr-check cset-tap"><input type="checkbox" checked={type.active} onChange={event => change(type.id, { active: event.target.checked })} />Active (hidden types cannot be assigned to new villas)</label>
               <h3>Price basis (leave empty to use the rate card)</h3>
               <div className="cset-grid">
                 {field('Priced BUA override (sq ft)', numberInput(type.priceBasis.buaOverride, value => change(type.id, { priceBasis: { ...type.priceBasis, buaOverride: value || undefined } })))}
@@ -106,25 +105,25 @@ export function VillaTypesSection({ settings, save, notify, rates }: SectionProp
                 <div key={index} className="cset-grid">
                   <input aria-label="Specification" placeholder="Item" value={spec.label} onChange={event => change(type.id, { specs: type.specs.map((item, i) => (i === index ? { ...item, label: event.target.value } : item)) })} />
                   <input aria-label="Value" placeholder="Value" value={spec.value} onChange={event => change(type.id, { specs: type.specs.map((item, i) => (i === index ? { ...item, value: event.target.value } : item)) })} />
-                  <button className="btn" style={tap} onClick={() => change(type.id, { specs: type.specs.filter((_, i) => i !== index) })}>Remove</button>
+                  <button className="btn cset-tap" onClick={() => change(type.id, { specs: type.specs.filter((_, i) => i !== index) })}>Remove</button>
                 </div>
               ))}
-              <div><button className="btn" style={tap} disabled={type.specs.length >= MAX_SPECS} onClick={() => change(type.id, { specs: [...type.specs, { label: '', value: '' }] })}>Add specification</button></div>
+              <div><button className="btn cset-tap" disabled={type.specs.length >= MAX_SPECS} onClick={() => change(type.id, { specs: [...type.specs, { label: '', value: '' }] })}>Add specification</button></div>
               <h3>Floor plans</h3>
               {type.floorPlans.map((plan, index) => (
                 <div key={plan.path} className="cset-grid">
                   <input aria-label="Plan label" placeholder="Ground floor" value={plan.label} onChange={event => change(type.id, { floorPlans: type.floorPlans.map((item, i) => (i === index ? { ...item, label: event.target.value } : item)) })} />
-                  <span className="hr-muted" style={{ overflowWrap: 'anywhere' }}>{plan.kind === 'pdf' ? 'PDF' : 'Image'} · {plan.path.split('/').pop()}</span>
-                  <button className="btn" style={tap} onClick={() => change(type.id, { floorPlans: type.floorPlans.filter((_, i) => i !== index) })}>Remove</button>
+                  <span className="hr-muted cset-wrap">{plan.kind === 'pdf' ? 'PDF' : 'Image'} · {plan.path.split('/').pop()}</span>
+                  <button className="btn cset-tap" onClick={() => change(type.id, { floorPlans: type.floorPlans.filter((_, i) => i !== index) })}>Remove</button>
                 </div>
               ))}
-              <label className="btn" style={{ ...tap, alignSelf: 'flex-start', opacity: busy === type.id || type.floorPlans.length >= MAX_PLANS ? 0.5 : 1 }}>
+              <label className={'btn cset-tap cset-upload' + (busy === type.id || type.floorPlans.length >= MAX_PLANS ? ' is-off' : '')}>
                 {busy === type.id ? 'Uploading…' : 'Upload floor plan'}
-                <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: 'none' }} disabled={busy === type.id || type.floorPlans.length >= MAX_PLANS}
+                <input type="file" className="cset-hide" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={busy === type.id || type.floorPlans.length >= MAX_PLANS}
                   onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void upload(type, file) }} />
               </label>
               <p className="hr-muted">PNG, JPEG, WebP or PDF, up to 15 MB. Removing a plan only detaches it; the file stays in storage. Upload, then Save.</p>
-              <div><button className="btn" style={tap} onClick={() => setRemoving(type.id)}>Delete villa type</button></div>
+              <div><button className="btn cset-tap" onClick={() => setRemoving(type.id)}>Delete villa type</button></div>
             </div>
           )}
         </div>

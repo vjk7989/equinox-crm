@@ -7,7 +7,8 @@ import type { Template } from '../crm/templates'
 import { EMPTY_FILTER, friendlyBulkError, previewBulk, retryFailed, sendBulk, type BulkFilter, type BulkPreview } from '../crm/waBulkClient'
 import { countBy, groupConversations, leadDisplay, istDay, statusCountsToday, type WaMessage } from '../crm/waInbox'
 import { fmtStamp } from '../data/util'
-import { Empty, Pill, Tabs, type Tone } from '../hr/hrUi'
+import { Empty, Pill, type Tone } from '../hr/hrUi'
+import { Tabs } from '../ui/Tabs'
 import { SkeletonRows, TopBar } from '../ui'
 import '../styles/pages.css'
 import { ConfirmDialog } from '../ui/Dialog'
@@ -253,7 +254,7 @@ export function WhatsApp({ notify, templates, statuses, canBulk, leadNames = {} 
   return (<>
     <TopBar title="WhatsApp" />
     <div className="pad">
-      <Tabs tabs={tabs} active={tab} onChange={setTab} />
+      <Tabs tabs={tabs} active={tab} onChange={setTab} label="WhatsApp sections" />
       {tab === 'conversations' && <ConversationsTab names={leadNames} />}
       {tab === 'failed' && <FailedTab notify={notify} canRetry={canBulk} names={leadNames} />}
       {tab === 'usage' && <UsageTab />}

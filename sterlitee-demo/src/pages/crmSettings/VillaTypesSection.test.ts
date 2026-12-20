@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -21,7 +22,8 @@ describe('VillaTypesSection', () => {
     expect(html).toContain('No villa types yet.')
     expect(html).toContain('Add villa type')
     expect(html).toContain('Start from rate card')
-    expect(html).toContain('min-height:44px')
+    expect(html).toContain('cset-tap')
+    expect(readFileSync(new URL('../../styles/crm-settings.css', import.meta.url), 'utf8')).toContain('.cset-tap{min-height:var(--h-touch)}')
   })
   it('lists types with hidden ones marked and the rate-card button enabled with rates', () => {
     const html = render(types, { far: [], sizes: [] })

@@ -153,7 +153,7 @@ describe('CustomListsSection', () => {
 
   it('blocks save while a list has no name or duplicate item names', () => {
     const nodes = render(settings({ 'c-abcd': { label: ' ', module: 'general', items: [item('c-aaaa', 'X'), item('c-bbbb', 'x')] } }))
-    const errors = nodes.filter(node => node.type === 'span' && node.props.className === 'cset-error').map(text)
+    const errors = nodes.filter(node => node.props.role === 'alert').map(text)
     expect(errors).toContain('List name required')
     expect(errors.some(error => error.endsWith(': names must be different'))).toBe(true)
     expect(buttonsNamed(nodes, 'Save')[0].props.disabled).toBe(true)

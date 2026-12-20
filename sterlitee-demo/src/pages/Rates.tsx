@@ -5,6 +5,7 @@ import { DEFAULT_SCHEDULE, FIXED_ROW_KEYS, type FixedRowKey, type FixedRowText }
 import type { RatesDoc } from '../crm/rates'
 import { CrmContext } from '../crm/context'
 import { PriceHistoryPanel } from '../crm/PriceHistoryPanel'
+import { Banner } from '../ui/Banner'
 import '../inventory.css'
 
 type Scalar = Exclude<{ [K in keyof Rates]: Rates[K] extends number ? K : never }[keyof Rates], undefined>
@@ -107,10 +108,10 @@ function LinesPanel({ kind, lines, onChange }: { kind: LinesKey; lines: PriceLin
   const patch = (index: number, change: Partial<PriceLine>) => onChange(lines.map((item, at) => (at === index ? { ...item, ...change } : item)))
   return (
     <div className="panel">
-      <h3 style={{ margin: '0 0 6px' }}>{text.title}</h3>
-      <p className="muted" style={{ margin: '0 0 10px' }}>{text.hint}</p>
+      <h3 className="rt-h sm">{text.title}</h3>
+      <p className="muted rt-note">{text.hint}</p>
       {lines.map((line, index) => (
-        <div className="rt-row" key={line.id} style={{ flexWrap: 'wrap' }}>
+        <div className="rt-row wrap" key={line.id}>
           <input aria-label={`${text.name} name`} placeholder="Name" value={line.label} onChange={event => patch(index, { label: event.target.value })} />
           <select aria-label={`${text.name} basis`} value={line.basis} onChange={event => patch(index, { basis: event.target.value as PriceLine['basis'] })}>
             {(Object.keys(BASIS_TEXT) as PriceLine['basis'][]).map(basis => <option key={basis} value={basis}>{BASIS_TEXT[basis]}</option>)}
@@ -209,7 +210,7 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
   return (
     <div className="inv">
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Rates</h3>
+        <h3 className="rt-h">Rates</h3>
         <div className="rt-grid">
           {SCALARS.map(item => (
             <label key={item.key}>{fieldLabel(current, item.key)}
@@ -220,7 +221,7 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       </div>
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Built-up area (FAR break-up)</h3>
+        <h3 className="rt-h">Built-up area (FAR break-up)</h3>
         {draft.far.map((row, index) => (
           <div className="rt-row" key={index}>
             <input aria-label="Dimension" placeholder="30 X 50" value={row.dimension} onChange={event => edit({ far: draft.far.map((item, at) => (at === index ? { ...item, dimension: event.target.value } : item)) })} />
@@ -234,7 +235,7 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       </div>
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Standard villa sizes</h3>
+        <h3 className="rt-h">Standard villa sizes</h3>
         {draft.sizes.map((row, index) => (
           <div className="rt-row" key={index}>
             <input aria-label="Dimension" placeholder="30 X 50" value={row.dimension} onChange={event => edit({ sizes: draft.sizes.map((item, at) => (at === index ? { ...item, dimension: event.target.value } : item)) })} />
@@ -247,7 +248,7 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       </div>
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Preferred location charges (PLC)</h3>
+        <h3 className="rt-h">Preferred location charges (PLC)</h3>
         {draft.plc.map((row, index) => (
           <div className="rt-row" key={index}>
             <input aria-label="PLC type" placeholder="Corner" value={row.type} onChange={event => edit({ plc: draft.plc.map((item, at) => (at === index ? { ...item, type: event.target.value } : item)) })} />
@@ -262,7 +263,7 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       <LinesPanel kind="charges" lines={draft.charges ?? []} onChange={charges => edit({ charges })} />
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Cost sheet template</h3>
+        <h3 className="rt-h">Cost sheet template</h3>
         <div className="rt-grid">
           <label>Title (blank = {DEFAULT_LABELS.sheetTitle})<input value={draft.costSheetTemplate?.title ?? ''} onChange={event => edit({ costSheetTemplate: { ...draft.costSheetTemplate, title: event.target.value || undefined } })} /></label>
           <label>Validity in days<input inputMode="numeric" value={validity} onChange={event => { setSaved(false); setValidity(event.target.value) }} /></label>
@@ -271,10 +272,10 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       </div>
 
       <div className="panel">
-        <h3 style={{ margin: '0 0 6px' }}>Payment schedule fixed rows</h3>
-        <p className="muted" style={{ margin: '0 0 10px' }}>Wording of the rows that are not construction milestones. Blank keeps the standard wording; amounts never change.</p>
+        <h3 className="rt-h sm">Payment schedule fixed rows</h3>
+        <p className="muted rt-note">Wording of the rows that are not construction milestones. Blank keeps the standard wording; amounts never change.</p>
         {FIXED_ROW_KEYS.map(key => (
-          <div className="rt-row" key={key} style={{ flexWrap: 'wrap' }}>
+          <div className="rt-row wrap" key={key}>
             <span className="ro">{FIXED_ROW_TITLES[key]}</span>
             <input aria-label={`${FIXED_ROW_TITLES[key]} particulars`} placeholder="Particulars" value={fixedRows[key]?.particulars ?? ''} onChange={event => editFixed(key, { particulars: event.target.value })} />
             {key !== 'atb' && <input aria-label={`${FIXED_ROW_TITLES[key]} percentage`} placeholder="Percentage" value={fixedRows[key]?.percentage ?? ''} onChange={event => editFixed(key, { percentage: event.target.value })} />}
@@ -284,8 +285,8 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
       </div>
 
       <details className="panel">
-        <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Cost sheet wording</summary>
-        <p className="muted" style={{ margin: '10px 0' }}>Every label on the cost sheet and this page. Blank keeps the standard wording; {'{count}'}, {'{words}'}, {'{booked}'}, {'{days}'} and similar are filled in.</p>
+        <summary className="rt-sum">Cost sheet wording</summary>
+        <p className="muted rt-note mid">Every label on the cost sheet and this page. Blank keeps the standard wording; {'{count}'}, {'{words}'}, {'{booked}'}, {'{days}'} and similar are filled in.</p>
         <div className="rt-grid">
           {LABEL_KEYS.map(key => (
             <label key={key}>{key}<input placeholder={DEFAULT_LABELS[key]} value={draft.labels?.[key] ?? ''} maxLength={120} onChange={event => editLabel(key, event.target.value)} /></label>
@@ -293,15 +294,15 @@ export function RatesPage({ value, onSave }: RatesPageProps) {
         </div>
       </details>
 
-      {errors.slice(0, 5).map(error => <p className="rt-err" key={error}>{error}</p>)}
+      {errors.slice(0, 5).map(error => <Banner tone="bad" key={error}>{error}</Banner>)}
       <div className="panel">
-        <h3 style={{ margin: '0 0 10px' }}>Reason for this change</h3>
+        <h3 className="rt-h">Reason for this change</h3>
         <div className="rt-grid">
           <label>Reason (required to save)<input value={reason} maxLength={300} onChange={event => { setSaved(false); setReason(event.target.value) }} /></label>
           <label>Prices apply from (optional)<input type="date" value={effective} onChange={event => { setSaved(false); setEffective(event.target.value) }} /></label>
         </div>
       </div>
-      {conflict && <p className="rt-err">Rates were updated elsewhere — your changes were merged.</p>}
+      {conflict && <Banner tone="warn">Rates were updated elsewhere — your changes were merged.</Banner>}
       <button className="btn pri" disabled={busy || errors.length > 0 || !reason.trim()} onClick={() => void save()}>{busy ? 'Saving…' : saved ? 'Saved' : 'Save rates'}</button>
       <PriceHistoryPanel subjectId="rates" />
     </div>

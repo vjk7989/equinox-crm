@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -26,7 +27,8 @@ describe('VillaTypeAssign', () => {
     expect(html).toContain('>V2<')
     expect(html).toContain('Type A')
     expect(html).not.toContain('>Type B</option>')
-    expect(html).toContain('min-height:44px')
+    expect(html).toContain('inv-tap')
+    expect(readFileSync(new URL('../../inventory.css', import.meta.url), 'utf8')).toContain('.inv-tap{min-height:var(--h-touch)')
     expect(html).toContain('Assign (0)')
   })
   it('shows the BUA preview for selected villas', () => {

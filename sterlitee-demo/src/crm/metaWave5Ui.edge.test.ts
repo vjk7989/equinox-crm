@@ -280,15 +280,12 @@ describe('page wiring (source checks)', () => {
   })
 
   it('switching format clears the old src so the old frame is not shown under the new format', () => {
-    expect(campaignsPage).toMatch(/format: item\.id, src: undefined/)
+    expect(campaignsPage).toMatch(/format, src: undefined/)
   })
 
   it('re-clicking the selected preview format does not leave the modal stuck loading', () => {
-    const formatButton = campaignsPage.split('\n').find(line => line.includes('PREVIEW_FORMATS.map')) ?? ''
-    const onClick = formatButton.match(/onClick=\{(.*?)\}>\{item\.label\}/)?.[1] ?? ''
-    const guardedDisabled = /disabled=\{[^}]*preview\.format === item\.id/.test(formatButton)
-    const guardedHandler = /preview\.format (!==|===) item\.id|open\.format (!==|===) item\.id/.test(onClick)
-    expect(guardedDisabled || guardedHandler).toBe(true)
+    const picker = campaignsPage.split('\n').find(line => line.includes('aria-label') === false && line.includes('label="Preview format"')) ?? ''
+    expect(picker).toMatch(/if \(format !== preview\.format\) setPreview/)
   })
 
   it('the Duplicate and Preview row buttons are disabled while busy, and review/confirm guard on busy', () => {

@@ -105,7 +105,7 @@ describe('C4 settings: validation, lead views, site map, support, permissions', 
     expect(sanitizeLeadViews(undefined)).toEqual(DEFAULT_LEAD_VIEWS)
     const views = sanitizeLeadViews({ overdue: { label: 'x'.repeat(60), visible: false }, ghost: { label: 'no' } })
     expect(views.overdue).toEqual({ label: 'x'.repeat(40), visible: false })
-    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation'])
+    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation', 'data-issues'])
   })
 
   it('site map path must be a safe Storage path', () => {

@@ -7,7 +7,9 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { toCsv, type CsvColumn } from '../crm/csvExport'
 import { idsWhere, type Lists } from '../../functions/src/crm/listsLib'
 import { istDay, summarize, type AdDeal, type AdLead, type AdLevel, type AdRange, type AdStat, type AdSummaryRow } from '../../functions/src/metaAdsLib'
+import { inr } from '../data/util'
 import { SkeletonRows } from '../ui'
+import { EmptyState } from '../ui/EmptyState'
 import '../styles/pages.css'
 import { LoadError } from '../ui/LoadError'
 
@@ -56,7 +58,7 @@ export function totalsOf(rows: AdSummaryRow[]): AdsTotals {
   return { spend, metaLeads: sum('metaLeads'), crmLeads, cpl: crmLeads > 0 ? spend / crmLeads : null, siteVisits: sum('siteVisits'), bookings, costPerBooking: bookings > 0 ? spend / bookings : null }
 }
 
-export const fmtInr = (value: number | null): string => (value === null ? '—' : (Math.round(value) < 0 ? '-' : '') + '₹' + Math.abs(Math.round(value)).toLocaleString('en-IN'))
+export const fmtInr = (value: number | null): string => (value === null ? '—' : (Math.round(value) < 0 ? '-' : '') + inr(Math.abs(value)))
 
 export function syncMessage(result: { skipped?: unknown; fetched?: number; written?: number }): string {
   return result.skipped ? 'No ad account set' : `Fetched ${result.fetched ?? 0}, wrote ${result.written ?? 0}`
@@ -118,7 +120,7 @@ export function MetaAds() {
       {note && <p className="muted" role="status">{note}</p>}
       {state === 'loading' && <SkeletonRows label="Loading ad stats" />}
       {state === 'error' && <LoadError message="Couldn't load the ad stats." onRetry={() => void load()} />}
-      {state === 'ready' && !rows.length && <div className="empty">No ad data in this range. Use Sync now to fetch it from Meta.</div>}
+      {state === 'ready' && !rows.length && <EmptyState message="No ad data in this range. Use Sync now to fetch it from Meta." />}
       {state === 'ready' && rows.length > 0 && (
         <><div className="tbl-wrap wa-table">
           <table className="tbl small">

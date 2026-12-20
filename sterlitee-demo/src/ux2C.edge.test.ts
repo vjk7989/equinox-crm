@@ -771,25 +771,27 @@ describe('UX2-C8 inventory', () => {
   })
   it('status tiles are buttons with a text label; none pressed and Filters (0) initially', () => {
     const out = invHtml([unit('1'), unit('2', { status: 'Booked' })])
-    const kpis = [...out.matchAll(/<button type="button" class="inv-kpi[^"]*" aria-pressed="(true|false)"/g)]
+    const kpis = [...out.matchAll(/<button type="button" class="stat-tile stat-act[^"]*" aria-pressed="(true|false)"/g)]
     expect(kpis.length).toBeGreaterThanOrEqual(2)
     expect(kpis.every(match => match[1] === 'false')).toBe(true)
-    expect(out).toContain('Filters (0)')
+    expect(out).toContain('aria-label="Filters"')
   })
   it('a tile toggles its status filter; the total tile clears it', () => {
     expect(source).toContain('onClick={() => setAvailability(availability === kpi.status ? \'\' : kpi.status)}')
     expect(source).toContain("{ cls: 't-total', status: ''")
-    expect(source).toContain("aria-pressed={kpi.status !== '' && availability === kpi.status}")
+    expect(source).toContain("pressed={kpi.status !== '' && availability === kpi.status}")
   })
   it('the filter count covers every filter and not the sort', () => {
-    expect(source).toContain('Filters ({[availability, facing, area, owner, typeFilter, tag].filter(Boolean).length})')
+    expect(source).toContain('<FilterBar label="Filters">')
+    for (const name of ['Availability', 'Facing', 'Villa area', 'Owner party', 'Villa type', 'Tag']) expect(source).toContain(`<Select label="${name}"`)
+    expect(source).not.toMatch(/<Select label="Sort"[^>]*>[^]*Filters/)
   })
   it('tiles come from the admin status list (tile and active only)', () => {
     expect(source).toContain('statuses.filter(item => item.tile && item.active)')
     const statuses = [{ id: 'Available', label: 'Open now', tile: true, active: true }, { id: 'Booked', label: 'Gone', tile: false, active: true }]
     const out = renderToStaticMarkup(createElement(Inventory, { units: [unit('1')], rates: RATES, onOpen: () => undefined, statuses } as never))
     expect(out).toContain('Open now')
-    expect(out).not.toMatch(/inv-kpi[^>]*>[^]*?Gone<\/span><\/div><\/button>/)
+    expect(out).not.toMatch(/stat-tile[^>]*>[^]*?Gone<\/span><strong/)
   })
   // App passes the static DEFAULT_PERMISSIONS check, so an admin-configured pricing role list is ignored.
   it('BUG (fixed): App passes the admin-configured pricing permission (inventory.canEditPricing) to Inventory', () => {

@@ -260,15 +260,15 @@ describe('owner, type and tag filters on the grid', () => {
   }
   it('hides all three filters when there are no owner parties, types or active tags', () => {
     const html = page([unit('1')], { crm: settings({ villaTypes: [], lists: { ...DEFAULT_CRM_SETTINGS.lists, unitTags: [{ id: 'x', label: 'X', active: false }] } }) })
-    expect(html).not.toContain('aria-label="Owner party"')
-    expect(html).not.toContain('aria-label="Villa type"')
-    expect(html).not.toContain('aria-label="Tag"')
+    expect(html).not.toContain('>Owner party</label>')
+    expect(html).not.toContain('>Villa type</label>')
+    expect(html).not.toContain('>Tag</label>')
   })
   it('shows the filters when data exists, with inactive types and tags left out of the options', () => {
     const html = page(units, { crm: rich })
-    expect(html).toContain('aria-label="Owner party"')
-    expect(html).toContain('aria-label="Villa type"')
-    expect(html).toContain('aria-label="Tag"')
+    expect(html).toContain('>Owner party</label>')
+    expect(html).toContain('>Villa type</label>')
+    expect(html).toContain('>Tag</label>')
     expect(html).toContain('>Type One<')
     expect(html).not.toContain('>Old Type<')
     expect(html).not.toContain('>Retired<')
@@ -289,7 +289,8 @@ describe('owner, type and tag filters on the grid', () => {
 describe('heading is not hard-coded', () => {
   it('no units and no projects renders an empty subtitle, not a built-in project name', () => {
     const html = page([], { crm: settings({ lists: { ...DEFAULT_CRM_SETTINGS.lists, projects: [] } }) })
-    expect(html).toContain('<h2>Villa Inventory</h2><p></p>')
+    expect(html).toContain('<b>Inventory</b>')
+    expect(html).toContain('<p></p>')
     expect(html).not.toContain('Sterlitee')
   })
   it('no units falls back to the first active project of the admin list', () => {

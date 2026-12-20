@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Chip } from '../ui'
 import { Dialog } from '../ui/Dialog'
 import { logAudit } from '../auth/activityLog'
-import { applyKit, parseKit, planKit, SAMPLE_KIT_CSV, skipSubmit, type KitPlanRow } from '../crm/templateKit'
+import { applyKit, KIT_UPDATE_HELP, parseKit, planKit, SAMPLE_KIT_CSV, skipSubmit, type KitPlanRow } from '../crm/templateKit'
 import type { Template, TemplatesDoc } from '../crm/templates'
 import { friendlyWaError } from '../crm/waTemplatesClient'
 
@@ -32,7 +32,7 @@ export function TemplateKitDialog({ templates, updatedBy, statusOf, onImport, su
     const fileProblem = invalid.find(item => item.row === 0)
     if (fileProblem) return setFileError(fileProblem.errors[0])
     const planned = planKit(valid, templates)
-    const parseRejected: KitPlanRow[] = invalid.map(item => ({ row: item.row, action: 'invalid', errors: item.errors, notes: [], id: '', input: { name: `Row ${item.row}`, channel: 'whatsapp', subject: '', body: '', api: { enabled: false, name: '', language: 'en', category: 'Utility' }, triggers: [] }, template: { channel: 'whatsapp', name: `Row ${item.row}`, category: 'utility', language: 'en', subject: '', body: '', headerType: 'none', headerText: '', headerMediaUrl: '', footer: '', buttons: [], samples: [], triggers: [] } }))
+    const parseRejected: KitPlanRow[] = invalid.map(item => ({ row: item.row, action: 'invalid', errors: item.errors, notes: [], id: '', input: { name: `Row ${item.row}`, channel: 'whatsapp', subject: '', body: '', api: { enabled: false, name: '', language: 'en', category: 'Utility' }, triggers: [] }, template: { channel: 'whatsapp', name: `Row ${item.row}`, category: 'utility', language: 'en', subject: '', body: '', headerType: 'none', headerText: '', headerMediaUrl: '', footer: '', buttons: [], samples: [], triggers: [], unset: [], numbered: false } }))
     setPlan([...planned, ...parseRejected].sort((a, b) => a.row - b.row))
   }
   const counts = (plan ?? []).reduce((sum, item) => ({ ...sum, [item.action]: sum[item.action] + 1 }), { new: 0, update: 0, invalid: 0 })
@@ -74,6 +74,7 @@ export function TemplateKitDialog({ templates, updatedBy, statusOf, onImport, su
     </>}>
       {!plan && imported.length === 0 && <>
         <p className="muted">Upload a CSV or JSON kit. You will see what changes before anything is saved.</p>
+        <p className="muted">{KIT_UPDATE_HELP}</p>
         <div className="row"><input type="file" aria-label="Kit file" accept=".csv,.json,text/csv,application/json" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void read(file) }} /><button className="btn" type="button" onClick={sample}>Download sample CSV</button></div>
         {fileError && <em className="err" role="alert">{fileError}</em>}
       </>}

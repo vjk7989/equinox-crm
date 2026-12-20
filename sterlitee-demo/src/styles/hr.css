@@ -1,10 +1,6 @@
 /* HR pages. New class names only (hr-*), theme tokens for colour so dark mode follows. */
 .hr-scroll{overflow:auto}
 .hr-page{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding-bottom:calc(var(--tabbar-h,0px) + 16px)}
-.hr-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);padding-bottom:0;scrollbar-width:none}
-.hr-tabs::-webkit-scrollbar{display:none}
-.hr-tabs button{flex:0 0 auto;min-height:36px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--mut);cursor:pointer;font:inherit}
-.hr-tabs button.on{color:var(--primary-tx);font-weight:600;border-bottom-color:var(--accent)}
 .hr-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
 .hr-card h3,.hr-h{margin:0;font-size:14px;color:var(--tx)}
 .hr-h{margin-top:6px}
@@ -12,19 +8,10 @@
 .hr-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-direction:row}
 .hr-end{display:flex;align-items:center;gap:10px}
 .hr-muted{color:var(--mut);font-size:12px}
-.hr-error{color:#b32d2d;margin:0;font-size:12px}
-[data-mode=dark] .hr-error{color:#ff9a9a}
-.hr-empty{color:var(--mut);text-align:center;padding:24px 8px;margin:0}
 .hr-actions{display:flex;gap:8px;flex-wrap:wrap}
 .hr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
 .hr-form .wide{grid-column:1/-1}
 .hr-check{display:flex;align-items:center;gap:8px;min-height:32px}
-.hr-pill{--k:var(--mut);display:inline-flex;align-items:center;padding:1px 10px;border-radius:999px;font-size:12px;white-space:nowrap;background:color-mix(in srgb,var(--k) 16%,var(--surface));color:color-mix(in srgb,var(--k) 62%,var(--tx))}
-.hr-pill.good{--k:#2e9f5b}.hr-pill.warn{--k:#d9a21b}.hr-pill.bad{--k:#d9534f}.hr-pill.info{--k:#3b82c4}.hr-pill.mute{--k:var(--mut)}
-.hr-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
-.hr-stats>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--tint-2);display:flex;flex-direction:column}
-.hr-stats b{font-size:20px;color:var(--tx)}
-.hr-stats span{color:var(--mut);font-size:12px}
 .hr-today{flex-direction:row;flex-wrap:wrap;gap:6px 14px;align-items:center}
 .hr-monthbar{display:flex;align-items:center;justify-content:center;gap:12px}
 .hr-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -33,13 +20,12 @@
 .hr-cal-d{font:inherit;color:inherit;text-align:left;cursor:default;--k:transparent;min-height:56px;border:1px solid var(--line);border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--k) 16%,var(--surface));overflow:hidden}
 .hr-cal-d b{font-size:12px}
 .hr-cal-d span{font-size:10px;color:var(--tx-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.is-present{--k:#2e9f5b}.is-late,.is-half-day{--k:#d9a21b}.is-absent{--k:#d9534f}.is-leave,.is-half-leave{--k:#3b82c4}.is-holiday,.is-weekly-off{--k:var(--mut)}
+.is-present{--k:var(--good-solid)}.is-late,.is-half-day{--k:var(--warn-solid)}.is-absent{--k:var(--bad-solid)}.is-leave,.is-half-leave{--k:var(--info-solid)}.is-holiday,.is-weekly-off{--k:var(--mut)}
 .hr-legend{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mut);font-size:11px}
 .hr-legend span{display:inline-flex;align-items:center;gap:5px}
 .hr-legend i{--k:transparent;width:10px;height:10px;border-radius:3px;background:var(--k);border:1px solid var(--line)}
 @media(max-width:600px){
 .hr-page{padding-bottom:calc(var(--tabbar-h,56px) + 16px + env(safe-area-inset-bottom))}
-.hr-tabs button{min-height:44px}
 .hr-form{grid-template-columns:1fr}
 .hr-actions .btn{flex:1}
 .hr-cal{gap:3px}
@@ -61,13 +47,13 @@
 .hr-org{padding-left:0;border:0}
 .hr-org li{margin:6px 0}
 .hr-org-node{display:inline-flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--surface);color:var(--tx);text-decoration:none}
-@media(max-width:900px){
+@media(max-width:600px){
 .hr-table{display:none}
 .hr-cards{display:flex}
 .hr-line{grid-template-columns:minmax(0,1fr) minmax(90px,120px) 44px}
 }
 @media(max-width:600px){
-.hr-toolbar select,.hr-line input{height:44px;font-size:16px}
+.hr-toolbar select,.hr-line input{height:44px}
 .hr-line{grid-template-columns:minmax(0,1fr) 100px 44px}
 }
 a.hr-card{color:inherit;text-decoration:none}
@@ -82,9 +68,8 @@ a.hr-card{color:inherit;text-decoration:none}
 .hr-savebar{position:sticky;bottom:calc(var(--tabbar-h,0px));display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:flex-end;padding:10px 12px;background:var(--surface);border-top:1px solid var(--line)}
 @media(max-width:600px){
 .hr-line.two,.hr-line.three,.hr-line.four{grid-template-columns:1fr}
-.hr-line .btn,.hr-line select,.hr-line textarea,.hr-card>input,.hr-line input{min-height:44px;font-size:16px}
+.hr-line .btn,.hr-line select,.hr-line textarea,.hr-card>input,.hr-line input{min-height:44px}
 .hr-savebar{bottom:calc(var(--tabbar-h,56px) + env(safe-area-inset-bottom))}
-.hr-card textarea{font-size:16px}
 }
 .hr-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
 .hr-checklist{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px}
@@ -94,7 +79,8 @@ a.hr-card{color:inherit;text-decoration:none}
 .hr-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:10px;overflow-x:auto;align-items:start}
 .hr-col{display:flex;flex-direction:column;gap:8px;background:var(--tint-2);border-radius:10px;padding:8px}
 .hr-card select{height:32px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--tx);padding:0 8px}
-@media(max-width:600px){.hr-board{grid-auto-flow:row;grid-auto-columns:auto}.hr-card select{height:44px;font-size:16px}}
+@media(max-width:600px){.hr-board{grid-auto-flow:row;grid-auto-columns:auto}.hr-card select{height:44px}}
+@media(max-width:600px),(pointer:coarse){.hr-toolbar select,.hr-line input,.hr-line select,.hr-line textarea,.hr-card>input,.hr-card textarea,.hr-card select{font-size:var(--fs-input)}}
 .hr-line.steps{grid-template-columns:24px 1fr 36px 36px 36px;align-items:center}
 @media(max-width:600px){.hr-line.steps{grid-template-columns:24px 1fr 44px 44px 44px}}
 .hr-pulse{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:12px;color:var(--tx-2)}.hr-pulse b{margin-top:6px;color:var(--tx)}

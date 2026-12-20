@@ -78,36 +78,36 @@ export function VillaControls({ unit, userEmail, role, tags, tracks, restriction
   const ready = !busy && !shareBad && (!needsChoice || choice !== '') && (form === 'allocate' || form === 'owner' || reason.trim() !== '')
 
   return (
-    <div className="inv-controls" style={{ minWidth: 0 }}>
+    <div className="inv-controls">
       <TagChips ids={tagIds(unit as unknown as Parameters<typeof tagIds>[0])} items={tags} />
       {block && <div><span className="muted">Blocked by {block.byName || block.by || 'another user'}{left ? ` · ${left} left` : ''}</span></div>}
       {unit.restriction && <div><b>Restricted: {labelIn(restrictionTypes, unit.restriction.typeId)}</b> <span className="muted">{unit.restriction.reason}</span></div>}
       {unit.ownerParty && <div><span className="muted">Owner: {labelIn(ownerParties, unit.ownerParty)}{unit.ownerSharePct == null ? '' : ` (${unit.ownerSharePct}%)`}</span></div>}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0' }}>
-        {!block && !unit.restriction && <button className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => run(() => blockUnit(unit.id), 'Villa blocked')}>Block</button>}
-        {block && (mine || admin) && <button className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => run(() => extendBlock(unit.id), 'Block extended')}>Extend</button>}
-        {block && (mine || admin) && <button className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => run(() => releaseBlock(unit.id), 'Block released')}>Release</button>}
-        {unit.restriction && <button className="btn" style={{ minHeight: 44 }} onClick={() => setForm('lift')}>Request lift</button>}
-        {unit.ownerParty && <button className="btn" style={{ minHeight: 44 }} onClick={() => setForm('owner')}>Request owner change</button>}
-        {admin && !unit.restriction && <button className="btn" style={{ minHeight: 44 }} onClick={() => setForm('restrict')}>Restrict</button>}
-        {admin && !unit.ownerParty && <button className="btn" style={{ minHeight: 44 }} onClick={() => setForm('allocate')}>Set owner</button>}
-        <button className="btn" style={{ minHeight: 44 }} aria-expanded={plan} onClick={() => setPlan(!plan)}>Floor plan</button>
+      <div className="inv-bar inv-bar-tight inv-bar-my">
+        {!block && !unit.restriction && <button className="btn inv-tap" disabled={busy} onClick={() => run(() => blockUnit(unit.id), 'Villa blocked')}>Block</button>}
+        {block && (mine || admin) && <button className="btn inv-tap" disabled={busy} onClick={() => run(() => extendBlock(unit.id), 'Block extended')}>Extend</button>}
+        {block && (mine || admin) && <button className="btn inv-tap" disabled={busy} onClick={() => run(() => releaseBlock(unit.id), 'Block released')}>Release</button>}
+        {unit.restriction && <button className="btn inv-tap" onClick={() => setForm('lift')}>Request lift</button>}
+        {unit.ownerParty && <button className="btn inv-tap" onClick={() => setForm('owner')}>Request owner change</button>}
+        {admin && !unit.restriction && <button className="btn inv-tap" onClick={() => setForm('restrict')}>Restrict</button>}
+        {admin && !unit.ownerParty && <button className="btn inv-tap" onClick={() => setForm('allocate')}>Set owner</button>}
+        <button className="btn inv-tap" aria-expanded={plan} onClick={() => setPlan(!plan)}>Floor plan</button>
       </div>
       {form && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+        <div className="inv-bar inv-bar-tight inv-bar-mb3">
           {needsChoice && (
             <select aria-label={form === 'restrict' ? 'Restriction type' : 'Owner party'} value={choice} onChange={event => setChoice(event.target.value)}>
               <option value="">Choose…</option>{choices.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           )}
-          {(form === 'allocate' || form === 'owner') && <input aria-label="Owner share (%)" inputMode="decimal" placeholder="Share %" value={share} onChange={event => setShare(event.target.value)} style={{ width: 90 }} />}
+          {(form === 'allocate' || form === 'owner') && <input aria-label="Owner share (%)" inputMode="decimal" placeholder="Share %" value={share} onChange={event => setShare(event.target.value)} className="inv-share" />}
           {form !== 'allocate' && <input aria-label="Reason" placeholder="Reason" value={reason} onChange={event => setReason(event.target.value)} />}
-          <button className="btn pri" style={{ minHeight: 44 }} disabled={!ready} onClick={submit}>Submit</button>
-          <button className="btn" style={{ minHeight: 44 }} onClick={() => setForm('')}>Cancel</button>
+          <button className="btn pri inv-tap" disabled={!ready} onClick={submit}>Submit</button>
+          <button className="btn inv-tap" onClick={() => setForm('')}>Cancel</button>
         </div>
       )}
       {tracks.map(track => (
-        <label key={track.field} className="muted" style={{ display: 'block' }}>{track.title}{' '}
+        <label key={track.field} className="muted inv-track">{track.title}{' '}
           {onSetTrack
             ? <select aria-label={track.title} value={unit[track.field] ?? ''} onChange={event => onSetTrack(unit.id, track.field, event.target.value)}>
               <option value="">Not set</option>{track.items.filter(item => item.active || item.id === unit[track.field]).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}

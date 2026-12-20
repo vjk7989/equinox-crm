@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { IconButton } from '../../ui/Button'
 import { COLOR_NAMES, MAX_ITEMS, MAX_LABEL, newCustomId, type ConfigItem } from '../../../functions/src/crm/listsLib'
 
 type ListEditorProps<TItem extends ConfigItem> = {
@@ -35,10 +36,10 @@ export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, n
           <label className="hr-check"><input type="checkbox" checked={item.active} onChange={event => set(index, { active: event.target.checked } as Partial<TItem>)} />Shown</label>
           {extra?.(item, patch => set(index, patch))}
           <span className="cset-move">
-            <button className="ico" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-            <button className="ico" aria-label="Move down" disabled={index === items.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
+            <IconButton label="Move up" icon={<ArrowUp size={14} />} disabled={index === 0} onClick={() => move(index, -1)} />
+            <IconButton label="Move down" icon={<ArrowDown size={14} />} disabled={index === items.length - 1} onClick={() => move(index, 1)} />
           </span>
-          {item.system ? <span className="hr-muted cset-tag">Built in</span> : <button className="ico" aria-label={`Delete ${item.label || noun.toLowerCase()}`} onClick={() => onChange(items.filter((_, at) => at !== index))}><Trash2 size={14} /></button>}
+          {item.system ? <span className="hr-muted cset-tag">Built in</span> : <IconButton label={`Delete ${item.label || noun.toLowerCase()}`} icon={<Trash2 size={14} />} onClick={() => onChange(items.filter((_, at) => at !== index))} />}
         </div>
       ))}
       <div className="hr-actions"><button className="btn" disabled={items.length >= max} onClick={() => onChange([...items, blank(newCustomId(items.map(item => item.id)))])}><Plus size={14} />Add {noun.toLowerCase()}</button>{items.length >= max && <span className="hr-muted">At most {max} items</span>}</div>

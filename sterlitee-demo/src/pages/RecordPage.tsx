@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, MoreHorizontal, X } from 'lucide-react'
+import { ArrowLeft, MoreHorizontal } from 'lucide-react'
 import { canCreate, seesAllRecords } from '../auth/roles'
 import { ScheduleModal } from '../crm/ScheduleModal'
 import type { ScheduleKind } from '../crm/schedule'
@@ -9,6 +9,8 @@ import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from '../cr
 import { quickCallEntry } from '../auth/leadActivities'
 import { followUpDay } from '../crm/followUp'
 import { Dialog } from '../ui/Dialog'
+import { Banner } from '../ui/Banner'
+import { Button } from '../ui/Button'
 import { fmtDate, inr } from '../data/util'
 import { initials } from '../ui'
 import { CommitInput } from '../crm/fields'
@@ -164,7 +166,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
               {onArchive && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDeleting(true) }}>Archive lead</button>}
             </div>}
           </div>
-          <CommButtons record={record} ctl={ctl} onCall={startCall} />
+          <CommButtons record={record} ctl={ctl} onCall={startCall} leads={leads} />
         </div>
       </div>
       <div className="lead-grid">
@@ -188,31 +190,24 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
       </div>
       {ctl.compose && <ComposeModal key={ctl.compose} record={record} ctl={ctl} />}
       {scheduling && <ScheduleModal initialKind={scheduling} lead={{ id: String(record.id), name: String(record.name), project: String(record.project ?? ''), exec: String(record.exec ?? '') }} staffNames={staffNames} lockExec={role.ownOnly ? user.name : undefined} onClose={() => setScheduling(null)} onSave={input => { setScheduling(null); schedule(input) }} />}
-      {converting && convert && <div className="ov" onMouseDown={() => setConverting(false)}>
-        <div className="modal" role="dialog" aria-label="Convert to deal" onMouseDown={event => event.stopPropagation()}>
-          <div className="mo-h">Convert to deal<button className="ico" onClick={() => setConverting(false)}><X size={16} /></button></div>
-          <div className="mo-b one">
-            {convert.units.length ? <label className="in"><span>Villa</span><select value={unitId} onChange={event => setUnitId(event.target.value)}>{convert.units.map(item => <option key={item.id} value={item.id}>Villa {item.unitNo} · {item.project} · {inr(item.price)}</option>)}</select></label> : <p className="muted">No villas are available to book.</p>}
-            {convertSave.error && <em className="err">{convertSave.error}</em>}
-          </div>
-          <div className="mo-f"><button className="btn" disabled={convertSave.busy} onClick={() => setConverting(false)}>Cancel</button><button className="btn pri" disabled={!unitId || convertSave.busy} onClick={() => { void convertSave.submit(() => convert.onBook(unitId)).then(ok => { if (ok) setConverting(false) }) }}>{convertSave.busy ? 'Saving…' : convertSave.error ? 'Retry' : 'Convert'}</button></div>
-        </div>
-      </div>}
+      {converting && convert && <Dialog title="Convert to deal" onClose={() => setConverting(false)} busy={convertSave.busy} dirty={false}
+        footer={requestClose => <><Button disabled={convertSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={convertSave.busy} disabled={!unitId} onClick={() => { void convertSave.submit(() => convert.onBook(unitId)).then(ok => { if (ok) setConverting(false) }) }}>{convertSave.error ? 'Retry' : 'Convert'}</Button></>}>
+        {convert.units.length ? <label className="in"><span>Villa</span><select value={unitId} onChange={event => setUnitId(event.target.value)}>{convert.units.map(item => <option key={item.id} value={item.id}>Villa {item.unitNo} · {item.project} · {inr(item.price)}</option>)}</select></label> : <p className="muted">No villas are available to book.</p>}
+        {convertSave.error && <Banner tone="bad">{convertSave.error}</Banner>}
+      </Dialog>}
       {logging && <Dialog title="Log call" onClose={() => setLogging(false)} busy={callSave.busy}
-        footer={requestClose => <><button className="btn" disabled={callSave.busy} onClick={requestClose}>Cancel</button><button className="btn pri" disabled={callSave.busy || !outcome} onClick={() => { const entry = quickCallEntry(outcome, callNote); void callSave.submit(async () => { if (!loggedRef.current) { if (!(await ctl.log('call', entry.body, entry.meta))) throw new Error('log failed'); loggedRef.current = true } if (nextDay) await patch({ followUpDate: nextDay }) }).then(ok => { if (ok) { loggedRef.current = false; setLogging(false) } }) }}>{callSave.busy ? 'Saving…' : callSave.error ? 'Retry' : 'Save call'}</button></>}>
+        footer={requestClose => <><Button disabled={callSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={callSave.busy} disabled={!outcome} onClick={() => { const entry = quickCallEntry(outcome, callNote); void callSave.submit(async () => { if (!loggedRef.current) { if (!(await ctl.log('call', entry.body, entry.meta))) throw new Error('log failed'); loggedRef.current = true } if (nextDay) await patch({ followUpDate: nextDay }) }).then(ok => { if (ok) { loggedRef.current = false; setLogging(false) } }) }}>{callSave.error ? 'Retry' : 'Save call'}</Button></>}>
         <div className="in"><span>Outcome</span><div className="seg out-seg" role="group" aria-label="Outcome">{outcomes.map(item => <button type="button" key={item.id} aria-pressed={outcome === item.label} className={outcome === item.label ? 'on' : ''} onClick={() => setOutcome(item.label)}>{item.label}</button>)}</div></div>
         <label className="in"><span>Note (optional)</span><textarea rows={3} maxLength={1000} value={callNote} onChange={event => setCallNote(event.target.value)} /></label>
         <div className="in"><span>Next follow-up (optional)</span><div className="seg out-seg" role="group" aria-label="Next follow-up">{shortcuts.map(item => { const day = followUpDay(item.days); return <button type="button" key={item.id} aria-pressed={nextDay === day} className={nextDay === day ? 'on' : ''} onClick={() => setNextDay(nextDay === day ? '' : day)}>{item.label}</button> })}</div>
           <input type="date" aria-label="Follow-up date" min={dateWindow().min} max={dateWindow().max} value={nextDay} onChange={event => setNextDay(event.target.value)} /></div>
         {callSave.error && <em className="err">{callSave.error}</em>}
       </Dialog>}
-      {deleting && onArchive && <div className="ov" onMouseDown={() => setDeleting(false)}>
-        <div className="modal" role="dialog" aria-label="Archive lead" onMouseDown={event => event.stopPropagation()}>
-          <div className="mo-h">Archive lead<button className="ico" onClick={() => setDeleting(false)}><X size={16} /></button></div>
-          <div className="mo-b one"><p>Archive this lead? It will be hidden from lists but kept in the database; admin can restore it any time.</p>{deleteSave.error && <em className="err">{deleteSave.error}</em>}</div>
-          <div className="mo-f"><button className="btn" disabled={deleteSave.busy} onClick={() => setDeleting(false)}>Cancel</button><button className="btn pri" disabled={deleteSave.busy} onClick={() => { void deleteSave.submit(onArchive).then(ok => { if (ok) setDeleting(false) }) }}>{deleteSave.busy ? 'Saving…' : deleteSave.error ? 'Retry' : 'Archive'}</button></div>
-        </div>
-      </div>}
+      {deleting && onArchive && <Dialog title="Archive lead" onClose={() => setDeleting(false)} busy={deleteSave.busy} dirty={false}
+        footer={requestClose => <><Button disabled={deleteSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={deleteSave.busy} onClick={() => { void deleteSave.submit(onArchive).then(ok => { if (ok) setDeleting(false) }) }}>{deleteSave.error ? 'Retry' : 'Archive'}</Button></>}>
+        <p>Archive this lead? It will be hidden from lists but kept in the database; admin can restore it any time.</p>
+        {deleteSave.error && <Banner tone="bad">{deleteSave.error}</Banner>}
+      </Dialog>}
     </>
   )
 }

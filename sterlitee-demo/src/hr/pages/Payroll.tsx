@@ -11,6 +11,9 @@ import { hrPayrollApprove, hrPayrollCompute, hrSubmit } from '../api'
 import { epfEcrCsv, esiCsv, ptCsv, tdsCsv, type RegisterRow } from '../registers'
 import type { HrSettings } from '../settings'
 import { useAllRequests, useCollection, useDocument, useEmployees } from '../store'
+import { Banner } from '../../ui/Banner'
+import { EmptyState } from '../../ui/EmptyState'
+import { StatTile } from '../../ui/StatTile'
 import '../../styles/hr-payroll.css'
 
 type Run = { month: string; status: 'computed' | 'approved'; totals?: RunTotals; skipped?: { empId: string; name: string; reason: string }[]; emailedAt?: number | null }
@@ -104,8 +107,8 @@ export function Payroll({ settings, notify }: PayrollProps) {
       {canEdit && !verified && <div className="note">Statutory rates (EPF, ESI, PT, TDS) are not verified yet. Ask your accountant to confirm them in HR Settings; Compute stays off until then.</div>}
       {status && <div className="pr-status"><Chip v={locked ? 'Approved' : 'Computed'} color={locked ? 'green' : 'yellow'} />{locked && <span className="muted">Locked and read-only{run.data?.emailedAt ? ' · payslips emailed' : ''}</span>}</div>}
       {run.data?.totals && (
-        <div className="kpis">
-          {([['Employees', String(run.data.totals.count)], ['Gross', inr(run.data.totals.gross)], ['Deductions', inr(run.data.totals.deductions)], ['Net pay', inr(run.data.totals.net)]] as const).map(([label, value]) => <div className="kpi" key={label}><small>{label}</small><b>{value}</b></div>)}
+        <div className="stat-grid">
+          {([['Employees', String(run.data.totals.count)], ['Gross', inr(run.data.totals.gross)], ['Deductions', inr(run.data.totals.deductions)], ['Net pay', inr(run.data.totals.net)]] as const).map(([label, value]) => <StatTile key={label} label={label} value={value} />)}
         </div>
       )}
       {!!run.data?.skipped?.length && <div className="note">Skipped: {run.data.skipped.map(item => `${item.name} (${item.reason})`).join(', ')}</div>}
@@ -113,7 +116,7 @@ export function Payroll({ settings, notify }: PayrollProps) {
         <div className="ph"><h3>Payslips</h3>
           {payslips.rows.length > 0 && <div className="pr-regs">{registers.map(([label, build]) => <button key={label} className="btn" onClick={() => download(`${label.toLowerCase().replace(/ /g, '-')}-${month}.csv`, build(registerRows()))}><Download size={14} />{label}</button>)}</div>}
         </div>
-        {payslips.error && <div className="empty">{payslips.error}</div>}
+        {payslips.error && <Banner tone="bad">{payslips.error}</Banner>}
         {payslips.rows.length > 0 && <div className="pr-colhead"><span>Employee</span><span>Paid days</span><span>Gross</span><span>Deductions</span><span>Net</span></div>}
         <ul className="pr-list">
           {payslips.rows.map(slip => (
@@ -136,7 +139,7 @@ export function Payroll({ settings, notify }: PayrollProps) {
               )}
             </li>
           ))}
-          {!payslips.rows.length && !payslips.loading && <div className="empty">{status ? 'No payslips for this month.' : 'Not computed yet.'}</div>}
+          {!payslips.rows.length && !payslips.loading && <EmptyState message={status ? 'No payslips for this month.' : 'Not computed yet.'} />}
         </ul>
       </div>
       {incentivesOn && !locked && (
@@ -155,7 +158,7 @@ export function Payroll({ settings, notify }: PayrollProps) {
               <Chip v={request.status === 'approved' ? 'Approved' : 'Pending'} color={request.status === 'approved' ? 'green' : 'yellow'} />
             </li>
           ))}
-          {!queue.length && <div className="empty">No claims or advances.</div>}
+          {!queue.length && <EmptyState message="No claims or advances." />}
         </ul>
       </div>
     </div>

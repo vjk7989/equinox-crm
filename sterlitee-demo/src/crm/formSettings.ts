@@ -82,5 +82,6 @@ export const missingVisitFields = (required: string[], lead: Record<string, unkn
   required.filter(key => {
     const value = lead?.[key]
     if (key === 'budgetRange' && Number(lead?.budget) > 0) return false
+    if (key === 'budget') return !(Number(value) > 0)
     return value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
   })

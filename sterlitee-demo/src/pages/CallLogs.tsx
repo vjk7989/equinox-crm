@@ -7,7 +7,10 @@ import { csvFilename, toCsv } from '../crm/csvExport'
 import { canHearRecordings, canUseMcube, startMcubeCall } from '../crm/mcube'
 import { CrmContext } from '../crm/context'
 import { Chip, SkeletonRows, TopBar } from '../ui'
+import { EmptyState } from '../ui/EmptyState'
+import { FilterBar } from '../ui/FilterBar'
 import { LoadError } from '../ui/LoadError'
+import { Segmented } from '../ui/Segmented'
 import '../styles/call-logs.css'
 
 const RANGES: { id: RangeKey; label: string }[] = [{ id: 'today', label: 'Today' }, { id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: 'custom', label: 'Custom' }]
@@ -97,8 +100,8 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
       {all && <button className="btn" disabled={!list.length} onClick={exportCsv}><Download size={14} />Export CSV</button>}
     </TopBar>
     <div className="pad">
-      <div className="cl-filters">
-        <div className="seg" role="group" aria-label="Date range">{RANGES.map(item => <button key={item.id} className={filters.range === item.id ? 'on' : ''} onClick={() => set({ range: item.id })}>{item.label}</button>)}</div>
+      <FilterBar label="Call filters">
+        <Segmented label="Date range" value={filters.range} onChange={range => set({ range })} options={RANGES.map(item => ({ id: item.id, label: item.label }))} />
         {filters.range === 'custom' && <>
           <label className="in"><span>From</span><input type="date" value={filters.from} onChange={event => set({ from: event.target.value })} /></label>
           <label className="in"><span>To</span><input type="date" value={filters.to} onChange={event => set({ to: event.target.value })} /></label>
@@ -106,10 +109,10 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
         <label className="in"><span>Direction</span><select value={filters.direction} onChange={event => set({ direction: event.target.value as CallFilters['direction'] })}><option value="">All</option><option value="inbound">Inbound</option><option value="outbound">Outbound</option></select></label>
         <label className="in"><span>Status</span><select value={filters.status} onChange={event => set({ status: event.target.value as CallFilters['status'] })}><option value="">All</option>{STATUS_FILTERS.map(item => <option key={item}>{item}</option>)}</select></label>
         {all && <label className="in"><span>Agent</span><select value={filters.agent} onChange={event => set({ agent: event.target.value })}><option value="">All</option>{agents.map(item => <option key={item.email} value={item.email}>{item.name}</option>)}</select></label>}
-      </div>
+      </FilterBar>
       {state === 'loading' && <SkeletonRows label="Loading calls" />}
       {state === 'error' && <LoadError message="Couldn't load the call logs." onRetry={() => { setState('loading'); setAttempt(attempt + 1) }} />}
-      {state === 'ready' && !list.length && <div className="empty">{calls.length ? 'No calls match these filters.' : 'No calls yet. Calls made or received through MCube appear here.'}</div>}
+      {state === 'ready' && !list.length && <EmptyState message={calls.length ? 'No calls match these filters.' : 'No calls yet. Calls made or received through MCube appear here.'} />}
       {state === 'ready' && list.length > 0 && (phone ? (
         <ul className="rc-list cl-cards">
           {shown.map(call => (

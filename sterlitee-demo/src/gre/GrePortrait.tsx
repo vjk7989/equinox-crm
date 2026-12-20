@@ -20,7 +20,7 @@ const OUT_W = 720 // 4:5 portrait, fixed by design
 const OUT_Q = 0.86
 
 const CamIcon = () => (
-  <svg viewBox="0 0 48 48" fill="none" stroke="#7A7363" strokeWidth="1.4" aria-hidden="true">
+  <svg viewBox="0 0 48 48" fill="none" stroke="var(--muted, currentColor)" strokeWidth="1.4" aria-hidden="true">
     <circle cx="24" cy="18" r="8" />
     <path d="M8 42c2-9 8.5-13 16-13s14 4 16 13" />
   </svg>

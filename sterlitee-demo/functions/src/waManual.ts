@@ -6,7 +6,7 @@ import { requireActor } from './hr/auth'
 import { normaliseEmail } from './lib'
 import { extendPause } from './waBotHandover'
 import { loadConfig } from './waTriggers'
-import { buildOutbox, categoryOf, leadContext, outboxId, templateById, type Row } from './waTriggerLib'
+import { buildOutbox, categoryOf, type Brand, leadContext, outboxId, templateById, type Row } from './waTriggerLib'
 
 const WINDOW_MS = 24 * 3600_000
 const MAX_TEXT = 4096
@@ -60,7 +60,10 @@ export async function sendManual(db: Firestore, request: CallableRequest<unknown
   if (typeof data.templateId === 'string' && data.templateId) {
     const template = templateById(config.templates, data.templateId)
     if (!template) throw new HttpsError('failed-precondition', 'That template is not an approved WhatsApp template')
-    const built = buildOutbox({ dedupeKey, template, event: 'lead_status', leadId, context: leadContext(lead) }, now)
+    // Same source as enqueue: the sales centre a location header points at.
+    const waBot = ((await db.doc('shared_documents/crm_settings').get()).data()?.doc as { waBot?: { brand?: unknown } } | undefined)?.waBot
+    const brand = (typeof waBot?.brand === 'object' && waBot.brand !== null ? waBot.brand : {}) as Brand
+    const built = buildOutbox({ dedupeKey, template, event: 'lead_status', leadId, context: leadContext(lead) }, now, brand)
     doc = { ...built.data, category: categoryOf(template, 'lead_status'), human: true }
   } else {
     if (!windowOpen(lead.waLastInboundAt, now)) throw new HttpsError('failed-precondition', 'The 24-hour reply window is closed — send an approved template instead')

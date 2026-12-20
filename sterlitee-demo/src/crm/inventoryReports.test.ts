@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -68,6 +69,7 @@ describe('InventoryReports', () => {
     expect(html).toContain('2026-12')
     expect(html).toContain('Download villas')
     expect(html).toContain('By owner')
-    expect(html).toContain('min-height:44px')
+    expect(html).toContain('inv-tap')
+    expect(readFileSync(new URL('../inventory.css', import.meta.url), 'utf8')).toContain('.inv-tap{min-height:var(--h-touch)')
   })
 })

@@ -10,6 +10,9 @@ import { addDays, defaultStructure, expiryState, toEmployeeDoc, validateEmployee
 import type { HrEnv } from '../env'
 import { Empty, Pill, Tabs, money, todayIst } from '../hrUi'
 import { useCollection, useDocument, useEmployees, type AssetRecord, type EmployeeRecord, type LetterRecord } from '../store'
+import { Banner } from '../../ui/Banner'
+import { ConfirmDialog } from '../../ui/Dialog'
+import { SkeletonRows } from '../../ui/Skeleton'
 import '../../styles/hr.css'
 
 type Stored = { documents?: { type: string; name: string; path: string; expiry?: string }[]; salary?: SalaryStructure; history?: { effectiveDate: string; structure: SalaryStructure; reason?: string; approvedAt?: number; by?: string }[] } & Record<string, any>
@@ -115,7 +118,7 @@ function PersonalTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }
       env.notify('Saved')
     } catch { env.notify('Could not save') }
   }
-  if (stored.error) return <p className="hr-error">{stored.error}</p>
+  if (stored.error) return <Banner tone="bad">{stored.error}</Banner>
   return (
     <div className="hr-card">
       <p className="hr-muted">Restricted: only HR, admin and the employee can see this.</p>
@@ -168,7 +171,7 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
       setReason('')
     } catch { setError('Could not save') }
   }
-  if (stored.error) return <p className="hr-error">{stored.error}</p>
+  if (stored.error) return <Banner tone="bad">{stored.error}</Banner>
   const history = [...(stored.data?.history ?? [])].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))
   return (
     <>
@@ -199,7 +202,7 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
           {hasSalary && <Field label="Designation (promotion, optional)"><input list="hr-revision-designations" value={designation} onChange={event => setDesignation(event.target.value)} /><datalist id="hr-revision-designations">{env.settings.designations.map(item => <option key={item} value={item} />)}</datalist></Field>}
           {hasSalary && <Field label="Department (transfer, optional)"><select value={department} onChange={event => setDepartment(event.target.value)}><option value="">None</option>{env.settings.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>}
         </div>
-        {error && <p className="hr-error">{error}</p>}
+        {error && <Banner tone="bad">{error}</Banner>}
         <div className="hr-actions"><button className="btn pri" onClick={() => void save()}>{hasSalary ? 'Submit revision for approval' : 'Save structure'}</button></div>
       </div>
       <h3 className="hr-h">History</h3>
@@ -231,8 +234,9 @@ function DocumentsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord 
     } catch { env.notify('Could not upload') }
     setBusy(false)
   }
+  const [deleting, setDeleting] = useState<{ path: string } | null>(null)
   const remove = async (item: { path: string }) => {
-    if (!window.confirm('Delete this document?')) return
+    setDeleting(null)
     try {
       await updateDoc(doc(db, 'hr_private', employee.id), { documents: documents.filter(entry => entry.path !== item.path) })
       await deleteObject(ref(storage, item.path)).catch(() => undefined)
@@ -256,11 +260,12 @@ function DocumentsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord 
             <div className="hr-end">
               {state === 'expired' && <Pill tone="bad">Expired</Pill>}{state === 'soon' && <Pill tone="warn">Expires soon</Pill>}
               <button className="btn" onClick={() => void openStoredFile(item.path)}>Open</button>
-              <button className="ico" aria-label="Delete document" onClick={() => void remove(item)}><Trash2 size={14} /></button>
+              <button className="ico" aria-label="Delete document" onClick={() => setDeleting(item)}><Trash2 size={14} /></button>
             </div>
           </div>
         )
       })}</div> : <Empty>No documents uploaded.</Empty>}
+      {deleting && <ConfirmDialog title="Delete document" body="The file is removed from this employee's record and storage. This cannot be undone." confirmLabel="Delete document" destructive onConfirm={() => void remove(deleting)} onCancel={() => setDeleting(null)} />}
     </>
   )
 }
@@ -285,6 +290,13 @@ function AssetsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
   const assets = useCollection<AssetRecord>('hr_assets', [where('empId', '==', employee.id)], employee.id)
   const [name, setName] = useState('')
   const [tag, setTag] = useState('')
+  const [deletingAsset, setDeletingAsset] = useState<string | null>(null)
+  const [assetError, setAssetError] = useState('')
+  const removeAsset = async (id: string) => {
+    setAssetError('')
+    setDeletingAsset(null)
+    try { await deleteDoc(doc(db, 'hr_assets', id)) } catch { setAssetError('Could not delete the asset record') }
+  }
   const add = async () => {
     if (!name.trim()) return
     try {
@@ -307,10 +319,12 @@ function AssetsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
           <div><b>{asset.name}{asset.tag ? ` (${asset.tag})` : ''}</b><div className="hr-muted">{asset.issuedOn ? `Issued ${fmtDate(asset.issuedOn)}` : ''}{asset.returnedOn ? ` - returned ${fmtDate(asset.returnedOn)}` : ''}</div></div>
           <div className="hr-end">
             {!asset.returnedOn && <button className="btn" onClick={() => void updateDoc(doc(db, 'hr_assets', asset.id), { returnedOn: todayIst() })}>Mark returned</button>}
-            <button className="ico" aria-label="Delete asset" onClick={() => window.confirm('Delete this asset record?') && void deleteDoc(doc(db, 'hr_assets', asset.id))}><Trash2 size={14} /></button>
+            <button className="ico" aria-label="Delete asset" onClick={() => setDeletingAsset(asset.id)}><Trash2 size={14} /></button>
           </div>
         </div>
       ))}</div> : <Empty>No assets recorded.</Empty>}
+      {assetError && <Banner tone="bad">{assetError}</Banner>}
+      {deletingAsset && <ConfirmDialog title="Delete asset record" body="The asset history for this employee loses this entry. This cannot be undone." confirmLabel="Delete record" destructive onConfirm={() => void removeAsset(deletingAsset)} onCancel={() => setDeletingAsset(null)} />}
     </>
   )
 }
@@ -347,7 +361,7 @@ export function EmployeeFile({ env, empId, tab, onTab }: { env: HrEnv; empId: st
   const live = useDocument<EmployeeRecord>('hr_employees', empId)
   const all = useEmployees()
   const active = (TABS.some(item => item.id === tab) ? tab : 'job') as FileTab
-  if (live.loading) return <Empty>Loading…</Empty>
+  if (live.loading) return <SkeletonRows rows={4} label="Loading employee" />
   if (!live.data) return <Empty>This employee was not found.</Empty>
   const employee = { ...live.data, id: empId }
   return (
@@ -357,7 +371,7 @@ export function EmployeeFile({ env, empId, tab, onTab }: { env: HrEnv; empId: st
         <Pill tone={stateTone(employee.status)}>{employee.status}</Pill>
       </div>
       <div><h2 className="hr-title">{employee.name}</h2><span className="hr-muted">{[employee.designation, employee.department, employee.email].filter(Boolean).join(' - ')}</span></div>
-      <Tabs tabs={[...TABS]} active={active} onChange={onTab} />
+      <Tabs tabs={[...TABS]} active={active} onChange={onTab} label="Employee sections" />
       {active === 'job' && <JobTab key={empId + JSON.stringify(live.data)} env={env} employee={employee} employees={all.rows} />}
       {active !== 'job' && !env.isHr && active !== 'onboarding' && <Empty>Restricted. Only HR and admin can see this.</Empty>}
       {env.isHr && active === 'personal' && <PersonalTab env={env} employee={employee} />}

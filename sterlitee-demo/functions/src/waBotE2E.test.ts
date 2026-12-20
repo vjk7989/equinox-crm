@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createGraphFake, signWebhook } from './graphFake'
-import { DEFAULT_WA_BOT } from './waBotLib'
+import { LEGACY_WA_BOT as DEFAULT_WA_BOT } from './waBotLegacy.testutil'
 import { DEFAULT_WHATSAPP } from './waSettings'
 import { computeSlots, DEFAULT_WEBSITE } from './websiteLib'
 

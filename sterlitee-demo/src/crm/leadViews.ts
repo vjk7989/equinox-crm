@@ -1,4 +1,5 @@
 import { istDate } from '../pages/myDay'
+import { dataIssueLeadIds } from './leadQuality'
 import { DEFAULT_NEGLECTED_DAYS, type LeadViewId, type LeadViews } from './crmSettings'
 
 type Row = Record<string, any>
@@ -15,6 +16,8 @@ export type LeadViewContext = {
   now: number
   // Leads in a status the admin flagged reactivatable.
   isReactivatable: (lead: Row) => boolean
+  // Lead ids that break a data-quality rule (set when the view is built from the full lead list).
+  dataIssueLeadIds?: Set<string>
 }
 
 const DAY_MS = 86_400_000
@@ -29,11 +32,11 @@ export function istWeek(today: string): { start: string; end: string } {
 
 const dayOf = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : typeof value === 'string' && value !== '' && !Number.isNaN(new Date(value).getTime()) ? istDate(value) : '')
 
-export function buildLeadViewContext(input: { email: string; today: string; tasks: Row[]; visits: Row[]; doneVisitStatuses: string[]; isFinal: (lead: Row) => boolean; neglectedDays?: number; now?: number; isReactivatable?: (lead: Row) => boolean }): LeadViewContext {
+export function buildLeadViewContext(input: { email: string; today: string; tasks: Row[]; visits: Row[]; doneVisitStatuses: string[]; isFinal: (lead: Row) => boolean; neglectedDays?: number; now?: number; isReactivatable?: (lead: Row) => boolean; leads?: Row[] }): LeadViewContext {
   const week = istWeek(input.today)
   const overdueTaskLeadIds = new Set(input.tasks.filter(task => task.status !== 'Done' && task.status !== 'Cancelled' && task.leadId && dayOf(task.start) !== '' && dayOf(task.start) < input.today).map(task => String(task.leadId)))
   const visitedLeadIds = new Set(input.visits.filter(visit => input.doneVisitStatuses.includes(String(visit.status)) && visit.leadId && dayOf(visit.when) >= week.start && dayOf(visit.when) <= week.end).map(visit => String(visit.leadId)))
-  return { email: input.email.trim().toLowerCase(), today: input.today, weekStart: week.start, weekEnd: week.end, overdueTaskLeadIds, visitedLeadIds, isFinal: input.isFinal, neglectedDays: input.neglectedDays ?? DEFAULT_NEGLECTED_DAYS, now: input.now ?? Date.now(), isReactivatable: input.isReactivatable ?? (() => false) }
+  return { email: input.email.trim().toLowerCase(), today: input.today, weekStart: week.start, weekEnd: week.end, overdueTaskLeadIds, visitedLeadIds, isFinal: input.isFinal, neglectedDays: input.neglectedDays ?? DEFAULT_NEGLECTED_DAYS, now: input.now ?? Date.now(), isReactivatable: input.isReactivatable ?? (() => false), ...(input.leads ? { dataIssueLeadIds: dataIssueLeadIds(input.leads) } : {}) }
 }
 
 // The last real contact, else the day the lead arrived; a lead with neither date is never called neglected.
@@ -65,9 +68,12 @@ export function matchesLeadView(id: LeadViewId, lead: Row, ctx: LeadViewContext)
     }
     case 'visited-week': return ctx.visitedLeadIds.has(String(lead.id))
     case 'neglected': return !isArchived(lead) && !ctx.isFinal(lead) && isNeglected(lead, ctx.neglectedDays, ctx.now)
+    case 'data-issues': return ctx.dataIssueLeadIds?.has(String(lead.id)) === true
     case 'reactivation': return !isArchived(lead) && ctx.isReactivatable(lead)
   }
 }
 
-export const visibleLeadViews = (views: LeadViews): { id: LeadViewId; label: string }[] =>
-  (Object.keys(views) as LeadViewId[]).filter(id => views[id].visible).map(id => ({ id, label: views[id].label }))
+// Admin-only views are hidden unless isAdmin is passed.
+const ADMIN_ONLY_VIEWS: LeadViewId[] = ['data-issues']
+export const visibleLeadViews = (views: LeadViews, isAdmin = false): { id: LeadViewId; label: string }[] =>
+  (Object.keys(views) as LeadViewId[]).filter(id => views[id].visible && (isAdmin || !ADMIN_ONLY_VIEWS.includes(id))).map(id => ({ id, label: views[id].label }))

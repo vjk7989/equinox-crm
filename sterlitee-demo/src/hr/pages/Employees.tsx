@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { doc, setDoc, writeBatch } from 'firebase/firestore'
-import { Download, Network, Plus, Search, Upload, X } from 'lucide-react'
+import { Download, Network, Plus, Search, Upload } from 'lucide-react'
 import { db } from '../../firebase'
 import { fmtDate } from '../../data/util'
 import { buildImportDocs, csvTemplate, previewEmployeeCsv, type CsvPreview } from '../employeeCsv'
@@ -9,6 +9,9 @@ import type { HrEnv } from '../env'
 import { Empty, Pill, todayIst } from '../hrUi'
 import { useEmployees, type EmployeeRecord, type WithId } from '../store'
 import { EmployeeFields, EmployeeFile, stateTone } from './EmployeeFile'
+import { Banner } from '../../ui/Banner'
+import { SkeletonRows } from '../../ui/Skeleton'
+import { Dialog } from '../../ui/Dialog'
 import '../../styles/hr.css'
 
 type Row = WithId<EmployeeRecord>
@@ -34,13 +37,7 @@ function AddModal({ env, employees, onClose }: { env: HrEnv; employees: Row[]; o
     }
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal wide" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Add employee</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="pad"><EmployeeFields form={form} setForm={setForm} errors={errors} env={env} employees={employees} empId="" /></div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Add</button></div>
-      </div>
-    </div>
+    <Dialog title="Add employee" onClose={onClose} size="wide" busy={busy} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Add</button></>}><EmployeeFields form={form} setForm={setForm} errors={errors} env={env} employees={employees} empId="" /></Dialog>
   )
 }
 
@@ -84,24 +81,18 @@ function ImportModal({ env, employees, onClose }: { env: HrEnv; employees: Row[]
     }
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal wide" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Import employees from CSV</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="pad hr-page">
+    <Dialog title="Import employees from CSV" onClose={onClose} size="wide" busy={busy} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !ok.length} onClick={() => void run()}>Import {ok.length || ''}</button></>}>
           <p className="hr-muted">Columns: name, joinDate (required), email, department, designation, managerEmail, status, dob. Only these are imported; salary and ID numbers are added in each employee file.</p>
           <div className="hr-actions"><button className="btn" onClick={download}><Download size={14} />Download template</button><input type="file" accept=".csv,text/csv" aria-label="CSV file" onChange={event => void read(event.target.files?.[0])} /></div>
-          {preview?.headerError && <p className="hr-error">{preview.headerError}</p>}
+          {preview?.headerError && <Banner tone="bad">{preview.headerError}</Banner>}
           {preview && !preview.headerError && (
             <>
               <p>{ok.length} to import, {preview.rows.filter(row => row.state === 'skip').length} skipped, {preview.rows.filter(row => row.state === 'error').length} with errors.{preview.unknownHeaders.length ? ` Ignored columns: ${preview.unknownHeaders.join(', ')}.` : ''}</p>
               <div className="hr-list">{preview.rows.filter(row => row.state !== 'ok').slice(0, 50).map(row => <div className="hr-card" key={row.line}><div className="hr-row"><b>Line {row.line}: {row.values.name || '(no name)'}</b><Pill tone={row.state === 'error' ? 'bad' : 'mute'}>{row.state}</Pill></div><span className="hr-muted">{row.messages.join('; ')}</span></div>)}</div>
             </>
           )}
-          {error && <p className="hr-error">{error}</p>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !ok.length} onClick={() => void run()}>Import {ok.length || ''}</button></div>
-      </div>
-    </div>
+          {error && <Banner tone="bad">{error}</Banner>}
+        </Dialog>
   )
 }
 
@@ -154,7 +145,7 @@ function Directory({ env }: { env: HrEnv }) {
         {env.isHr && <button className="btn" onClick={() => setImporting(true)}><Upload size={14} />Import CSV</button>}
         {env.isHr && <button className="btn pri" onClick={() => setAdding(true)}><Plus size={14} />Add employee</button>}
       </div>
-      {live.error && <p className="hr-error">{live.error}</p>}
+      {live.error && <Banner tone="bad">{live.error}</Banner>}
       {view === 'org' ? (
         tree.roots.length ? <ul className="hr-org">{tree.roots.map(root => <OrgNode key={root.id} node={root} children={tree.children} depth={0} />)}</ul> : <Empty>No employees yet.</Empty>
       ) : shown.length ? (
@@ -174,7 +165,7 @@ function Directory({ env }: { env: HrEnv }) {
             </a>
           ))}</div>
         </>
-      ) : <Empty>{live.loading ? 'Loading…' : rows.length ? 'No employees match these filters.' : 'No employees yet.'}</Empty>}
+      ) : live.loading ? <SkeletonRows rows={6} label="Loading employees" /> : <Empty>{rows.length ? 'No employees match these filters.' : 'No employees yet.'}</Empty>}
       {importing && <ImportModal env={env} employees={rows} onClose={() => setImporting(false)} />}
       {adding && <AddModal env={env} employees={rows} onClose={() => setAdding(false)} />}
     </div>

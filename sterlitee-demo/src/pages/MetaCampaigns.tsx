@@ -10,6 +10,9 @@ import {
 import { Chip, SkeletonRows } from '../ui'
 import { LoadError } from '../ui/LoadError'
 import { Dialog } from '../ui/Dialog'
+import { Badge } from '../ui/Badge'
+import { EmptyState } from '../ui/EmptyState'
+import { Segmented } from '../ui/Segmented'
 import '../styles/pages.css'
 
 type Pending = { id: string; title: string; what: string; before: string; after: string; money: string; verdict: VerdictKind; run: (confirm: boolean) => Promise<unknown> }
@@ -150,9 +153,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
         <p key={issue.text} className="login-err" role="alert">{issue.text} <a href={issue.href} target="_blank" rel="noreferrer">{issue.linkText}</a></p>
       ))}
       <div className="cl-filters">
-        <div className="seg" role="group" aria-label="Date range">
-          {RANGES.map(item => <button key={item.id} type="button" className={range === item.id ? 'on' : ''} disabled={busy} onClick={() => setRange(item.id)}>{item.label}</button>)}
-        </div>
+        <Segmented label="Date range" disabled={busy} value={range} onChange={setRange} options={RANGES.map(item => ({ id: item.id, label: item.label }))} />
         <button className="btn" disabled={busy || state === 'loading'} onClick={() => void refresh(range)}><RefreshCw size={14} />Refresh</button>
         <button className="btn pri" disabled={busy} onClick={() => setWizard(true)}><Plus size={14} />New lead campaign</button>
       </div>
@@ -168,7 +169,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
       )}
       {state === 'loading' && <SkeletonRows label="Loading campaigns" />}
       {state === 'error' && <LoadError message="Couldn't load the campaigns." onRetry={() => void refresh(range)} />}
-      {state === 'ready' && !rows.length && <div className="empty">No campaigns yet. Create one with New lead campaign.</div>}
+      {state === 'ready' && !rows.length && <EmptyState message="No campaigns yet. Create one with New lead campaign." />}
       {state === 'ready' && rows.length > 0 && (
         <div className="tbl-wrap">
           <table className="tbl small">
@@ -184,7 +185,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
                       : <span style={{ display: 'inline-block', width: 22 }} />}
                     {node.name || node.id}
                   </td>
-                  <td><Chip v={node.effectiveStatus || node.status} />{waiting.has(node.id) && <> <a href={APPROVALS_HASH} className="chip c-orange"><i />Waiting for approval</a></>}</td>
+                  <td><Chip v={node.effectiveStatus || node.status} />{waiting.has(node.id) && <> <a href={APPROVALS_HASH}><Badge color="orange">Waiting for approval</Badge></a></>}</td>
                   <td>{budgetText(node)}</td>
                   <td>{rupees(node.spend)}</td>
                   <td>{node.leads}</td>
@@ -221,9 +222,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
       {wizard && <MetaWizard notify={notify} isAdmin={isAdmin} onClose={() => setWizard(false)} onDone={() => { setWizard(false); void refresh(range) }} />}
       {preview && (
         <Dialog title={`Preview: ${preview.name}`} size="wide" dirty={false} onClose={() => setPreview(null)}>
-          <div className="seg" role="group" aria-label="Preview format">
-            {PREVIEW_FORMATS.map(item => <button key={item.id} type="button" className={preview.format === item.id ? 'on' : ''} disabled={preview.format === item.id} onClick={() => setPreview({ ...preview, format: item.id, src: undefined, error: '' })}>{item.label}</button>)}
-          </div>
+          <Segmented label="Preview format" value={preview.format} onChange={format => { if (format !== preview.format) setPreview({ ...preview, format, src: undefined, error: '' }) }} options={PREVIEW_FORMATS.map(item => ({ id: item.id, label: item.label }))} />
           {preview.src === undefined && <SkeletonRows rows={3} label="Loading preview" />}
           {preview.src !== undefined && isSafePreviewSrc(preview.src) && <iframe title={`Preview of ${preview.name}`} src={preview.src} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" style={{ width: '100%', height: 560, border: 0 }} />}
           {preview.src !== undefined && !isSafePreviewSrc(preview.src) && <p className="muted" role="status">{preview.error || "Preview isn't available for this ad."}</p>}

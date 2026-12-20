@@ -5,6 +5,8 @@ import { fmtDT, inr } from '../data/util'
 import { useCrm } from './context'
 import { checkRound, roundFromDoc, sortRounds, MAX_NOTE, type NegotiationRound } from './negotiation'
 import { useSubmit } from './useSubmit'
+import { Banner } from '../ui/Banner'
+import { Button } from '../ui/Button'
 
 // Append-only ledger of price talks on a deal: rounds can be added, never edited or removed.
 export function NegotiationPanel({ dealId, canAdd }: { dealId: string; canAdd: boolean }) {
@@ -31,7 +33,7 @@ export function NegotiationPanel({ dealId, canAdd }: { dealId: string; canAdd: b
   return (
     <div className="panel" aria-label="Negotiation rounds">
       <h3>Negotiation rounds</h3>
-      {loadError && <p className="err">Couldn't load rounds.</p>}
+      {loadError && <Banner tone="bad">Couldn't load rounds.</Banner>}
       {!rounds.length && !loadError && <p className="muted">No rounds yet.</p>}
       <ol className="neg-list">
         {rounds.map((round, index) => (
@@ -43,12 +45,12 @@ export function NegotiationPanel({ dealId, canAdd }: { dealId: string; canAdd: b
         ))}
       </ol>
       {canAdd && <div className="neg-form">
-        <label className="in"><span>Price discussed (₹)</span><input inputMode="numeric" value={form.price} onChange={event => set('price')(event.target.value)} />{errors.price && <em className="err">{errors.price}</em>}</label>
-        <label className="in"><span>Discount asked (₹)</span><input inputMode="numeric" value={form.discount} onChange={event => set('discount')(event.target.value)} />{errors.discount && <em className="err">{errors.discount}</em>}</label>
-        <label className="in"><span>Approver</span><select value={form.approver} onChange={event => set('approver')(event.target.value)}><option value="">Choose…</option>{staffNames.map(name => <option key={name} value={name}>{name}</option>)}</select>{errors.approver && <em className="err">{errors.approver}</em>}</label>
-        <label className="in"><span>Note</span><textarea rows={2} maxLength={MAX_NOTE} value={form.note} onChange={event => set('note')(event.target.value)} />{errors.note && <em className="err">{errors.note}</em>}</label>
-        {save.error && <em className="err">{save.error}</em>}
-        <button type="button" className="btn pri" disabled={save.busy} onClick={add}>{save.busy ? 'Saving…' : 'Add round'}</button>
+        <label className="in"><span>Price discussed (₹)</span><input inputMode="numeric" value={form.price} onChange={event => set('price')(event.target.value)} />{errors.price && <small className="ds-error" role="alert">{errors.price}</small>}</label>
+        <label className="in"><span>Discount asked (₹)</span><input inputMode="numeric" value={form.discount} onChange={event => set('discount')(event.target.value)} />{errors.discount && <small className="ds-error" role="alert">{errors.discount}</small>}</label>
+        <label className="in"><span>Approver</span><select value={form.approver} onChange={event => set('approver')(event.target.value)}><option value="">Choose…</option>{staffNames.map(name => <option key={name} value={name}>{name}</option>)}</select>{errors.approver && <small className="ds-error" role="alert">{errors.approver}</small>}</label>
+        <label className="in"><span>Note</span><textarea rows={2} maxLength={MAX_NOTE} value={form.note} onChange={event => set('note')(event.target.value)} />{errors.note && <small className="ds-error" role="alert">{errors.note}</small>}</label>
+        {save.error && <Banner tone="bad">{save.error}</Banner>}
+        <Button variant="primary" busy={save.busy} onClick={add}>Add round</Button>
       </div>}
     </div>
   )

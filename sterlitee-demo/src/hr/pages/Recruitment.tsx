@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { addDoc, arrayUnion, collection, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
 import { ref, uploadBytes } from 'firebase/storage'
-import { Plus, X } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { db, storage } from '../../firebase'
 import { fmtDate } from '../../data/util'
 import { hrIssueLetter, hrSubmit, openStoredFile } from '../api'
@@ -12,6 +12,9 @@ import { buildInterviewTask, offerState, OFFER_STATUSES, type InterviewInput, ty
 import type { HrEnv } from '../env'
 import { Empty, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, todayIst } from '../hrUi'
 import { useAllRequests, useCollection, useEmployees, useMyRequests, type WithId } from '../store'
+import { Banner } from '../../ui/Banner'
+import { SkeletonRows } from '../../ui/Skeleton'
+import { Dialog } from '../../ui/Dialog'
 import '../../styles/hr.css'
 
 type Candidate = {
@@ -50,20 +53,14 @@ function CandidateModal({ env, onClose }: { env: HrEnv; onClose: () => void }) {
     }
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Add candidate</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b one">
+    <Dialog title="Add candidate" onClose={onClose} busy={busy} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Add</button></>}>
           <label className="in"><span>Name</span><input value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label>
           <label className="in"><span>Position</span><input value={form.position} onChange={event => setForm({ ...form, position: event.target.value })} /></label>
           <label className="in"><span>Email</span><input type="email" inputMode="email" autoCapitalize="none" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} /></label>
           <label className="in"><span>Phone</span><input inputMode="tel" value={form.phone} onChange={event => setForm({ ...form, phone: event.target.value })} /></label>
           <label className="in"><span>Resume (optional)</span><input type="file" accept=".pdf,.doc,.docx" onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>
           {error && <em className="err">{error}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Add</button></div>
-      </div>
-    </div>
+        </Dialog>
   )
 }
 
@@ -98,19 +95,13 @@ function OfferModal({ env, candidate, onClose }: { env: HrEnv; candidate: Cand; 
     }
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Create employee: {candidate.name}</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b one">
+    <Dialog title={`Create employee: ${candidate.name}`} onClose={onClose} busy={busy} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void create()}>Create employee</button></>}>
           <label className="in"><span>Designation</span><input value={designation} onChange={event => setDesignation(event.target.value)} /></label>
           <label className="in"><span>Department</span><select value={department} onChange={event => setDepartment(event.target.value)}><option value="">None</option>{env.settings.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>
           <label className="in"><span>Joining date</span><input type="date" value={joinDate} onChange={event => setJoinDate(event.target.value)} /></label>
           <label className="in"><span>Offer letter template</span><select value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Do not issue a letter</option>{offerTemplates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           {error && <em className="err">{error}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void create()}>Create employee</button></div>
-      </div>
-    </div>
+        </Dialog>
   )
 }
 
@@ -157,20 +148,14 @@ function InterviewModal({ env, candidate, onClose }: { env: HrEnv; candidate: Ca
     }
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Schedule interview: {candidate.name}</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b one">
+    <Dialog title={`Schedule interview: ${candidate.name}`} onClose={onClose} busy={busy} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Schedule</button></>}>
           <label className="in"><span>Round</span><input value={round} placeholder="Technical round" onChange={event => setRound(event.target.value)} /></label>
           <label className="in"><span>Date and time</span><input type="datetime-local" value={start} onChange={event => setStart(event.target.value)} /></label>
           <label className="in"><span>Duration (minutes)</span><input inputMode="numeric" value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
           <label className="in"><span>Interviewer</span><select value={interviewer} onChange={event => setInterviewer(event.target.value)}>{interviewers.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
           <p className="hr-muted">{env.settings.interviews.addToCalendar ? `Only the candidate's name${env.settings.interviews.showPosition ? ' and position' : ''} go on the interviewer's calendar.` : 'Calendar sync for interviews is switched off in HR Settings.'}</p>
           {error && <em className="err">{error}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Schedule</button></div>
-      </div>
-    </div>
+        </Dialog>
   )
 }
 
@@ -233,7 +218,7 @@ function Board({ env }: { env: HrEnv }) {
         <select aria-label="Stage filter" value={stage} onChange={event => setStage(event.target.value)}><option value="">All stages</option>{stages.map(item => <option key={item}>{item}</option>)}</select>
         <button className="btn pri" onClick={() => setAdding(true)}><Plus size={14} />Add candidate</button>
       </div>
-      {candidates.error && <p className="hr-error">{candidates.error}</p>}
+      {candidates.error && <Banner tone="bad">{candidates.error}</Banner>}
       {rows.length ? (
         <div className="hr-board">
           {columns.map(column => {
@@ -241,7 +226,7 @@ function Board({ env }: { env: HrEnv }) {
             return <div className="hr-col" key={column}><div className="hr-row"><b>{column}</b><Pill tone="mute">{items.length}</Pill></div>{items.map(item => <CandidateCard key={item.id} env={env} candidate={item} onOffer={() => setOffering(item)} />)}</div>
           })}
         </div>
-      ) : <Empty>{candidates.loading ? 'Loading…' : 'No candidates yet.'}</Empty>}
+      ) : candidates.loading ? <SkeletonRows rows={6} label="Loading candidates" /> : <Empty>No candidates yet.</Empty>}
       {adding && <CandidateModal env={env} onClose={() => setAdding(false)} />}
       {offering && <OfferModal env={env} candidate={offering} onClose={() => setOffering(null)} />}
     </>
@@ -279,7 +264,7 @@ function Requisitions({ env }: { env: HrEnv }) {
           <label className="in"><span>Openings</span><input inputMode="numeric" value={openings} onChange={event => setOpenings(event.target.value)} /></label>
           <label className="in wide"><span>Reason</span><input value={reason} maxLength={200} onChange={event => setReason(event.target.value)} /></label>
         </div>
-        {error && <p className="hr-error">{error}</p>}
+        {error && <Banner tone="bad">{error}</Banner>}
         <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit for approval</button>
       </div>
       {rows.length ? <div className="hr-list">{rows.map(row => (
@@ -293,7 +278,7 @@ export function Recruitment({ env, param }: { env: HrEnv; param: string }) {
   const tab = (TABS.some(item => item.id === param) ? param : 'board') as TabId
   return (
     <div className="hr-page">
-      <Tabs tabs={[...TABS]} active={tab} onChange={next => { location.hash = `#/hr-recruitment/${next}` }} />
+      <Tabs tabs={[...TABS]} active={tab} onChange={next => { location.hash = `#/hr-recruitment/${next}` }} label="Recruitment sections" />
       {tab === 'board' ? <Board env={env} /> : <Requisitions env={env} />}
     </div>
   )

@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactNode } from 'react'
-import { ArrowLeft, MessageCircle, Printer, X } from 'lucide-react'
+import { ArrowLeft, MessageCircle, Printer } from 'lucide-react'
 import { BOOKED_UNIT_STATUS, DEFAULT_LISTS, labelOf, type UnitStatusItem } from '../../functions/src/crm/listsLib'
 import { villaTypeDefaults, type VillaType } from '../../functions/src/crm/villaTypesLib'
 import type { Lead, Unit } from '../data'
@@ -15,6 +15,9 @@ import { PriceHistoryPanel } from '../crm/PriceHistoryPanel'
 import { CostSheetVersions } from '../crm/CostSheetVersions'
 import { unitPricingInput, type PricingPatch } from '../crm/unitPricing'
 import { StatusPill } from './Inventory'
+import { Dialog } from '../ui/Dialog'
+import { EmptyState } from '../ui/EmptyState'
+import { Field } from '../ui/Field'
 import { isPlaceholder } from './siteMapSvg'
 import '../inventory.css'
 
@@ -42,42 +45,30 @@ const Row = ({ label, value, cls }: { label: ReactNode; value: ReactNode; cls?: 
 function BookModal({ leads, defaultLeadId, note, onBook, onCancel }: { leads: Lead[]; defaultLeadId?: string; note: string; onBook: (leadId: string) => void; onCancel: () => void }) {
   const [leadId, setLeadId] = useState(defaultLeadId ?? '')
   return (
-    <div className="ov" onMouseDown={onCancel}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Book for lead</span><button className="ico" onClick={onCancel}><X size={16} /></button></div>
-        <div className="mo-b one">
-          <label className="in"><span>Lead</span>
-            <select value={leadId} onChange={event => setLeadId(event.target.value)}>
-              <option value="">Select a lead</option>
-              {leads.map(lead => <option key={lead.id} value={lead.id}>{lead.name} · {lead.phone}</option>)}
-            </select>
-          </label>
-          <p className="muted">{note}</p>
-        </div>
-        <div className="mo-f"><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!leadId} onClick={() => onBook(leadId)}>Confirm booking</button></div>
-      </div>
-    </div>
+    <Dialog title="Book for lead" onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!leadId} onClick={() => onBook(leadId)}>Confirm booking</button></>}>
+      <Field label="Lead" required>
+        <select value={leadId} onChange={event => setLeadId(event.target.value)}>
+          <option value="">Select a lead</option>
+          {leads.map(lead => <option key={lead.id} value={lead.id}>{lead.name} · {lead.phone}</option>)}
+        </select>
+      </Field>
+      <p className="muted">{note}</p>
+    </Dialog>
   )
 }
 
 function ClubModal({ candidates, onClub, onCancel }: { candidates: Unit[]; onClub: (otherId: string) => void; onCancel: () => void }) {
   const [otherId, setOtherId] = useState('')
   return (
-    <div className="ov" onMouseDown={onCancel}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Club with another villa</span><button className="ico" onClick={onCancel}><X size={16} /></button></div>
-        <div className="mo-b one">
-          <label className="in"><span>Second villa</span>
-            <select value={otherId} onChange={event => setOtherId(event.target.value)}>
-              <option value="">Select a villa</option>
-              {candidates.map(item => <option key={item.id} value={item.id}>Villa {item.unitNo} · {item.plotArea} sq ft</option>)}
-            </select>
-          </label>
-          <p className="muted">The two villas become one villa. The originals are removed.</p>
-        </div>
-        <div className="mo-f"><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!otherId} onClick={() => onClub(otherId)}>Club villas</button></div>
-      </div>
-    </div>
+    <Dialog title="Club with another villa" onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!otherId} onClick={() => onClub(otherId)}>Club villas</button></>}>
+      <Field label="Second villa" required>
+        <select value={otherId} onChange={event => setOtherId(event.target.value)}>
+          <option value="">Select a villa</option>
+          {candidates.map(item => <option key={item.id} value={item.id}>Villa {item.unitNo} · {item.plotArea} sq ft</option>)}
+        </select>
+      </Field>
+      <p className="muted">The two villas become one villa. The originals are removed.</p>
+    </Dialog>
   )
 }
 
@@ -130,9 +121,9 @@ function PricingEditor({ unit, rates, types, onPricing }: { unit: Unit; rates: R
   const invalid = !(area > 0) || !Number.isFinite(override) || override < 0 || !facing.trim() || baseRateOverride === null || constructionRateOverride === null || (priced && !reason.trim())
   const toggle = (ids: string[], id: string, set: (ids: string[]) => void) => set(ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])
   const lines = (title: string, items: NonNullable<Rates['premiums']>, ids: string[], set: (ids: string[]) => void) => items.length > 0 && (
-    <fieldset style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', margin: '0 0 14px', fontSize: 12 }}><legend>{title}</legend>
+    <fieldset className="cs-lines"><legend>{title}</legend>
       {items.map(item => (
-        <label key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 44 }}>
+        <label key={item.id} className="cs-check">
           <input type="checkbox" checked={item.appliesToAll || ids.includes(item.id)} disabled={item.appliesToAll} onChange={() => toggle(ids, item.id, set)} />{item.label}
         </label>
       ))}
@@ -150,7 +141,7 @@ function PricingEditor({ unit, rates, types, onPricing }: { unit: Unit; rates: R
   }
   return (
     <div className="panel no-print">
-      <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>Pricing inputs</h3>
+      <h3 className="cs-h">Pricing inputs</h3>
       <div className="cs-edit">
         <label>Villa area (sq ft)<input inputMode="decimal" value={plotArea} onChange={event => setPlotArea(event.target.value)} /></label>
         <label>Facing<input value={facing} onChange={event => setFacing(event.target.value)} /></label>
@@ -223,7 +214,7 @@ export function UnitCostSheet(props: UnitCostSheetProps) {
         <p className="sub">{[unit.project, type?.label].filter(Boolean).map(part => `${part} · `).join('')}<StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></p>
         {unit.villaTypeId && <div className="no-print"><FloorPlanPanel type={type} /></div>}
         {!sheet ? (
-          <p className="inv-empty">{rates ? L('noSheetNoBua') : L('noRates')}</p>
+          <EmptyState message={rates ? L('noSheetNoBua') : L('noRates')} />
         ) : (
           <>
             <table className="cs-tbl"><tbody>

@@ -27,7 +27,7 @@ import { createSpec, isRecord } from './spec'
 // so with no document at all the CRM looks and works exactly as before.
 export type SystemSettings = { crmBaseUrl: string }
 export type ValidationSettings = { phoneLength: number; countryCode: string }
-export type LeadViewId = 'my-leads' | 'new-today' | 'overdue' | 'visited-week' | 'neglected' | 'reactivation'
+export type LeadViewId = 'my-leads' | 'new-today' | 'overdue' | 'visited-week' | 'neglected' | 'reactivation' | 'data-issues'
 // days: how many quiet days make a lead neglected (only the neglected view uses it).
 export type LeadViews = Record<LeadViewId, { label: string; visible: boolean; days?: number }>
 export const DEFAULT_NEGLECTED_DAYS = 7
@@ -79,6 +79,7 @@ export const DEFAULT_LEAD_VIEWS: LeadViews = {
   'visited-week': { label: 'Visited this week', visible: true },
   neglected: { label: 'Neglected', visible: true, days: DEFAULT_NEGLECTED_DAYS },
   reactivation: { label: 'Reactivation', visible: true },
+  'data-issues': { label: 'Data issues', visible: true },
 }
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 

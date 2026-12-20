@@ -40,7 +40,7 @@ beforeEach(() => {
   fake.reset(); docs.clear()
   docs.set('shared_documents/crm_settings', { doc: { whatsapp: { wabaId: '12345' } } })
   docs.set('shared_documents/templates', { doc: { templates: [
-    { id: 't1', name: 'Welcome', channel: 'whatsapp', body: 'Hi {{name}}, visit {{project}} on {{site_visit_date}}. Bye {{name}}', api: { enabled: true, name: 'welcome_lead', language: 'en', category: 'Marketing' } },
+    { id: 't1', name: 'Welcome', channel: 'whatsapp', body: 'Hi {{name}}, visit {{project}} on {{site_visit_date}}. Bye {{name}} now', api: { enabled: true, name: 'welcome_lead', language: 'en', category: 'Marketing' } },
     { id: 'm1', name: 'Mail', channel: 'email', body: 'x' },
   ] } })
 })
@@ -74,9 +74,9 @@ describe('waTemplates', () => {
   })
 
   it('builds a numbered payload with examples', () => {
-    const payload = buildSubmitPayload({ name: 'X', body: 'Hi {{name}}, {{project}} {{name}} {{other}}', api: { name: 'x_t', language: 'hi', category: 'Utility' } })
+    const payload = buildSubmitPayload({ name: 'X', body: 'Hi {{name}}, {{project}} {{name}} {{other}} ok', api: { name: 'x_t', language: 'hi', category: 'Utility' } })
     expect(payload).toMatchObject({ name: 'x_t', language: 'hi', category: 'UTILITY', placeholders: ['name', 'project', 'other'] })
-    expect(payload.components[0]).toEqual({ type: 'BODY', text: 'Hi {{1}}, {{2}} {{1}} {{3}}', example: { body_text: [['Sample name', 'Sample project', 'Sample other']] } })
+    expect(payload.components[0]).toEqual({ type: 'BODY', text: 'Hi {{1}}, {{2}} {{1}} {{3}} ok', example: { body_text: [['Sample name', 'Sample project', 'Sample other']] } })
   })
 
   it('submit posts, stores PENDING with the Meta id', async () => {
@@ -124,10 +124,10 @@ describe('buildSubmitPayload header, footer, buttons and samples', () => {
     const { components } = buildSubmitPayload({ ...base, buttons: [{ type: 'url', label: 'Brochure', value: 'https://x.com/b' }, { type: 'phone', label: 'Call', value: '+91 98765 43210' }] })
     expect(components[1].buttons).toEqual([{ type: 'URL', text: 'Brochure', url: 'https://x.com/b' }, { type: 'PHONE_NUMBER', text: 'Call', phone_number: '+919876543210' }])
   })
-  it('rejects media headers, mixed or too many buttons, long footers', async () => {
+  it('rejects a media header with no uploaded handle, unsupported video headers, too many buttons, long footers', async () => {
     const { buildSubmitPayload } = await import('./waTemplates')
-    expect(() => buildSubmitPayload({ ...base, header: { type: 'image', mediaUrl: 'https://x.com/a.png' } })).toThrow(/Image headers: upload in WhatsApp Manager for now/)
-    expect(() => buildSubmitPayload({ ...base, buttons: [{ type: 'quick_reply', label: 'a', value: '' }, { type: 'url', label: 'b', value: 'https://x.com' }] })).toThrow(/do not mix/)
+    expect(() => buildSubmitPayload({ ...base, header: { type: 'image', mediaUrl: 'https://x.com/a.png' } })).toThrow(/Image headers need a media file/)
+    expect(() => buildSubmitPayload({ ...base, header: { type: 'video', mediaUrl: 'https://x.com/a.mp4' } })).toThrow(/Video headers are not supported/)
     expect(() => buildSubmitPayload({ ...base, buttons: ['a', 'b', 'c', 'd'].map(label => ({ type: 'quick_reply', label, value: '' })) })).toThrow(/at most 3/)
     expect(() => buildSubmitPayload({ ...base, footer: 'f'.repeat(61) })).toThrow(/Footer/)
   })

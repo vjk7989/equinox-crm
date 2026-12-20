@@ -3,6 +3,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { getDownloadURL, ref } from 'firebase/storage'
 import { db, functions, storage } from '../firebase'
+import { Banner } from '../ui/Banner'
 
 export type CostSheetVersion = { id: string; version: number; issuedAt: number; issuedBy: string; issuedByName?: string; pdfPath: string; grandTotal?: number }
 
@@ -52,9 +53,9 @@ export function CostSheetVersions({ unitId, canIssue, canIssueNow = true }: { un
   const open = (version: CostSheetVersion) => { void getDownloadURL(ref(storage, version.pdfPath)).then(url => window.open(url, '_blank', 'noopener'), () => setError('Could not open the PDF')) }
   return (
     <div className="panel no-print">
-      <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>Issued cost sheets</h3>
-      {canIssue && <button className="btn pri" disabled={busy || !canIssueNow} onClick={() => void issue()} style={{ marginBottom: 10 }}>{busy ? 'Issuing…' : 'Issue cost sheet'}</button>}
-      {error && <p className="rt-err">{error}</p>}
+      <h3 className="cs-h">Issued cost sheets</h3>
+      {canIssue && <button disabled={busy || !canIssueNow} className="btn pri cs-mb" onClick={() => void issue()}>{busy ? 'Issuing…' : 'Issue cost sheet'}</button>}
+      {error && <Banner tone="bad">{error}</Banner>}
       <CostSheetVersionList versions={versions} onOpen={open} />
     </div>
   )

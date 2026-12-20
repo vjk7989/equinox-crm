@@ -19,7 +19,7 @@ const STEP_LABELS: [string, string][] = [['Welcome', 'Category & portrait'], ['D
 
 const Crest = ({ className }: { className: string }) => (
   <svg className={className} viewBox="0 0 64 64" aria-hidden="true">
-    <g fill="none" stroke="#C9A24B" strokeWidth="1.15" strokeLinecap="round">
+    <g fill="none" stroke="var(--gold, currentColor)" strokeWidth="1.15" strokeLinecap="round">
       <circle cx="32" cy="32" r="30.6" opacity=".9" />
       <circle cx="32" cy="32" r="27.4" opacity=".35" />
       <path d="M19.5 50V34.5a12.5 12.5 0 0 1 25 0V50" />
@@ -27,12 +27,12 @@ const Crest = ({ className }: { className: string }) => (
       <path d="M15 50h34" />
       <path d="M29 22.6h6" opacity=".7" />
     </g>
-    <path d="M32 9.2l2.3 4.4L32 18l-2.3-4.4z" fill="#C9A24B" />
+    <path d="M32 9.2l2.3 4.4L32 18l-2.3-4.4z" fill="var(--gold, currentColor)" />
   </svg>
 )
 const Arches = ({ className }: { className: string }) => (
   <svg className={className} viewBox="0 0 300 300" aria-hidden="true">
-    <g fill="none" stroke="#C9A24B" strokeWidth="1">
+    <g fill="none" stroke="var(--gold, currentColor)" strokeWidth="1">
       <path d="M40 300V150a110 110 0 0 1 220 0v150" />
       <path d="M70 300V155a80 80 0 0 1 160 0v145" />
       <path d="M100 300V160a50 50 0 0 1 100 0v140" />

@@ -7,6 +7,8 @@ import leadDefaults from '../../crm/leadSettingsDefaults.json'
 import { activeItems } from '../../../functions/src/crm/listsLib'
 import { DEFAULT_WHATSAPP, sanitizeWhatsApp, type WhatsAppSettings } from '../../../functions/src/waSettings'
 import { ConfirmDialog } from '../../ui/Dialog'
+import { Field } from '../../ui/Field'
+import { Select } from '../../ui/Select'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 const WEBHOOK_URL = 'https://asia-south1-regal-park-crm.cloudfunctions.net/waWebhook'
@@ -15,6 +17,12 @@ const STATUS_IDS = (leadDefaults as { statuses: { id: string }[] }).statuses.map
 export const keywordList = (text: string) => [...new Set(text.split(/[,\n]/).map(item => item.trim().toUpperCase().slice(0, 40)).filter(Boolean))].slice(0, 20)
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+
+const CP_RULES: { value: WhatsAppSettings['cpRule']; label: string; help: string }[] = [
+  { value: 'allow', label: 'Allow', help: 'Channel partner leads get every automatic message, marketing included.' },
+  { value: 'utility_only', label: 'Utility only (default)', help: 'Channel partner leads get service messages only, never marketing.' },
+  { value: 'block', label: 'Block', help: 'Channel partner leads get no automatic messages.' },
+]
 
 export function problems(draft: WhatsAppSettings): string[] {
   const errors: string[] = []
@@ -117,6 +125,11 @@ export function WhatsAppSection({ settings, save, notify, leadStatuses, canManag
           <label>Business account ID (WABA)
             <input readOnly value={draft.wabaId || 'Not connected'} aria-label="WhatsApp business account ID" />
           </label>
+          <Field label="Meta App ID" hint="Digits only. Needed to submit templates with an image or document header.">
+            <input inputMode="numeric" maxLength={30} value={draft.appId} onChange={event => set({ appId: event.target.value.replace(/\D/g, '') })} />
+          </Field>
+          <Select label="Channel partner leads" value={draft.cpRule} options={CP_RULES.map(rule => ({ value: rule.value, label: rule.label }))} onChange={value => set({ cpRule: value as WhatsAppSettings['cpRule'] })} />
+          <small className="hr-muted">{CP_RULES.find(rule => rule.value === draft.cpRule)?.help}</small>
         </div>
         <div>
           <h3>Quiet hours (IST)</h3>

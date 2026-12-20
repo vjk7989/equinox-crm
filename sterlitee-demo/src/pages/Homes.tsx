@@ -5,6 +5,9 @@ import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
 import '../styles/pages.css'
 import { ConfirmDialog, Dialog } from '../ui/Dialog'
+import { StatTile } from '../ui/StatTile'
+import { Banner } from '../ui/Banner'
+import { Button } from '../ui/Button'
 import { removeAllowlistEntry, setAllowlistEntry } from '../auth/allowlist'
 import { hrOffboard } from '../hr/api'
 import { createStaffUser, deleteStaffUser, resetStaffPassword, setStaffDisabled, type StaffResult } from '../auth/staffAccounts'
@@ -62,9 +65,9 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
   return (<>
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
     <div className="pad">
-      <div className="kpis">{stats.map(s => <div className="kpi" key={s[0]}><small>{s[0]}</small><b>{s[1]}</b><span>workspace total</span></div>)}</div>
+      <div className="kpis stat-grid">{stats.map(s => <StatTile key={s[0]} label={s[0]} value={s[1]} note="workspace total" />)}</div>
       <p className="sync-line">{sync.offline ? offlineText() : `Visible to signed-in staff only · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>
-      {notice && <div className="note">{notice}<button className="ico" onClick={() => setNotice('')}><X size={14} /></button></div>}
+      {notice && <div className="note">{notice}<button className="ico" aria-label="Dismiss" onClick={() => setNotice('')}><X size={14} /></button></div>}
       <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
         <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Employee record</th><th>Last sign-in</th><th>Actions</th></tr></thead>
           <tbody>{users.map(user => {
@@ -96,7 +99,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
 }
 
 // Hash links drive routing, so KPI tiles scroll to their panel instead of navigating.
-const jump = (event: { preventDefault: () => void; currentTarget: HTMLAnchorElement }) => {
+const jump = (event: { preventDefault: () => void; currentTarget: HTMLElement }) => {
   event.preventDefault()
   document.getElementById(event.currentTarget.getAttribute('href')!.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
@@ -112,11 +115,11 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
   return (<>
     <TopBar title="My Day" icon={<Sun size={16} />}><span className="muted">{fmtDate(TODAY)}</span></TopBar>
     <div className={'pad myday' + (overdueCount ? ' late' : '')}>
-      <div className="kpis">
-        <a className="kpi" href="#md-visits" onClick={jump}><small>Visits today</small><b>{visits.length}</b><span>scheduled</span></a>
-        <a className="kpi" href="#md-tasks" onClick={jump}><small>Tasks today</small><b>{tasks.length}</b><span>open</span></a>
-        <a className="kpi" href="#md-new" onClick={jump}><small>New leads</small><b>{newLeads.length}</b><span>assigned today</span></a>
-        <a className={'kpi' + (overdueCount ? ' kpi-late' : '')} href="#md-overdue" onClick={jump}><small>{overdueCount > 0 && <Clock size={12} aria-hidden="true" />} Overdue</small><b>{overdueCount}</b><span>callbacks and follow-ups</span></a>
+      <div className="kpis stat-grid">
+        <StatTile href="#md-visits" onClick={jump} label="Visits today" value={visits.length} note="scheduled" />
+        <StatTile href="#md-tasks" onClick={jump} label="Tasks today" value={tasks.length} note="open" />
+        <StatTile href="#md-new" onClick={jump} label="New leads" value={newLeads.length} note="assigned today" />
+        <StatTile href="#md-overdue" onClick={jump} tone={overdueCount ? 'bad' : undefined} label={<>{overdueCount > 0 && <Clock size={12} aria-hidden="true" />} Overdue</>} value={overdueCount} note="callbacks and follow-ups" />
       </div>
       <div className="grid2">
         <div className="panel" id="md-visits"><h3>Today's site visits</h3>
@@ -151,7 +154,7 @@ export function CollectionsOverview({ store, onOpenCollections }: { store: Store
   return (<>
     <TopBar title="Collections Overview" icon={<Wallet size={16} />}><button className="btn" onClick={onOpenCollections}>All collections</button></TopBar>
     <div className="pad">
-      <div className="kpis">{cards.map(c => <div className="kpi" key={c[0]}><small>{c[0]}</small><b>{c[1]}</b><span>{c[2]}</span></div>)}</div>
+      <div className="kpis stat-grid">{cards.map(c => <StatTile key={c[0]} label={c[0]} value={c[1]} note={c[2]} />)}</div>
       <div className="panel"><h3>Overdue payments</h3>
         <div className="co-table"><div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
           <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table></div></div>
@@ -209,18 +212,13 @@ function OffboardModal({ user, users, onClose, onDone }: { user: User; users: Us
     onDone(`${user.name} has been offboarded.`)
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>Offboard {user.name}</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b one">
-          <p className="muted">Sign-in is switched off immediately and their access is removed.</p>
-          <label className="in"><span>Reassign their open leads and visits to</span>
-            <select value={reassignTo} onChange={event => setReassignTo(event.target.value)}><option value="">Their manager (default)</option>{options.map(item => <option key={item.email} value={item.name}>{item.name}</option>)}</select>
-          </label>
-          {error && <em className="err">{error}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void confirmOffboard()}>Offboard</button></div>
-      </div>
-    </div>
+    <Dialog title={`Offboard ${user.name}`} onClose={onClose} busy={busy} dirty={false}
+      footer={requestClose => <><Button disabled={busy} onClick={requestClose}>Cancel</Button><Button variant="danger" busy={busy} busyLabel="Offboarding…" onClick={() => void confirmOffboard()}>Offboard</Button></>}>
+      <p className="muted">Sign-in is switched off immediately and their access is removed.</p>
+      <label className="in"><span>Reassign their open leads and visits to</span>
+        <select value={reassignTo} onChange={event => setReassignTo(event.target.value)}><option value="">Their manager (default)</option>{options.map(item => <option key={item.email} value={item.name}>{item.name}</option>)}</select>
+      </label>
+      {error && <Banner tone="bad">{error}</Banner>}
+    </Dialog>
   )
 }

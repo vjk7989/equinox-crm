@@ -9,6 +9,7 @@ import { activeItems } from '../../functions/src/crm/listsLib'
 import { StatusSelect } from '../crm/StatusSelect'
 import type { Template } from '../crm/templates'
 import { FOLLOW_UP_KINDS, MAX_FOLLOW_UP_HOURS, MIN_FOLLOW_UP_HOURS, addGroup, addStatus, newStatusId, moveStatus, moveStatusToGroup, MAX_STATUS_LABEL, removeGroup, removeStatus, renameGroup, resolveStatus, STATUS_COLORS, updateStageRule, updateStatus, validateGroupName, validateStatusLabel, type LeadSettingsDoc, type LeadStatus } from '../crm/leadStatuses'
+import { Dialog } from '../ui/Dialog'
 
 type Row = Record<string, any>
 type LeadStatusesProps = { leads: Row[]; onChange: (mutation: (doc: LeadSettingsDoc) => LeadSettingsDoc) => void; onReassign: (fromId: string, toId: string) => void }
@@ -46,16 +47,10 @@ function DeleteModal({ status, count, onClose, onConfirm }: { status: LeadStatus
   const first = groups.flatMap(group => group.statuses).find(item => item.id !== status.id)
   const [target, setTarget] = useState(first?.id ?? '')
   return (
-    <div className="ov" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">Delete status<button className="ico" onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b one">
+    <Dialog title="Delete status" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!target} onClick={() => onConfirm(target)}>Move leads and delete</button></>}>
           <p>{count} {count === 1 ? 'lead uses' : 'leads use'} "{status.label}" ({status.group}), so it cannot be deleted yet.</p>
           <label className="in"><span>Move those leads to</span><StatusSelect value={target} exclude={status.id} onChange={setTarget} /></label>
-        </div>
-        <div className="mo-f"><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!target} onClick={() => onConfirm(target)}>Move leads and delete</button></div>
-      </div>
-    </div>
+        </Dialog>
   )
 }
 
@@ -73,10 +68,10 @@ function StatusRow({ status, index, size, count, canEdit, groupNames, total, onC
         <InlineText key={status.label + status.group} label={`Rename ${status.label}`} value={status.label} disabled={!canEdit} validate={value => validateStatusLabel(value, status.group, statuses, status.id)} onCommit={value => change({ label: value })} />
         <span className="st-count muted">{count} {count === 1 ? 'lead' : 'leads'}</span>
         <span className="st-acts">
-          <button className="ico solo" title="Move up" disabled={!canEdit || index === 0} onClick={() => onChange(doc => moveStatus(doc, status.id, -1))}><ArrowUp size={14} /></button>
-          <button className="ico solo" title="Move down" disabled={!canEdit || index === size - 1} onClick={() => onChange(doc => moveStatus(doc, status.id, 1))}><ArrowDown size={14} /></button>
+          <button className="ico solo" title="Move up" aria-label="Move up" disabled={!canEdit || index === 0} onClick={() => onChange(doc => moveStatus(doc, status.id, -1))}><ArrowUp size={14} /></button>
+          <button className="ico solo" title="Move down" aria-label="Move down" disabled={!canEdit || index === size - 1} onClick={() => onChange(doc => moveStatus(doc, status.id, 1))}><ArrowDown size={14} /></button>
           <select className="mini" aria-label={`Move ${status.label} to group`} disabled={!canEdit || !otherGroups.length} value="" onChange={event => event.target.value && onChange(doc => moveStatusToGroup(doc, status.id, event.target.value))}><option value="">Move to…</option>{otherGroups.map(name => <option key={name}>{name}</option>)}</select>
-          <button className="ico solo" title={total <= 1 ? 'At least one status is required' : 'Delete status'} disabled={!canEdit || total <= 1} onClick={() => onDelete(status)}><Trash2 size={14} /></button>
+          <button className="ico solo" title={total <= 1 ? 'At least one status is required' : 'Delete status'} aria-label="Delete status" disabled={!canEdit || total <= 1} onClick={() => onDelete(status)}><Trash2 size={14} /></button>
         </span>
       </div>
       <div className="st-opts">
@@ -184,7 +179,7 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
           <div className="panel" key={group.name}>
             <div className="ph">
               <InlineText key={group.name} label={`Rename group ${group.name}`} value={group.name} disabled={!canEdit} validate={value => validateGroupName(value, names, group.name)} onCommit={value => onChange(doc => renameGroup(doc, group.name, value))} />
-              <span className="acts"><span className="count">{group.statuses.length}</span>{canEdit && !group.statuses.length && <button className="ico solo" title="Delete empty group" onClick={() => onChange(doc => removeGroup(doc, group.name))}><Trash2 size={14} /></button>}</span>
+              <span className="acts"><span className="count">{group.statuses.length}</span>{canEdit && !group.statuses.length && <button className="ico solo" title="Delete empty group" aria-label="Delete empty group" onClick={() => onChange(doc => removeGroup(doc, group.name))}><Trash2 size={14} /></button>}</span>
             </div>
             {group.statuses.map((status, index) => <StatusRow key={status.id} status={status} index={index} size={group.statuses.length} count={counts.get(status.id) ?? 0} canEdit={canEdit} groupNames={names} total={statuses.length} onChange={onChange} onDelete={requestDelete} />)}
             {!group.statuses.length && <div className="muted">No statuses in this group.</div>}

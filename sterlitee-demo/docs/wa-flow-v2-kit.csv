@@ -1,0 +1,37 @@
+channel,name,category,language,subject,body,samples,fields,header_type,header_text,header_media_url,footer,buttons,triggers
+whatsapp,t1_new_lead,marketing,en,,"Dear {{1}}, thank you for your interest in Sterlitee Regal Park: 22 acres of private villas at Electronic City Phase 1, BDA approved and RERA registered.
+
+Your coffee-table book is attached. How may we assist you?",Rohan,first_name,document,,https://sterlitee.com/downloads/Regal-Park-Coffee-table-Book.pdf,K-RERA: PRM/KA/RERA/XXXX,qr:Explore the project=info|qr:Book a private tour=visit|qr:Call me back=call,new_lead
+whatsapp,t2_missed_call,utility,en,,"Dear {{1}}, we are sorry we missed your call to Sterlitee Regal Park. Your relationship manager will call you back shortly, or you can choose an option below.",Rohan,first_name,,,,K-RERA: PRM/KA/RERA/XXXX,qr:Call me back=call|qr:Book a private tour=visit|qr:Explore the project=info,missed_call
+whatsapp,t3_visit_reminder,utility,en,,"Dear {{1}}, a gentle reminder that your private tour of Sterlitee Regal Park is on {{2}}. {{3}} will receive you at the experience centre.","Rohan|28 Dec 2026, 11:00 AM|Shruti",first_name|site_visit_date|executive,location,,,K-RERA: PRM/KA/RERA/XXXX,Get directions=https://www.google.com/maps/search/?api=1&query=Sterlitee+Regal+Park+Electronic+City+Phase+1+Bengaluru|qr:Reschedule=reschedule,site_visit:24
+whatsapp,t4_visit_booked,utility,en,,"Dear {{1}}, your private tour of Sterlitee Regal Park is confirmed for {{2}}. {{3}} will receive you at the experience centre. Reply here to reschedule.","Rohan|28 Dec 2026, 11:00 AM|Shruti",first_name|site_visit_date|executive,location,,,K-RERA: PRM/KA/RERA/XXXX,Get directions=https://www.google.com/maps/search/?api=1&query=Sterlitee+Regal+Park+Electronic+City+Phase+1+Bengaluru|qr:Reschedule=reschedule,site_visit:scheduled
+whatsapp,t5_visit_done,marketing,en,,"Dear {{1}}, thank you for visiting Sterlitee Regal Park today. We hope the model villa gave you a feel for life here. {{2}} remains your point of contact for any question.",Rohan|Shruti,first_name|executive,,,,K-RERA: PRM/KA/RERA/XXXX,qr:Speak to our leadership=hierarchy|qr:Schedule a call=call|qr:Explore the project=info,
+whatsapp,t6_booking_confirmed,utility,en,,"Dear {{1}}, congratulations and welcome to the Sterlitee Regal Park family. Your booking of villa {{2}} is confirmed. {{3}} will share your payment schedule and documents shortly.",Rohan|A-12|Shruti,first_name|unit|executive,,,,K-RERA: PRM/KA/RERA/XXXX,qr:Speak to my RM=rm,
+whatsapp,t7_visit_missed,marketing,en,,"Dear {{1}}, we missed you at Sterlitee Regal Park today. Whenever it suits you, we would be glad to host your private tour and model villa showcase.",Rohan,first_name,,,,K-RERA: PRM/KA/RERA/XXXX,qr:Book a private tour=visit|qr:Call me back=call,
+whatsapp,t8_payment_due,utility,en,,"Dear {{1}}, this is a gentle reminder that your next instalment for {{2}} is due soon. {{3}} can share the amount and bank details whenever you need them.",Rohan|Sterlitee Regal Park|Shruti,first_name|project|executive,,,,K-RERA: PRM/KA/RERA/XXXX,qr:Speak to my RM=rm,payment_due:3
+email,t1_new_lead,marketing,en,Welcome to Sterlitee Regal Park,"Dear {{first_name}}, thank you for your interest in Sterlitee Regal Park: 22 acres of private villas at Electronic City Phase 1, BDA approved and RERA registered.
+
+Your coffee-table book is attached. How may we assist you?
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,new_lead
+email,t2_missed_call,utility,en,Sorry we missed your call,"Dear {{first_name}}, we are sorry we missed your call to Sterlitee Regal Park. Your relationship manager will call you back shortly, or you can choose an option below.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,missed_call
+email,t3_visit_reminder,utility,en,Your private tour of Sterlitee Regal Park,"Dear {{first_name}}, a gentle reminder that your private tour of Sterlitee Regal Park is on {{site_visit_date}}. {{executive}} will receive you at the experience centre.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,site_visit:24
+email,t4_visit_booked,utility,en,Your private tour is confirmed,"Dear {{first_name}}, your private tour of Sterlitee Regal Park is confirmed for {{site_visit_date}}. {{executive}} will receive you at the experience centre. Reply here to reschedule.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,site_visit:scheduled
+email,t5_visit_done,marketing,en,Thank you for visiting Sterlitee Regal Park,"Dear {{first_name}}, thank you for visiting Sterlitee Regal Park today. We hope the model villa gave you a feel for life here. {{executive}} remains your point of contact for any question.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,
+email,t6_booking_confirmed,utility,en,Welcome to the Sterlitee Regal Park family,"Dear {{first_name}}, congratulations and welcome to the Sterlitee Regal Park family. Your booking of villa {{unit}} is confirmed. {{executive}} will share your payment schedule and documents shortly.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,
+email,t7_visit_missed,marketing,en,We missed you at Sterlitee Regal Park,"Dear {{first_name}}, we missed you at Sterlitee Regal Park today. Whenever it suits you, we would be glad to host your private tour and model villa showcase.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,
+email,t8_payment_due,utility,en,A reminder about your next instalment,"Dear {{first_name}}, this is a gentle reminder that your next instalment for {{project}} is due soon. {{executive}} can share the amount and bank details whenever you need them.
+
+K-RERA: PRM/KA/RERA/XXXX",,,,,,,,payment_due:3

@@ -89,7 +89,7 @@ describe('Schedule entry points (T12.9)', () => {
   })
 
   it('Cancel closes the modal without scheduling; Save closes then schedules', () => {
-    expect(modal).toMatch(/<button className="btn" disabled=\{busy\} onClick=\{requestClose\}>Cancel<\/button>/)
+    expect(modal).toMatch(/<Button disabled=\{busy\} onClick=\{requestClose\}>Cancel<\/Button>/) // DS-A6: shared Button
     expect(app).toContain("onClose={() => { if (scheduling.kind) notify('No visit scheduled yet'); setScheduling(null) }}")
     expect(app).toContain('onSave={input => { setScheduling(null); schedule(input) }}')
   })

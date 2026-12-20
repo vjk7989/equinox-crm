@@ -12,6 +12,8 @@ import { useCrmSettings } from '../../crm/crmSettings'
 import { hrIssueLetter, hrSubmit } from '../api'
 import type { HrSettings } from '../settings'
 import { useApprovalsForMe, useCollection, useDocument, useEmployees, type EmployeeRecord, type WithId } from '../store'
+import { EmptyState } from '../../ui/EmptyState'
+import { Tabs } from '../../ui/Tabs'
 import '../../styles/hr-performance.css'
 
 type Row = Record<string, any>
@@ -239,7 +241,7 @@ function Appraisals({ me, employees, isHr, user, settings, notify }: { me: Emplo
       <label className="sel"><select aria-label="Cycle" value={cycleId} onChange={event => setCycleId(event.target.value)}>{cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.name}</option>)}</select></label>
       {isHr && cycleId && <button className="btn" onClick={() => void start()}>Start cycle</button>}
     </div>
-    {!cycles.length && <div className="empty">No appraisal cycles. HR adds them in HR Settings.</div>}
+    {!cycles.length && <EmptyState message="No appraisal cycles. HR adds them in HR Settings." action={{ label: 'Open HR Settings', onClick: () => { location.hash = '#/hr-settings' } }} />}
     <ul className="pf-list">
       {rows.map(row => {
         const mineRow = row.email === email
@@ -254,7 +256,7 @@ function Appraisals({ me, employees, isHr, user, settings, notify }: { me: Emplo
           </li>
         )
       })}
-      {!rows.length && cycleId && <div className="empty">No appraisals in this cycle for you.</div>}
+      {!rows.length && cycleId && <EmptyState message="No appraisals in this cycle for you." />}
     </ul>
     {me === null && !isHr && <div className="muted">No employee record is linked to your login.</div>}
   </>)
@@ -311,7 +313,7 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
           </li>
         )
       })}
-      {!list.length && <div className="empty">No one is on probation.</div>}
+      {!list.length && <EmptyState message="No one is on probation." />}
     </ul>
   </>)
 }
@@ -329,12 +331,12 @@ export function Performance({ role, user, settings, crm, notify }: Props) {
   const tabs: [Tab, string, boolean][] = [['tracking', 'Tracking', true], ['targets', 'Targets', isHr], ['appraisals', 'Appraisals', true], ['probation', 'Probation', isHr || team.length > 0]]
   return (<>
     <TopBar title="Performance" icon={<Target size={16} />}>
-      <div className="seg">{tabs.filter(item => item[2]).map(([id, label]) => <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>
+      <Tabs tabs={tabs.filter(item => item[2]).map(([id, label]) => ({ id, label }))} active={tab} onChange={setTab} label="Performance sections" />
     </TopBar>
     <div className="pad">
       {tab === 'tracking' && (<>
         {subjects.length > 1 && <label className="in"><span>Person</span><select value={subject?.id ?? ''} onChange={event => setSubjectId(event.target.value)}>{subjects.map(item => <option key={item.id} value={item.id}>{item.id === me?.id ? `${item.name} (me)` : item.name}</option>)}</select></label>}
-        {subject ? <Tracking key={subject.id} subject={subject} canEditManual={isHr || (subject.managerEmail ?? '').toLowerCase() === email} canApplyIncentive={canCreate(role, 'hr-payroll')} settings={settings} crm={crm} notify={notify} /> : <div className="empty">No employee record is linked to your login.</div>}
+        {subject ? <Tracking key={subject.id} subject={subject} canEditManual={isHr || (subject.managerEmail ?? '').toLowerCase() === email} canApplyIncentive={canCreate(role, 'hr-payroll')} settings={settings} crm={crm} notify={notify} /> : <EmptyState message="No employee record is linked to your login. Ask HR to add you in Employees." />}
       </>)}
       {tab === 'targets' && isHr && <Targets employees={employees.rows} notify={notify} />}
       {tab === 'appraisals' && <Appraisals me={me} employees={employees.rows} isHr={isHr} user={user} settings={settings} notify={notify} />}

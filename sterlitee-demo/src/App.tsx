@@ -19,6 +19,8 @@ import { buildDirectory, findUser, roleForUser, type Directory } from './auth/di
 import { logAudit, logEvent } from './auth/activityLog'
 import { useSharedDocuments, type ToastAction } from './auth/useSharedDocuments'
 import { ConfirmDialog, Dialog } from './ui/Dialog'
+import { StatTile } from './ui/StatTile'
+import { Button } from './ui/Button'
 import { leaveGuardAllows } from './leaveGuard'
 import { whenLabel } from './crm/whenLabel'
 import { RecordPaymentDialog } from './crm/RecordPaymentDialog'
@@ -456,7 +458,7 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
   const [pickColumns, setPickColumns] = useState(false)
   const [bulk, setBulk] = useState<{ kind: BulkKind; detail: string; run: () => void | Promise<void> } | null>(null)
   const bulkSave = useSubmit()
-  const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true, neglectedDays: leadViews.neglected.days, isReactivatable: lead => resolveStatus(lead.status, statuses).status?.reactivatable === true }), [email, tasks, visits, lists.visitStatuses, statuses, leadViews.neglected.days])
+  const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true, neglectedDays: leadViews.neglected.days, isReactivatable: lead => resolveStatus(lead.status, statuses).status?.reactivatable === true, leads: role.id === 'admin' ? leads : undefined }), [email, tasks, visits, lists.visitStatuses, statuses, leadViews.neglected.days, role.id, leads])
   const viewRows = useMemo(() => (isLeads && view ? rows.filter(row => matchesLeadView(view, row, viewContext)) : rows), [isLeads, view, rows, viewContext])
   const keep = [cfg.titleKey, ...(cfg.statusKey ? [cfg.statusKey] : [])]
   const columns = useMemo(() => visibleColumns(allCols, rows, choices, keep), [allCols, rows, choices])
@@ -544,7 +546,7 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
       </TopBar>
       {isLeads && <div className="views" role="group" aria-label="Saved views" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '8px 16px 0' }}>
         {archivedRows.length > 0 || showArchived ? <button className={'btn' + (showArchived ? ' pri' : '')} aria-pressed={showArchived} onClick={() => { setShowArchived(!showArchived); setView(''); setSelected(new Set()) }}>Archived <span className="count">{archivedRows.length}</span></button> : null}
-        {visibleLeadViews(leadViews).map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span></button>)}
+        {visibleLeadViews(leadViews, role.id === 'admin').map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span></button>)}
       </div>}
       {(isLeads || cfg.id === 'deals') && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 16px' }}>
         <b>{selectedRows(list, selected).length} selected</b>
@@ -601,7 +603,7 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
       {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={cfg.id === 'leads' ? (role.id === 'admin' ? () => setRemoval({ title: 'Archive this lead?', body: 'It will be hidden from lists but kept in the database; admin can restore it any time.', label: 'Archive lead', run: () => { void actions.patch(open.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: email }); logAudit('record_archived', `lead ${open.id} ${open.name}`); setOpen(null) } }) : undefined) : () => setRemoval({ title: `Delete ${cfg.singular.toLowerCase()}?`, body: `"${open[cfg.titleKey]}" will be deleted. This cannot be undone.`, label: `Delete ${cfg.singular.toLowerCase()}`, run: () => { actions.remove(open.id); setOpen(null) } })} onClose={() => setOpen(null)} />}
       {open && !isRecordModule(cfg.id) && <Drawer key={open.id} notify={notify} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {bulk && <Dialog title="Confirm" onClose={() => setBulk(null)} busy={bulkSave.busy} dirty={false}
-        footer={requestClose => <><button className="btn" disabled={bulkSave.busy} onClick={requestClose}>Cancel</button><button className="btn pri" disabled={bulkSave.busy || (bulk.kind === 'assign' && reasonError(assignment, reason) !== '')} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.busy ? 'Saving…' : bulkSave.error ? 'Retry' : 'Confirm'}</button></>}>
+        footer={requestClose => <><Button disabled={bulkSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={bulkSave.busy} disabled={bulk.kind === 'assign' && reasonError(assignment, reason) !== ''} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.error ? 'Retry' : 'Confirm'}</Button></>}>
         <p>{confirmText(bulk.kind, chosenIds().length, bulk.detail, cfg.id === 'deals' ? 'deal' : 'lead')}</p>{bulk.kind === 'assign' && <label className="cset-field"><span>Reason{assignment.requireReason ? ' (required)' : ''}</span><textarea aria-label="Reassignment reason" maxLength={300} value={reason} onChange={e => { reasonRef.current = e.target.value; setReason(e.target.value) }} /></label>}{bulkSave.error && <em className="err">{bulkSave.error}</em>}
       </Dialog>}
       {removal && <ConfirmDialog title={removal.title} body={removal.body} confirmLabel={removal.label} destructive onConfirm={() => { removal.run(); setRemoval(null) }} onCancel={() => setRemoval(null)} />}
@@ -768,7 +770,7 @@ function NewModal({ cfg, hidden, existing = [], leads = [], onClose, onSave }: {
   }
   return (
     <Dialog title={`New ${cfg.singular}`} onClose={onClose} busy={saving} bodyClass=""
-      footer={requestClose => <><button className="btn" disabled={saving} onClick={requestClose}>Cancel</button><button className="btn pri" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Create'}</button></>}>
+      footer={requestClose => <><Button disabled={saving} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={saving} onClick={save}>Create</Button></>}>
 {fields.map(f => (
           <label key={f.key} className="in" data-field={f.key}><span>{fieldLabel(forms, cfg.id as FormModule, f.key, f.label)}{requiredKeys.has(f.key) && <> <i className="req">required</i></>}</span>
             {f.type === 'lead' ? <LeadPicker leads={leads} value={String(v.lead ?? '')} pickedId={String(v.leadId ?? '')} onSearch={text => setV({ ...v, lead: text, leadId: '' })} onPick={lead => pickLead(lead)} describedBy={errors.lead ? 'err-lead' : undefined} required={requiredKeys.has('lead')} onBlur={() => setErrors(current => ({ ...current, lead: validate(cfg, v, forms, validation.phoneLength).lead ?? '' }))} /> : f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select {...control(f.key)} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
@@ -799,7 +801,7 @@ function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; 
       <div className="pad">
         <NoticesCard notify={notify} />
         {showTeam && <TeamCard store={store} />}
-        <div className="kpis">{kpis.map(k => <div className="kpi" key={k.id}><small>{k.label}</small><b>{k.value}</b><span>{k.note}</span></div>)}</div>
+        <div className="kpis stat-grid">{kpis.map(k => <StatTile key={k.id} label={k.label} value={k.value} note={k.note} />)}</div>
         <DashboardReports leads={store.leads} />
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>

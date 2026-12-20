@@ -6,7 +6,9 @@ import { useSubmit } from '../crm/useSubmit'
 import { fmtDT, inr } from '../data/util'
 import { Tabs } from '../hr/hrUi'
 import { SkeletonRows, TopBar } from '../ui'
+import { Badge } from '../ui/Badge'
 import { ConfirmDialog } from '../ui/Dialog'
+import { Panel } from '../ui/Panel'
 import '../styles/pages.css'
 
 const ACTIONS: Record<string, string> = { submit: 'Requested', 'auto-approve': 'Approved automatically', approve: 'Approved', reduce: 'Approved at a lower amount', reject: 'Rejected' }
@@ -72,8 +74,8 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
 
 function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: ApprovalRow; roleLabels: Record<string, string>; partyLabels: Record<string, string>; notify: (message: string) => void; canDecide: boolean }) {
   return (
-    <li className="ap-card">
-      <div className="ap-top"><span className="chip c-blue"><i />{approvalLabel(row.type)}</span><b>{row.subjectId}</b></div>
+    <li><Panel><div className="ap-body">
+      <div className="ap-top"><Badge color="blue">{approvalLabel(row.type)}</Badge><b>{row.subjectId}</b></div>
       {row.amount > 0 && <div className="ap-amt">{money(row, row.amount)}{row.amount !== row.requestedAmount && <small>Requested {money(row, row.requestedAmount)}</small>}</div>}
       {row.payload && <div>{payloadText(row.payload, partyLabels)}</div>}
       <div className="muted">Requested by {row.requestedBy}{row.log[0]?.at ? ` · ${ageText(row.log[0].at, Date.now())}` : ''} · {row.status}</div>
@@ -83,7 +85,7 @@ function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: Approv
         <ol>{row.log.map((entry, index) => <li key={index}>{ACTIONS[entry.action]} by {entry.by}{entry.override ? ' (admin override)' : ''}{entry.from !== undefined && entry.to !== undefined ? `, ${money(row, entry.from)} to ${money(row, entry.to)}` : ''} · {entry.at ? fmtDT(new Date(entry.at).toISOString()) : ''}{entry.note ? `: ${entry.note}` : ''}</li>)}</ol>
       </details>
       {canDecide && <Decide row={row} notify={notify} />}
-    </li>
+    </div></Panel></li>
   )
 }
 
@@ -98,7 +100,7 @@ export function ApprovalsPage() {
   return (<>
     <TopBar title="Approvals" />
     <div className="pad">
-      <Tabs tabs={[{ id: 'waiting', label: `Waiting for me (${waiting.length})` }, { id: 'mine', label: `My requests (${mine.length})` }]} active={tab} onChange={setTab} />
+      <Tabs tabs={[{ id: 'waiting', label: `Waiting for me (${waiting.length})` }, { id: 'mine', label: `My requests (${mine.length})` }]} active={tab} onChange={setTab} label="Approval filters" />
       {failed && <p className="err">Couldn't load approvals.</p>}
       {loading && <SkeletonRows label="Loading approvals" rows={3} />}
       {!loading && !shown.length && !failed && <p className="muted">{tab === 'waiting' ? 'Nothing is waiting for you.' : 'You have not asked for any approvals.'}</p>}

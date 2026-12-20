@@ -3,6 +3,8 @@ import { RefreshCw } from 'lucide-react'
 import { fetchLog, type LogEntry } from '../auth/activityLog'
 import { fmtStamp } from '../data/util'
 import { Chip } from '../ui'
+import { SkeletonRows } from '../ui/Skeleton'
+import { StatTile } from '../ui/StatTile'
 
 const PAGE_SIZE = 50
 const SUMMARY_LIMIT = 500
@@ -96,12 +98,12 @@ export function SignInActivity({ summary, reloadSummary }: { summary: Summary | 
         <select className="mini" aria-label="Filter by event" value={event} onChange={e => setEvent(e.target.value)}><option value="">All events</option>{Object.entries(EVENT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         <button className="ico" aria-label="Refresh activity log" title="Refresh" onClick={() => { void refresh(); void reloadSummary() }}><RefreshCw size={14} /></button>
       </div></div>
-      <div className="kpis">{cards.map(card => <div className="kpi" key={card[0]}><small>{card[0]}</small><b>{card[1]}</b><span>{summary?.failed ? 'summary unavailable' : 'today'}</span></div>)}</div>
+      <div className="stat-grid">{cards.map(card => <StatTile key={card[0]} label={summary?.failed ? `${card[0]} (summary unavailable)` : String(card[0])} value={String(card[1])} />)}</div>
       {failed && <div className="note">Could not load the activity log. Check the connection and try again.</div>}
       <div className="scroll"><table className="tbl small"><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Event</th><th>Details</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><td>{fmtStamp(row.at)}</td><td>{row.name && <b>{row.name}</b>}{row.name && <br />}<small className="muted">{row.email}</small></td><td>{row.role || '—'}</td><td><Chip v={EVENT_LABELS[row.event] ?? row.event} /></td><td>{row.detail || '—'}</td></tr>)}</tbody></table></div>
       {!visible.length && !loading && !failed && <div className="empty">No activity recorded yet.</div>}
-      {loading && !rows.length && <div className="empty">Loading…</div>}
+      {loading && !rows.length && <SkeletonRows rows={6} label="Loading activity" />}
       {!exhausted && rows.length > 0 && <div className="ph"><button className="btn" onClick={() => void loadMore()}>Load more</button></div>}
     </div>
   )

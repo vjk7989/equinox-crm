@@ -51,7 +51,7 @@ function parseCss(css: string, file: string): Rule[] {
 const mobileRules = MOBILE_FILES.flatMap(name => parseCss(read(SRC, 'styles', name), name))
 const baseRules = parseCss(read(SRC, 'styles.css'), 'styles.css')
 const selectors = (rule: Rule) => rule.selector.split(',').map(item => item.trim())
-const px = (value: string | undefined) => (value && /^\d+(\.\d+)?px$/.test(value) ? Number.parseFloat(value) : Number.NaN)
+const px = (value: string | undefined) => value === 'var(--fs-input)' ? 16 : (value && /^\d+(\.\d+)?px$/.test(value) ? Number.parseFloat(value) : Number.NaN)
 const inMedia = (media: string) => mobileRules.filter(rule => rule.media === media)
 const find = (media: string | null, selector: string) => mobileRules.filter(rule => rule.media === media && selectors(rule).includes(selector))
 const declared = (media: string | null, selector: string, property: string) => find(media, selector).map(rule => rule.declarations[property]).filter(Boolean)

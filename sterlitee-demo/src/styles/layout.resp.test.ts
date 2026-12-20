@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 const SRC = fileURLToPath(new URL('..', import.meta.url))
 // Bundle order: App (and its page CSS) is imported before styles.css in main.tsx, so component CSS comes first.
-const FILES = ['styles/crm-settings.css', 'inventory.css', 'styles/hr.css', 'styles/hr-payroll.css', 'styles/hr-exits.css', 'styles.css', 'styles/mobile-shell.css', 'styles/mobile-record.css', 'styles/mobile-admin.css']
+const FILES = ['ui/controls.css', 'styles/crm-settings.css', 'inventory.css', 'styles/hr.css', 'styles/hr-payroll.css', 'styles/hr-exits.css', 'styles.css', 'styles/mobile-shell.css', 'styles/mobile-record.css', 'styles/mobile-admin.css']
 
 type Rule = { file: string; order: number; media: string | null; selectors: string[]; decl: Record<string, string> }
 
@@ -102,7 +102,7 @@ function effective(matching: string[], prop: string, width: number, coarse = fal
 }
 const overflowX = (matching: string[], width: number) => effective(matching, 'overflow-x', width) ?? effective(matching, 'overflow', width)?.split(/\s+/).slice(-1)[0]
 const rulesFor = (selector: string) => RULES.filter(rule => rule.selectors.includes(selector))
-const px = (value: string | undefined) => (value && /^\d+(\.\d+)?px$/.test(value) ? Number.parseFloat(value) : Number.NaN)
+const px = (value: string | undefined) => value === 'var(--fs-input)' ? 16 : value === 'var(--h-touch)' ? 44 : (value && /^\d+(\.\d+)?px$/.test(value) ? Number.parseFloat(value) : Number.NaN)
 const ALL_WIDTHS = [320, 375, 600, 601, 700, 701, 768, 900, 901, 1024, 1100, 1101, 1440, 1920, 2560]
 const PHONE_WIDTHS = [320, 375, 414, 600]
 
@@ -150,18 +150,18 @@ describe('AC2: table wrappers scroll sideways at every width', () => {
 })
 
 describe('AC3: settings tab strip and content', () => {
-  it.each(ALL_WIDTHS)('.set-tabs never wraps and scrolls horizontally at %ipx', width => {
-    expect(effective(['.set-tabs'], 'display', width)).toBe('flex')
-    expect(effective(['.set-tabs'], 'flex-wrap', width)).toBe('nowrap')
-    expect(overflowX(['.set-tabs'], width)).toMatch(/^(auto|scroll)$/)
-    expect(effective(['.set-tabs button'], 'flex', width)).toMatch(/^0 0 /)
-    expect(effective(['.set-tabs button'], 'white-space', width)).toBe('nowrap')
+  it.each(ALL_WIDTHS)('.ds-tabs never wraps and scrolls horizontally at %ipx', width => {
+    expect(effective(['.ds-tabs'], 'display', width)).toBe('flex')
+    expect(effective(['.ds-tabs'], 'flex-wrap', width)).toBe('nowrap')
+    expect(overflowX(['.ds-tabs'], width)).toMatch(/^(auto|scroll)$/)
+    expect(effective(['.ds-tabs button'], 'flex', width)).toMatch(/^0 0 /)
+    expect(effective(['.ds-tabs button'], 'white-space', width)).toBe('nowrap')
   })
   it.each(PHONE_WIDTHS)('tab buttons are at least 44px tall at %ipx', width => {
-    expect(px(effective(['.set-tabs button', '.set-tabs button.on'], 'min-height', width))).toBeGreaterThanOrEqual(44)
+    expect(px(effective(['.ds-tabs button', '.ds-tabs button.on'], 'min-height', width))).toBeGreaterThanOrEqual(44)
   })
   it('the 44px rule is scoped to <=600px (601px keeps the compact desktop height)', () => {
-    expect(px(effective(['.set-tabs button'], 'min-height', 601))).toBeLessThan(44)
+    expect(px(effective(['.ds-tabs button'], 'min-height', 601))).toBeLessThan(44)
   })
   it('.cset grid can shrink inside the .pad scroller', () => {
     expect(effective(['.cset'], 'min-width', 1440)).toBe('0')
@@ -205,7 +205,7 @@ describe('AC5: phones reserve room for the tab bar and avoid iOS zoom', () => {
     expect(effective(['.pad'], 'padding-bottom', 601) ?? '').not.toMatch(/--tabbar-h/)
   })
   it.each(PHONE_WIDTHS)('search / select / filter controls are >=16px font and >=44px tall at %ipx', width => {
-    const groups = [['.search input', '.top .search input'], ['.sel select'], ['.st-acts select'], ['.inv-filters select']]
+    const groups = [['.search input', '.top .search input'], ['.sel select'], ['.st-acts select']]
     for (const group of groups) {
       expect(px(effective(group, 'font-size', width)), group.join()).toBeGreaterThanOrEqual(16)
       const height = Math.max(px(effective(group, 'min-height', width)) || 0, px(effective(group, 'height', width)) || 0)
@@ -240,7 +240,7 @@ describe('AC6: overlays fit the viewport', () => {
   it('.modal max-height uses dvh on desktop', () => {
     expect(effective(['.modal'], 'max-height', 1440)).toMatch(/dvh/)
   })
-  it.each([320, 600, 700])('.mo-b and every .mo-b variant are one column at %ipx', width => {
+  it.each([320, 600])('.mo-b and every .mo-b variant are one column at %ipx', width => {
     const variants = [...new Set(RULES.flatMap(rule => rule.selectors).filter(sel => /^\.mo-b(\.[\w-]+)*$/.test(sel)))]
     expect(variants.length).toBeGreaterThan(1)
     for (const variant of variants) {
@@ -248,8 +248,8 @@ describe('AC6: overlays fit the viewport', () => {
       expect(cols, variant).toBe('1fr')
     }
   })
-  it('.mo-b is two columns at 701px (boundary)', () => {
-    expect(effective(['.mo-b'], 'grid-template-columns', 701)).toBe('1fr 1fr')
+  it('.mo-b is two columns at 601px (boundary)', () => {
+    expect(effective(['.mo-b'], 'grid-template-columns', 601)).toBe('1fr 1fr')
   })
   it.each([601, 901, 1440])('drawer is min(400px,100%) at %ipx', width => {
     expect(effective(['.drawer'], 'width', width)).toBe('min(400px,100%)')

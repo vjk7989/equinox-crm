@@ -1,4 +1,5 @@
 // Pure helpers for the Meta Alerts tab: rows come from meta_alerts and meta_audit.
+import { inr } from '../data/util'
 export type AlertRow = { id: string; at: string; kind: string; campaignId: string; campaignName: string; value: number; threshold: number; text: string; autoPaused: boolean }
 export type AuditRow = { id: string; at: string; by: string; source: string; action: string; objectName: string; before: unknown; after: unknown; result: string; error: string }
 export type ChipKind = 'ok' | 'warn' | 'bad'
@@ -27,7 +28,7 @@ export function parseAudit(id: string, data: Record<string, unknown>): AuditRow 
 
 export const rupees = (value: number): string => {
   const n = Number(value)
-  return Number.isFinite(n) ? (n < 0 ? '-' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN') : '–'
+  return Number.isFinite(n) ? (n < 0 ? '-' : '') + inr(Math.abs(n)) : '–'
 }
 
 // "19 Dec, 5:30 pm" in India time; empty for a missing or invalid time.

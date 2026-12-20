@@ -7,6 +7,7 @@ import { requireActor } from './hr/auth'
 import { execEmailFor, phoneKey } from './leadIntake'
 import { normaliseEmail } from './lib'
 import type { StepCtx, StepResult } from './waBot'
+import { nodeAt } from './waBotBook'
 import { sanitizeBot, type WaBotSettings } from './waBotLib'
 
 const IST_OFFSET_MS = 5.5 * 3600_000
@@ -63,7 +64,7 @@ export async function startHandover(ctx: StepCtx, by: 'customer' | 'invalid', no
   })
   return {
     session: { pausedUntil, pausedBy: by, step: 'menu', draft: null, invalid: 0 },
-    specs: [{ kind: 'text', body: state.open ? bot.handover.replyText : bot.offHoursText }], choice, nodeId,
+    specs: [{ kind: 'text', body: state.open ? (nodeAt(bot, nodeId)?.kind === 'handover' && nodeAt(bot, nodeId)?.text) || bot.handover.replyText : bot.offHoursText }], choice, nodeId,
   }
 }
 

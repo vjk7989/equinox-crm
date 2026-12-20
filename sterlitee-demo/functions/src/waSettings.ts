@@ -2,6 +2,9 @@
 export type WhatsAppSettings = {
   enabled: boolean
   wabaId: string
+  // How automated messages treat channel-partner leads: 'allow' all, 'utility_only' skips marketing, 'block' skips everything but cp_registration.
+  cpRule: 'allow' | 'utility_only' | 'block'
+  appId: string // Meta App ID (digits), needed for the resumable upload behind media template headers; not a secret
   quietHours: { enabled: boolean; start: string; end: string; appliesTo: 'automated' | 'all' } // IST
   limits: { dailyRecipientCap: number; perLeadMarketingPerWeek: number; minGapSeconds: number }
   optInRequiredForMarketing: boolean
@@ -14,6 +17,8 @@ export type WhatsAppSettings = {
 export const DEFAULT_WHATSAPP: WhatsAppSettings = {
   enabled: false,
   wabaId: '',
+  appId: '',
+  cpRule: 'utility_only',
   quietHours: { enabled: true, start: '21:00', end: '09:00', appliesTo: 'automated' },
   limits: { dailyRecipientCap: 200, perLeadMarketingPerWeek: 2, minGapSeconds: 10 },
   optInRequiredForMarketing: true,
@@ -47,6 +52,8 @@ export function sanitizeWhatsApp(raw: unknown): WhatsAppSettings {
     ...rec,
     enabled: flag(rec.enabled, d.enabled),
     wabaId: typeof rec.wabaId === 'string' ? rec.wabaId.replace(/\D/g, '').slice(0, 30) : '',
+    cpRule: rec.cpRule === 'allow' || rec.cpRule === 'block' ? rec.cpRule : 'utility_only',
+    appId: typeof rec.appId === 'string' ? rec.appId.replace(/\D/g, '').slice(0, 30) : '',
     quietHours: {
       ...quiet,
       enabled: flag(quiet.enabled, d.quietHours.enabled),

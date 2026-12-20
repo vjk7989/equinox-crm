@@ -46,7 +46,7 @@ export function PriceHistoryPanel({ subjectId, title = 'Price history' }: { subj
   }, [subjectId])
   return (
     <div className="panel no-print">
-      <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>{title}</h3>
+      <h3 className="cs-h">{title}</h3>
       <PriceHistoryList entries={entries} />
     </div>
   )

@@ -94,7 +94,7 @@ describe('B: KPI tiles jump to panels without touching the hash route', () => {
   const html = renderMyDay({})
   it('four tiles target the four panel ids, each panel id exists', () => {
     for (const id of ['md-visits', 'md-tasks', 'md-new', 'md-overdue']) {
-      expect(html).toContain(`<a class="kpi" href="#${id}">`)
+      expect(html).toContain(`<a class="stat-tile stat-act" href="#${id}">`)
       expect(html).toContain(`id="${id}"`)
     }
   })
@@ -107,7 +107,7 @@ describe('B: KPI tiles jump to panels without touching the hash route', () => {
   })
   it('jump() executed: preventDefault runs and missing panel does not throw', () => {
     const body = homes.slice(homes.indexOf('const jump ='), homes.indexOf('const leadRow'))
-    const code = body.replace(/^const jump = /, '').replace(/: \{ preventDefault: \(\) => void; currentTarget: HTMLAnchorElement \}/, '').replace(/!\./g, '.')
+    const code = body.replace(/^const jump = /, '').replace(/: \{ preventDefault: \(\) => void; currentTarget: HTMLElement \}/, '').replace(/!\./g, '.')
     const scroll = vi.fn()
     const document = { getElementById: (id: string) => (id === 'md-tasks' ? { scrollIntoView: scroll } : null) }
     const location = { hash: '#/my-day' }
@@ -201,12 +201,10 @@ const contrast = (a: string, b: string) => {
 
 describe('B: muted text contrast on phones', () => {
   const phoneBlock = adminCss.slice(adminCss.lastIndexOf('@media(max-width:600px){'))
-  it('--mut #6b6b68 is set only inside the <=600px block, excluding dark mode', () => {
-    const rule = phoneBlock.match(/([^{}]+)\{--mut:(#[0-9a-f]{6})\}/i)!
-    expect(rule[2].toLowerCase()).toBe('#6b6b68')
-    expect(rule[1]).toContain(':not([data-mode=dark])')
-    expect(rule[1]).not.toMatch(/\[data-mode=dark\](?!\))/)
-    expect(adminCss.slice(0, adminCss.lastIndexOf('@media(max-width:600px){'))).not.toContain('#6b6b68')
+  // DS-01: the duplicate phone-only --mut moved into styles/tokens.css, the one source.
+  it('--mut #6b6b68 lives only in tokens.css (light), not in mobile-admin.css', () => {
+    expect(adminCss).not.toContain('#6b6b68')
+    expect(readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8')).toContain('--mut:#6b6b68')
   })
   it('#6b6b68 on white is >= 4.5:1', () => expect(contrast('#6b6b68', '#ffffff')).toBeGreaterThanOrEqual(4.5))
 })

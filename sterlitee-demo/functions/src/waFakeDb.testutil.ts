@@ -36,12 +36,23 @@ export function makeDb(docs: Map<string, Data>) {
     chain = run.catch(() => undefined)
     return run
   }
+  type Filter = [string, unknown]
+  const query = (name: string, filters: Filter[]): { where: (field: string, op: string, value: unknown) => unknown; limit: (max: number) => unknown; get: () => Promise<unknown> } => {
+    let max = Infinity
+    const self = {
+      where: (field: string, _op: string, value: unknown) => query(name, [...filters, [field, value]]),
+      limit: (count: number) => { max = count; return self },
+      get: async () => ({ docs: [...docs.entries()].filter(([path, data]) => path.startsWith(`${name}/`) && filters.every(([field, value]) => data[field] === value)).slice(0, max).map(([path]) => snap(path)) }),
+    }
+    return self
+  }
   const batches: number[] = []
   const db = {
     doc: ref,
     runTransaction,
     collection: (name: string) => ({
       doc: (id?: string) => ref(`${name}/${id ?? `auto-${++auto}`}`),
+      where: (field: string, _op: string, value: unknown) => query(name, [[field, value]]),
       limit: (max: number) => ({ get: async () => ({ docs: [...docs.keys()].filter(path => path.startsWith(`${name}/`)).slice(0, max).map(snap) }) }),
     }),
     batch: () => {

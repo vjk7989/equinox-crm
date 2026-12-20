@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { activeItems, labelOf, type ConfigItem } from '../../functions/src/crm/listsLib'
 import { inrExact as inr, fmtDate } from '../data/util'
 import { Dialog } from '../ui/Dialog'
+import { Banner } from '../ui/Banner'
 import { balanceOf, paymentProblem, MAX_REFERENCE, type PaymentInput } from './paymentRecord'
 import { dateWindow } from './recordConfig'
 
@@ -41,7 +42,7 @@ export function RecordPaymentDialog({ row, modes, onConfirm, onClose }: { row: R
         <label className="in"><span>Payment mode</span><select value={mode} onChange={event => setMode(event.target.value)}>{choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <label className="in"><span>Reference no. (UTR or cheque no., optional)</span><input maxLength={MAX_REFERENCE} value={reference} onChange={event => setReference(event.target.value)} /></label>
         <label className="in"><span>Date received</span><input type="date" max={today} value={date} onChange={event => { setDate(event.target.value); setError('') }} /></label>
-        {error && <em className="err" role="alert">{error}</em>}
+        {error && <Banner tone="bad">{error}</Banner>}
       </>}
     </Dialog>
   )

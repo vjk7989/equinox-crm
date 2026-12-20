@@ -12,7 +12,8 @@ describe('villa cards and site map (#46)', () => {
   })
 
   it('the Site map tab shows the uploaded image from Storage, or a generated placeholder when no path is set', () => {
-    expect(source).toContain("<button className={view === 'map' ? 'on' : ''}")
+    expect(source).toContain("<Segmented label=\"Villa view\"")
+    expect(source).toContain("{ id: 'map', label: 'Site map'")
     expect(source).toContain('<PlaceholderMap units={units}')
     expect(source).toContain("if (!siteMapPath) return")
     expect(source).toContain('getDownloadURL(ref(storage, siteMapPath))')

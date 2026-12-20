@@ -1,11 +1,11 @@
 import './options'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
-import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { sanitizeMail } from './mailSettings'
 import { sanitizeWhatsApp } from './waSettings'
 import {
-  CP_SOURCE, buildMailOutbox, buildOutbox, dealContext, dedupeKeyOf, formatVisit, leadContext, matchTemplates, templateById,
-  type Candidate, type Channel, type Context, type Row, type TemplateLite, type TriggerEvent,
+  CP_SOURCE, buildMailOutbox, buildOutbox, categoryOf, dealContext, dedupeKeyOf, formatVisit, leadContext, matchTemplates, templateById,
+  type Brand, type Candidate, type Channel, type Context, type Row, type TemplateLite, type TriggerEvent,
 } from './waTriggerLib'
 
 const ALREADY_EXISTS = 6
@@ -27,12 +27,27 @@ export async function loadConfig(db: Firestore): Promise<Config | null> {
   return { templates: (objects(list) as TemplateLite[]).filter(template => (template.channel === 'email' ? on.email : on.whatsapp)), statuses: objects(lead.statuses) as Row[], stageRules: record(lead.dealStageRules) }
 }
 
+const nonEmpty = (value: unknown) => (typeof value === 'string' ? value.trim() !== '' : typeof value === 'object' && value !== null && Object.keys(value).length > 0)
+
+// A channel-partner lead: the CP source, or the GRE-recorded partner details (same fields the check-in desk reads).
+export const isCpLead = (lead: Row | undefined): boolean => !!lead && (lead.source === CP_SOURCE || nonEmpty(lead.cp) || nonEmpty(lead.cpName) || nonEmpty(lead.cpCompany) || nonEmpty(lead.cpMobile) || nonEmpty(lead.partner))
+
 // The outbox id is sha1(dedupeKey), so a repeated trigger or a re-run creates nothing new.
-export async function enqueue(db: Firestore, candidates: Candidate[], now = Date.now()): Promise<number> {
+// The CP rule is applied here for both channels; cp_registration is always exempt. `known` saves a read for leads the caller already holds.
+export async function enqueue(db: Firestore, candidates: Candidate[], now = Date.now(), known: Record<string, Row> = {}): Promise<number> {
+  if (!candidates.length) return 0
+  const crm = record((await db.doc('shared_documents/crm_settings').get()).data()?.doc)
+  const cpRule = sanitizeWhatsApp(crm.whatsapp).cpRule
+  const brand = record(record(crm.waBot).brand) as Brand
+  const leads = new Map<string, Row | undefined>(Object.entries(known))
   let created = 0
   for (const candidate of candidates) {
+    if (cpRule !== 'allow' && candidate.event !== 'cp_registration') {
+      if (!leads.has(candidate.leadId)) leads.set(candidate.leadId, (await db.doc(`crm_leads/${candidate.leadId}`).get()).data())
+      if (isCpLead(leads.get(candidate.leadId)) && (cpRule === 'block' || categoryOf(candidate.template, candidate.event) === 'marketing')) continue
+    }
     const email = candidate.template.channel === 'email'
-    const item = email ? buildMailOutbox(candidate, now) : buildOutbox(candidate, now)
+    const item = email ? buildMailOutbox(candidate, now) : buildOutbox(candidate, now, brand)
     try {
       await db.doc(`${email ? 'mail_outbox' : 'wa_outbox'}/${item.id}`).create(item.data)
       created += 1
@@ -56,7 +71,7 @@ export async function onLeadCreated(db: Firestore, leadId: string, lead: Row, no
     ...matchTemplates(config.templates, 'new_lead', source, channel).map(template => candidate('new_lead', leadId, template, 'created', leadId, context)),
     ...(source === CP_SOURCE ? matchTemplates(config.templates, 'cp_registration', '', channel).map(template => candidate('cp_registration', leadId, template, 'created', leadId, context)) : []),
   ])
-  return enqueue(db, items, now)
+  return enqueue(db, items, now, { [leadId]: lead })
 }
 
 export async function onLeadStatusChanged(db: Firestore, leadId: string, before: Row, after: Row, now = Date.now()): Promise<number> {
@@ -65,7 +80,7 @@ export async function onLeadStatusChanged(db: Firestore, leadId: string, before:
   if (!config) return 0
   const rule = config.statuses.find(status => status.id === after.status)
   const templates = [templateById(config.templates, rule?.autoTemplateId), templateById(config.templates, rule?.autoEmailTemplateId, 'email')].filter((template): template is TemplateLite => !!template)
-  return enqueue(db, templates.map(template => candidate('lead_status', leadId, template, after.status as string, leadId, leadContext(after))), now)
+  return enqueue(db, templates.map(template => candidate('lead_status', leadId, template, after.status as string, leadId, leadContext(after))), now, { [leadId]: after })
 }
 
 export async function resolveDealLead(db: Firestore, deal: Row): Promise<string> {
@@ -109,6 +124,17 @@ export async function onVisitCreated(db: Firestore, visitId: string, visit: Row,
   return enqueue(db, templates.map(template => candidate('site_visit_scheduled', visitId, template, String(visit.when ?? ''), visit.leadId as string, context)), now)
 }
 
+// An inbound call that ends unanswered. The call doc is written several times (ringing, hang-up, merges), so only the move into 'missed' counts.
+export async function onCallMissed(db: Firestore, callId: string, before: Row | undefined, after: Row | undefined, now = Date.now()): Promise<number> {
+  if (!after || after.status !== 'missed' || before?.status === 'missed' || after.direction !== 'inbound' || typeof after.leadId !== 'string' || !after.leadId) return 0
+  const config = await loadConfig(db)
+  if (!config) return 0
+  const lead = (await db.doc(`crm_leads/${after.leadId}`).get()).data()
+  if (!lead) return 0
+  const templates = CHANNELS.flatMap(channel => matchTemplates(config.templates, 'missed_call', '', channel))
+  return enqueue(db, templates.map(template => candidate('missed_call', callId, template, 'missed', after.leadId as string, leadContext(lead))), now, { [after.leadId]: lead })
+}
+
 export const waTriggerLeadCreated = onDocumentCreated('crm_leads/{leadId}', async event => {
   await onLeadCreated(getFirestore(), event.params.leadId, event.data?.data() ?? {})
 })
@@ -125,4 +151,8 @@ export const waTriggerDealStage = onDocumentUpdated('crm_deals/{dealId}', async 
 
 export const waTriggerVisitScheduled = onDocumentCreated('crm_visits/{visitId}', async event => {
   await onVisitCreated(getFirestore(), event.params.visitId, event.data?.data() ?? {})
+})
+
+export const waTriggerMissedCall = onDocumentWritten('crm_calls/{callId}', async event => {
+  await onCallMissed(getFirestore(), event.params.callId, event.data?.before.data(), event.data?.after.data())
 })

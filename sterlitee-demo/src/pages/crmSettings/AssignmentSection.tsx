@@ -33,6 +33,7 @@ export function AssignmentSection({ settings, save, notify, roles }: SectionProp
         {roles.map(role => <label className="hr-check" key={role.id}><input type="checkbox" checked={assignment.eligibleRoles.includes(role.id)} onChange={event => toggleRole(role.id, event.target.checked)} />{role.label}</label>)}
       </fieldset>
       <label className="hr-check"><input type="checkbox" checked={assignment.requireReason} onChange={event => setDraft({ ...draft, assignment: { ...assignment, requireReason: event.target.checked } })} />A manual reassignment needs a reason (written to the lead's history)</label>
+      <label className="hr-check"><input type="checkbox" checked={assignment.reclaimOrphans} onChange={event => setDraft({ ...draft, assignment: { ...assignment, reclaimOrphans: event.target.checked } })} />Return leads of deactivated users / admin to rotation (checked every 15 minutes)</label>
       <h3>Follow-up escalation</h3>
       <label className="hr-check"><input type="checkbox" checked={escalation.enabled} onChange={event => setDraft({ ...draft, escalation: { ...escalation, enabled: event.target.checked } })} />Escalate overdue follow-ups</label>
       <div className="cset-grid">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, FileText, Pencil, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react'
+import { Copy, ExternalLink, FileText, MapPin, Pencil, Phone, Reply, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react'
 import * as D from '../data'
 import { fmtDT } from '../data/util'
 import { Chip, TopBar } from '../ui'
@@ -12,8 +12,11 @@ import { recordHash } from '../crm/recordConfig'
 import { unknownPlaceholders, MAX_FOOTER, MAX_HEADER_TEXT, MAX_LINK_BUTTONS, MAX_QUICK_REPLIES, type TemplateButton, type TemplateHeader, API_CATEGORIES, approvedBodyEdited, metaApproval, NEEDS_RESUBMIT, triggerBlocked, WILL_NOT_SEND, type MetaApproval, API_LANGUAGE_LABELS, apiBody, apiVariables, BLANK_API, CHANNEL_LABELS, formatIndianPhone, isValidIndianPhone, MAX_API_NAME, MAX_PAYMENT_DAYS, MAX_REMINDER_HOURS, MAX_TEMPLATE_BODY, MAX_TEMPLATE_NAME, MAX_TEMPLATE_SUBJECT, MAX_TRIGGERS_PER_TEMPLATE, MIN_PAYMENT_DAYS, MIN_REMINDER_HOURS, newTemplateId, normalizeIndianPhone, PLACEHOLDERS, PROVIDER_LABELS, removeTemplate, renderTemplate, SAMPLE_CONTEXT, triggerProblem, updateWhatsAppConfig, upsertTemplate, validateTemplate, type ApiCategory, type ApiLanguage, type Template, type TemplateApi, type TemplateChannel, type TemplateInput, type TemplatesDoc, type TemplateTrigger, type WhatsAppProvider } from '../crm/templates'
 import { assignTemplateTriggers, clearTemplateTriggers, type LeadSettingsDoc } from '../crm/leadStatuses'
 import { canOpenMarketing } from '../auth/roles'
-import { ConfirmDialog } from '../ui/Dialog'
+import { ConfirmDialog, Dialog } from '../ui/Dialog'
+import { Tabs } from '../ui/Tabs'
+import { SkeletonRows } from '../ui/Skeleton'
 import { TemplateKitDialog } from './TemplateKitDialog'
+import { WhatsAppExtras } from './WhatsAppExtras'
 import { deleteAtMeta, friendlyWaError, submitTemplate, syncTemplates, useWaTemplates, waTemplateKey } from '../crm/waTemplatesClient'
 import { TRIGGER_LOG_LIMIT, templateTriggerLabels } from '../crm/whatsappTriggers'
 
@@ -29,6 +32,7 @@ const KIND_OPTIONS: { kind: DraftKind; label: string }[] = [
   { kind: 'site_visit', label: 'Site visit scheduled' },
   { kind: 'payment_due', label: 'Payment due reminder' },
   { kind: 'cp_registration', label: 'Channel partner lead registered' },
+  { kind: 'missed_call', label: 'Missed inbound call' },
 ]
 const DEFAULT_REMINDER_HOURS = 24
 const DEFAULT_PAYMENT_DAYS = 3
@@ -70,6 +74,10 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
     if (kind === 'new_lead') return onChange([...drafts, { id, kind, source: '' }])
     if (kind === 'site_visit') return onChange([...drafts, { id, kind, onScheduled: true, reminderHours: null }])
     if (kind === 'payment_due') return onChange([...drafts, { id, kind, daysBefore: DEFAULT_PAYMENT_DAYS, onOverdue: true }])
+    if (kind === 'missed_call') {
+      if (drafts.some(draft => draft.kind === 'missed_call')) return notify('This template already has the missed call trigger')
+      return onChange([...drafts, { id, kind: 'missed_call' }])
+    }
     if (drafts.some(draft => draft.kind === 'cp_registration')) return notify('This template already has the channel partner trigger')
     onChange([...drafts, { id, kind: 'cp_registration' }])
   }
@@ -114,6 +122,7 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
                   <label className="chk-inline"><input type="checkbox" disabled={readOnly} checked={draft.onOverdue} onChange={event => replace(draft.id, { ...draft, onOverdue: event.target.checked })} />Send when overdue</label>
                 </div></div>}
               {draft.kind === 'cp_registration' && <div className="trg-field"><span>Channel partner lead registered</span><small className="muted">Event name cp_registration. Fires when the partner registration flow calls it.</small></div>}
+              {draft.kind === 'missed_call' && <div className="trg-field"><span>Missed inbound call</span><small className="muted">Sends when a call to the Sterlitee number is missed.</small></div>}
               {!readOnly && <button type="button" className="ico solo" aria-label={`Remove ${title}`} title="Remove trigger" onClick={() => remove(draft.id)}><Trash2 size={14} /></button>}
             </div>
             {problem && <em className="err">{problem}</em>}
@@ -128,48 +137,13 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
   )
 }
 
-const BLANK_BUTTON: TemplateButton = { type: 'quick_reply', label: '', value: '' }
-
-function WhatsAppExtras({ input, errors, readOnly, onChange }: { input: TemplateInput; errors: Record<string, string>; readOnly: boolean; onChange: (changes: Partial<TemplateInput>) => void }) {
-  const buttons = input.buttons ?? []
-  const setButton = (index: number, changes: Partial<TemplateButton>) => onChange({ buttons: buttons.map((button, at) => (at === index ? { ...button, ...changes } : button)) })
-  return (
-    <div className="wa-section">
-      <h4>Header, footer and buttons (optional)</h4>
-      <div className="two-col">
-        <label className="in"><span>Header</span>
-          <select disabled={readOnly} value={input.header?.type ?? ''} onChange={event => onChange({ header: event.target.value ? { type: event.target.value as TemplateHeader['type'] } : undefined })}>
-            <option value="">None</option><option value="text">Text</option><option value="image">Image</option><option value="document">Document</option><option value="video">Video</option>
-          </select>
-        </label>
-        {input.header?.type === 'text' && <label className="in"><span>Header text ({(input.header.text ?? '').length}/{MAX_HEADER_TEXT})</span><input disabled={readOnly} value={input.header.text ?? ''} onChange={event => onChange({ header: { type: 'text', text: event.target.value } })} /></label>}
-        {input.header && input.header.type !== 'text' && <label className="in"><span>Media link (https)</span><input disabled={readOnly} value={input.header.mediaUrl ?? ''} onChange={event => onChange({ header: { type: input.header!.type, mediaUrl: event.target.value } })} /></label>}
-      </div>
-      {input.header && input.header.type !== 'text' && <p className="note-inline">{input.header.type.charAt(0).toUpperCase() + input.header.type.slice(1)} headers: upload in WhatsApp Manager for now. This template cannot be submitted from the CRM with a media header.</p>}
-      {errors.header && <em className="err">{errors.header}</em>}
-      <label className="in"><span>Footer ({(input.footer ?? '').length}/{MAX_FOOTER})</span><input disabled={readOnly} value={input.footer ?? ''} onChange={event => onChange({ footer: event.target.value || undefined })} />{errors.footer && <em className="err">{errors.footer}</em>}</label>
-      <div className="in"><span>Buttons (up to {MAX_QUICK_REPLIES} quick replies, or {MAX_LINK_BUTTONS} URL or phone)</span>
-        {buttons.map((button, index) => (
-          <div className="row" key={index}>
-            <select aria-label={`Button ${index + 1} type`} disabled={readOnly} value={button.type} onChange={event => setButton(index, { type: event.target.value as TemplateButton['type'] })}><option value="quick_reply">Quick reply</option><option value="url">URL</option><option value="phone">Phone</option></select>
-            <input aria-label={`Button ${index + 1} label`} placeholder="Label" disabled={readOnly} value={button.label} onChange={event => setButton(index, { label: event.target.value })} />
-            {button.type !== 'quick_reply' && <input aria-label={`Button ${index + 1} ${button.type === 'url' ? 'link' : 'phone'}`} placeholder={button.type === 'url' ? 'https://' : '+91…'} disabled={readOnly} value={button.value} onChange={event => setButton(index, { value: event.target.value })} />}
-            {!readOnly && <button type="button" className="btn" onClick={() => onChange({ buttons: buttons.filter((_, at) => at !== index) })}>Remove</button>}
-          </div>
-        ))}
-        {!readOnly && buttons.length < MAX_QUICK_REPLIES && <div><button type="button" className="btn" onClick={() => onChange({ buttons: [...buttons, BLANK_BUTTON] })}>Add button</button></div>}
-        {errors.buttons && <em className="err">{errors.buttons}</em>}
-      </div>
-      <label className="in"><span>Sample values for Meta, one per variable, separated by |</span><input disabled={readOnly} value={(input.samples ?? []).join('|')} onChange={event => onChange({ samples: event.target.value ? event.target.value.split('|') : undefined })} /></label>
-    </div>
-  )
-}
-
 type ModalSave = (input: TemplateInput, statusIds: string[], stages: string[]) => void
 type Tab = 'message' | 'api'
 
 function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editing: Editing; readOnly: boolean; approval: MetaApproval; onClose: () => void; onSave: ModalSave }) {
   const { templates, statuses, dealStageRules } = useCrm()
+  const { waBot } = useCrmSettings()
+  const botSteps = useMemo(() => Object.values(waBot.nodes).filter(node => node.kind !== 'optin').map(node => ({ id: node.id, title: node.title })), [waBot])
   const [input, setInput] = useState(editing.input)
   const [tab, setTab] = useState<Tab>('message')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -213,11 +187,8 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
   }
   const apiProblem = Boolean(errors.apiName || errors.triggers)
   return (
-    <div className="ov" onMouseDown={onClose}>
-      <div className="modal xl" role="dialog" aria-label={readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'} onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">{readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'}<button className="ico" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b tpl-edit">
-          <div className="seg tpl-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'message'} className={tab === 'message' ? 'on' : ''} onClick={() => setTab('message')}>Message</button><button type="button" role="tab" aria-selected={tab === 'api'} className={tab === 'api' ? 'on' : ''} onClick={() => setTab('api')}>{isWhatsApp ? 'API & triggers' : 'Triggers'}{drafts.length > 0 && <span className="count">{drafts.length}</span>}{apiProblem && <span className="tab-dot" aria-label="Needs attention" />}</button></div>
+    <Dialog title={readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'} size="xl" bodyClass="tpl-edit" dirty={false} onClose={onClose} footer={<><button className="btn" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</button>{!readOnly && <button className="btn pri" onClick={submit}>{editing.isNew ? 'Create template' : 'Save template'}</button>}</>}>
+      <Tabs label="Template sections" active={tab} onChange={setTab} tabs={[{ id: 'message', label: 'Message' }, { id: 'api', label: isWhatsApp ? 'API & triggers' : 'Triggers', count: drafts.length || undefined, alert: apiProblem }]} />
           {tab === 'message' ? <>
             <div className="tpl-form">
               <label className="in"><span>Channel</span><select value={input.channel} disabled={readOnly || !editing.isNew} onChange={event => setInput({ ...input, channel: event.target.value as TemplateChannel })}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
@@ -225,17 +196,18 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
               {input.channel === 'email' && <label className="in"><span>Subject</span><input value={input.subject} maxLength={MAX_TEMPLATE_SUBJECT} disabled={readOnly} onChange={event => setInput({ ...input, subject: event.target.value })} />{errors.subject && <em className="err">{errors.subject}</em>}</label>}
               <label className="in"><span>Body ({input.body.length}/{MAX_TEMPLATE_BODY})</span><textarea ref={bodyRef} rows={10} value={input.body} disabled={readOnly} onChange={event => setInput({ ...input, body: event.target.value })} />{errors.body && <em className="err">{errors.body}</em>}{isWhatsApp && approvedBodyEdited(approval, editing.input.body, input.body) && <p className="note-inline" role="alert">{NEEDS_RESUBMIT}</p>}</label>
               {!readOnly && <div className="in"><span>Insert placeholder</span><div className="ph-btns">{PLACEHOLDERS.map(name => <button key={name} type="button" className="btn" onClick={() => insert(name)}>{`{{${name}}}`}</button>)}</div></div>}
-              {isWhatsApp && <WhatsAppExtras input={input} errors={errors} readOnly={readOnly} onChange={changes => setInput({ ...input, ...changes })} />}
+              {isWhatsApp && <WhatsAppExtras input={input} errors={errors} readOnly={readOnly} botSteps={botSteps} onChange={changes => setInput({ ...input, ...changes })} />}
               {unknownFields.length > 0 && <p className="note-inline" role="alert">Unknown merge field{unknownFields.length > 1 ? 's' : ''}: {unknownFields.map(name => `{{${name}}}`).join(', ')}. {unknownFields.length > 1 ? 'They' : 'It'} will be sent as written.</p>}
             </div>
             <div className="tpl-preview">
               <span className="muted">Preview with a sample lead</span>
               <div className={'preview ' + input.channel}>
                 {input.channel === 'email' && <b>{renderTemplate(input.subject, SAMPLE_CONTEXT) || 'No subject'}</b>}
-                {isWhatsApp && input.header && <b>{input.header.type === 'text' ? renderTemplate(input.header.text ?? '', SAMPLE_CONTEXT) : `[${input.header.type}]`}</b>}
+                {isWhatsApp && input.header?.type === 'text' && <b>{renderTemplate(input.header.text ?? '', SAMPLE_CONTEXT)}</b>}
+                {isWhatsApp && input.header && input.header.type !== 'text' && <div className="tpl-hdr">{input.header.type === 'location' ? <MapPin size={16} /> : <FileText size={16} />}<span>{input.header.type === 'location' ? 'Experience centre location' : input.header.type.charAt(0).toUpperCase() + input.header.type.slice(1)}</span></div>}
                 <p>{renderTemplate(input.body, SAMPLE_CONTEXT) || 'Nothing to preview yet.'}</p>
                 {isWhatsApp && input.footer && <small className="muted">{input.footer}</small>}
-                {isWhatsApp && (input.buttons ?? []).map((button, index) => <span key={index} className="chip c-gray">{button.label || 'Button'}</span>)}
+                {isWhatsApp && (input.buttons ?? []).length > 0 && <div className="tpl-btns">{(input.buttons ?? []).map((button, index) => <span key={index} className="tpl-btn">{button.type === 'quick_reply' ? <Reply size={14} /> : button.type === 'url' ? <ExternalLink size={14} /> : <Phone size={14} />}{button.label || 'Button'}</span>)}</div>}
               </div>
             </div>
           </> : <>
@@ -264,10 +236,7 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
               <div className="preview whatsapp mono"><p>{apiBody(input.body)}</p></div>
             </div> : <div className="tpl-preview"><span className="muted">Email triggers send from the CRM sender address.</span></div>}
           </>}
-        </div>
-        <div className="mo-f"><button className="btn" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</button>{!readOnly && <button className="btn pri" onClick={submit}>{editing.isNew ? 'Create template' : 'Save template'}</button>}</div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -335,11 +304,11 @@ function AutomationLog() {
         <small className="muted">Automatic WhatsApp sends, newest first. This log is read from lead timelines.</small>
       </div>
       {state === 'error' && <div className="note">Couldn't load the automation log: {message}</div>}
-      {state === 'loading' && <p className="muted">Loading…</p>}
+      {state === 'loading' && <SkeletonRows rows={4} label="Loading automation log" />}
       {state === 'ready' && !shown.length && <div className="empty">No automatic sends yet.</div>}
       {state === 'ready' && shown.length > 0 && <div className="tbl-wrap">
         <table className="tbl small">
-          <thead><tr><th>Sent</th><th>Recipient</th><th style={{ minWidth: 200 }}>Template</th><th style={{ minWidth: 200 }}>Trigger</th><th>Status</th></tr></thead>
+          <thead><tr><th>Sent</th><th>Recipient</th><th className="tpl-w200">Template</th><th className="tpl-w200">Trigger</th><th>Status</th></tr></thead>
           <tbody>{shown.map(entry => (
             <tr key={entry.id}>
               <td>{fmtDT(entry.at)}</td>
@@ -432,12 +401,11 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
   return (
     <>
       <TopBar title="Templates" icon={<FileText size={16} />}>
-        <div className="seg" role="tablist" aria-label="View"><button role="tab" aria-selected={view === 'templates'} className={view === 'templates' ? 'on' : ''} onClick={() => setView('templates')}>Templates</button><button role="tab" aria-selected={view === 'automations'} className={view === 'automations' ? 'on' : ''} onClick={() => setView('automations')}><Zap size={14} />Automations</button></div>
+        <Tabs label="View" active={view} onChange={setView} tabs={[{ id: 'templates', label: 'Templates' }, { id: 'automations', label: 'Automations' }]} />
         {view === 'templates' && <>
           <span className="count">{list.length}</span>
           <label className="sel"><select aria-label="Channel" value={channel} onChange={event => setChannel(event.target.value as '' | TemplateChannel)}><option value="">All channels</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
           {canEdit && <button className="btn pri" onClick={() => setEditing(blank(channel || 'whatsapp'))}><Plus size={14} />New</button>}
-          {canMeta && canEdit && <button className="btn" onClick={() => setKitOpen(true)}>Import kit</button>}
           {canMeta && canEdit && <button className="btn" onClick={() => setKitOpen(true)}>Import kit</button>}
           {canMeta && <button className="btn" disabled={busy !== ''} onClick={() => void syncAll()}><RefreshCw size={14} />{busy === 'sync' ? 'Syncing…' : 'Sync all'}</button>}
         </>}
@@ -446,7 +414,7 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
         <ApiSettings canEdit={canEdit} onChange={onChange} />
         <div className="tbl-wrap">
           <table className="tbl small">
-            <thead><tr><th style={{ minWidth: 200 }}>Name</th><th>Channel</th><th>API</th><th style={{ minWidth: 150 }}>Meta approval</th><th style={{ minWidth: 220 }}>Triggers</th><th style={{ minWidth: 320 }}>Preview</th><th>Updated by</th><th>Updated</th><th>Actions</th></tr></thead>
+            <thead><tr><th className="tpl-w200">Name</th><th>Channel</th><th>API</th><th className="tpl-w150">Meta approval</th><th className="tpl-w220">Triggers</th><th className="tpl-w320">Preview</th><th>Updated by</th><th>Updated</th><th>Actions</th></tr></thead>
             <tbody>{list.map(template => (
               <tr key={template.id}>
                 <td>{template.name}</td>

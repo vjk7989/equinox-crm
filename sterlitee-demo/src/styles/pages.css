@@ -1,5 +1,5 @@
 .ap-list{list-style:none;margin:0;padding:0;display:grid;gap:12px;max-width:720px}
-.ap-card{border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--surface);display:grid;gap:8px}
+.ap-body{display:grid;gap:8px}
 .ap-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ap-amt{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 .ap-amt small{font-size:12px;font-weight:400;color:var(--mut);margin-left:8px}
@@ -16,3 +16,5 @@
 .more-menu summary::-webkit-details-marker{display:none}
 .more-list{position:absolute;right:0;z-index:5;display:grid;gap:4px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:8px;min-width:140px}
 .wa-cards,.co-cards{display:none}
+.tpl-edit>.ds-tabs{grid-column:1/-1}
+.tpl-w150{min-width:150px}.tpl-w320{min-width:320px}.tpl-w200{min-width:200px}.tpl-w220{min-width:220px}

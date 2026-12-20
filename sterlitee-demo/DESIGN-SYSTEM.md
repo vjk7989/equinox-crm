@@ -98,6 +98,8 @@ Line height 1.4 for body, 1.2 for `--fs-xl` and above. Numbers in tables and mon
 | Layers | `--z-sticky:5` `--z-drawer:20` `--z-actionbar:30` `--z-nav:40` `--z-dialog:50` `--z-dialog-top:60` `--z-toast:70` |
 | Sizes | `--h-ctl-sm:28px` (toolbar buttons, desktop) `--h-ctl:32px` (inputs, desktop) `--h-touch:44px` (every control on touch) `--tabbar-h:56px` |
 
+Also in `tokens.css` (added in DS-04, each has a caller): `--fs-input:16px` (touch inputs at any width; `--fs-lg` is 15px on a wide coarse pointer), `--cat-<name>-mark` (pastel mark for colour pickers and swatches, same in both modes), `--bad-fill:#b32d2d` (destructive button fill; `--bad` turns pale in dark mode), `--prev-light`, `--prev-light-side`, `--prev-dark`, `--prev-dark-side` (the light/dark theme preview swatches, fixed in both modes). `--scrim` is `rgba(0,0,0,.55)` in dark. `--tabbar-h:56px` is set only in `styles/mobile-shell.css` (phone), not on `:root`.
+
 Usage: gap inside a control `--sp-1`/`--sp-2`; between fields `--sp-3`; panel padding `--sp-3` phone, `--sp-4` desktop; between panels `--sp-4`; page padding `--sp-3` phone, `--sp-4`/`--sp-5` desktop. Existing 6px, 10px and 14px values move to the nearest step when a file is migrated.
 
 ### 2.6 Breakpoints
@@ -207,7 +209,7 @@ Shared states for every interactive component: **hover** `--hov` fill (primary: 
 
 **SkeletonRows**, **SkeletonCards** (exist, `ui.tsx:37`, `:48`): `{ rows? | cards?; label? }`. Show while the first load is pending. Never the text "Loading…" on a full screen.
 
-**LoadError** (exists, `ui/LoadError.tsx`): `{ message: string; onRetry: () => void }`. Says what failed and gives Retry.
+**LoadError** (exists, `ui/LoadError.tsx`): `{ message: string; onRetry?: () => void }`. Says what failed and gives Retry when `onRetry` is given.
 
 ### Adding or changing a component
 

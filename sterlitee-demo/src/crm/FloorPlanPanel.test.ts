@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -23,6 +24,8 @@ describe('FloorPlanPanel', () => {
     expect(html).toContain('BUA: 2000 sq ft')
     expect(html).toContain('Carpet: 1500 sq ft')
     expect(html).toContain('Vitrified')
-    expect(html).toContain('min-height:44px')
+    // DS-A7: tap size moved from inline style to crm-core.css
+    expect(html).toContain('fp-tabs')
+    expect(readFileSync(new URL('../styles/crm-core.css', import.meta.url), 'utf8')).toMatch(/\.fp-tabs \.btn,\.fp-pdf\{min-height:var\(--h-touch\)/)
   })
 })

@@ -100,7 +100,12 @@ export type WebsiteEnquiry = {
   tracking: { label: string; value: string }[]
   origin: Origin // original-source fields stamped on a new lead
   visit?: { date: string; time: string } // as sent; may be malformed, the slot check decides
+  leadToken?: string // `lt` from a WhatsApp booking link; matched against crm_leads.bookingToken
 }
+
+// 22 base64url characters (128 bits), the shape the bot mints.
+export const BOOKING_TOKEN = /^[A-Za-z0-9_-]{22}$/
+export const bookingTokenOf = (value: unknown): string => (typeof value === 'string' && BOOKING_TOKEN.test(value) ? value : '')
 
 // Capped by code points so an emoji is never cut in half.
 const capPoints = (text: string, max: number): string => Array.from(text).slice(0, max).join('')
@@ -166,6 +171,7 @@ export function parseEnquiry(body: unknown): WebsiteEnquiry | { error: string } 
     tracking: TRACKING.map(([key, label]) => ({ label, value: clip(b[key], 200) })).filter(item => item.value),
     ...(b.visit !== undefined && b.visit !== null ? { visit: parseVisit(b.visit) } : {}),
     ...(b.waOptIn === true ? { waOptIn: true } : {}),
+    ...(bookingTokenOf(b.lt) ? { leadToken: bookingTokenOf(b.lt) } : {}),
   }
 }
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -57,7 +58,9 @@ describe('D1.2 FloorPlanPanel edges', () => {
   it('very long names render without throwing and wrap', () => {
     const long = 'W'.repeat(500)
     const out = html(make({ label: long, specs: [{ label: long, value: long }] }))
-    expect(out).toContain('overflow-wrap:anywhere')
+    // DS-A7: the wrap rule moved from inline style to crm-core.css
+    expect(out).toContain('class="fp-specs"')
+    expect(readFileSync(new URL('../styles/crm-core.css', import.meta.url), 'utf8')).toMatch(/\.fp-specs\{overflow-wrap:anywhere/)
     expect(out).toContain('W'.repeat(60))
   })
   it('hand-built type with duplicate plan paths still renders both tabs', () => {

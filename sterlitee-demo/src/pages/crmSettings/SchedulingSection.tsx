@@ -46,7 +46,7 @@ export function SchedulingSection(props: SectionProps) {
     props.save(current => ({
       ...current,
       lists: sanitizeLists({ ...current.lists, visitStatuses: draft.statuses }),
-      scheduling: sanitizeScheduling({ kinds, minMinutes: min, maxMinutes: max, crmBaseUrl: current.scheduling.crmBaseUrl }),
+      scheduling: sanitizeScheduling({ kinds, minMinutes: min, maxMinutes: max, crmBaseUrl: current.scheduling.crmBaseUrl, followUpWindow: current.scheduling.followUpWindow }),
     }))
     props.notify('Saved')
   }

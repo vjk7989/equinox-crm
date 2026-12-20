@@ -15,7 +15,7 @@
 .ex-fnf{display:flex;flex-direction:column;gap:10px}
 .ex-lines{display:flex;flex-direction:column;gap:4px}
 .ex-lines>div{display:flex;justify-content:space-between;gap:12px}
-@media(min-width:900px){
+@media(min-width:601px){
 .ex-head{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;align-items:center}
 .ex-name{grid-column:auto}
 .ex-cell small{display:none}

@@ -7,16 +7,19 @@ export type Trigger =
   | { id: string; kind: 'site_visit'; onScheduled?: boolean; reminderHours?: number | null }
   | { id: string; kind: 'payment_due'; daysBefore?: number | null; onOverdue?: boolean }
   | { id: string; kind: 'cp_registration' }
+  | { id: string; kind: 'missed_call' }
 export type TemplateLite = {
   id: string
   name: string
   channel: string
   body: string
   subject?: string // email only
+  header?: { type: 'text' | 'image' | 'document' | 'video' | 'location'; text?: string; mediaUrl?: string }
+  buttons?: { type: 'quick_reply' | 'url' | 'phone'; label: string; value: string }[]
   api?: { enabled?: boolean; name?: string; language?: string; category?: string }
   triggers?: Trigger[]
 }
-export type TriggerEvent = 'new_lead' | 'lead_status' | 'deal_stage' | 'site_visit_scheduled' | 'cp_registration' | 'site_visit_reminder' | 'payment_due' | 'payment_overdue'
+export type TriggerEvent = 'new_lead' | 'lead_status' | 'deal_stage' | 'site_visit_scheduled' | 'cp_registration' | 'site_visit_reminder' | 'payment_due' | 'payment_overdue' | 'missed_call'
 export type Context = { name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
 export type OutboxItem = { id: string; data: Record<string, unknown> }
 export type Candidate = { dedupeKey: string; template: TemplateLite; event: TriggerEvent; leadId: string; context: Context }
@@ -27,7 +30,7 @@ const IST_OFFSET_MS = 5.5 * HOUR_MS
 const OVERDUE_WINDOW_DAYS = 30
 const PLACEHOLDER_PATTERN = /\{\{\s*(\w+)\s*\}\}/g
 const KNOWN = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date', 'unit', 'value', 'villa_area', 'facing', 'built_up', 'total_villa_cost', 'per_sqft', 'gst_legal', 'grand_total']
-const UTILITY_EVENTS: TriggerEvent[] = ['site_visit_scheduled', 'site_visit_reminder', 'payment_due', 'payment_overdue', 'lead_status', 'deal_stage']
+const UTILITY_EVENTS: TriggerEvent[] = ['missed_call', 'site_visit_scheduled', 'site_visit_reminder', 'payment_due', 'payment_overdue', 'lead_status', 'deal_stage']
 
 export const CP_SOURCE = 'Channel Partner'
 
@@ -42,13 +45,20 @@ export type Channel = 'whatsapp' | 'email'
 export const isLive = (template: TemplateLite | undefined, channel: Channel = 'whatsapp'): template is TemplateLite => {
   if (!template || template.channel !== channel) return false
   if (channel === 'email') return typeof template.subject === 'string' && template.subject.trim() !== '' && typeof template.body === 'string' && template.body.trim() !== ''
-  return template.api?.enabled === true && !!template.api.name
+  if (template.api?.enabled !== true || !template.api.name) return false
+  // Numbered {{1}} variables cannot be filled from a lead, and a send with no parameters is rejected by Meta, so these are manual-only.
+  if (typeof template.body === 'string' && /\{\{\s*\d+\s*\}\}/.test(template.body)) {
+    console.warn(`Template ${template.id ?? ''} uses numbered variables and is skipped by triggers`)
+    return false
+  }
+  return true
 }
 
-export function matchTemplates(templates: TemplateLite[], event: 'new_lead' | 'site_visit_scheduled' | 'cp_registration', source = '', channel: Channel = 'whatsapp'): TemplateLite[] {
+export function matchTemplates(templates: TemplateLite[], event: 'new_lead' | 'site_visit_scheduled' | 'cp_registration' | 'missed_call', source = '', channel: Channel = 'whatsapp'): TemplateLite[] {
   return templates.filter(template => isLive(template, channel) && triggersOf(template).some(trigger => {
     if (event === 'new_lead') return trigger.kind === 'new_lead' && (!trigger.source || trigger.source === source)
     if (event === 'site_visit_scheduled') return trigger.kind === 'site_visit' && trigger.onScheduled === true
+    if (event === 'missed_call') return trigger.kind === 'missed_call'
     return trigger.kind === 'cp_registration'
   }))
 }
@@ -126,14 +136,49 @@ export function dueDay(value: unknown): string | null {
   return Number.isNaN(at) ? null : new Date(at + IST_OFFSET_MS).toISOString().slice(0, 10)
 }
 
-export function buildOutbox(candidate: Candidate, now: number): OutboxItem {
+// The sales centre a location header points at (crm_settings.doc.waBot.brand.centre).
+export type Brand = { centre?: { name?: string; address?: string; latitude?: number | string; longitude?: number | string } }
+
+// A stray % in admin input must not throw; a Storage-style %2F path keeps only the part after the last slash.
+const lastSegment = (url: string) => {
+  const raw = (url.split(/[?#]/)[0].split('/').pop() ?? '').trim()
+  let decoded = raw
+  try {
+    decoded = decodeURIComponent(raw)
+  } catch {
+    // keep the raw segment
+  }
+  return decoded.split('/').pop() ?? decoded
+}
+const blank = (value: unknown) => value == null || (typeof value === 'string' && value.trim() === '')
+
+// Header and quick-reply values are only known when the template is saved, so they are resolved here, at send time.
+function headerOf(template: TemplateLite, brand?: Brand): { header?: Record<string, unknown>; missing?: 'no_centre' | 'no_media' } {
+  const header = template.header
+  if (header?.type === 'location') {
+    const centre = brand?.centre
+    const latitude = Number(centre?.latitude)
+    const longitude = Number(centre?.longitude)
+    if (!centre || blank(centre.latitude) || blank(centre.longitude) || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return { missing: 'no_centre' }
+    return { header: { type: 'location', latitude, longitude, name: centre.name ?? '', address: centre.address ?? '' } }
+  }
+  const link = header?.mediaUrl?.trim()
+  if (!link) return header?.type === 'document' || header?.type === 'image' ? { missing: 'no_media' } : {}
+  if (header?.type === 'document') return { header: { type: 'document', link, filename: lastSegment(link) } }
+  if (header?.type === 'image') return { header: { type: 'image', link } }
+  return {}
+}
+
+export function buildOutbox(candidate: Candidate, now: number, brand?: Brand): OutboxItem {
   const { template, event, leadId, context, dedupeKey } = candidate
+  const { header, missing } = headerOf(template, brand)
+  const buttons = (Array.isArray(template.buttons) ? template.buttons : []).flatMap((button, index) => (button?.type === 'quick_reply' && typeof button.value === 'string' && button.value.trim() ? [{ index, payload: `n:${button.value.trim()}` }] : []))
   return {
     id: outboxId(dedupeKey),
     data: {
       leadId, category: categoryOf(template, event),
-      template: { name: String(template.api?.name), language: template.api?.language || 'en', params: templateParams(template.body, context) },
-      body: renderBody(template.body, context), dedupeKey, status: 'queued', sendAfter: 0, createdAt: now,
+      template: { name: String(template.api?.name), language: template.api?.language || 'en', params: templateParams(template.body, context), ...(header ? { header } : {}), ...(buttons.length ? { buttons } : {}) },
+      body: renderBody(template.body, context), dedupeKey, status: missing ? 'held' : 'queued', ...(missing ? { reason: missing } : {}), sendAfter: 0, createdAt: now,
     },
   }
 }

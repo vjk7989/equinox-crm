@@ -25,14 +25,14 @@ export function DashboardReports({ leads }: { leads: Row[] }) {
   return (
     <div className="grid2">
       <div className="panel"><h3>Lost leads</h3>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        <div className="row rep-filters">
           <select aria-label="Loss period" value={String(period)} onChange={event => setPeriod(event.target.value === 'all' ? 'all' : (Number(event.target.value) as LossPeriod))}>{PERIODS.map(item => <option key={item.id} value={String(item.id)}>{item.label}</option>)}</select>
           <select aria-label="Group losses by" value={dimension} onChange={event => { setDimension(event.target.value as LossDimension); setOpen('') }}>{DIMENSIONS.map(item => <option key={item.id} value={item.id}>By {item.label.toLowerCase()}</option>)}</select>
           <b>{report.total} lost</b>{report.total > 0 && <span className="muted">with reason {report.total - withoutReasonCount(report)} / without {withoutReasonCount(report)}</span>}
         </div>
         {report.total === 0 ? <p className="muted">No lost leads in this period.</p> : <>
           <table className="tbl small"><thead><tr><th>{DIMENSIONS.find(item => item.id === dimension)!.label}</th><th>Lost</th><th>Top reason</th></tr></thead>
-            <tbody>{groups.map(group => <tr key={group.key} onClick={() => setOpen(open === group.key ? '' : group.key)} style={{ cursor: 'pointer' }} aria-selected={open === group.key}><td>{group.label}</td><td className="num">{group.count}</td><td>{group.reasons[0]?.label} ({group.reasons[0]?.count})</td></tr>)}</tbody></table>
+            <tbody>{groups.map(group => <tr key={group.key} onClick={() => setOpen(open === group.key ? '' : group.key)} className="rep-row" aria-selected={open === group.key}><td>{group.label}</td><td className="num">{group.count}</td><td>{group.reasons[0]?.label} ({group.reasons[0]?.count})</td></tr>)}</tbody></table>
           {opened && <div className="note" role="region" aria-label={`Leads lost: ${opened.label}`}>
             <b>{opened.label}</b>: {opened.reasons.map(reason => `${reason.label} ${reason.count}`).join(', ')}
             <ul>{opened.leadIds.map(id => <li key={id}>{names.get(id) ?? id}</li>)}</ul></div>}

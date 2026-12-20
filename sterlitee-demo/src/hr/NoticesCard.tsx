@@ -5,6 +5,7 @@ import { Megaphone } from 'lucide-react'
 import { db, storage } from '../firebase'
 import { canCreate } from '../auth/roles'
 import { useCrm } from '../crm/context'
+import { ConfirmDialog } from '../ui/Dialog'
 import { Empty, todayIst } from './hrUi'
 import { useCollection, useDocument, useEmployees, useMyEmployee } from './store'
 import '../styles/hr.css'
@@ -90,11 +91,12 @@ export function NoticesCard({ notify }: { notify: (message: string) => void }) {
   const mine = useMyEmployee(email)
   const employees = useEmployees(isHr)
   const [creating, setCreating] = useState(false)
+  const [deleting, setDeleting] = useState<string | null>(null)
   const today = todayIst()
   const departments = [...new Set(employees.rows.map(item => item.department).filter((name): name is string => Boolean(name)))].sort()
   const list = notices.rows.filter(notice => isHr || visibleTo(notice, mine.employee?.department, today)).sort((a, b) => b.createdAt - a.createdAt)
   const audienceSize = (notice: Notice) => employees.rows.filter(item => item.email && item.status !== 'exited' && (notice.audience === 'all' || item.department === notice.department)).length
-  const remove = async (id: string) => { if (confirm('Delete this notice?')) { try { await deleteDoc(doc(db, 'hr_notices', id)) } catch { notify('Could not delete') } } }
+  const remove = async (id: string) => { setDeleting(null); try { await deleteDoc(doc(db, 'hr_notices', id)) } catch { notify('Could not delete') } }
   const open = async (path: string) => { try { window.open(await getDownloadURL(ref(storage, path)), '_blank', 'noopener') } catch { notify('Could not open the file') } }
   if (!isHr && !list.length) return null
   return (
@@ -111,11 +113,12 @@ export function NoticesCard({ notify }: { notify: (message: string) => void }) {
             <small className="muted">{notice.audience === 'department' ? notice.department : 'Everyone'} · {notice.from} to {notice.to}</small>
             {notice.pdfPath && <button className="btn" onClick={() => void open(notice.pdfPath!)}>{notice.pdfName ?? 'Open PDF'}</button>}
             {notice.requiresAck && active && <AckRow id={id} email={email} name={user.name} notify={notify} />}
-            {isHr && <div className="hr-actions">{notice.requiresAck && <AckCount id={id} audience={audienceSize(notice)} />}<button className="btn" onClick={() => void remove(id)}>Delete</button></div>}
+            {isHr && <div className="hr-actions">{notice.requiresAck && <AckCount id={id} audience={audienceSize(notice)} />}<button className="btn" onClick={() => setDeleting(id)}>Delete</button></div>}
           </div>
         )
       })}
       {isHr && !list.length && !creating && <Empty>No notices yet.</Empty>}
+      {deleting && <ConfirmDialog title="Delete notice" body="This removes the notice for everyone it was sent to." confirmLabel="Delete notice" destructive onConfirm={() => void remove(deleting)} onCancel={() => setDeleting(null)} />}
     </div>
   )
 }

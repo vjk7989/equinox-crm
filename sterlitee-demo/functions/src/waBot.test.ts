@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_WA_BOT } from './waBotLib'
+import { LEGACY_WA_BOT as DEFAULT_WA_BOT } from './waBotLegacy.testutil'
 import { makeDb } from './waFakeDb.testutil'
 
 vi.mock('firebase-functions/v2/firestore', () => ({ onDocumentCreated: (_options: unknown, handler: unknown) => handler }))
@@ -55,7 +55,7 @@ describe('waBot engine', () => {
     await send('w3', msg('1'))
     expect(texts().some(text => text.includes('https://heyzine.com/sterliteeregalpark'))).toBe(true)
     const count = outbox().length
-    await send('w4', msg('Masterplan'))
+    await send('w4', msg('Master plan'))
     expect(outbox().length).toBeGreaterThan(count)
     expect(activities().at(-1)).toMatchObject({ meta: { choice: 'n:masterplan' } })
   })

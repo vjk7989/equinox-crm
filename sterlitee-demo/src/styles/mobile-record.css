@@ -45,7 +45,7 @@
 .out-seg button{height:44px;flex:1 1 auto;justify-content:center}
 .lead-grid{align-content:start}
 .lead-grid{padding:12px 12px calc(76px + env(safe-area-inset-bottom))}
-[data-mode=dark] .lead-actions{box-shadow:0 -8px 24px rgba(0,0,0,.45)}
+[data-mode=dark] .lead-actions{box-shadow:var(--sh-2)}
 
 /* B3: collapsible Details */
 .det>summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;cursor:pointer}
@@ -60,7 +60,7 @@
 .form-actions .btn{flex:1;justify-content:center}
 .rec{flex-wrap:wrap}
 .rec .btn{flex:1;justify-content:center;height:48px}
-.rec-time{font-size:16px}
+.rec-time{font-size:var(--fs-lg)}
 .rec-clip audio,.tl-audio audio{height:44px}
 .note{flex-direction:column;align-items:stretch}
 .tl-head small{flex-basis:100%}
@@ -70,6 +70,6 @@
 /* B5: status change and compose sheets */
 .mo-b .tl-move{flex-wrap:wrap;min-height:32px}
 .mo-b.one textarea{min-height:120px}
-.err{font-size:14px}
+.err{font-size:var(--fs-md)}
 .modal .in textarea{flex:1}
 }

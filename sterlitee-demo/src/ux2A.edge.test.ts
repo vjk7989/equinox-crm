@@ -213,7 +213,7 @@ describe('A4 drawer: record and undo', () => {
     const hook = read('./auth/useSharedDocuments.ts')
     expect(hook).toMatch(/TOAST_ACTION_MS = 8000/)
     expect(hook).toMatch(/TOAST_MS = 4000/)
-    expect(hook).toMatch(/action \? TOAST_ACTION_MS : TOAST_MS/)
+    expect(hook).toMatch(/action \? \(action\.ms \?\? TOAST_ACTION_MS\) : TOAST_MS/)
   })
 })
 
@@ -377,7 +377,7 @@ describe('A5 admin lists: shortcuts and outcomes', () => {
 })
 
 describe('A5 Log call save', () => {
-  const body = between(recordPage, "onClick={() => { const entry = quickCallEntry(outcome, callNote);", ' }}>{callSave.busy').replace(/^\s*void /, 'return ')
+  const body = between(recordPage, "onClick={() => { const entry = quickCallEntry(outcome, callNote);", ' }}>{callSave.error').replace(/^\s*void /, 'return ')
   const run = (state: { logOk?: boolean; patchFails?: number; nextDay: string }) => {
     const calls = { log: 0, patch: [] as Row[], closed: false }
     let patchFails = state.patchFails ?? 0
@@ -474,7 +474,7 @@ describe('A7 NewModal field errors', () => {
   })
   it('Create reads Saving… and a second tap is ignored while saving', () => {
     expect(modal).toContain('if (saving) return')
-    expect(modal).toContain("disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Create'}")
+    expect(modal).toContain('<Button variant="primary" busy={saving} onClick={save}>Create</Button>') // DS-A4: Button busy shows "Saving…" and disables
   })
   // Bug (App.tsx:732): requiredKeys keeps only messages ending in "required", so always-required Deal value, Payment
   // amount and Visit lead never get aria-required or the "required" marker.
@@ -520,7 +520,8 @@ const toHex = (channels: number[]) => '#' + channels.map(c => Math.round(c).toSt
 const mix = (a: string, percent: number, b: string) => toHex(rgb(a).map((c, i) => c * percent / 100 + rgb(b)[i] * (1 - percent / 100)))
 const lum = (value: string) => { const [r, g, b] = rgb(value).map(c => c / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
-const line = (start: string) => css.split('\n').find(text => text.startsWith(start)) ?? ''
+const tokensCss = read('./styles/tokens.css')
+const line = (start: string) => tokensCss.split('\n').find(text => text.startsWith(start)) ?? ''
 const token = (text: string, name: string) => hex((text.match(new RegExp(`--${name}:(#[0-9a-fA-F]{3,6})\\b`)) ?? [])[1] ?? '')
 const light = line(':root{')
 const dark = line('[data-mode=dark]{')
@@ -546,8 +547,8 @@ describe('A2 thresholds in both modes', () => {
     expect(ratio('#6b6b68', '#6b6b68')).toBe(1)
   })
   it('--focus resolves to --primary-tx in both modes', () => {
-    expect(css).toMatch(/:root,\[data-mode\]\{--focus:var\(--primary-tx\)/)
-    expect(css).toMatch(/:root,\[data-mode\]\{[^}]*--primary-tx:var\(--primary\)/)
+    expect(tokensCss).toMatch(/:root,\[data-mode\]\{--focus:var\(--primary-tx\)/)
+    expect(tokensCss).toMatch(/:root,\[data-mode\]\{[^}]*--primary-tx:var\(--primary\)/)
     expect(dark).toContain('--primary-tx:color-mix(in srgb,var(--primary) 30%,#fff)')
   })
   it('brand navy and gold unchanged', () => { expect(primary.toLowerCase()).toBe('#181545'); expect(accent.toLowerCase()).toBe('#c39647') })
@@ -568,7 +569,7 @@ describe('A2 thresholds in both modes', () => {
 describe('A8 EmptyState', () => {
   it('with an action renders one 44px-class primary button and a status role', () => {
     const out = renderToStaticMarkup(createElement(EmptyState, { message: 'No lead yet.', action: { label: 'New lead', onClick: () => {} } }))
-    expect(out).toBe('<div class="empty" role="status"><p>No lead yet.</p><button type="button" class="btn pri">New lead</button></div>')
+    expect(out).toBe('<div class="empty" role="status"><p>No lead yet.</p><button type="button" class="btn pri empty-action">New lead</button></div>')
   })
   it('without an action (role may not create) renders no button', () => {
     expect(renderToStaticMarkup(createElement(EmptyState, { message: 'No lead yet.' }))).not.toContain('<button')

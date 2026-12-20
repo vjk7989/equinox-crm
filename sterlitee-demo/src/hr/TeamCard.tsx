@@ -6,6 +6,7 @@ import { addDaysTo, outOn, type LeaveRequestLike } from './pulse'
 import { sanitizeHrSettings } from './settings'
 import { todayIst } from './hrUi'
 import { useCollection, useDocument, useEmployees, type RequestRecord } from './store'
+import { StatTile } from '../ui/StatTile'
 import './../styles/hr.css'
 
 type Row = Record<string, any>
@@ -64,11 +65,11 @@ export function TeamCard({ store }: { store: Record<string, Row[]> }) {
   return (
     <div className="panel hr-team">
       <h3>Team performance</h3>
-      <div className="hr-stats">
-        <div><b>{score === null ? '—' : `${score}%`}</b><span>Monthly KPI attainment</span></div>
-        {tiles && <div><b>{withLogin.filter(row => present.has((row.email ?? '').toLowerCase())).length} / {withLogin.length}</b><span>Present today</span></div>}
-        {tiles && <div><b>{pending.rows.length}</b><span>Pending approvals</span></div>}
-        {tiles && <div><b>{onLeaveToday.length}</b><span>On leave today</span></div>}
+      <div className="stat-grid">
+        <StatTile label="Monthly KPI attainment" value={score === null ? '—' : `${score}%`} />
+        {tiles && <StatTile label="Present today" value={`${withLogin.filter(row => present.has((row.email ?? '').toLowerCase())).length} / ${withLogin.length}`} />}
+        {tiles && <StatTile label="Pending approvals" value={String(pending.rows.length)} />}
+        {tiles && <StatTile label="On leave today" value={String(onLeaveToday.length)} />}
       </div>
       <span className="hr-muted">KPI covers site visits, bookings and collections against monthly targets.</span>
       {tiles && outSoon.length > 0 && (

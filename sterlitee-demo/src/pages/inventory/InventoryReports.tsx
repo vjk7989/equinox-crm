@@ -5,6 +5,7 @@ import type { VillaType } from '../../../functions/src/crm/villaTypesLib'
 import { csvFilename, toCsv, unitColumns } from '../../crm/csvExport'
 import { grandTotalOf, movement, unsoldValue, velocity, type ReportUnit, type ValueGroup } from '../../crm/inventoryReports'
 import type { Rates } from '../../crm/pricing'
+import { EmptyState } from '../../ui/EmptyState'
 
 export type InventoryReportLabels = {
   movement: string; period: string; blocked: string; booked: string; released: string; velocity: string; target: string; perMonth: string; noTarget: string
@@ -14,20 +15,19 @@ export const DEFAULT_REPORT_LABELS: InventoryReportLabels = {
   movement: 'Movement', period: 'Period', blocked: 'Blocked', booked: 'Booked', released: 'Released', velocity: 'Sales velocity', target: 'Target', perMonth: 'this month', noTarget: 'No target set',
   unsold: 'Unsold value', byOwner: 'By owner', byType: 'By villa type', villas: 'Villas', value: 'Value', unpriced: 'Unpriced', exportUnits: 'Export units (CSV)', none: '—', noEvents: 'No activity yet',
 }
-const tap = { minHeight: 44, minWidth: 44 } as const
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`
 
 function Groups({ title, rows, text }: { title: string; rows: ValueGroup[]; text: InventoryReportLabels }) {
   return (
-    <div style={{ minWidth: 0, marginBottom: 12 }}>
+    <div className="inv-block">
       <b>{title}</b>
-      <table className="tbl" style={{ width: '100%', tableLayout: 'fixed' }}>
+      <table className="tbl inv-fixed">
         <tbody>
           {rows.map(row => (
             <tr key={row.key}>
-              <td style={{ whiteSpace: 'normal' }}>{row.label}</td>
-              <td className="num" style={{ width: '18%' }}>{row.count}</td>
-              <td className="num" style={{ width: '34%', whiteSpace: 'normal' }}>{inr(row.value)}{row.unpriced > 0 && <small className="muted"> · {row.unpriced} {text.unpriced}</small>}</td>
+              <td className="inv-wrap">{row.label}</td>
+              <td className="num inv-w18">{row.count}</td>
+              <td className="num inv-wrap inv-w34">{inr(row.value)}{row.unpriced > 0 && <small className="muted"> · {row.unpriced} {text.unpriced}</small>}</td>
             </tr>
           ))}
         </tbody>
@@ -65,22 +65,22 @@ export function InventoryReports({ units, events, lists, rates, types, bookedSta
     URL.revokeObjectURL(url)
   }
   return (
-    <div className="inventory-reports" style={{ maxWidth: '100%', minWidth: 0 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+    <div className="inventory-reports inv-fit">
+      <div className="inv-bar inv-bar-mb">
         <b>{text.velocity}</b>
         {hasTarget
           ? <span>{pace.booked} / {pace.target} {text.perMonth}{pace.ratio !== null ? ` (${Math.round(pace.ratio * 100)}%)` : ''}</span>
           : <span>{pace.booked} {text.perMonth} · {text.noTarget}</span>}
-        <button className="btn" style={{ ...tap, marginLeft: 'auto' }} onClick={download}>{text.exportUnits}</button>
+        <button className="btn inv-tap inv-push" onClick={download}>{text.exportUnits}</button>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+      <div className="inv-bar">
         <b>{text.movement}</b>
         <div className="seg">
-          {(['month', 'day'] as const).map(option => <button key={option} className={by === option ? 'on' : ''} style={tap} onClick={() => setBy(option)}>{option === 'month' ? 'Month' : 'Day'}</button>)}
+          {(['month', 'day'] as const).map(option => <button key={option} className={'inv-tap' + (by === option ? ' on' : '')} onClick={() => setBy(option)}>{option === 'month' ? 'Month' : 'Day'}</button>)}
         </div>
       </div>
-      {rows.length === 0 ? <div className="empty" style={{ padding: 16 }}>{text.noEvents}</div> : (
-        <table className="tbl" style={{ width: '100%', tableLayout: 'fixed', marginBottom: 12 }}>
+      {rows.length === 0 ? <EmptyState message={text.noEvents} /> : (
+        <table className="tbl inv-fixed inv-mb">
           <thead><tr><th>{text.period}</th><th>{text.blocked}</th><th>{text.booked}</th><th>{text.released}</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.period}><td>{row.period}</td><td className="num">{row.block}</td><td className="num">{row.book}</td><td className="num">{row.release}</td></tr>)}</tbody>
         </table>

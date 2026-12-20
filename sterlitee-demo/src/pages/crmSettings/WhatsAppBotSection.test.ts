@@ -19,7 +19,7 @@ describe('waBotEditor', () => {
     expect(botProblems(bot).join()).toMatch(/at most 20/)
   })
   it('requires booking people', () => {
-    const bot = setNode(DEFAULT_WA_BOT, 'rm', { booking: { label: 'x', durationMin: 15, route: { mode: 'people', people: [], role: '' } } })
+    const bot = setNode(DEFAULT_WA_BOT, 'leaders', { booking: { label: 'x', durationMin: 15, route: { mode: 'people', people: [], role: '' } } })
     expect(botProblems(bot).join()).toMatch(/none are chosen/)
   })
   it('adds, moves and removes steps with their links', () => {
@@ -46,7 +46,9 @@ describe('waBotEditor', () => {
     expect(sanitizeBot(edited).nodes['msg-1']).toBeDefined()
   })
   it('finds unreachable steps', () => {
-    expect(orphanIds(removeNode(DEFAULT_WA_BOT, 'info'))).toContain('masterplan')
+    const removed = removeNode(DEFAULT_WA_BOT, 'info')
+    expect(removed.nodes.masterplan).toBeUndefined()
+    expect(orphanIds(removed)).toEqual([])
     const loose = { ...DEFAULT_WA_BOT, nodes: { ...DEFAULT_WA_BOT.nodes, lone: blankNode('lone', 'message') } }
     expect(orphanIds(loose)).toEqual(['lone'])
   })
@@ -61,5 +63,23 @@ describe('waBotEditor', () => {
   })
   it('parses keyword lists', () => {
     expect(upperList('menu, hi\nHello,, menu')).toEqual(['MENU', 'HI', 'HELLO'])
+  })
+})
+
+describe('C4 new fields', () => {
+  it('flags a qualify step without both branches, long section and button text, and a bad centre', async () => {
+    const { setNode, botProblems, blankNode } = await import('./waBotEditor')
+    const bot = { ...DEFAULT_WA_BOT, nodes: { ...DEFAULT_WA_BOT.nodes, gate: blankNode('gate', 'qualify') } }
+    expect(botProblems(bot).join()).toMatch(/yes and a step for no/)
+    expect(botProblems(setNode(DEFAULT_WA_BOT, 'root', { section: 's'.repeat(25) })).join()).toMatch(/section title/)
+    expect(botProblems(setNode(DEFAULT_WA_BOT, 'visit', { link: { url: '', preview: false, booking: true, cta: 'c'.repeat(21) } })).join()).toMatch(/button text/)
+    expect(botProblems({ ...DEFAULT_WA_BOT, brand: { ...DEFAULT_WA_BOT.brand, centre: { ...DEFAULT_WA_BOT.brand.centre, latitude: 95 } } }).join()).toMatch(/Latitude/)
+    expect(botProblems({ ...DEFAULT_WA_BOT, brand: { ...DEFAULT_WA_BOT.brand, footer: 'f'.repeat(61) } }).join()).toMatch(/footer/)
+  })
+  it('follows qualify branches and keeps booking links as entry points', async () => {
+    const { orphanIds, removeNode } = await import('./waBotEditor')
+    expect(orphanIds(DEFAULT_WA_BOT)).toEqual([])
+    const removed = removeNode(DEFAULT_WA_BOT, 'leaders')
+    expect(removed.nodes.leaders_gate.branch).toEqual({ yes: '', no: 'leaders_rm' })
   })
 })

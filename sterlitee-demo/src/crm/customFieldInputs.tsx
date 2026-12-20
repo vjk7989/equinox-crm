@@ -91,7 +91,7 @@ export function CustomFieldInputs({ entity, recordId, values, errors = {}, readO
   return <>{groupBySection(defs).map(group => (
     <div key={group.section} className="cf-section">
       {group.section && <h4>{group.section}</h4>}
-      {group.defs.map(def => <div key={def.id}>{input(def)}{(errors[def.id] || (busy === '' && uploadError && def.type === 'file')) && !(errors[def.id] && !['checkbox', 'select', 'multiselect', 'file'].includes(def.type)) && <em className="err" id={`cf-err-${def.id}`}>{errors[def.id] || uploadError}</em>}</div>)}
+      {group.defs.map(def => <div key={def.id}>{input(def)}{(errors[def.id] || (busy === '' && uploadError && def.type === 'file')) && !(errors[def.id] && !['checkbox', 'select', 'multiselect', 'file'].includes(def.type)) && <small className="ds-error" role="alert" id={`cf-err-${def.id}`}>{errors[def.id] || uploadError}</small>}</div>)}
     </div>
   ))}</>
 }

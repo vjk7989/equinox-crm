@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import { staffRoles } from './crm/assignLib'
 import { chooseAssignee } from './assignStore'
@@ -26,6 +26,26 @@ const timeTitle = (time: string) => {
 
 // Node ids come from customers (reply ids), so prototype keys such as __proto__ must never resolve.
 export const nodeAt = (bot: StepCtx['bot'], id: string): BotNode | undefined => (Object.prototype.hasOwnProperty.call(bot.nodes, id) ? bot.nodes[id] : undefined)
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{22}$/
+
+// The lead's booking token lets the website open the booking form already filled in. Created once, then reused.
+function bookingToken(ctx: StepCtx): string {
+  const existing = ctx.lead.bookingToken
+  if (typeof existing === 'string' && TOKEN_RE.test(existing)) return existing
+  const token = randomBytes(16).toString('base64url')
+  ctx.lead.bookingToken = token
+  ctx.write(tx => tx.update(ctx.db.doc(`crm_leads/${ctx.leadId}`), { bookingToken: token }))
+  return token
+}
+
+// websiteBookingUrl with book=1 and the lead's token in the query, ahead of any #fragment. Empty when no URL is set.
+export function bookingUrl(ctx: StepCtx): string {
+  const base = ctx.bot.websiteBookingUrl
+  if (!base) return ''
+  const [page, ...fragment] = base.split('#')
+  return `${page}${page.includes('?') ? '&' : '?'}book=1&lt=${bookingToken(ctx)}${fragment.length ? `#${fragment.join('#')}` : ''}`
+}
 
 // A new customer's opt-in question, asked once. Shared by the info nodes and a finished booking.
 export function optInSpecs(ctx: StepCtx): BotSpec[] {
@@ -145,7 +165,7 @@ export async function bookInput(ctx: StepCtx, input: BotInput): Promise<BookRepl
   if (session.step === 'pick_date') {
     const rows = dateRows(ctx, node.kind)
     const row = replyId ? rows.find(candidate => candidate.id === replyId) : /^\d{1,2}$/.test(input.upper) ? rows[Number(input.upper) - 1] : rows.find(candidate => candidate.title.toLowerCase() === lower)
-    if (row?.id === 'd:web') return { session: { step: 'menu', draft: null, invalid: 0 }, specs: [text(`You can pick a time on our website: ${ctx.bot.websiteBookingUrl}`)], choice: 'd:web', nodeId: node.id }
+    if (row?.id === 'd:web') return { session: { step: 'menu', draft: null, invalid: 0 }, specs: [text(`You can pick a time on our website: ${bookingUrl(ctx)}`)], choice: 'd:web', nodeId: node.id }
     if (row) return askTime(ctx, node, row.id.slice(2), 0, `Pick a time on ${dateTitle(row.id.slice(2))}.`)
     return { invalid: [list('Please pick one of the dates.', 'Pick a date', rows)] }
   }

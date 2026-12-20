@@ -191,8 +191,8 @@ describe('A4 RecordPage convert / delete wiring', () => {
   })
 
   it('the confirm modal is a dialog with Cancel and calls onArchive only from its Archive button', () => {
-    expect(page).toMatch(/\{deleting && onArchive && <div className="ov"/)
-    expect(page).toMatch(/role="dialog" aria-label="Archive lead"/)
+    // DS-A5: the hand-built overlay became the shared Dialog (role="dialog" and the title label come from it).
+    expect(page).toMatch(/\{deleting && onArchive && <Dialog title="Archive lead"/)
     expect(page).toMatch(/kept in the database/)
     expect(page.match(/submit\(onArchive\)/g)?.length).toBe(1)
   })

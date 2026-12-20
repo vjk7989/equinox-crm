@@ -18,6 +18,9 @@ type Draft = { forms: FormSettings; fields: FieldDef[]; history: HistorySettings
 // Lead fields whose changes can be kept as dated history, plus every custom lead field as custom.<id>.
 const TRACKABLE: [string, string][] = [['source', 'Source'], ['config', 'Config'], ['project', 'Project'], ['city', 'City'], ['budgetRange', 'Budget range'], ['exec', 'Assigned to']]
 
+// Lead fields an admin can require before a visit is marked done.
+const VISIT_DONE_CHOICES: [string, string][] = [...FIELDS.leads.filter(([field]) => !LOCKED_FIELDS.leads.includes(field)), ['budgetRange', 'Budget range']]
+
 export function FormsSection(props: SectionProps) {
   const { draft, setDraft, dirty } = useDraft<Draft>({ forms: props.settings.forms, fields: props.settings.fields, history: props.settings.history })
   const lists = selectableLists(props.settings.lists)
@@ -82,6 +85,19 @@ export function FormsSection(props: SectionProps) {
               </div>
             )}
             <FieldDefsEditor entity={entity} defs={draft.fields} savedKeys={savedKeys} lists={lists} roles={props.roles} onChange={fields => setDraft({ ...draft, fields })} />
+            {entity === 'leads' && (
+              <details className="cset-roles">
+                <summary>Required when a visit is marked done: {draft.forms.visitDoneRequires.length}</summary>
+                {[...VISIT_DONE_CHOICES, ...draft.forms.visitDoneRequires.filter(key => !VISIT_DONE_CHOICES.some(([field]) => field === key)).map((key): [string, string] => [key, key])].map(([key, label]) => (
+                  <label className="hr-check" key={key}>
+                    <input type="checkbox" checked={draft.forms.visitDoneRequires.includes(key)} onChange={event => {
+                      const rest = draft.forms.visitDoneRequires.filter(item => item !== key)
+                      setDraft({ ...draft, forms: { ...draft.forms, visitDoneRequires: event.target.checked ? [...rest, key] : rest } })
+                    }} />{label}
+                  </label>
+                ))}
+              </details>
+            )}
             {entity === 'leads' && (
               <details className="cset-roles">
                 <summary>Fields kept in dated history: {draft.history.trackedFields.length}</summary>

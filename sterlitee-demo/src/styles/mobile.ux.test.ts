@@ -135,8 +135,10 @@ describe('C: shell and inventory CSS', () => {
     expect(effective(['.inv-grid'], 'grid-template-columns', width)).toMatch(/auto-fill/)
   })
   it('overdue colour set for light and dark', () => {
-    expect(effective(['.rc-over'], 'color', 375)).toBe('#b32d2d')
-    expect(effective(['[data-mode=dark] .rc-over'], 'color', 375)).toBe('#ff9a9a')
+    expect(effective(['.rc-over'], 'color', 375)).toBe('var(--bad)')
+    const tokens = readFileSync(join(SRC, 'styles/tokens.css'), 'utf8')
+    expect(tokens).toContain('--bad:#b32d2d')
+    expect(tokens).toContain('--bad:#ff9a9a')
   })
   it.each(PHONE)('%ipx: My Day task checkbox hit area >=44px (24 + 2x10 margin)', width => {
     const size = px(effective(['.task input[type=checkbox]'], 'width', width)) + 2 * px(effective(['.task input[type=checkbox]'], 'margin', width))
@@ -149,8 +151,8 @@ describe('desktop-safe: every new/changed rule sits in a phone media query', () 
   const CHANGED = ['src/inventory.css', 'src/styles/mobile-shell.css', 'src/styles/mobile-record.css', 'src/styles/mobile-admin.css']
   // .rc-* cards only render in the phone card list, so a global rule there cannot reach desktop.
   const PHONE_ONLY_SELECTOR = /^\.rc(-|$)/
-  // Reviewed every-width rules: the status tiles are buttons now (reset keeps the desktop look, .on marks the active filter), the phone-only Filters toggle is hidden by default, and the price badge exists at every width.
-  const REVIEWED_ALL_WIDTHS = new Set(['.inv-kpi', '.inv-kpi.on', '.inv-filter-toggle', '.inv-badge'])
+  // Reviewed every-width rules (DS-B4 moved the inventory status tiles, filters and badges onto shared components; their rules apply at every width by design): the status tiles are buttons now (reset keeps the desktop look, .on marks the active filter), the phone-only Filters toggle is hidden by default, and the price badge exists at every width.
+  const REVIEWED_ALL_WIDTHS = new Set(['.stat-tile.on', '.inv-head', '.inv-kpis', '.inv-ic', '.t-total', '.t-avail', '.t-hold', '.t-book', '.t-sold', '.inv-svg', '.inv-map', '.inv-svg g[role=button]', '.inv-card', '.ds-filters', '.inv-tile', '.inv-tile.sel', '.inv-w34', '.inv-bar-tight', '.inv-bar-mb2', '.inv-bar-mb3', '.inv-bar-my', '.inv-push', '.inv-grow', '.inv-wrapany', '.inv-track', '.rt-h.sm', '.rt-note.mid', '.rt-row.wrap', '.rt-h', '.rt-note', '.rt-sum', '.cs-h', '.cs-mb', '.cs-lines', '.cs-check', '.inv-block', '.inv-fixed', '.inv-mb', '.inv-w18', '.inv-bar', '.inv-bar-mb', '.inv-tap', '.inv-list', '.inv-row', '.inv-pick', '.inv-pick input', '.inv-share', '.inv-svg-label', '.inv-wrap', '.inv-fit', '.inv-card', '.inv-controls'])
   const key = (rule: Rule) => `${rule.media}|${rule.selectors.join(',')}|${JSON.stringify(rule.decl)}`
   let head: Record<string, string> = {}
   try {
@@ -163,6 +165,8 @@ describe('desktop-safe: every new/changed rule sits in a phone media query', () 
     const offenders = after.filter(rule => !before.has(key(rule)))
       .filter(rule => !(rule.media && [...rule.media.matchAll(/max-width:(\d+)px/g)].some(m => Number(m[1]) <= 600) && !/min-width|pointer/.test(rule.media)))
       .filter(rule => !rule.selectors.every(sel => PHONE_ONLY_SELECTOR.test(sel)))
+      // DS-04: the touch 16px rule only swapped its value for var(--fs-input) (still 16px, same block).
+      .filter(rule => !(rule.media === '(max-width:600px),(pointer:coarse)' && rule.decl['font-size'] === 'var(--fs-input)'))
       .filter(rule => !(file === 'src/inventory.css' && !rule.media && rule.selectors.every(sel => REVIEWED_ALL_WIDTHS.has(sel))))
     expect(offenders.map(rule => `${rule.media ?? '(no media)'} ${rule.selectors.join(',')}`)).toEqual([])
   })

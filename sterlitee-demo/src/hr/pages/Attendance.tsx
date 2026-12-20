@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { collection, doc, getDoc, where, writeBatch } from 'firebase/firestore'
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { effectiveShift } from '../../../functions/src/hr/settingsLib'
 import { balance } from '../../../functions/src/hr/leaveLib'
 import type { AttendanceStatus } from '../../../functions/src/hr/types'
@@ -11,6 +11,8 @@ import { CORRECTION_STATUSES, buildCorrection, todayBoard, type DayRecord } from
 import type { HrEnv } from '../env'
 import { Empty, MonthCalendar, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, monthLabel, monthOf, shiftMonth, timeOf, todayIst } from '../hrUi'
 import { useAllRequests, useAttendance, useCollection, useEmployees, type AttendanceRecord, type EmployeeRecord, type WithId } from '../store'
+import { Banner } from '../../ui/Banner'
+import { Dialog } from '../../ui/Dialog'
 import '../../styles/hr.css'
 
 const TABS = [{ id: 'today', label: 'Today' }, { id: 'month', label: 'Month' }, { id: 'bulk', label: 'Bulk entry' }, { id: 'leave', label: 'Leave' }] as const
@@ -61,20 +63,14 @@ function CorrectionModal({ env, person, date, existing, onClose }: { env: HrEnv;
     }
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h"><span style={{ flex: 1 }}>{person.name} - {fmtDate(date)}</span><button className="ico" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b one">
+    <Dialog title={`${person.name} - ${fmtDate(date)}`} onClose={onClose} busy={busy} footer={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Save correction</button></>}>
           <label className="in"><span>Status</span><select value={status} onChange={event => setStatus(event.target.value as AttendanceStatus)}>{CORRECTION_STATUSES.map(item => <option key={item}>{item}</option>)}</select></label>
           <label className="in"><span>In (HH:MM, optional)</span><input type="time" value={inTime} onChange={event => setInTime(event.target.value)} /></label>
           <label className="in"><span>Out (HH:MM, optional)</span><input type="time" value={outTime} onChange={event => setOutTime(event.target.value)} /></label>
           <label className="in"><span>Reason</span><input value={reason} maxLength={200} onChange={event => { setReason(event.target.value); setError('') }} /></label>
           {existing?.correction && <p className="hr-muted">Last corrected by {existing.correction.by}: {existing.correction.reason}</p>}
           {error && <em className="err">{error}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={() => void save()}>Save correction</button></div>
-      </div>
-    </div>
+        </Dialog>
   )
 }
 
@@ -118,7 +114,7 @@ function MonthTab({ env, people }: { env: HrEnv; people: Person[] }) {
         <button className="btn ico" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></button>
       </div>
       {shift && <span className="hr-muted">Shift {shift.name}: {shift.start} to {shift.end}. Tap a day to correct it.</span>}
-      {live.error && <p className="hr-error">{live.error}</p>}
+      {live.error && <Banner tone="bad">{live.error}</Banner>}
       <MonthCalendar month={month} days={byDate} holidays={holidays} onPick={date => (byDate.get(date)?.locked ? env.notify('This day is locked by an approved payroll') : setEditing(date))} />
       {person && editing && <CorrectionModal env={env} person={person} date={editing} existing={byDate.get(editing)} onClose={() => setEditing(null)} />}
     </>
@@ -191,8 +187,8 @@ export function Attendance({ env, param }: { env: HrEnv; param: string }) {
   const people = useMemo(() => (employees.rows as Person[]).filter(person => person.status !== 'exited' && person.status !== 'pre-joining').sort((a, b) => a.name.localeCompare(b.name)), [employees.rows])
   return (
     <div className="hr-page">
-      <Tabs tabs={[...TABS].filter(item => env.isHr || item.id === 'today' || item.id === 'month')} active={tab} onChange={next => { location.hash = `#/hr-attendance/${next}` }} />
-      {employees.error && <p className="hr-error">{employees.error}</p>}
+      <Tabs tabs={[...TABS].filter(item => env.isHr || item.id === 'today' || item.id === 'month')} active={tab} onChange={next => { location.hash = `#/hr-attendance/${next}` }} label="Attendance sections" />
+      {employees.error && <Banner tone="bad">{employees.error}</Banner>}
       {tab === 'today' && <TodayTab env={env} people={people} />}
       {tab === 'month' && <MonthTab env={env} people={people} />}
       {tab === 'bulk' && env.isHr && <BulkTab env={env} people={people} />}

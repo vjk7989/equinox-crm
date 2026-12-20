@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { CheckSquare, Filter, MapPin, Plus, Search, X } from 'lucide-react'
+import { CheckSquare, Filter, MapPin, Plus, Search } from 'lucide-react'
 import { canCreate, type Role } from '../auth/roles'
 import { fmtDT } from '../data/util'
 import { useCrmSettings } from '../crm/crmSettings'
 import { missingVisitFields } from '../crm/formSettings'
 import { kindLabel, type ScheduleKind } from '../crm/schedule'
 import { Chip, SkeletonRows, TopBar } from '../ui'
+import { Dialog } from '../ui/Dialog'
+import { Banner } from '../ui/Banner'
+import { Button } from '../ui/Button'
 import { CustomFieldInputs, customValuesOf, type CustomValues } from '../crm/customFieldInputs'
 import { canCheckIn, currentPlace, feedbackCheck, feedbackDefs, isFeedback } from '../crm/visitFeedback'
 import { useSubmit } from '../crm/useSubmit'
@@ -106,23 +109,18 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
       {checkInSave.error && <div className="note">{checkInSave.error}</div>}
       {!list.length && !(loading && !tasks.length && !visits.length) && <div className="empty">Nothing here.</div>}
     </div></div>
-    {feedback && <div className="ov" onMouseDown={() => setFeedback(null)}>
-      <div className="modal" role="dialog" aria-label="Visit feedback" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">Visit feedback: {feedback.lead}<button className="ico" aria-label="Close" onClick={() => setFeedback(null)}><X size={16} /></button></div>
-        <div className="mo-b one">
-          {feedbackErrors.save && <div className="note" role="alert">{feedbackErrors.save}</div>}
-          {missingFor(feedback).map(key => {
-            const known = REQUIRED_LEAD_LISTS[key as keyof typeof REQUIRED_LEAD_LISTS]
-            const items = known ? lists[known.list].filter(item => item.active) : []
-            return <label key={key} className="fld">{known?.label ?? key} (lead)
-              {known ? <select aria-label={known.label} value={String(leadEntered[key] ?? '')} onChange={event => setLeadEntered(current => ({ ...current, [key]: event.target.value }))}><option value="">Select…</option>{items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
-                : <input aria-label={key} value={String(leadEntered[key] ?? '')} onChange={event => setLeadEntered(current => ({ ...current, [key]: event.target.value }))} />}
-              {feedbackErrors[key] && <span className="err">{feedbackErrors[key]}</span>}</label>
-          })}
-          <CustomFieldInputs entity="visits" recordId={feedback.id} values={{ ...customValuesOf(feedback.row), ...entered }} errors={feedbackErrors} only={isFeedback} onChange={(id, value) => setEntered(current => ({ ...current, [id]: value }))} />
-        </div>
-        <div className="mo-f"><button className="btn" onClick={() => setFeedback(null)}>Cancel</button><button className="btn pri" onClick={complete}>Complete visit</button></div>
-      </div>
-    </div>}
+    {feedback && <Dialog title={`Visit feedback: ${feedback.lead}`} onClose={() => setFeedback(null)} dirty={Object.keys(entered).length > 0 || Object.keys(leadEntered).length > 0}
+      footer={requestClose => <><Button onClick={requestClose}>Cancel</Button><Button variant="primary" onClick={complete}>Complete visit</Button></>}>
+      {feedbackErrors.save && <Banner tone="bad">{feedbackErrors.save}</Banner>}
+      {missingFor(feedback).map(key => {
+        const known = REQUIRED_LEAD_LISTS[key as keyof typeof REQUIRED_LEAD_LISTS]
+        const items = known ? lists[known.list].filter(item => item.active) : []
+        return <label key={key} className="fld">{known?.label ?? key} (lead)
+          {known ? <select aria-label={known.label} value={String(leadEntered[key] ?? '')} onChange={event => setLeadEntered(current => ({ ...current, [key]: event.target.value }))}><option value="">Select…</option>{items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+            : <input aria-label={key} value={String(leadEntered[key] ?? '')} onChange={event => setLeadEntered(current => ({ ...current, [key]: event.target.value }))} />}
+          {feedbackErrors[key] && <small className="ds-error" role="alert">{feedbackErrors[key]}</small>}</label>
+      })}
+      <CustomFieldInputs entity="visits" recordId={feedback.id} values={{ ...customValuesOf(feedback.row), ...entered }} errors={feedbackErrors} only={isFeedback} onChange={(id, value) => setEntered(current => ({ ...current, [id]: value }))} />
+    </Dialog>}
   </>)
 }

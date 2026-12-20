@@ -89,9 +89,10 @@ describe('header, footer and buttons', () => {
     const q = (label: string) => ({ type: 'quick_reply' as const, label, value: '' })
     expect(validateExtras({ buttons: [q('a'), q('b'), q('c'), q('d')] }).buttons).toMatch(/3/)
     expect(validateExtras({ buttons: [q('x'.repeat(26))] }).buttons).toMatch(/25/)
-    expect(validateExtras({ buttons: [q('a'), { type: 'url', label: 'b', value: 'https://x.com' }] }).buttons).toMatch(/mix/)
+    expect(validateExtras({ buttons: [q('a'), { type: 'url', label: 'b', value: 'https://x.com' }] })).toEqual({})
+    expect(validateExtras({ buttons: [q('a'), { type: 'url', label: 'b', value: 'https://x.com' }, q('c')] }).buttons).toMatch(/together/)
     const u = (n: number) => ({ type: 'url' as const, label: `u${n}`, value: 'https://x.com' })
-    expect(validateExtras({ buttons: [u(1), u(2), u(3)] }).buttons).toMatch(/2/)
+    expect(validateExtras({ buttons: [u(1), u(2), u(3)] }).buttons).toMatch(/2 URL/)
     expect(validateExtras({ buttons: [u(1), u(2)] })).toEqual({})
   })
   it('keeps the fields through the remote round trip and drops bad ones', async () => {
@@ -102,5 +103,31 @@ describe('header, footer and buttons', () => {
     expect(t.footer).toBe('Foot')
     expect(t.buttons).toEqual([{ type: 'quick_reply', label: 'Yes', value: '' }])
     expect(t.samples).toEqual(['A'])
+  })
+})
+
+describe('C1 template model v2', () => {
+  it('keeps a location header and a quick reply bot step id, drops bad ids', async () => {
+    const { cleanExtras, validateExtras } = await import('./templates')
+    const out = cleanExtras({ header: { type: 'location', text: 'x', mediaUrl: 'y' }, buttons: [{ type: 'quick_reply', label: 'Info', value: 'info' }, { type: 'quick_reply', label: 'Bad', value: 'Has Space' }, { type: 'url', label: 'Map', value: 'https://maps.example.com/a' }] })
+    expect(out.header).toEqual({ type: 'location' })
+    expect(out.buttons?.map(b => b.value)).toEqual(['info', '', 'https://maps.example.com/a'])
+    expect(validateExtras({ header: { type: 'location' } })).toEqual({})
+    expect(validateExtras({ buttons: [{ type: 'quick_reply', label: 'x', value: 'Has Space' }] }).buttons).toMatch(/bot step/)
+  })
+  it('applies the button rule: 3 quick replies, 2 URL, 1 phone, 10 in all', async () => {
+    const { buttonRuleError } = await import('./templates')
+    const b = (type: 'quick_reply' | 'url' | 'phone', n: number) => Array.from({ length: n }, (_, i) => ({ type, label: `${type}${i}`, value: '' }))
+    expect(buttonRuleError([...b('quick_reply', 3), ...b('url', 2), ...b('phone', 1)])).toBe('')
+    expect(buttonRuleError([...b('url', 2), ...b('phone', 1), ...b('quick_reply', 3)])).toBe('')
+    expect(buttonRuleError(b('phone', 2))).toMatch(/1 phone/)
+    expect(buttonRuleError(b('quick_reply', 4))).toMatch(/3 quick/)
+    expect(buttonRuleError([...b('quick_reply', 1), ...b('url', 1), ...b('quick_reply', 1)])).toMatch(/together/)
+  })
+  it('loads a missed_call trigger and old documents unchanged', async () => {
+    const { TEMPLATES_SPEC } = await import('./templates')
+    const t = TEMPLATES_SPEC.fromRemote({ templates: [{ id: 't', name: 'M', channel: 'whatsapp', body: 'Hi {{name}} x', triggers: [{ id: 'a', kind: 'missed_call' }], buttons: [{ type: 'quick_reply', label: 'Old' }] }] }).templates[0]
+    expect(t.triggers).toEqual([{ id: 'a', kind: 'missed_call' }])
+    expect(t.buttons).toEqual([{ type: 'quick_reply', label: 'Old', value: '' }])
   })
 })

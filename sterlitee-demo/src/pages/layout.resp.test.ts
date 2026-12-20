@@ -52,9 +52,9 @@ describe('AC3: SettingsPage tab strip markup', () => {
   const render = (active: string, list = tabs) => renderToStaticMarkup(createElement(SettingsPage, { tabs: list, active, onTab: () => undefined, children: createElement('div', { className: 'pad' }, 'body') }))
   const strip = (html: string) => /<div[^>]*role="tablist"[^>]*>/.exec(html)?.[0] ?? ''
 
-  it('uses class set-tabs, role=tablist and an aria-label, with no inline style', () => {
+  it('uses the shared ds-tabs class, role=tablist and an aria-label, with no inline style', () => {
     const tag = strip(render('users'))
-    expect(tag).toMatch(/class="set-tabs"/)
+    expect(tag).toMatch(/class="ds-tabs"/)
     expect(tag).toMatch(/aria-label="Settings"/)
     expect(tag).not.toMatch(/style=/)
   })
@@ -64,11 +64,11 @@ describe('AC3: SettingsPage tab strip markup', () => {
     expect(buttons).toHaveLength(3)
     for (const button of buttons) expect(button).not.toMatch(/style=/)
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
-    expect(html).toMatch(/aria-selected="true" class="on"[^>]*>Templates</)
+    expect(html).toMatch(/aria-selected="true"[^>]*class="on"[^>]*>Templates</)
   })
   it('single tab and empty tab list still render the tablist strip', () => {
     expect(render('users', [tabs[0]])).toMatch(/aria-selected="true"/)
-    expect(strip(render('', []))).toMatch(/class="set-tabs"/)
+    expect(strip(render('', []))).toMatch(/class="ds-tabs"/)
   })
   it('children render after the strip, outside it', () => {
     const html = render('users')

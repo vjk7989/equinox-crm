@@ -40,7 +40,7 @@ export function GreCheckinPanel({ field, id, ownOnlyEmail }: { field: 'leadId' |
     <div className="card" style={{ padding: 12, marginTop: 12 }}>
       <b>Welcome desk check-ins</b>
       {rows.map(row => (
-        <div key={row.entryId} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid var(--line, #ddd)' }}>
+        <div key={row.entryId} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid var(--kline, currentColor)' }}>
           <Portrait row={row} />
           <div style={{ flex: 1, minWidth: 200 }}>
             <div><b>{row.date} {row.time}</b> · {Object.prototype.hasOwnProperty.call(CATEGORY, row.category) ? CATEGORY[row.category] : row.category} · Host: {row.host?.name ?? '-'} · Consent: {row.consent?.given ? 'given' : 'no'}</div>

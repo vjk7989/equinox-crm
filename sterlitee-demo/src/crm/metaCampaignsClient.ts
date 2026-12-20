@@ -1,5 +1,6 @@
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
+import { inr } from '../data/util'
 
 export type TreeRange = 'today' | '7d' | '30d'
 export type Level = 'campaign' | 'adset' | 'ad'
@@ -58,7 +59,7 @@ export const changeSpendCap = <TResult = Preview | { applied: boolean; spendCap:
 
 export const isPreview = (data: unknown): data is Preview => typeof data === 'object' && data !== null && (data as { needsConfirm?: unknown }).needsConfirm === true
 
-export const rupees = (value: number | null | undefined): string => (typeof value === 'number' && Number.isFinite(value) ? `₹${Math.round(value).toLocaleString('en-IN')}` : '–')
+export const rupees = (value: number | null | undefined): string => (typeof value === 'number' && Number.isFinite(value) ? inr(value) : '–')
 
 export const moneyText = (money: Money | undefined): string => (typeof money === 'string' ? money : money?.text ?? '')
 

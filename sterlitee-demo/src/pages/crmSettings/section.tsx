@@ -2,6 +2,7 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
 import type { CrmSettings } from '../../crm/crmSettings'
 import type { Rates } from '../../crm/pricing'
 import '../../styles/crm-settings.css'
+import { Banner } from '../../ui/Banner'
 
 export type SectionProps = {
   settings: CrmSettings
@@ -51,7 +52,7 @@ export function SectionFrame({ title, hint, dirty, errors, onSave, onReset, chil
       <div className="cset-head"><h2>{title}</h2>{hint && <p className="hr-muted">{hint}</p>}</div>
       <div className="cset-body">{children}</div>
       <div className="cset-actions">
-        {errors.slice(0, 3).map(error => <span className="cset-error" key={error}>{error}</span>)}
+        {errors.slice(0, 3).map(error => <Banner tone="bad" key={error}>{error}</Banner>)}
         <button className="btn" onClick={() => (host ? host.askReset(onReset) : onReset())}>Reset to defaults</button>
         {host && <button className="btn" disabled={!dirty} onClick={host.undo}>Undo changes</button>}
         <button className="btn pri" disabled={!dirty || errors.length > 0} onClick={onSave}>Save</button>

@@ -1,0 +1,66 @@
+/* Shared controls (DESIGN-SYSTEM.md section 3): Button, IconButton, Field, Select, Tabs, Segmented, FilterBar. Tokens only. */
+.ds-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Button, IconButton */
+.ds-btn{position:relative;text-decoration:none;color:inherit;font-size:var(--fs-md);justify-content:center}
+.ds-btn.pri{color:var(--on-primary)}
+.ds-btn.pri.danger{color:var(--on-bad)}
+.ds-btn.ds-sm{height:var(--sp-5);padding:0 var(--sp-2);font-size:var(--fs-sm)}
+.ds-btn.ds-link{background:transparent;border-color:transparent;color:var(--primary-tx);text-decoration:underline;padding:0 var(--sp-1)}
+.ds-btn.ds-link:hover{background:var(--hov)}
+.ds-btn.is-busy .ds-btn-label{visibility:hidden}
+.ds-btn-busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.ds-btn[aria-disabled=true]{opacity:.4;pointer-events:none}
+.ico.ds-ico{margin-left:0;align-items:center;justify-content:center;color:inherit}
+
+/* Field, Select */
+.ds-field{display:flex;flex-direction:column;gap:var(--sp-1);margin-bottom:var(--sp-2);min-width:0}
+.ds-field>label,.ds-select>label{color:var(--mut);font-size:var(--fs-sm)}
+.ds-optional{font-style:normal}
+.ds-field input,.ds-field select,.ds-field textarea,.ds-select select{border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--tx);font:inherit;font-size:var(--fs-md)}
+.ds-field input,.ds-field select{height:var(--h-ctl);padding:0 var(--sp-2)}
+.ds-field textarea{padding:var(--sp-2);resize:vertical;width:100%}
+.ds-field input:disabled,.ds-field select:disabled,.ds-field textarea:disabled{background:var(--soft);color:var(--tx-2);cursor:not-allowed}
+.ds-select select:disabled{opacity:.4;cursor:not-allowed}
+.ds-field [aria-invalid=true]{border-color:var(--bad)}
+.ds-hint{color:var(--mut);font-size:var(--fs-sm)}
+.ds-error{color:var(--bad);font-size:var(--fs-sm)}
+.ds-select{display:flex;flex-direction:column;gap:var(--sp-1);min-width:0}
+.ds-select select{height:var(--h-ctl);padding:0 var(--sp-2)}
+.ds-select.compact{flex-direction:row;align-items:center;max-width:150px}
+.ds-select.compact select{height:26px;max-width:150px}
+
+/* Tabs */
+.ds-tabs{display:flex;flex-wrap:nowrap;gap:var(--sp-1);overflow-x:auto;max-width:100%;border-bottom:1px solid var(--line);scrollbar-width:none}
+.ds-tabs::-webkit-scrollbar{display:none}
+.ds-tabs button{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;gap:var(--sp-1);min-height:36px;padding:0 var(--sp-3);border:0;border-bottom:2px solid transparent;background:none;color:var(--mut);cursor:pointer;font:inherit;font-size:var(--fs-md)}
+.ds-tabs button:hover{background:var(--hov)}
+.ds-tabs button.on{color:var(--primary-tx);font-weight:600;border-bottom-color:var(--accent)}
+.ds-tabs button:focus-visible{outline-offset:-2px}
+.ds-tab-count{color:var(--mut);font-size:var(--fs-sm)}
+.ds-tab-dot{width:7px;height:7px;border-radius:var(--r-full);background:var(--bad)}
+
+/* Segmented: .seg supplies the base look */
+.ds-seg button{font-size:var(--fs-md);color:inherit}
+.ds-seg button:disabled{opacity:.4;cursor:not-allowed}
+
+/* FilterBar */
+.ds-filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);min-width:0}
+.ds-filters-row{display:contents}
+
+/* Touch: phones and coarse pointers */
+@media(max-width:600px),(pointer:coarse){
+.ds-btn,.ds-btn.ds-sm{min-height:var(--h-touch);min-width:var(--h-touch)}
+.ico.ds-ico{min-width:var(--h-touch);min-height:var(--h-touch)}
+.ds-field input,.ds-field select,.ds-select select,.ds-select.compact select{height:var(--h-touch);font-size:var(--fs-input)}
+.ds-field textarea{font-size:var(--fs-input)}
+.ds-tabs button{min-height:var(--h-touch)}
+.ds-seg button{min-height:var(--h-touch)}
+}
+@media(max-width:600px){
+.ds-filters{flex-direction:column;align-items:stretch}
+.ds-filters-search{width:100%}
+.ds-filters-search .ds-field,.ds-filters-search input{width:100%;margin-bottom:0}
+.ds-filters-row{display:flex;padding:var(--sp-1);gap:var(--sp-2);overflow-x:auto;max-width:100%;scrollbar-width:none}
+.ds-filters-row>*{flex:0 0 auto}
+}

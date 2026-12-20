@@ -17,7 +17,8 @@ const POLL_MS = 15000
 const MAX_CONFLICT_RETRIES = 4
 const TOAST_MS = 4000
 const TOAST_ACTION_MS = 8000
-export type ToastAction = { label: string; run: () => void }
+// `ms` overrides how long the toast stays (default TOAST_ACTION_MS).
+export type ToastAction = { label: string; run: () => void; ms?: number }
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
 
@@ -62,7 +63,7 @@ export function useSharedDocuments() {
     setToastAction(action ?? null)
     setToastKind(kind ?? null)
     clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => { setToast(''); setToastAction(null) }, action ? TOAST_ACTION_MS : TOAST_MS)
+    toastTimer.current = setTimeout(() => { setToast(''); setToastAction(null) }, action ? (action.ms ?? TOAST_ACTION_MS) : TOAST_MS)
   }, [])
 
   // The chain survives failures; the returned promise carries this job's own result.

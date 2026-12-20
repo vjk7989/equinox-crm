@@ -1,0 +1,56 @@
+{
+  "a-raw-colour-css": {},
+  "b-raw-colour-tsx": {
+    "pages/Appearance.tsx": 2,
+    "pages/Meta.tsx": 1
+  },
+  "c-native-dialog": {
+    "pages/Approvals.tsx": 1,
+    "pages/MetaCampaigns.tsx": 1
+  },
+  "d-hand-built-overlay": {},
+  "e-breakpoint": {
+    "gre/greDesk.css": 4,
+    "inventory.css": 1,
+    "styles/crm-settings.css": 2,
+    "styles/mobile-admin.css": 1
+  },
+  "f-icon-button-label": {},
+  "g-font-size-px": {
+    "gre/greDesk.css": 45,
+    "inventory.css": 7,
+    "styles/call-logs.css": 1,
+    "styles/crm-settings.css": 20,
+    "styles/hr-payroll.css": 1,
+    "styles/hr.css": 10,
+    "styles/pages.css": 4
+  },
+  "h-inline-style": {
+    "App.tsx": 14,
+    "crm/DashboardReports.tsx": 3,
+    "crm/NotificationBell.tsx": 4,
+    "crm/RecordWorkspace.tsx": 2,
+    "crm/WhatsAppThread.tsx": 8,
+    "gre/GreCheckinPanel.tsx": 6,
+    "gre/GreDeskApp.tsx": 3,
+    "gre/GreSteps.tsx": 1,
+    "hr/pages/Performance.tsx": 1,
+    "main.tsx": 1,
+    "pages/Appearance.tsx": 3,
+    "pages/crmSettings/CostSheetSection.tsx": 1,
+    "pages/crmSettings/GreDeskSection.tsx": 1,
+    "pages/crmSettings/MailSection.tsx": 2,
+    "pages/crmSettings/MetaManageSection.tsx": 2,
+    "pages/crmSettings/MetaSection.tsx": 1,
+    "pages/crmSettings/WhatsAppBotSection.tsx": 11,
+    "pages/crmSettings/WhatsAppSection.tsx": 3,
+    "pages/Homes.tsx": 1,
+    "pages/Meta.tsx": 1,
+    "pages/MetaAlerts.tsx": 1,
+    "pages/MetaCampaigns.tsx": 4,
+    "pages/MetaFormBuilder.tsx": 2,
+    "pages/MetaHub.tsx": 1,
+    "pages/MetaWizard.tsx": 3,
+    "pages/WhatsApp.tsx": 2
+  }
+}

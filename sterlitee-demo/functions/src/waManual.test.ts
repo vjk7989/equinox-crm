@@ -44,6 +44,15 @@ describe('sendManual', () => {
     const { outboxId } = await call({ leadId: 'L1', templateId: 't1' })
     expect(docs.get(`wa_outbox/${outboxId}`)).toMatchObject({ category: 'utility', human: true, template: { name: 'hello_tpl', language: 'en' }, status: 'queued', sendAfter: 0 })
   })
+  it('a location-header template uses the brand centre from the settings, or is held as no_centre without one', async () => {
+    const located = { ...template, id: 't3', header: { type: 'location' } }
+    docs.set('shared_documents/templates', { doc: { templates: [located] } })
+    const held = await call({ leadId: 'L1', templateId: 't3', nonce: 'a' })
+    expect(docs.get(`wa_outbox/${held.outboxId}`)).toMatchObject({ status: 'held', reason: 'no_centre', human: true })
+    docs.set('shared_documents/crm_settings', { doc: { whatsapp: { enabled: true }, waBot: { brand: { centre: { name: 'Sales Centre', address: 'Electronic City', latitude: 12.84, longitude: 77.66 } } } } })
+    const sent = await call({ leadId: 'L1', templateId: 't3', nonce: 'b' })
+    expect(docs.get(`wa_outbox/${sent.outboxId}`)).toMatchObject({ status: 'queued', human: true, template: { header: { type: 'location', latitude: 12.84, longitude: 77.66, name: 'Sales Centre', address: 'Electronic City' } } })
+  })
   it('rejects a template that is not live', async () => {
     await expect(call({ leadId: 'L1', templateId: 't2' })).rejects.toMatchObject({ code: 'failed-precondition' })
   })

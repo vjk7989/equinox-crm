@@ -18,7 +18,8 @@ export async function runMailTest(db: Firestore, request: CallableRequest<unknow
   const action = String(((request.data ?? {}) as { action?: unknown }).action ?? '')
   if (action === 'status') {
     const stats = (await db.doc(`mail_stats/${istDate(new Date(now))}`).get()).data()
-    return { sentToday: Number(stats?.count ?? 0), dailyCap: mail.dailyCap }
+    const count = Number(stats?.count ?? 0)
+    return { sentToday: Number.isFinite(count) ? count : 0, dailyCap: mail.dailyCap }
   }
   if (action !== 'send') throw new HttpsError('invalid-argument', 'Unknown action')
   try {

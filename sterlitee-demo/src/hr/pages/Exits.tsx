@@ -7,6 +7,8 @@ import { db } from '../../firebase'
 import { hrClear, hrFnf, hrIssueLetter } from '../api'
 import type { HrSettings } from '../settings'
 import { useAllRequests, useCollection } from '../store'
+import { Banner } from '../../ui/Banner'
+import { EmptyState } from '../../ui/EmptyState'
 import '../../styles/hr-exits.css'
 
 type Asset = { id: string; name: string; returned: boolean; recovery?: number }
@@ -80,7 +82,7 @@ export function Exits({ settings, notify }: ExitsProps) {
       )}
       <div className="panel">
         <h3>Exits</h3>
-        {exits.error && <div className="empty">{exits.error}</div>}
+        {exits.error && <Banner tone="bad">{exits.error}</Banner>}
         <ul className="ex-list">
           {rows.map(exit => (
             <li key={exit.id} className="ex-row">
@@ -93,7 +95,7 @@ export function Exits({ settings, notify }: ExitsProps) {
               </button>
             </li>
           ))}
-          {!rows.length && !exits.loading && <div className="empty">No exits in progress.</div>}
+          {!rows.length && !exits.loading && <EmptyState message="No exits in progress." />}
         </ul>
       </div>
 
@@ -138,7 +140,7 @@ export function Exits({ settings, notify }: ExitsProps) {
                   {!asset.returned && <label className="ex-recover">Recovery ₹<input type="number" min={0} inputMode="numeric" aria-label={`Recovery for ${asset.name}`} defaultValue={asset.recovery ?? 0} onBlur={event => void save(current, { assets: (current.assets ?? []).map((entry, at) => (at === index ? { ...entry, recovery: Math.max(0, Number(event.target.value) || 0) } : entry)) })} /></label>}
                 </li>
               ))}
-              {!(current.assets ?? []).length && <div className="empty">No assets were issued.</div>}
+              {!(current.assets ?? []).length && <EmptyState message="No assets were issued." />}
             </ul>
           </div>
 
@@ -151,7 +153,7 @@ export function Exits({ settings, notify }: ExitsProps) {
                 <div className="ex-line"><b>Net payable</b><b className="num">{inr(current.fnf.net)}</b></div>
                 {current.fnf.net < 0 && <div className="note">Negative: the employee owes the company this amount.</div>}
               </div>
-            ) : <div className="empty">Not computed yet.</div>}
+            ) : <EmptyState message="Not computed yet." />}
           </div>
 
           <div className="panel">
@@ -164,7 +166,7 @@ export function Exits({ settings, notify }: ExitsProps) {
                 </select>
                 <button className="btn" disabled={busy || !chosenTemplate} onClick={() => void run(() => hrIssueLetter({ empId: current.empId, templateId: chosenTemplate, email: true }), 'Letter issued and emailed')}>Issue and email</button>
               </div>
-            ) : <div className="empty">Add a relieving letter template in HR Settings.</div>}
+            ) : <EmptyState message="Add a relieving letter template in HR Settings." action={{ label: 'Open HR Settings', onClick: () => { location.hash = '#/hr-settings' } }} />}
           </div>
         </div>
       )}

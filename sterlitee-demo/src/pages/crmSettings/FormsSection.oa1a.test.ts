@@ -187,7 +187,7 @@ describe('FormsSection', () => {
   it('blocks save for blank names, duplicate names and dropdowns with no list', () => {
     state.draft = draft({ fields: [def({ id: 'a', label: ' ' }), def({ id: 'b', label: 'X' }), def({ id: 'c', label: 'x ' }), def({ id: 'd', label: 'D', type: 'select' })] })
     const nodes = render()
-    const errors = nodes.filter(node => node.type === 'span' && node.props.className === 'cset-error').map(text)
+    const errors = nodes.filter(node => node.props.role === 'alert').map(text)
     expect(errors).toEqual(['Leads: every field needs a name', 'Leads: field names must be different', 'Leads: choose a list for each dropdown'])
     expect(buttonsNamed(nodes, 'Save')[0].props.disabled).toBe(true)
   })

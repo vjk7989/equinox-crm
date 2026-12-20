@@ -41,3 +41,12 @@ describe('sanitizeMeta ids', () => {
     expect(bad.pageId).toBeUndefined()
   })
 })
+
+describe('appId', () => {
+  it('defaults to empty and keeps digits only', () => {
+    expect(DEFAULT_WHATSAPP.appId).toBe('')
+    expect(sanitizeWhatsApp({ appId: ' 12-34 5ab6 ' }).appId).toBe('123456')
+    expect(sanitizeWhatsApp({ appId: 5 }).appId).toBe('')
+    expect(sanitizeWhatsApp({ appId: '9'.repeat(50) }).appId).toHaveLength(30)
+  })
+})

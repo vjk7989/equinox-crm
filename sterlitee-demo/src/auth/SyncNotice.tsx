@@ -1,3 +1,4 @@
+import { fmtTime } from '../data/util'
 import { getLastSyncError } from './sharedStore'
 import type { SyncStatus, ToastAction } from './useSharedDocuments'
 
@@ -8,7 +9,7 @@ export const offlineText = () => {
   return reason ? `${OFFLINE_TEXT} (${reason})` : OFFLINE_TEXT
 }
 
-export const formatTime = (timestamp: number) => new Date(timestamp).toLocaleTimeString('en-GB')
+export const formatTime = (timestamp: number) => fmtTime(new Date(timestamp).toISOString())
 
 // Failures are announced at once (alert); everything else politely (status).
 export const isErrorToast = (message: string) => /^(could not|couldn't|cannot|can't|failed|error|unable|no access|not saved)/i.test(message.trim()) || /\b(failed|must|locked|someone else)\b/i.test(message)

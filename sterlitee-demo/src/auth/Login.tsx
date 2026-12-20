@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Banner } from '../ui/Banner'
 import { doc, getDoc } from 'firebase/firestore'
 import { Eye, EyeOff } from 'lucide-react'
 import { db } from '../firebase'
@@ -30,7 +31,7 @@ function useSupportContact() {
 function Footer() {
   const contact = useSupportContact()
   return (
-    <p className="muted login-help" style={{ textAlign: 'center', fontSize: 12, margin: '16px 0 0' }}>
+    <p className="muted login-help">
       Need help? <a href={`mailto:${contact.email}`}>{contact.email}</a> · {contact.phone}<br />© Sterlitee
     </p>
   )
@@ -39,9 +40,9 @@ function Footer() {
 function PasswordInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [shown, setShown] = useState(false)
   return (
-    <span style={{ position: 'relative', display: 'block' }}>
-      <input type={shown ? 'text' : 'password'} value={value} autoComplete="current-password" style={{ paddingRight: 40, width: '100%' }} onChange={e => onChange(e.target.value)} />
-      <button type="button" className="ico" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)' }} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+    <span className="pw-wrap">
+      <input type={shown ? 'text' : 'password'} value={value} autoComplete="current-password" onChange={e => onChange(e.target.value)} />
+      <button type="button" className="ico pw-toggle" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={16} /> : <Eye size={16} />}</button>
     </span>
   )
 }
@@ -50,7 +51,7 @@ function Hero() {
   return (
     <div className="login-hero">
       <Wordmark height={52} />
-      <div className="login-project"><h2 style={{ margin: 0, color: '#fff', fontSize: 20 }}>Welcome to Sterlitee CRM</h2><small>Sign in with your company account</small></div>
+      <div className="login-project"><h2>Welcome to Sterlitee CRM</h2><small>Sign in with your company account</small></div>
     </div>
   )
 }
@@ -81,12 +82,12 @@ export function Login({ error, onSignIn, onSignInWithLogin }: { error: string; o
         <form onSubmit={e => { e.preventDefault(); void submit() }}>
           <label className="in"><span>Username or email</span><input value={login} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" enterKeyHint="next" onChange={e => setLogin(e.target.value)} /></label>
           <label className="in"><span>Password</span><PasswordInput value={password} onChange={setPassword} /></label>
-          {(error || failure) && <p className="login-err" role="alert">{error || failure}</p>}
+          {(error || failure) && <Banner tone="bad">{error || failure}</Banner>}
           <button className="btn pri wide" type="submit" disabled={busy}>Sign in</button>
         </form>
         <p className="login-reset"><button type="button" onClick={() => void forgot()}>Forgot password?</button></p>
-        {resetMessage && <p className="muted" role="status" style={{ textAlign: 'center', margin: '8px 0 0' }}>{resetMessage}</p>}
-        <p className="muted" style={{ textAlign: 'center', margin: '12px 0' }}>or</p>
+        {resetMessage && <p className="muted login-note" role="status">{resetMessage}</p>}
+        <p className="muted login-or">or</p>
         <button className="btn wide" onClick={onSignIn}>Sign in with Google</button>
         <Footer />
       </div>
@@ -116,10 +117,10 @@ export function ChangePassword({ error, onChange, onSignOut }: { error: string; 
         <form onSubmit={e => { e.preventDefault(); void submit() }}>
           <label className="in"><span>New password</span><input type="password" value={password} autoFocus autoComplete="new-password" onChange={e => setPassword(e.target.value)} /></label>
           <label className="in"><span>Confirm password</span><input type="password" value={confirm} autoComplete="new-password" onChange={e => setConfirm(e.target.value)} /></label>
-          {(problem || error) && <p className="login-err" role="alert">{problem || error}</p>}
+          {(problem || error) && <Banner tone="bad">{problem || error}</Banner>}
           <button className="btn pri wide" type="submit" disabled={busy}>Save password</button>
         </form>
-        <button className="btn wide" style={{ marginTop: 8 }} onClick={onSignOut}>Sign out</button>
+        <button className="btn wide login-signout" onClick={onSignOut}>Sign out</button>
       </div>
     </div>
   )

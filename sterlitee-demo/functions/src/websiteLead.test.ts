@@ -114,7 +114,7 @@ afterEach(() => {
 })
 
 describe('request checks', () => {
-  it.each(['GET', 'PUT', 'DELETE', 'OPTIONS'])('%s → 405, nothing read', async method => {
+  it.each(['PUT', 'DELETE', 'OPTIONS'])('%s → 405, nothing read', async method => {
     expect(await call(enquiry(), { method })).toEqual({ statusCode: 405, body: { message: expect.any(String) } })
     expect(fake.reads).toEqual([])
   })

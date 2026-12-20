@@ -61,7 +61,7 @@ const fails = async (promise: Promise<unknown>, code: string, text: RegExp) => {
 const settings = (whatsapp: Data | undefined, permissions?: Data) =>
   docs.set('shared_documents/crm_settings', { doc: { ...(whatsapp ? { whatsapp } : {}), ...(permissions ? { permissions } : {}) } })
 const crmTemplates = (...templates: Data[]) => docs.set('shared_documents/templates', { doc: { templates } })
-const waTpl = (extra: Data = {}): Data => ({ id: 't1', name: 'Welcome', channel: 'whatsapp', body: 'Hi {{name}}', api: { name: 'welcome_lead', language: 'en', category: 'Marketing' }, ...extra })
+const waTpl = (extra: Data = {}): Data => ({ id: 't1', name: 'Welcome', channel: 'whatsapp', body: 'Hi {{name}}, welcome', api: { name: 'welcome_lead', language: 'en', category: 'Marketing' }, ...extra })
 const submitted = () => fake.requests.find(r => r.method === 'POST')?.body as Data | undefined
 const templateDocs = () => [...docs.keys()].filter(k => k.startsWith('wa_templates/')).sort()
 
@@ -320,8 +320,8 @@ describe('W2.2 submit payload (AC: {name lower_snake <=512, language, category, 
   })
 
   it('length limit is measured after {{word}} becomes {{n}}', () => {
-    const body = `${'a'.repeat(1019)}{{customer_name}}`
-    expect(buildSubmitPayload(waTpl({ body })).components[0].text).toBe(`${'a'.repeat(1019)}{{1}}`)
+    const body = `${'a'.repeat(1018)}{{customer_name}}.`
+    expect(buildSubmitPayload(waTpl({ body })).components[0].text).toBe(`${'a'.repeat(1018)}{{1}}.`)
   })
 
   it('very long body (beyond the 5000 read cap) is still rejected', () => {
@@ -348,14 +348,14 @@ describe('W2.2 submit payload (AC: {name lower_snake <=512, language, category, 
   })
 
   it('repeated {{word}} reuses its number; {{ spaced }} counts as the same key', () => {
-    const payload = buildSubmitPayload(waTpl({ body: 'Hi {{name}} / {{ name }} / {{project}} / {{name}}' }))
-    expect(payload.components[0]).toEqual({ type: 'BODY', text: 'Hi {{1}} / {{1}} / {{2}} / {{1}}', example: { body_text: [['Sample name', 'Sample project']] } })
+    const payload = buildSubmitPayload(waTpl({ body: 'Hi {{name}} / {{ name }} / {{project}} / {{name}} ok' }))
+    expect(payload.components[0]).toEqual({ type: 'BODY', text: 'Hi {{1}} / {{1}} / {{2}} / {{1}} ok', example: { body_text: [['Sample name', 'Sample project']] } })
   })
 
   it('unknown placeholders are numbered too and get a sample', () => {
-    const payload = buildSubmitPayload(waTpl({ body: 'X {{totally_unknown_key}} {{1}}' }))
+    const payload = buildSubmitPayload(waTpl({ body: 'X {{totally_unknown_key}} {{1}} ok' }))
     expect(payload.placeholders).toEqual(['totally_unknown_key', '1'])
-    expect(payload.components[0].text).toBe('X {{1}} {{2}}')
+    expect(payload.components[0].text).toBe('X {{1}} {{2}} ok')
     expect(payload.components[0].example).toEqual({ body_text: [['Sample totally unknown key', 'Sample 1']] })
   })
 
@@ -401,7 +401,7 @@ describe('W2.2 submit payload (AC: {name lower_snake <=512, language, category, 
 
 describe('W2.2 submit write (AC: stores PENDING + Meta id)', () => {
   it('posts exactly {name, language, category, components} to /{waba}/message_templates', async () => {
-    crmTemplates(waTpl({ body: 'Hi {{name}}, see {{project}}' }))
+    crmTemplates(waTpl({ body: 'Hi {{name}}, see {{project}} soon' }))
     fake.set('templates.post', { id: '901', status: 'PENDING', category: 'MARKETING' })
     await run({ action: 'submit', templateId: 't1' })
     const post = fake.requests.find(r => r.method === 'POST')!

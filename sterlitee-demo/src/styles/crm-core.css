@@ -1,0 +1,23 @@
+/* Static layout that used to be inline style on the home, login, reports and floor-plan screens (DS-A7). Tokens only. */
+.login-help{text-align:center;font-size:var(--fs-sm);margin:var(--sp-4) 0 0}
+.pw-wrap{position:relative;display:block}
+.pw-wrap input{padding-right:40px;width:100%}
+.pw-wrap .pw-toggle{position:absolute;right:var(--sp-1);top:50%;transform:translateY(-50%)}
+.login-project h2{margin:0;color:var(--on-primary);font-size:var(--fs-xl)}
+.login-note{text-align:center;margin:var(--sp-2) 0 0}
+.login-or{text-align:center;margin:var(--sp-3) 0}
+.login-signout{margin-top:var(--sp-2)}
+.rep-filters{gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-2)}
+.rep-row{cursor:pointer}
+.fp-empty{padding:20px}
+.floor-plan{max-width:100%;min-width:0}
+.fp-head{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin-bottom:var(--sp-2)}
+.fp-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:var(--sp-2)}
+.fp-tabs .btn,.fp-pdf{min-height:var(--h-touch);min-width:var(--h-touch)}
+.fp-pdf{text-decoration:none}
+.fp-view{margin-bottom:var(--sp-2)}
+.fp-view img{max-width:100%;height:auto;display:block}
+.fp-specs{overflow-wrap:anywhere}
+.fp-specs .tbl{width:100%;table-layout:fixed}
+.fp-specs td{white-space:normal}
+.fp-specs td:first-child{width:40%}

@@ -7,7 +7,9 @@ import { useCrmSettings, type CrmSettings } from '../crm/crmSettings'
 import { backfillPage, friendlyMetaError, listForms, retryLead, runBackfill, subscribePage, type BackfillCounts, type MetaForm } from '../crm/metaClient'
 import { TEST_LEAD_CONFIRM, sendTestLead, testLeadOutcome, archiveForm, buildCreateRequest, buildEditRequest, createForm, draftFromForm, duplicateForm, initialDraft, type FormDraft } from '../crm/metaFormsClient'
 import { fmtStamp } from '../data/util'
-import { Empty, Pill, Tabs } from '../hr/hrUi'
+import { Pill, Tabs } from '../hr/hrUi'
+import { EmptyState } from '../ui/EmptyState'
+import { SkeletonRows } from '../ui/Skeleton'
 import { useDraft } from './crmSettings/section'
 import { MetaFormBuilder } from './MetaFormBuilder'
 import { ConfirmDialog } from '../ui/Dialog'
@@ -27,9 +29,9 @@ function useMetaLeads(source: () => Query) {
 }
 
 function Feedback({ loading, failed, empty, text }: { loading: boolean; failed: boolean; empty: boolean; text: string }) {
-  if (loading) return <Empty>Loading…</Empty>
+  if (loading) return <SkeletonRows rows={4} label="Loading Meta leads" />
   if (failed) return <div className="note">Could not load Meta leads. Check the connection and your access, then try again.</div>
-  return empty ? <Empty>{text}</Empty> : null
+  return empty ? <EmptyState message={text} /> : null
 }
 
 function FormsTab({ save, notify }: MetaProps) {
@@ -93,8 +95,8 @@ function FormsTab({ save, notify }: MetaProps) {
       <p className="hr-muted">Pick a project per form and say where each question goes. Question mapping is shared by all forms; unmapped answers are added to the lead note.</p>
       <p className="hr-muted">Meta forms can't be changed after creation. Edit makes a copy with your changes and archives the old form. Leads keep flowing from both until the old one is archived.</p>
       {error && <div className="note">{error}</div>}
-      {busy && !forms && <Empty>Loading forms…</Empty>}
-      {forms && !forms.length && !error && <Empty>No lead forms found on the connected Page.</Empty>}
+      {busy && !forms && <SkeletonRows rows={4} label="Loading forms" />}
+      {forms && !forms.length && !error && <EmptyState message="No lead forms found on the connected Page." />}
       {forms?.map(form => (
         <div key={form.id} className="cset-grid" style={{ borderTop: '1px solid var(--line, #ddd)', padding: '8px 0' }}>
           <div><b>{form.name}</b> <Pill tone={form.status === 'ACTIVE' ? 'good' : 'mute'}>{form.status || 'unknown'}</Pill><br /><small className="hr-muted">{form.id}</small>
@@ -236,7 +238,7 @@ export function Meta({ save, notify }: MetaProps) {
   const [tab, setTab] = useState<TabId>('forms')
   return (
     <div className="pad">
-      <Tabs tabs={TABS} active={tab} onChange={setTab} />
+      <Tabs tabs={TABS} active={tab} onChange={setTab} label="Meta sections" />
       {tab === 'forms' && <FormsTab save={save} notify={notify} />}
       {tab === 'leads' && <LeadsTab />}
       {tab === 'failed' && <FailedTab notify={notify} />}

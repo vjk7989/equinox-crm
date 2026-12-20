@@ -166,8 +166,9 @@ describe('Discard prompt and nesting', () => {
   })
   it('prompt itself is never dirty, so Escape on it cancels straight away', () => expect(confirmFn).toContain('dirty={false}'))
   it('top dialog sits above the base overlay', () => {
-    const base = Number((allCss.match(/\.ov\{[^}]*z-index:(\d+)/) ?? [])[1])
-    const top = Number((css.match(/\.ov\.top\{z-index:(\d+)\}/) ?? [])[1])
+    const layer = (value: string) => Number(value.startsWith('var(') ? (read('../styles/tokens.css').match(new RegExp(`${value.slice(4, -1)}:(\\d+)`)) ?? [])[1] : value)
+    const base = layer((allCss.match(/\.ov\{[^}]*z-index:([^;}]+)/) ?? [])[1])
+    const top = layer((css.match(/\.ov\.top\{z-index:([^}]+)\}/) ?? [])[1])
     expect(top).toBeGreaterThan(base)
   })
 })
@@ -216,9 +217,10 @@ describe('ScheduleModal and StatusChangeModal on Dialog', () => {
     })
     it(`${name}: save goes through useSubmit, buttons disable while saving and offer Retry after a failure`, () => {
       expect(source).toMatch(/submit\(\(\) => onSave\(/)
-      expect(source).toMatch(/disabled=\{busy\} onClick=\{save\}/)
-      expect(source).toContain("busy ? 'Saving…' : saveError ? 'Retry'")
-      expect(source).toContain('{(error || saveError) && <em className="err">')
+      // DS-A6: Button busy disables the button and shows "Saving…"; Cancel stays disabled while busy.
+      expect(source).toMatch(/<Button variant="primary" busy=\{busy\} onClick=\{save\}>\{saveError \? 'Retry'/)
+      expect(source).toMatch(/<Button disabled=\{busy\} onClick=\{requestClose\}>Cancel<\/Button>/)
+      expect(source).toContain('{(error || saveError) && <Banner tone="bad">')
     })
     it(`${name}: does not pass dirty, so Dialog tracks typing itself`, () => expect(source).not.toMatch(/<Dialog[^>]*dirty=/))
   }

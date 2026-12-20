@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { Dialog } from '../ui/Dialog'
+import { Banner } from '../ui/Banner'
+import { Button } from '../ui/Button'
+import { Segmented } from '../ui/Segmented'
 import { SCHEDULE_KINDS } from '../../functions/src/crm/schedulingLib'
 import { activeItems } from '../../functions/src/crm/listsLib'
 import { useCrmSettings } from './crmSettings'
@@ -34,7 +37,7 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
   const [problem, setError] = useState('')
   const field = scheduleErrorField(problem)
   const error = field ? '' : problem
-  const fieldError = (name: string) => field === name && <em className="err" id={`sch-err-${name}`}>{problem}</em>
+  const fieldError = (name: string) => field === name && <small className="ds-error" role="alert" id={`sch-err-${name}`}>{problem}</small>
   const describe = (name: string) => field === name ? { 'aria-invalid': true, 'aria-describedby': `sch-err-${name}` } : {}
   const setDay = (day: string) => { setStart(`${day}T${start.slice(11, 16) || '10:00'}`); setError('') }
   const { busy, error: saveError, submit } = useSubmit()
@@ -48,10 +51,10 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
   }
   return (
     <Dialog title={`Schedule${lead ? ` for ${lead.name}` : ''}`} onClose={onClose} busy={busy}
-      footer={requestClose => <><button className="btn" disabled={busy} onClick={requestClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : saveError ? 'Retry' : kind === 'site_visit' ? 'Schedule visit' : `Add ${kindLabel(kind, scheduling).toLowerCase()}`}</button></>}>
+      footer={requestClose => <><Button disabled={busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>{saveError ? 'Retry' : kind === 'site_visit' ? 'Schedule visit' : `Add ${kindLabel(kind, scheduling).toLowerCase()}`}</Button></>}>
           <label className="in"><span>Type</span><select value={kind} onChange={event => pickKind(event.target.value as ScheduleKind)}>{KINDS.map(item => <option key={item} value={item}>{kindLabel(item, scheduling)}</option>)}</select></label>
           <div className="in"><span>Date</span>
-            <div className="seg out-seg" role="group" aria-label="Day"><button type="button" aria-pressed={start.slice(0, 10) === followUpDay(0)} className={start.slice(0, 10) === followUpDay(0) ? 'on' : ''} onClick={() => setDay(followUpDay(0))}>Today</button><button type="button" aria-pressed={start.slice(0, 10) === followUpDay(1)} className={start.slice(0, 10) === followUpDay(1) ? 'on' : ''} onClick={() => setDay(followUpDay(1))}>Tomorrow</button></div>
+            <Segmented label="Day" options={[{ id: 'today', label: 'Today' }, { id: 'tomorrow', label: 'Tomorrow' }]} value={(start.slice(0, 10) === followUpDay(0) ? 'today' : start.slice(0, 10) === followUpDay(1) ? 'tomorrow' : '') as 'today'} onChange={id => setDay(followUpDay(id === 'today' ? 0 : 1))} />
             <input type="date" aria-label="Date" {...describe('start')} value={start.slice(0, 10)} onChange={event => setDay(event.target.value)} />{fieldError('start')}</div>
           <label className="in"><span>Time</span><input type="time" {...describe('start')} value={start.slice(11, 16)} onChange={event => { setStart(`${start.slice(0, 10)}T${event.target.value}`); setError('') }} /></label>
           <label className="in"><span>For</span><select {...describe('exec')} value={exec} disabled={Boolean(lockExec)} onChange={event => setExec(event.target.value)}>{execOptions.map(name => <option key={name}>{name}</option>)}</select>{fieldError('exec')}</label>
@@ -60,7 +63,7 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
           <details key={field === 'minutes' ? 'open' : 'closed'} open={field === 'minutes'}><summary>More options</summary>
             <label className="in"><span>Duration (minutes)</span><input type="number" {...describe('minutes')} inputMode="numeric" min={scheduling.minMinutes} max={scheduling.maxMinutes} value={minutes} onChange={event => setMinutes(Number(event.target.value))} />{fieldError('minutes')}</label>
           </details>
-          {(error || saveError) && <em className="err">{error || saveError}</em>}
+          {(error || saveError) && <Banner tone="bad">{error || saveError}</Banner>}
     </Dialog>
   )
 }

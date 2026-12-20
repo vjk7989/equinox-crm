@@ -12,6 +12,10 @@ import { hrDecide, hrSubmit, openStoredFile } from '../api'
 import type { HrEnv } from '../env'
 import { Empty, MonthCalendar, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, money, monthLabel, monthOf, shiftMonth, timeOf, todayIst } from '../hrUi'
 import { useApprovalsForMe, useAllRequests, useCollection, useAttendance, useDocument, useMyAssets, useMyEmployee, useMyLetters, useMyPayslips, useMyRequests, type EmployeeRecord, type RequestRecord, type WithId } from '../store'
+import { ConfirmDialog } from '../../ui/Dialog'
+import { SkeletonRows } from '../../ui/Skeleton'
+import { StatTile } from '../../ui/StatTile'
+import { Banner } from '../../ui/Banner'
 import '../../styles/hr.css'
 
 export const MY_HR_TABS = [
@@ -53,14 +57,14 @@ function AttendanceTab({ env, employee }: TabProps) {
       </div>
       {env.settings.regularize.enabled && <FixAttendanceForm env={env} />}
       {summary && (
-        <div className="hr-stats">
-          <div><b>{summary.paidDays}</b><span>Paid days</span></div>
-          <div><b>{summary.presentDays}</b><span>Present</span></div>
-          <div><b>{summary.leaveDays}</b><span>Leave</span></div>
-          <div><b>{summary.lopDays}</b><span>Loss of pay</span></div>
+        <div className="stat-grid">
+          <StatTile label="Paid days" value={String(summary.paidDays)} />
+          <StatTile label="Present" value={String(summary.presentDays)} />
+          <StatTile label="Leave" value={String(summary.leaveDays)} />
+          <StatTile label="Loss of pay" value={String(summary.lopDays)} />
         </div>
       )}
-      {attendance.error && <p className="hr-error">{attendance.error}</p>}
+      {attendance.error && <Banner tone="bad">{attendance.error}</Banner>}
       <MonthCalendar month={month} days={byDate} holidays={holidays} />
       {!attendance.loading && !attendance.rows.length && <Empty>No attendance recorded for this month yet. Days are finalised each night.</Empty>}
     </>
@@ -95,7 +99,7 @@ function FixAttendanceForm({ env }: { env: HrEnv }) {
         <label className="in wide"><span>Reason</span><input value={form.reason} maxLength={200} onChange={event => setForm({ ...form, reason: event.target.value })} /></label>
       </div>
       <p className="hr-muted">You can correct days up to {maxDaysBack} days back. Your manager and HR approve it.</p>
-      {error && <p className="hr-error">{error}</p>}
+      {error && <Banner tone="bad">{error}</Banner>}
       <div className="hr-actions"><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn pri" onClick={() => void submit()}>Send</button></div>
     </div>
   )
@@ -126,7 +130,7 @@ function CompOffForm({ env }: { env: HrEnv }) {
         <label className="in wide"><span>Reason (optional)</span><input value={form.reason} maxLength={200} onChange={event => setForm({ ...form, reason: event.target.value })} /></label>
       </div>
       <p className="hr-muted">For a Sunday, weekly off or holiday you worked. Claim within {claimWindowDays} days.</p>
-      {error && <p className="hr-error">{error}</p>}
+      {error && <Banner tone="bad">{error}</Banner>}
       <div className="hr-actions"><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn pri" onClick={() => void submit()}>Send</button></div>
     </div>
   )
@@ -176,8 +180,8 @@ function LeaveTab({ env, employee }: TabProps) {
   }
   return (
     <>
-      <div className="hr-stats">
-        {leaveTypes.map(item => <div key={item.id}><b>{availableOf(item)}</b><span>{item.name}</span></div>)}
+      <div className="stat-grid">
+        {leaveTypes.map(item => <StatTile key={item.id} label={item.name} value={String(availableOf(item))} />)}
       </div>
       <div className="hr-card">
         <h3>Request leave</h3>
@@ -189,7 +193,7 @@ function LeaveTab({ env, employee }: TabProps) {
           <label className="in wide"><span>Reason (optional)</span><input value={reason} maxLength={200} onChange={event => setReason(event.target.value)} /></label>
         </div>
         <p className="hr-muted">{days} working day(s), {available} available.{env.settings.holidays.length ? ' Holidays and weekly offs are not counted.' : ''}</p>
-        {error && <p className="hr-error">{error}</p>}
+        {error && <Banner tone="bad">{error}</Banner>}
         <button className="btn pri" disabled={busy || days <= 0} onClick={() => void submit()}>Send request</button>
       </div>
       {env.settings.compOff.enabled && <CompOffForm env={env} />}
@@ -203,7 +207,7 @@ function LeaveTab({ env, employee }: TabProps) {
 
 function PayslipsTab({ env }: TabProps) {
   const slips = useMyPayslips(env.user.email)
-  if (slips.error) return <p className="hr-error">{slips.error}</p>
+  if (slips.error) return <Banner tone="bad">{slips.error}</Banner>
   if (!slips.rows.length) return <Empty>No payslips released yet.</Empty>
   return (
     <div className="hr-list">
@@ -243,14 +247,14 @@ function ClaimsTab({ env }: TabProps) {
   return (
     <>
       <div className="hr-card">
-        <Tabs tabs={[{ id: 'reimbursement', label: 'Reimbursement' }, { id: 'advance', label: 'Salary advance' }]} active={kind} onChange={setKind} />
+        <Tabs tabs={[{ id: 'reimbursement', label: 'Reimbursement' }, { id: 'advance', label: 'Salary advance' }]} active={kind} onChange={setKind} label="Request type" />
         <div className="hr-form">
           <label className="in"><span>Amount (Rs.)</span><input inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} /></label>
           {kind === 'reimbursement' && <label className="in"><span>Expense date</span><input type="date" value={date} max={todayIst()} onChange={event => setDate(event.target.value)} /></label>}
           {kind === 'advance' && <label className="in"><span>Recover over (months)</span><input inputMode="numeric" value={instalments} onChange={event => setInstalments(event.target.value)} /></label>}
           <label className="in wide"><span>{kind === 'advance' ? 'Reason' : 'Description'}</span><input value={text} maxLength={200} onChange={event => setText(event.target.value)} /></label>
         </div>
-        {error && <p className="hr-error">{error}</p>}
+        {error && <Banner tone="bad">{error}</Banner>}
         <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit</button>
       </div>
       <h3 className="hr-h">My claims</h3>
@@ -306,8 +310,9 @@ function ResignTab({ env }: TabProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const open = requests.rows.find(row => row.type === 'resignation' && row.status !== 'rejected')
+  const [confirming, setConfirming] = useState(false)
   const submit = async () => {
-    if (!window.confirm('Submit your resignation? Your manager and HR will review it.')) return
+    setConfirming(false)
     setBusy(true)
     setError('')
     const result = await hrSubmit({ type: 'resignation', payload: { reason: reason.trim(), ...(lastDay ? { lastWorkingDay: lastDay } : {}) } })
@@ -323,8 +328,9 @@ function ResignTab({ env }: TabProps) {
         <label className="in"><span>Preferred last working day (optional)</span><input type="date" value={lastDay} min={todayIst()} onChange={event => setLastDay(event.target.value)} /></label>
         <label className="in wide"><span>Reason</span><input value={reason} maxLength={300} onChange={event => setReason(event.target.value)} /></label>
       </div>
-      {error && <p className="hr-error">{error}</p>}
-      <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit resignation</button>
+      {error && <Banner tone="bad">{error}</Banner>}
+      <button className="btn pri" disabled={busy} onClick={() => setConfirming(true)}>Submit resignation</button>
+      {confirming && <ConfirmDialog title="Submit resignation" body={`Your manager and HR will review it. If it is approved, your ${env.settings.noticeDays}-day notice period applies (${env.settings.probationNoticeDays} during probation).`} confirmLabel="Submit resignation" destructive onConfirm={() => void submit()} onCancel={() => setConfirming(false)} />}
     </div>
   )
 }
@@ -354,7 +360,7 @@ function ApprovalsTab({ env }: { env: HrEnv }) {
   if (!rows.length) return <Empty>Nothing is waiting for your decision.</Empty>
   return (
     <div className="hr-list">
-      {error && <p className="hr-error">{error}</p>}
+      {error && <Banner tone="bad">{error}</Banner>}
       {rows.map(row => (
         <div className="hr-card" key={row.id}>
           <div className="hr-row"><b>{REQUEST_LABELS[row.type] ?? row.type} - {nameOf(row.employeeEmail)}</b><Pill tone="warn">pending</Pill></div>
@@ -375,11 +381,11 @@ export function MyHr({ env, tab, onTab }: { env: HrEnv; tab: MyHrTab; onTab: (ta
   const needsEmployee = tab !== 'approvals'
   return (
     <div className="hr-page">
-      <Tabs tabs={[...MY_HR_TABS]} active={tab} onChange={onTab} />
+      <Tabs tabs={[...MY_HR_TABS]} active={tab} onChange={onTab} label="My HR sections" />
       {tab === 'attendance' && <NoticesCard notify={env.notify} />}
-      {error && <p className="hr-error">{error}</p>}
+      {error && <Banner tone="bad">{error}</Banner>}
       {needsEmployee && !employee ? (
-        loading ? <Empty>Loading…</Empty> : <Empty>No employee record is linked to {env.user.email}. Ask HR to add you in Employees with this email.</Empty>
+        loading ? <SkeletonRows rows={4} label="Loading your record" /> : <Empty>{`No employee record is linked to ${env.user.email}. Ask HR to add you in Employees with this email.`}</Empty>
       ) : (
         <>
           {tab === 'attendance' && employee && <AttendanceTab env={env} employee={employee} />}

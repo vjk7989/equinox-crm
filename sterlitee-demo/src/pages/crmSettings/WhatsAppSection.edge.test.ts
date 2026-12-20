@@ -59,6 +59,8 @@ describe('AC: edits every crm_settings.whatsapp field', () => {
     const draft: WhatsAppSettings = {
       enabled: true,
       wabaId: CONNECTED.wabaId,
+      appId: '1234567890',
+      cpRule: 'block',
       quietHours: { enabled: false, start: '22:30', end: '07:15', appliesTo: 'all' },
       limits: { dailyRecipientCap: 750, perLeadMarketingPerWeek: 0, minGapSeconds: 3600 },
       optInRequiredForMarketing: false,
@@ -263,5 +265,14 @@ describe('sanitize round trip', () => {
     const { savedWhatsApp } = mount({ canManageMarketing: true, draft: future, saved: future })
     frame().onSave()
     expect(savedWhatsApp()).toMatchObject({ templateMode: 'strict', limits: { perHour: 50 } })
+  })
+})
+
+describe('C5 App ID and channel partner rule', () => {
+  it('shows the App ID and the CP rule with one-line help', () => {
+    const html = mount({ canManageMarketing: true }).html
+    expect(html).toContain('Meta App ID')
+    expect(html).toContain('Utility only (default)')
+    expect(html).toContain('service messages only')
   })
 })

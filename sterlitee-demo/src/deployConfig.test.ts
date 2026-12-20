@@ -138,6 +138,11 @@ describe('cloudbuild-smart.yaml (change-aware pipeline)', () => {
     for (const file of ALL_TESTS) expect(steps.filter(select => select(file)).length, file).toBe(1)
   })
 
+  it('test-scripts waits for build-functions, which a scripts-only change also triggers (scripts/migrate requires functions/lib)', () => {
+    expect(body('test-scripts')).toMatch(/waitFor:[^\n]*build-functions/)
+    expect(read(join(REPO, 'ci', 'affected.mjs'))).toMatch(/buildFunctions: has\('functions'\) \|\| has\('scripts'\)/)
+  })
+
   it('deploys with a computed --only to regal-park-crm non-interactively', () => {
     const deploy = body('deploy')
     expect(deploy).toMatch(/deploy-functions\.mjs deploy --plan "\$\$PLAN_DEPLOY"/)

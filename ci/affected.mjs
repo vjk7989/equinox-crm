@@ -71,7 +71,8 @@ export function computePlan(current, deployed, { forceAll = false } = {}) {
     changed: [...changed],
     // tsc (typecheck) runs inside both builds
     buildApp: has('app'),
-    buildFunctions: has('functions'),
+    // scripts/migrate tests require functions/lib, so a scripts change builds (and installs) functions too; deploy is unaffected
+    buildFunctions: has('functions') || has('scripts'),
     buildQuestionnaire: has('questionnaire'),
     // the site tests live under questionnaire/ and share qLib with the functions, so either side's tests run for a questionnaire change
     testApp: has('app') || has('questionnaire'),

@@ -193,6 +193,8 @@ describe('computePlan', () => {
   it('scripts-only change → scripts tests, deploy nothing', () => {
     const plan = planFor('scripts/a.mjs')
     expect(plan).toMatchObject({ testScripts: true, deploy: [], buildApp: false, install: true })
+    // scripts/migrate tests require functions/lib and its node_modules
+    expect(plan).toMatchObject({ buildFunctions: true, installFunctions: true, openCallables: false, firebaseOnly: '' })
   })
 
   it('unknown-file change → nothingToDo', () => {

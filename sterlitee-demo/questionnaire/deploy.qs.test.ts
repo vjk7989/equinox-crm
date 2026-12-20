@@ -13,7 +13,7 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 type Site = { target: string; public: string; ignore: string[]; rewrites: unknown[]; headers?: unknown[] }
 const firebase = JSON.parse(read('../firebase.json')) as { hosting: Site[] }
 const firebaserc = JSON.parse(read('../.firebaserc')) as { projects: { default: string }; targets: Record<string, { hosting: Record<string, string[]> }> }
-const cloudbuild = read('../../cloudbuild-smart.yaml')
+const ci = read('../../.github/workflows/ci.yml')
 
 const PREVIOUS_CRM_HOSTING = {
   public: 'dist',
@@ -46,7 +46,7 @@ describe('hosting', () => {
 describe('open callables', () => {
   const list: string[] = publicFunctionNames(fileURLToPath(new URL('../functions/src', import.meta.url)))
   it('opens the list derived from index.ts, which includes the five q* endpoints once each', () => {
-    expect(cloudbuild).toContain('for s in $$PLAN_CALLABLES;')
+    expect(ci).toContain('for s in $PLAN_CALLABLES;')
     expect(list.filter(name => Q_ENDPOINTS.includes(name)).sort()).toEqual([...Q_ENDPOINTS].sort())
     expect(new Set(list).size).toBe(list.length)
   })
@@ -54,8 +54,8 @@ describe('open callables', () => {
     const exported = (read('../functions/src/index.ts').match(/export \{([^}]*)\} from '\.\/questionnaire'/) ?? [])[1]?.split(',').map(name => name.trim().toLowerCase()) ?? []
     expect(exported.sort()).toEqual([...Q_ENDPOINTS].sort())
   })
-  it('the build-questionnaire step is gated on its plan flag', () => {
-    expect(cloudbuild).toMatch(/id: build-questionnaire[\s\S]*?PLAN_BUILD_QUESTIONNAIRE', 'npm', 'run', 'q:build'/)
+  it('the build-questionnaire job is gated on its plan flag', () => {
+    expect(ci).toMatch(/build-questionnaire:[\s\S]*?if:[^\n]*buildQuestionnaire[\s\S]*?run: npm run q:build/)
   })
 })
 

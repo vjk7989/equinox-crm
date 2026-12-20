@@ -138,7 +138,7 @@ describe('B1 Approvals decision flow (source shape)', () => {
   it('Approve and Reject only open the confirm; nothing is saved from the card buttons', () => {
     expect(src).toMatch(/onClick=\{\(\) => setAsking\('approve'\)\}>Approve</)
     expect(src).toMatch(/onClick=\{\(\) => setAsking\('reject'\)\}>Reject</)
-    expect(src).toMatch(/onConfirm=\{\(\) => confirm\(asking\)\}/)
+    expect(src).toMatch(/onConfirm=\{\(\) => decide\(asking\)\}/)
     expect(src.match(/decideApproval\(/g)).toHaveLength(1)
   })
   it('the confirm text names the subject and the formatted amount, for approve and for reduce', () => {

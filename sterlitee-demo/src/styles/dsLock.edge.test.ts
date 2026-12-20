@@ -17,7 +17,10 @@ const SRC = fileURLToPath(new URL('..', import.meta.url))
 const APP = join(SRC, '..')
 const lf = (text: string) => text.replace(/\r\n/g, '\n')
 const read = (file: string) => lf(readFileSync(join(SRC, file), 'utf8'))
-const atHead = (file: string) => lf(execSync(`git show HEAD:./${file}`, { cwd: APP, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }))
+// Pinned to the commit before the change; a shallow clone (CI) lacks it, so those tests skip.
+const BASE = 'fe58f141'
+const available = (() => { try { execSync(`git cat-file -e ${BASE}`, { cwd: APP, stdio: 'ignore' }); return true } catch { return false } })()
+const atHead = (file: string) => lf(execSync(`git show ${BASE}:./${file}`, { cwd: APP, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }))
 
 // ---------- guard lifted from designSystem.guard.test.ts ----------
 type GuardRule = { id: string; kind: 'css' | 'tsx' | 'code' | 'all'; count: (text: string, file: string) => number }
@@ -49,7 +52,7 @@ const treeCounts = () => {
   return result
 }
 const BASELINE: Record<string, Record<string, number>> = JSON.parse(read('styles/ds-baseline.json'))
-const HEAD_BASELINE: Record<string, Record<string, number>> = JSON.parse(atHead('src/styles/ds-baseline.json'))
+const HEAD_BASELINE: Record<string, Record<string, number>> = available ? JSON.parse(atHead('src/styles/ds-baseline.json')) : {}
 
 describe('AC1 guard catches every kind of new exception', () => {
   it('lifted all eight rules', () => expect(RULES.map(item => item.id[0]).join('')).toBe('abcdefgh'))
@@ -69,7 +72,7 @@ describe('AC1 guard catches every kind of new exception', () => {
     expect(count('c', 'const applyPending = async () => {}\nonConfirm={() => void applyPending()}', 'pages/MetaCampaigns.tsx')).toBe(0)
   })
   it('native dialog: a parameter named confirm (run: (confirm: boolean)) is not a call', () => expect(count('c', 'run: (confirm: boolean) => Promise<unknown>')).toBe(0))
-  it('native dialog: HEAD Approvals/MetaCampaigns each had one false positive from the shadowing local confirm()', () => {
+  it.skipIf(!available)('native dialog: HEAD Approvals/MetaCampaigns each had one false positive from the shadowing local confirm()', () => {
     expect(count('c', atHead('src/pages/Approvals.tsx'), 'pages/Approvals.tsx')).toBe(1)
     expect(count('c', atHead('src/pages/MetaCampaigns.tsx'), 'pages/MetaCampaigns.tsx')).toBe(1)
   })
@@ -120,10 +123,10 @@ describe('AC2 baseline is locked to the tree and only shrinks', () => {
     for (const [id, entries] of Object.entries(BASELINE)) for (const [file, value] of Object.entries(entries)) expect(value, `${id} ${file}`).toBeGreaterThan(0)
   })
   it('matches the current tree exactly', () => expect(treeCounts()).toEqual(BASELINE))
-  it('never raises a count or adds a file compared with HEAD', () => {
+  it.skipIf(!available)('never raises a count or adds a file compared with HEAD', () => {
     for (const [id, entries] of Object.entries(BASELINE)) for (const [file, value] of Object.entries(entries)) expect(value, `${id} ${file}`).toBeLessThanOrEqual(HEAD_BASELINE[id]?.[file] ?? 0)
   })
-  it('dropped the four cleared entries: Meta colour, Approvals and MetaCampaigns dialogs; Appearance went 2 -> 1', () => {
+  it.skipIf(!available)('dropped the four cleared entries: Meta colour, Approvals and MetaCampaigns dialogs; Appearance went 2 -> 1', () => {
     expect(BASELINE['b-raw-colour-tsx']).toEqual({ 'pages/Appearance.tsx': 1 })
     expect(BASELINE['c-native-dialog']).toEqual({})
     expect(HEAD_BASELINE['b-raw-colour-tsx']['pages/Appearance.tsx']).toBe(2)
@@ -131,12 +134,12 @@ describe('AC2 baseline is locked to the tree and only shrinks', () => {
 })
 
 describe('AC3 behaviour unchanged', () => {
-  it('Approvals: the only change is confirm -> decide (handler body and wiring identical)', () => {
+  it.skipIf(!available)('Approvals: the only change is confirm -> decide (handler body and wiring identical)', () => {
     const expected = atHead('src/pages/Approvals.tsx').replace('const confirm = (decision', 'const decide = (decision').replace('onConfirm={() => confirm(asking)}', 'onConfirm={() => decide(asking)}')
     expect(read('pages/Approvals.tsx')).toBe(expected)
   })
   it('Approvals: no leftover call to an unbound confirm( (would now hit window.confirm)', () => expect(read('pages/Approvals.tsx')).not.toMatch(/(?<![\w$.])confirm\(/))
-  it('MetaCampaigns: the only change is confirm -> applyPending (handler body and wiring identical)', () => {
+  it.skipIf(!available)('MetaCampaigns: the only change is confirm -> applyPending (handler body and wiring identical)', () => {
     const expected = atHead('src/pages/MetaCampaigns.tsx').replace('const confirm = async () =>', 'const applyPending = async () =>').replace('onConfirm={() => void confirm()}', 'onConfirm={() => void applyPending()}')
     expect(read('pages/MetaCampaigns.tsx')).toBe(expected)
   })
@@ -161,7 +164,7 @@ describe('AC3 behaviour unchanged', () => {
   })
   it('Appearance: an invalid hex still shows the format error', () => expect(renderAppearance('#12')).toContain('Use a 6-digit hex colour'))
   it('Appearance: the white comparison stays a raw value (the one documented exception)', () => expect(read('pages/Appearance.tsx')).toContain("contrastRatio(draft.primary, '#FFFFFF') < 3"))
-  it('Appearance: apart from the error copy and a comment, nothing else changed', () => {
+  it.skipIf(!available)('Appearance: apart from the error copy and a comment, nothing else changed', () => {
     const current = read('pages/Appearance.tsx').replace(/\n\s*\/\/ White is the colour[^\n]*/, '').replace('Use a 6-digit hex colour (a # followed by six characters 0-9 or A-F)', 'Use a 6-digit hex colour like #181545')
     expect(current).toBe(atHead('src/pages/Appearance.tsx'))
   })
@@ -178,19 +181,19 @@ describe('AC3 behaviour unchanged', () => {
     expect(tokens).toMatch(/\[data-mode=dark\]\{[^}]*--line:#[0-9a-fA-F]{3,6}/)
     expect(read('main.tsx')).toContain("import './styles/tokens.css'")
   })
-  it('Meta: the only change is dropping the #ddd fallback', () => expect(read('pages/Meta.tsx')).toBe(atHead('src/pages/Meta.tsx').replace('var(--line, #ddd)', 'var(--line)')))
+  it.skipIf(!available)('Meta: the only change is dropping the #ddd fallback', () => expect(read('pages/Meta.tsx')).toBe(atHead('src/pages/Meta.tsx').replace('var(--line, #ddd)', 'var(--line)')))
 
   const EMPTY_DIV = /<div className="empty">([^<{]*)<\/div>/g
   const EMPTY_STATE = /<EmptyState message="([^"]*)" \/>/g
   const PAGES = ['pages/Homes.tsx', 'pages/SignInActivity.tsx', 'pages/Tasks.tsx', 'pages/Templates.tsx']
-  it.each(PAGES)('%s: every old div.empty message is now an EmptyState message, word for word', file => {
+  it.skipIf(!available).each(PAGES)('%s: every old div.empty message is now an EmptyState message, word for word', file => {
     const before = [...atHead(`src/${file}`).matchAll(EMPTY_DIV)].map(found => found[1])
     const now = [...read(file).matchAll(EMPTY_STATE)].map(found => found[1])
     expect(before.length).toBeGreaterThan(0)
     expect(now).toEqual(before)
     expect(read(file)).not.toContain('className="empty"')
   })
-  it.each(PAGES)('%s: apart from the swap and one import, the file is unchanged', file => {
+  it.skipIf(!available).each(PAGES)('%s: apart from the swap and one import, the file is unchanged', file => {
     const current = read(file).replace("import { EmptyState } from '../ui/EmptyState'\n", '').replace(EMPTY_STATE, '<div className="empty">$1</div>')
     expect(current).toBe(atHead(`src/${file}`))
     expect(read(file).match(/import \{ EmptyState \} from '\.\.\/ui\/EmptyState'/g)).toHaveLength(1)

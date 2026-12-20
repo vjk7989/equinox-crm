@@ -69,6 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-deps
+        with:
+          functions: 'true'   # the app type-checks and tests shared functions/src code
       - run: npm run build
         working-directory: sterlitee-demo
       - if: github.event_name != 'pull_request'
@@ -117,6 +119,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: ./.github/actions/setup-deps
+        with:
+          functions: 'true'   # the app type-checks and tests shared functions/src code
       # a plain 'src' filter also matches functions/src; CLI --exclude replaces the config's exclude list
       - run: npx vitest run --exclude 'functions/**' --exclude 'scripts/**' --exclude 'tests/**' --exclude '**/node_modules/**' --exclude 'dist/**'
         working-directory: sterlitee-demo

@@ -1,5 +1,6 @@
 // M17: one QA login per role (for walkthrough videos) plus a little clearly-labelled QA TEST data for QA Executive.
 // Dry-run by default; --apply --backup=gs://... creates. --disable deactivates the six logins and archives the QA TEST records.
+// --enable=admin,hr [--apply --backup=gs://...] re-activates only those QA logins (users + Auth); QA TEST records stay archived.
 //  - logins mirror m-staff-accounts (usernames/, allowlist/, Auth, access-doc user) but start Active with NO forced password change
 //  - passwords go only to the passwords file (outside the repo) and are never printed or reported
 //  - the QA people must not appear in any lead-assignment list: the plan scans the settings docs and apply refuses if they do
@@ -9,7 +10,7 @@ import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createClient, parseArgs, PROJECT_ID, readMarker, runMigration, setWrite, shouldRun, toFields, verifyBackup, writeMarker, writeReport, accessToken } from './lib.mjs'
 import { checkPasswordsFile, createAccount, identityClient, planStaff, scrubError, tempPassword } from './m-staff-accounts.mjs'
-import { disableAccounts } from './m11-test-data.mjs'
+import { disableAccounts, enableAccounts } from './m11-test-data.mjs'
 
 export const ID = 'm17-qa-role-users'
 export const BY = 'system:m17'
@@ -190,9 +191,55 @@ async function disable(argv) {
   console.log(`report: ${result.file}`)
 }
 
+export function parseRoles(list) {
+  const roles = String(list ?? '').split(',').map(item => item.trim()).filter(Boolean)
+  if (!roles.length) refuse('--enable needs a comma list of role ids')
+  const unknown = roles.filter(role => !ROLES.some(([id]) => id === role))
+  if (unknown.length) refuse(`unknown role id(s): ${unknown.join(', ')}`)
+  return [...new Set(roles)]
+}
+
+// Pure: --enable=<roles>. Only qaTest entries with the matching QA email become Active; QA TEST records stay archived.
+export function planEnable({ access }, roles, now = new Date()) {
+  const base = access?.doc ?? refuse('access document not found')
+  const users = Array.isArray(base.users) ? base.users : refuse('access users missing')
+  const emails = new Set(QA_USERS.filter(person => roles.includes(person.role)).map(person => person.email))
+  const report = { users: [] }
+  const nextUsers = users.map(user => {
+    if (user?.qaTest !== true || !emails.has(lower(user.email))) return user
+    report.users.push({ email: user.email, from: user.status, to: 'Active' })
+    return user.status === 'Active' ? user : { ...user, status: 'Active' }
+  })
+  const writes = report.users.some(item => item.from !== 'Active') ? [patch('shared_documents/access', { doc: { ...base, users: nextUsers }, updatedAt: now.toISOString(), updatedBy: BY })] : []
+  return { report, writes, authEnable: report.users.map(item => lower(item.email)) }
+}
+
+export async function enable(argv, deps = {}) {
+  const arg = argv.find(item => item.startsWith('--enable='))
+  const roles = parseRoles(arg?.slice('--enable='.length))
+  let emails = []
+  const result = await runMigration(`${ID}-enable-${roles.join('-')}`, argv.filter(item => item !== arg), async client => {
+    const plan = planEnable({ access: await client.get('shared_documents/access') }, roles)
+    emails = plan.authEnable
+    return plan
+  }, { client: deps.client ?? createClient(), run: deps.run })
+  if (result.applied) {
+    try { result.report.authEnabled = await (deps.enableAccounts ?? enableAccounts)(emails) } catch (error) {
+      console.error(`Firestore changes are committed but the Auth enable failed (${error.message}). Re-run with --force to retry.`)
+      process.exitCode = 1
+    }
+  }
+  return result
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const argv = process.argv.slice(2)
-  if (argv.includes('--disable')) await disable(argv.filter(arg => arg !== '--disable'))
+  if (argv.some(arg => arg.startsWith('--enable='))) {
+    const result = await enable(argv)
+    console.log(`mode: ${result.report.mode} writes: ${result.report.writeCount} applied: ${result.applied}`)
+    console.log(`users: ${result.report.users.map(item => `${item.email} (${item.from} -> Active)`).join(', ') || 'none'}`)
+    console.log(`report: ${result.file}`)
+  } else if (argv.includes('--disable')) await disable(argv.filter(arg => arg !== '--disable'))
   else {
     const { report, file, applied } = await run(argv)
     console.log(`mode: ${report.mode} applied: ${applied}`)

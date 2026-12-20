@@ -53,7 +53,7 @@ export function changedGroups(current, deployed, forceAll = false) {
   return new Set(GROUP_NAMES.filter((g) => current[g] !== deployed[g]))
 }
 
-// Decides which Cloud Build steps do work. Pure: no I/O.
+// Decides which CI jobs do work. Pure: no I/O.
 export function computePlan(current, deployed, { forceAll = false } = {}) {
   const changed = changedGroups(current, deployed, forceAll)
   const has = (g) => changed.has(g)

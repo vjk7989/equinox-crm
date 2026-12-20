@@ -1,6 +1,6 @@
 # Change-aware CI/CD (GitHub Actions)
 
-`.github/workflows/ci.yml` tests every PR and push to `main` and deploys on push to `main` (or a manual run from `main`). Only what changed since the last fully successful deploy is built, tested and deployed. `cloudbuild-*.yaml` and the Cloud Build trigger are legacy and are removed after the first green GitHub deploy (list at the end).
+`.github/workflows/ci.yml` tests every PR and push to `main` and deploys on push to `main` (or a manual run from `main`). Only what changed since the last fully successful deploy is built, tested and deployed.
 
 ## Job graph
 
@@ -17,7 +17,7 @@ A job whose plan flag is 0 is skipped (costs no minutes). Skipped jobs do not bl
 
 The last fully deployed commit is the git tag `deployed/main`, moved by the last step of the deploy job (so a failed gate or deploy marks nothing deployed). `ci/plan-from-git.sh` extracts that commit's `sterlitee-demo/` tree, hashes it with `ci/plan.mjs`, and compares with the current tree (same group hashes as before). No tag, or `full` input / `FORCE_ALL=true`: everything. PRs and local runs plan against the same tag, so they test at least what the next deploy will deploy. Before deploying, the job asks the GitHub API whether its commit is behind the tag; if so (a newer push deployed first) it does nothing, so older code never overwrites newer.
 
-Seed the tag once to avoid a full first deploy (use the commit Cloud Build last deployed): `git tag deployed/main <sha> && git push origin deployed/main`. Reset state: `git push --delete origin deployed/main`.
+Seed the tag once to avoid a full first deploy (use the last deployed commit): `git tag deployed/main <sha> && git push origin deployed/main`. Reset state: `git push --delete origin deployed/main`.
 
 ## How it works
 
@@ -71,7 +71,3 @@ Estimates, not measured: a full run is about 20 min (plan 1, builds 3x2, tests 3
 ## Function deploy batching and quota retry
 `deploy` and `deploy-converge` run `ci/deploy-functions.mjs`. firebase-tools has no deploy-concurrency setting (executors are fixed at 40 function / 2 Cloud Run operations), so functions deploy in batches of 20 (`DEPLOY_BATCH_SIZE`) with a 30 s pause (`DEPLOY_BATCH_PAUSE_S`); function names come from the built manifest. Failures that are only invoker errors or Google quota errors ("Quota Exceeded", Cloud Run CPU quota, 429 rate limits) are tolerated: quota-failed functions are redeployed after 75 s (`DEPLOY_QUOTA_WAIT_S`), up to 3 rounds (`DEPLOY_QUOTA_ROUNDS`); invoker failures go to open-callables, then converge redeploys just those. Anything else fails the build (`classifyDeployFailure` in `ci/invoker-errors.mjs`). Hosting and rules deploy after the functions. Preview: `cd sterlitee-demo && node ../ci/deploy-functions.mjs deploy --plan "hosting:crm,functions" --dry-run`.
 
-
-## Legacy Cloud Build (to be deleted)
-
-`cloudbuild-smart.yaml`, `cloudbuild-gate.yaml`, `ci/deploy-main-trigger.yaml`, `ci/run.sh`, `ci/cache.sh`, `ci/gate-step.sh`, `ci/gate-summary.sh`, `ci/gcloudignore` and `ci/install-java.sh` only serve Cloud Build. Do not run both pipelines: disable the `deploy-main` trigger before the first GitHub deploy, or two deploys race.

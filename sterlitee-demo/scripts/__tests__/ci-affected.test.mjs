@@ -266,8 +266,8 @@ describe('planToEnv', () => {
     for (const line of lines) expect(line).toMatch(/^PLAN_[A-Z_]+=[a-z:,0-9]*$/)
   })
 
-  it('every PLAN_* variable read by cloudbuild-smart.yaml is emitted', () => {
-    const yaml = readFileSync(new URL('../../../cloudbuild-smart.yaml', import.meta.url), 'utf8')
+  it('every PLAN_* variable read by .github/workflows/ci.yml is emitted', () => {
+    const yaml = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8')
     const used = new Set(yaml.match(/PLAN_[A-Z_]+/g))
     const hashes = computeHashes(baseFiles())
     const emitted = new Set(planToEnv(computePlan(hashes, null)).split('\n').filter(Boolean).map(line => line.split('=')[0]))

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { accessWrites, planCreate, planDisable, QA_USERS, qaIdentity, ROTATION_DOCS, rotationHits, run, seedRecords } from '../m17-qa-role-users.mjs'
+import { enable, parseRoles, planEnable, accessWrites, planCreate, planDisable,QA_USERS, qaIdentity, ROTATION_DOCS, rotationHits, run, seedRecords } from '../m17-qa-role-users.mjs'
 
 const NOW = new Date('2026-12-20T10:00:00Z')
 const existing = (over = {}) => ({
@@ -156,5 +156,52 @@ describe('m17 --disable', () => {
     const s = state()
     s.leads.forEach(l => { l.data.archived = true })
     expect(planDisable(s, NOW).report.leads).toEqual([])
+  })
+})
+
+describe('m17 --enable', () => {
+  const off = QA_USERS.map(p => ({ name: p.name, email: p.email, roleId: p.role, status: 'Deactivated', qaTest: true }))
+  const impostor = { name: 'Real HR', email: 'real-hr@sterlitee.com', roleId: 'hr', status: 'Deactivated' }
+  const access = { doc: { users: [impostor, ...off] } }
+  const statusOf = (writes, email) => {
+    const values = writes[0].update.fields.doc.mapValue.fields.users.arrayValue.values.map(v => v.mapValue.fields)
+    return values.find(f => f.email.stringValue === email).status.stringValue
+  }
+  it('enables only the named qaTest users', () => {
+    const { report, writes, authEnable } = planEnable({ access }, ['admin', 'hr'], NOW)
+    expect(report.users.map(u => u.email)).toEqual(['qa-admin@sterlitee.com', 'qa-hr@sterlitee.com'])
+    expect(authEnable).toEqual(['qa-admin@sterlitee.com', 'qa-hr@sterlitee.com'])
+    expect(statusOf(writes, 'qa-admin@sterlitee.com')).toBe('Active')
+    expect(statusOf(writes, 'qa-manager@sterlitee.com')).toBe('Deactivated')
+    expect(writes.map(w => w.update.name).join()).not.toMatch(/crm_/)
+  })
+  it('ignores non-QA users with the same role and QA emails not flagged qaTest', () => {
+    const users = [impostor, { ...off[4], qaTest: undefined }]
+    const { report, writes } = planEnable({ access: { doc: { users } } }, ['hr'], NOW)
+    expect(report.users).toEqual([])
+    expect(writes).toEqual([])
+  })
+  it('rejects unknown role ids and an empty list', () => {
+    expect(() => parseRoles('admin,bogus')).toThrow(/unknown role/)
+    expect(() => parseRoles('')).toThrow(/comma list/)
+    expect(() => parseRoles(undefined)).toThrow(/comma list/)
+  })
+  it('an unknown role errors before anything is read', async () => {
+    const client = { get: async () => { throw new Error('read') } }
+    await expect(enable(['--enable=nope'], { client })).rejects.toThrow(/unknown role/)
+  })
+  it('defaults to a dry run: nothing committed, no Auth call', async () => {
+    const commits = []
+    let authCalls = 0
+    const client = { get: async () => access, commit: async w => { commits.push(w) } }
+    const { applied, report } = await enable(['--enable=hr'], { client, enableAccounts: async () => { authCalls += 1 } })
+    expect(applied).toBe(false)
+    expect(report.mode).toBe('dry-run')
+    expect(report.users).toHaveLength(1)
+    expect(commits).toEqual([])
+    expect(authCalls).toBe(0)
+  })
+  it('--apply without --backup is rejected', async () => {
+    await expect(enable(['--enable=hr', '--apply'], { client: { get: async () => access } })).rejects.toThrow(/--backup/)
   })
 })

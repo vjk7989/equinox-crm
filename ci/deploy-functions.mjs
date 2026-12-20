@@ -3,7 +3,7 @@
 // executors are hard-coded to 40 function / 2 Cloud Run operations), then redeploys quota-failed functions after a wait.
 // Invoker-only failures are tolerated and recorded in the marker file for open-callables + `converge`.
 // Env: DEPLOY_BATCH_SIZE (20), DEPLOY_BATCH_PAUSE_S (30), DEPLOY_QUOTA_ROUNDS (3), DEPLOY_QUOTA_WAIT_S (75),
-// DEPLOY_LOG_DIR (default: /workspace/.ci on Cloud Build, else a temp dir). Fails closed: any other error exits non-zero.
+// DEPLOY_LOG_DIR (default: a temp dir). Fails closed: any other error exits non-zero.
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -123,7 +123,7 @@ async function main(argv) {
   const opt = (name, fallback) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : fallback)
   const dryRun = rest.includes('--dry-run')
   const project = opt('--project', 'regal-park-crm')
-  const logDir = process.env.DEPLOY_LOG_DIR ?? (existsSync('/workspace') ? '/workspace/.ci' : join(tmpdir(), 'deploy-ci'))
+  const logDir = process.env.DEPLOY_LOG_DIR ?? join(tmpdir(), 'deploy-ci')
   const marker = join(logDir, 'invoker-retry')
   const num = (name, fallback, min) => {
     const value = Number(process.env[name])

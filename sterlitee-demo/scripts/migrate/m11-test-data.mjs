@@ -118,6 +118,14 @@ export async function disableAccounts(emails, request = identityRequest) {
   for (const user of found.users ?? []) { await request(`${base}/accounts:update`, { localId: user.localId, disableUser: true }); count += 1 }
   return count
 }
+export async function enableAccounts(emails, request = identityRequest) {
+  if (!emails.length) return 0
+  const base = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}`
+  const found = await request(`${base}/accounts:lookup`, { email: emails })
+  let count = 0
+  for (const user of found.users ?? []) { await request(`${base}/accounts:update`, { localId: user.localId, disableUser: false }); count += 1 }
+  return count
+}
 async function identityRequest(url, body) {
   const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${accessToken()}`, 'content-type': 'application/json', 'x-goog-user-project': PROJECT_ID }, body: JSON.stringify(body) })
   if (!res.ok) throw new Error(`${url} -> ${res.status}`)

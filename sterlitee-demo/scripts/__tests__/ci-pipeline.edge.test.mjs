@@ -1,5 +1,5 @@
 // Edge cases for the batched deploy (ci/deploy-functions.mjs), its log classifier (ci/invoker-errors.mjs) and the
-// cloudbuild-smart.yaml deploy steps. `it` marks a known bug: flip it to `it` once the fix lands.
+// GitHub Actions deploy job (.github/workflows/ci.yml). `it` marks a known bug: flip it to `it` once the fix lands.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -341,7 +341,7 @@ describe('runDeploy: quota retry', () => {
   })
 
   // BUG: DEPLOY_QUOTA_ROUNDS=abc -> NaN; `round > NaN` is always false, so a persistent quota error retries forever
-  // (75 s apart) until the Cloud Build timeout. Rounds must be a non-negative integer.
+  // (75 s apart) until the job timeout. Rounds must be a non-negative integer.
   it('a NaN rounds value never retries forever', async () => {
     const { calls, error } = await harness({ plan: 'functions:a', rounds: Number('abc'), maxCalls: 10, responses: () => quotaFor(['a']) })
     expect(error?.runaway).toBeUndefined()
@@ -587,53 +587,36 @@ describe('deploy-functions CLI: unsafe env values never loop forever (real proce
   }
 })
 
-describe('cloudbuild-smart.yaml deploy steps', () => {
-  const text = readFileSync(join(REPO, 'cloudbuild-smart.yaml'), 'utf8')
-  const steps = text.split(/\r?\n[ \t]*- id:[ \t]*/).slice(1).map((part) => {
-    const [id, ...rest] = part.split(/\r?\n/)
-    return { id: id.trim(), body: rest.join('\n').split(/\noptions:/)[0] }
-  })
-  const body = (id) => steps.find((step) => step.id === id)?.body ?? ''
-  const waitFor = (id) => /waitFor:\s*\[([^\]]*)\]/.exec(body(id))?.[1].split(',').map((s) => s.trim()) ?? null
+describe('ci.yml deploy job', () => {
+  const text = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8')
+  const deploy = text.slice(text.search(/^  deploy:/m)).split(/\r?\n  [a-z-]+:\r?\n/)[0]
 
-  it('keeps the step order', () => {
-    expect(steps.map((step) => step.id)).toEqual([
-      'fetch-state', 'plan', 'restore-cache', 'restore-emulators', 'install', 'save-cache', 'build-functions', 'build', 'build-questionnaire',
-      'test-app', 'test-functions', 'test-scripts', 'test-rules-1', 'test-rules-2', 'test-rules-3', 'save-emulators', 'deploy', 'open-callables',
-      'deploy-converge', 'smoke', 'record-deployed',
-    ])
+  it('runs only on a push or manual run of main', () => {
+    expect(deploy).toMatch(/github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/)
+    expect(deploy).toMatch(/github\.ref == 'refs\/heads\/main'/)
   })
 
-  it('keeps waitFor of the deploy chain unchanged', () => {
-    expect(waitFor('deploy')).toEqual(['build-functions', 'build', 'build-questionnaire', 'test-app', 'test-functions', 'test-scripts', 'test-rules-1', 'test-rules-2', 'test-rules-3'])
-    expect(waitFor('open-callables')).toBeNull() // no waitFor = after every earlier step, i.e. after deploy
-    expect(waitFor('deploy-converge')).toEqual(['open-callables'])
-    expect(waitFor('smoke')).toEqual(['deploy-converge'])
-    expect(waitFor('record-deployed')).toEqual(['deploy', 'open-callables', 'deploy-converge', 'smoke', 'save-cache', 'save-emulators', 'test-rules-1', 'test-rules-2', 'test-rules-3'])
+  it('has the stale-commit guard and gates its steps on it', () => {
+    expect(deploy).toMatch(/git\/ref\/tags\/deployed\/main/)
+    expect(deploy).toMatch(/\[ "\$status" = behind \] && stale=true/)
+    expect(deploy).toMatch(/if: steps\.guard\.outputs\.stale == 'false' && needs\.plan\.outputs\.deploy != ''/)
   })
 
-  it('deploy runs the batched deployer with the plan, its exit code unmasked, never a dry run', () => {
-    const deploy = body('deploy')
-    expect(deploy).toMatch(/dir: sterlitee-demo/)
-    expect(deploy).toMatch(/^\s*node \.\.\/ci\/deploy-functions\.mjs deploy --plan "\$\$PLAN_DEPLOY" --project regal-park-crm\s*$/m)
-    expect(deploy).toMatch(/\[ -n "\$\$PLAN_DEPLOY" \] \|\| \{ echo "skip: nothing to deploy"; exit 0; \}/)
-    for (const step of ['deploy', 'deploy-converge']) {
-      const script = body(step)
-      expect(script).not.toMatch(/--dry-run/)
-      expect(script).not.toMatch(/\|\|\s*true/)
-      expect(script).not.toMatch(/deploy-functions\.mjs[^\n]*\|/) // no pipe (e.g. tee) swallowing the exit code
-      expect(script).not.toMatch(/DEPLOY_LOG_DIR/) // both steps share the default marker dir /workspace/.ci
-    }
+  it('deploys with the batched deployer, never a dry run, exit code unmasked', () => {
+    expect(deploy).toMatch(/^\s*node \.\.\/ci\/deploy-functions\.mjs deploy --plan "\$PLAN_DEPLOY" --project "\$FIREBASE_PROJECT"\s*$/m)
+    expect(deploy).toMatch(/^\s*run: node \.\.\/ci\/deploy-functions\.mjs converge --project "\$FIREBASE_PROJECT"\s*$/m)
+    expect(deploy).not.toMatch(/--dry-run/)
+    expect(deploy).not.toMatch(/deploy-functions\.mjs[^\n]*(\|\||\|\s)/)
   })
 
-  it('deploy-converge runs converge from sterlitee-demo with the same project', () => {
-    expect(body('deploy-converge')).toMatch(/dir: sterlitee-demo/)
-    expect(body('deploy-converge')).toMatch(/^\s*node \.\.\/ci\/deploy-functions\.mjs converge --project regal-park-crm\s*$/m)
+  it('moves the deployed/main tag as the last failing step', () => {
+    expect(deploy).toMatch(/git tag -f deployed\/main "\$GITHUB_SHA"/)
+    expect(deploy).toMatch(/git push -f origin refs\/tags\/deployed\/main/)
+    expect(deploy.indexOf('name: record-deployed')).toBeGreaterThan(deploy.indexOf('name: smoke'))
   })
 
-  it('the deployer default marker dir is the one Cloud Build shares between steps', () => {
-    const runner = readFileSync(DEPLOY_SCRIPT, 'utf8')
-    expect(runner).toMatch(/DEPLOY_LOG_DIR \?\? '\/workspace\/\.ci'/)
-    expect(runner).toMatch(/join\(logDir, 'invoker-retry'\)/)
+  it('shares one DEPLOY_LOG_DIR between deploy and converge', () => {
+    expect(deploy).toMatch(/DEPLOY_LOG_DIR=\$RUNNER_TEMP\/deploy-ci/)
+    expect(readFileSync(DEPLOY_SCRIPT, 'utf8')).toMatch(/join\(logDir, 'invoker-retry'\)/)
   })
 })

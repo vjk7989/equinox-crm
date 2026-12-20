@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const INVOKER_ERROR = /^- Error Failed to set invoker function (\S+) in region \S+$/
 // Lines that mention error/failed words but are known to be part of the invoker failure report or harmless.
 const ALLOWED = [
-  /^Error: There was an error deploying functions:$/,
+  /^Error: There was an error deploying functions:?$/,
   /^Failed to set the IAM Policy on the Service projects\/[\w-]+\/locations\/[\w-]+\/services\/[\w-]+$/,
   /^Functions deploy had errors with the following functions:$/,
   /^Unable to set the invoker for the IAM policy on the following functions:$/,
@@ -16,6 +16,7 @@ const ALLOWED = [
   /checking firestore\.rules for compilation errors/,
 ]
 const FAILURE_WORDS = /\b(error|errors|failed|failure|fatal|denied|timed out|timeout|unauthorized|forbidden)\b/i
+const IAM_FAILURE = /^Failed to set the IAM Policy on the Service projects\/[\w-]+\/locations\/[\w-]+\/services\/([\w-]+)$/
 const LISTED_FUNCTION = /^\t(\w+)\([\w-]+\)$/
 
 export function classifyDeployLog(text) {
@@ -62,9 +63,17 @@ export function classifyDeployFailure(text) {
   const invoker = new Set()
   const quota = new Set()
   const failed = new Set()
+  // Cloud Run service names are lowercased function names
+  const iamServices = new Set()
+  let invokerBlock = false
   for (const line of lines) {
     const inv = INVOKER_ERROR.exec(line)
     if (inv) invoker.add(inv[1])
+    const iam = IAM_FAILURE.exec(line)
+    if (iam) iamServices.add(iam[1].toLowerCase())
+    if (/^Unable to set the invoker/.test(line)) invokerBlock = true
+    else if (invokerBlock && line === '') invokerBlock = false
+    else if (invokerBlock && LISTED_FUNCTION.test(line)) invoker.add(LISTED_FUNCTION.exec(line)[1])
     const retried = QUOTA_RETRY.exec(line)
     if (retried) quota.add(retried[1].toLowerCase())
     const cpu = QUOTA_CPU.exec(line)
@@ -96,6 +105,10 @@ export function classifyDeployFailure(text) {
   const retry = []
   for (const name of failed) {
     if (invoker.has(name)) continue
+    if (iamServices.has(name.toLowerCase())) {
+      invoker.add(name)
+      continue
+    }
     if (quota.has(name.toLowerCase())) retry.push(name)
     else reasons.push(`failed function neither invoker nor quota failure: ${name}`)
   }

@@ -216,6 +216,47 @@ describe('invoker-errors: classifyDeployFailure treats quota errors as retryable
   })
 })
 
+const IAM_ONLY_LOG = [
+  'Failed to set the IAM Policy on the Service projects/regal-park-crm/locations/asia-south1/services/orphansweepdryrun',
+  '?  functions: Deploys failed. Skipping deletes.',
+  '',
+  'Functions deploy had errors with the following functions:',
+  '\torphanSweepDryRun(asia-south1)',
+  '',
+  'Unable to set the invoker for the IAM policy on the following functions:',
+  '\torphanSweepDryRun(asia-south1)',
+  '',
+  'Some common causes of this:',
+  '',
+  '- You may not have the roles/functions.admin IAM role. Note that roles/functions.developer does not allow you to change IAM policies.',
+  '',
+  'Error: There was an error deploying functions',
+].join('\n')
+
+describe('invoker-errors: first-deploy IAM failure without a "Failed to set invoker function" line', () => {
+  it('treats a camelCase function with a lowercase Cloud Run service as an invoker failure', () => {
+    const result = classifyDeployFailure(IAM_ONLY_LOG)
+    expect(result.reasons).toEqual([])
+    expect(result.ok).toBe(true)
+    expect(result.invoker).toEqual(['orphanSweepDryRun'])
+    expect(result.retry).toEqual([])
+  })
+
+  it('matches the IAM service name case-insensitively when the invoker list is absent', () => {
+    const log = IAM_ONLY_LOG.replace(/Unable to set[\s\S]*?\n\nSome/, 'Some')
+    const result = classifyDeployFailure(log)
+    expect(result.ok).toBe(true)
+    expect(result.invoker).toEqual(['orphanSweepDryRun'])
+  })
+
+  it('still fails closed for a failed function with no IAM or quota evidence', () => {
+    const log = IAM_ONLY_LOG.replace('Functions deploy had errors with the following functions:\n', 'Functions deploy had errors with the following functions:\n\thrSubmit(asia-south1)\n')
+    const result = classifyDeployFailure(log)
+    expect(result.ok).toBe(false)
+    expect(result.reasons.join(' ')).toContain('hrSubmit')
+  })
+})
+
 describe('deploy-functions: batching and quota retry', () => {
   const names = Array.from({ length: 45 }, (_, i) => `fn${i}`)
   const run = async ({ plan = 'hosting:crm,functions', responses = [] }) => {

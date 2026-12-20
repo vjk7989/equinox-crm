@@ -33,7 +33,7 @@ export function MetaAlerts({ isAdmin = false }: { isAdmin?: boolean }) {
   const mode = (flag: boolean) => (flag ? 'pauses automatically' : 'warns only')
   return (<>
     <div className="pad">
-      <section aria-label="Alert settings">
+      <section aria-label="Alert settings" className="meta-note">
         {a.enabled ? (
           <p className="muted">
             Warns when daily spend reaches ₹{a.dailySpendCap.toLocaleString('en-IN')} ({mode(a.autoPauseOnCap)}) or cost per lead rises {a.cplJumpPct}% above the last {a.cplBaselineDays} days ({mode(a.autoPauseOnCplJump)}).
@@ -83,7 +83,7 @@ export function MetaAlerts({ isAdmin = false }: { isAdmin?: boolean }) {
                 <td>{row.by}</td>
                 <td>{row.objectName}</td>
                 <td>{changeText(row)}</td>
-                <td><Badge color={CHIP[resultKind(row.result)]}>{resultLabel(row.result)}</Badge>{row.error && <small className="muted" style={{ display: 'block' }}>{row.error}</small>}</td>
+                <td><Badge color={CHIP[resultKind(row.result)]}>{resultLabel(row.result)}</Badge>{row.error && <small className="muted meta-sub">{row.error}</small>}</td>
                 <td>{sourceLabel(row.source)}</td>
               </tr>
             ))}</tbody>

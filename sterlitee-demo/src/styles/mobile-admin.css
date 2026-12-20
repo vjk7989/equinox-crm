@@ -24,6 +24,15 @@
 
 .two-col{grid-template-columns:1fr}
 .wa-api,.pad-x,.tpl-note{margin-left:12px;margin-right:12px}
+.wa-api,.tpl-cards{flex-shrink:0}
+.main .top:has(.tpl-mark) .crumb{display:none}
+.tpl-wide{display:none}
+.tpl-cards{display:grid;gap:8px;padding:12px}
+.tpl-card{display:flex;flex-direction:column;gap:8px;padding:12px;min-height:var(--h-touch);background:var(--surface);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.tpl-card:hover{background:var(--hov)}
+.tpl-card-name{justify-content:flex-start;text-align:left;font-weight:600}
+.tpl-card-badges{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tpl-card .acts{flex-wrap:wrap;gap:6px}
 .st-acts{margin-left:0;flex-basis:100%}
 .inline-edit input,.add-row input{min-width:0;flex:1}
 .swatch{width:28px;height:28px}

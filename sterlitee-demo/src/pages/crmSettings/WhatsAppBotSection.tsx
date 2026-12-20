@@ -16,7 +16,7 @@ const ADD_KINDS = KINDS.filter(kind => kind !== 'optin')
 const num = (value: string) => (value === '' ? NaN : Math.round(Number(value)))
 const Counter = ({ value, max }: { value: string | undefined; max: number }) => {
   const length = (value ?? '').length
-  return <small className={length > max ? 'cset-error' : 'hr-muted'} style={{ textAlign: 'left' }}>{length}/{max}</small>
+  return <small className={(length > max ? 'cset-error' : 'hr-muted') + ' cset-count'}>{length}/{max}</small>
 }
 
 // Keeps what is typed ("12.", "-") as text, and turns it into a number once it is complete or the field loses focus.
@@ -168,7 +168,7 @@ function NodeEditor({ bot, node, change, people, roles, notify, onSelect, askRem
     onSelect(id)
   }
   return (
-    <div className="cset-body" style={{ padding: 0 }}>
+    <div className="cset-body cset-body-flush">
       <div className="cset-grid">
         <label>Type
           <select value={node.kind} disabled={locked} onChange={event => set({ kind: event.target.value as BotKind })}>{KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}</select>
@@ -176,7 +176,7 @@ function NodeEditor({ bot, node, change, people, roles, notify, onSelect, askRem
         <label>Name (shown as an option)<input value={node.title} onChange={event => set({ title: event.target.value })} /><Counter value={node.title} max={BOT_LIMITS.rowTitle} /></label>
         {canHaveChildren && <label>Option detail<input value={node.description ?? ''} onChange={event => set({ description: event.target.value || undefined })} /><Counter value={node.description} max={BOT_LIMITS.description} /></label>}
       </div>
-      <label className="cset-field" style={{ maxWidth: 'none' }}>Message
+      <label className="cset-field cset-field-full">Message
         <textarea rows={4} value={node.text} onChange={event => set({ text: event.target.value })} />
         <Counter value={node.text} max={interactive ? BOT_LIMITS.interactiveText : BOT_LIMITS.plainText} />
       </label>
@@ -277,7 +277,7 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
     <SectionFrame title="WhatsApp bot" hint={readOnly ? 'Read only. Only admins can change the bot.' : 'The menu customers see when they message the WhatsApp number.'} dirty={dirty && !readOnly} errors={errors} onSave={commit} onReset={() => { if (!readOnly) { setDraft(DEFAULT_WA_BOT); setSelected(DEFAULT_WA_BOT.rootId) } }}>
       {removing && <ConfirmDialog title="Remove this step?" body={`"${draft.nodes[removing]?.title ?? removing}" and every link to it will be removed. Steps only reachable through it are dropped on save.`} confirmLabel="Remove step" destructive onConfirm={() => { setDraft(removeNode(draft, removing)); setSelected(draft.rootId); setRemoving('') }} onCancel={() => setRemoving('')} />}
       {orphans.length > 0 && <p className="hr-muted" role="status">Not linked from any step, so removed on save: {orphans.join(', ')}.</p>}
-      <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
+      <fieldset disabled={readOnly} className="wabot-fs">
         <div className="cset-grid">
           <label className="hr-check"><input type="checkbox" checked={draft.enabled} onChange={event => set({ enabled: event.target.checked })} />Bot is on</label>
           <label>Test numbers (only these get the bot while it is being tried; leave empty for everyone)
@@ -289,11 +289,11 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
           <h3>Flow</h3>
           <div className="wabot-flow">
             <div className="wabot-tree" role="navigation" aria-label="Bot steps"><Tree bot={draft} id={draft.rootId} depth={0} selected={node?.id ?? ''} onSelect={setSelected} seen={new Set()} /></div>
-            <div>{node ? <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}><NodeEditor key={node.id} bot={draft} node={node} change={setDraft} people={people} roles={roles} notify={notify} onSelect={setSelected} askRemove={setRemoving} /></fieldset> : <EmptyState message="Pick a step on the left." />}</div>
+            <div>{node ? <fieldset disabled={readOnly} className="wabot-fs"><NodeEditor key={node.id} bot={draft} node={node} change={setDraft} people={people} roles={roles} notify={notify} onSelect={setSelected} askRemove={setRemoving} /></fieldset> : <EmptyState message="Pick a step on the left." />}</div>
             {node && <Phone node={node} bot={draft} />}
           </div>
         </div>
-      <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
+      <fieldset disabled={readOnly} className="wabot-fs">
         <div>
           <h3>Brand</h3>
           <div className="cset-grid">
@@ -319,7 +319,7 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
             <label>Wrong answers before a person takes over<input type="number" min={1} max={10} value={Number.isFinite(draft.maxInvalid) ? draft.maxInvalid : ''} onChange={event => set({ maxInvalid: num(event.target.value) })} /></label>
             <label>Conversation stays open (hours)<input type="number" min={1} max={168} value={Number.isFinite(draft.sessionTtlHours) ? draft.sessionTtlHours : ''} onChange={event => set({ sessionTtlHours: num(event.target.value) })} /></label>
           </div>
-          <label className="cset-field" style={{ maxWidth: 'none' }}>When the answer is not understood<textarea rows={2} value={draft.fallbackText} onChange={event => set({ fallbackText: event.target.value })} /></label>
+          <label className="cset-field cset-field-full">When the answer is not understood<textarea rows={2} value={draft.fallbackText} onChange={event => set({ fallbackText: event.target.value })} /></label>
         </div>
         <div>
           <h3>Business hours (IST)</h3>
@@ -328,7 +328,7 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
             <label>From<input type="time" value={hours.start} onChange={event => set({ businessHours: { ...hours, start: event.target.value } })} /></label>
             <label>Until<input type="time" value={hours.end} onChange={event => set({ businessHours: { ...hours, end: event.target.value } })} /></label>
           </div>
-          <label className="cset-field" style={{ maxWidth: 'none' }}>Reply outside business hours<textarea rows={2} value={draft.offHoursText} onChange={event => set({ offHoursText: event.target.value })} /></label>
+          <label className="cset-field cset-field-full">Reply outside business hours<textarea rows={2} value={draft.offHoursText} onChange={event => set({ offHoursText: event.target.value })} /></label>
         </div>
         <div>
           <h3>Hand-over to a person</h3>
@@ -337,7 +337,7 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
             <label>Bot stays quiet for (hours)<input type="number" min={1} max={72} value={Number.isFinite(draft.handover.pauseHours) ? draft.handover.pauseHours : ''} onChange={event => set({ handover: { ...draft.handover, pauseHours: num(event.target.value) } })} /></label>
             <label>Tell<select value={draft.handover.notify} onChange={event => set({ handover: { ...draft.handover, notify: event.target.value === 'owner_admins' ? 'owner_admins' : 'owner' } })}><option value="owner">The lead owner</option><option value="owner_admins">Owner and admins</option></select></label>
           </div>
-          <label className="cset-field" style={{ maxWidth: 'none' }}>Reply when handing over<textarea rows={2} value={draft.handover.replyText} onChange={event => set({ handover: { ...draft.handover, replyText: event.target.value } })} /></label>
+          <label className="cset-field cset-field-full">Reply when handing over<textarea rows={2} value={draft.handover.replyText} onChange={event => set({ handover: { ...draft.handover, replyText: event.target.value } })} /></label>
         </div>
         <div>
           <h3>Marketing opt-in replies</h3>
@@ -355,7 +355,7 @@ export function WhatsAppBotSection({ settings, save, notify, roles, people = [],
             <label>Days ahead<input type="number" min={1} max={90} value={Number.isFinite(slots.daysAhead) ? slots.daysAhead : ''} onChange={event => set({ callSlots: { ...slots, daysAhead: num(event.target.value) } })} /></label>
             <label>Earliest (hours from now)<input type="number" min={0} max={72} value={Number.isFinite(slots.minLeadHours) ? slots.minLeadHours : ''} onChange={event => set({ callSlots: { ...slots, minLeadHours: num(event.target.value) } })} /></label>
           </div>
-          <label className="cset-field" style={{ maxWidth: 'none' }}>Website booking link (optional)<input value={draft.websiteBookingUrl} placeholder="https://" onChange={event => set({ websiteBookingUrl: event.target.value })} /></label>
+          <label className="cset-field cset-field-full">Website booking link (optional)<input value={draft.websiteBookingUrl} placeholder="https://" onChange={event => set({ websiteBookingUrl: event.target.value })} /></label>
         </div>
       </fieldset>
     </SectionFrame>

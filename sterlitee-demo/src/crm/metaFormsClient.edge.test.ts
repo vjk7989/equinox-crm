@@ -335,7 +335,7 @@ describe('Meta.tsx / MetaFormBuilder.tsx by reading', () => {
   })
   it('form row buttons are disabled while busy', () => {
     for (const label of ['Duplicate ${form.name}', 'Edit ${form.name}', 'Archive ${form.name}']) {
-      const tag = meta.slice(meta.lastIndexOf('<button', meta.indexOf(label)), meta.indexOf(label))
+      const tag = meta.slice(meta.lastIndexOf('<Button', meta.indexOf(label)), meta.indexOf(label))
       expect(tag).toContain('disabled={busy')
     }
   })

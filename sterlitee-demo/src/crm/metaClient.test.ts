@@ -50,8 +50,8 @@ describe('error text shown to people', () => {
   })
   it('the Campaigns tab shows the server message with Retry, not only a fixed line', () => {
     const page = readFileSync(new URL('../pages/MetaCampaigns.tsx', import.meta.url), 'utf8')
-    expect(page).toContain('<LoadError message={loadError.message} onRetry')
-    expect(page).toContain("setLoadError({ message: `Couldn't load the campaigns. ${text}` })")
+    expect(page).toContain('<LoadError message="Couldn\'t load the campaigns." detail={loadError.detail} onRetry')
+    expect(page).toContain('setLoadError({ detail: text })')
     expect(page).toContain('stripErrorCode(message)')
   })
 })

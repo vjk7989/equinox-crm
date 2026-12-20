@@ -8,6 +8,7 @@ import {
   outcomeOf, parseRupees, rupees, verdictKind, type AccountHealth, type ChangeResult, type FlatRow, type MetaTree, type TreeRange, type VerdictKind,
 } from '../crm/metaCampaignsClient'
 import { Chip, SkeletonRows } from '../ui'
+import { Button, IconButton } from '../ui/Button'
 import { LoadError } from '../ui/LoadError'
 import { Dialog } from '../ui/Dialog'
 import { Badge } from '../ui/Badge'
@@ -32,7 +33,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
   const [tree, setTree] = useState<MetaTree | null>(null)
   const [health, setHealth] = useState<AccountHealth | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [loadError, setLoadError] = useState({ message: '' })
+  const [loadError, setLoadError] = useState({ detail: '' })
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -61,11 +62,10 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
       setState('ready')
     } catch (error) {
       const text = errorText(error)
-      notify(text)
-      setLoadError({ message: `Couldn't load the campaigns. ${text}` })
+      setLoadError({ detail: text })
       setState('error')
     }
-  }, [notify])
+  }, [])
   useEffect(() => { void refresh(range) }, [refresh, range])
 
   const toggle = (id: string) => setExpanded(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next })
@@ -157,21 +157,21 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
       ))}
       <div className="cl-filters">
         <Segmented label="Date range" disabled={busy} value={range} onChange={setRange} options={RANGES.map(item => ({ id: item.id, label: item.label }))} />
-        <button className="btn" disabled={busy || state === 'loading'} onClick={() => void refresh(range)}><RefreshCw size={14} />Refresh</button>
-        <button className="btn pri" disabled={busy} onClick={() => setWizard(true)}><Plus size={14} />New lead campaign</button>
+        <Button disabled={busy || state === 'loading'} onClick={() => void refresh(range)}><RefreshCw size={14} />Refresh</Button>
+        <Button variant="primary" disabled={busy} onClick={() => setWizard(true)}><Plus size={14} />New lead campaign</Button>
       </div>
       {isAdmin && health && (
-        <div className="card" style={{ padding: 12, marginBottom: 12 }}>
+        <div className="card meta-cap">
           <b>Account spending cap</b>
           <p className="muted">{health.spendCap ? `Meta stops all ads at ${rupees(health.spendCap)} (spent so far ${rupees(health.amountSpent)}).` : 'No cap is set. Meta alerts lag by a few hours, so the cap is the only hard limit.'}</p>
           <div className="cl-filters">
             <label className="in"><span>New cap (₹, 0 removes it)</span><input inputMode="numeric" value={capText} onChange={event => setCapText(event.target.value)} /></label>
-            <button className="btn" disabled={busy || capAmount === null} onClick={reviewCap}>Review</button>
+            <Button disabled={busy || capAmount === null} onClick={reviewCap}>Review</Button>
           </div>
         </div>
       )}
       {state === 'loading' && <SkeletonRows label="Loading campaigns" />}
-      {state === 'error' && <LoadError message={loadError.message} onRetry={() => void refresh(range)} />}
+      {state === 'error' && <LoadError message="Couldn't load the campaigns." detail={loadError.detail} onRetry={() => void refresh(range)} />}
       {state === 'ready' && !rows.length && <EmptyState message="No campaigns yet. Create one with New lead campaign." />}
       {state === 'ready' && rows.length > 0 && (
         <div className="tbl-wrap">
@@ -182,10 +182,10 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
               const canToggle = node.status === 'ACTIVE' || node.status === 'PAUSED'
               return (
                 <tr key={node.id}>
-                  <td style={{ paddingLeft: 8 + row.depth * 20 }}>
+                  <td className={`meta-depth-${Math.min(row.depth, 3)}`}>
                     {row.expandable
-                      ? <button className="ico" aria-label={`${row.open ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={row.open} onClick={() => toggle(node.id)}>{row.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button>
-                      : <span style={{ display: 'inline-block', width: 22 }} />}
+                      ? <IconButton label={`${row.open ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={row.open} onClick={() => toggle(node.id)} icon={row.open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} />
+                      : <span className="meta-indent" />}
                     {node.name || node.id}
                   </td>
                   <td><Chip v={node.effectiveStatus || node.status} />{waiting.has(node.id) && <> <a href={APPROVALS_HASH}><Badge color="orange">Waiting for approval</Badge></a></>}</td>
@@ -194,13 +194,13 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
                   <td>{node.leads}</td>
                   <td>{rupees(node.cpl)}</td>
                   <td>
-                    {canToggle && <button className="btn" disabled={busy} aria-label={`${node.status === 'ACTIVE' ? 'Pause' : 'Resume'} ${node.name}`} onClick={() => toggleStatus(row)}>{node.status === 'ACTIVE' ? <><Pause size={14} />Pause</> : <><Play size={14} />Resume</>}</button>}
+                    {canToggle && <Button disabled={busy} aria-label={`${node.status === 'ACTIVE' ? 'Pause' : 'Resume'} ${node.name}`} onClick={() => toggleStatus(row)}>{node.status === 'ACTIVE' ? <><Pause size={14} />Pause</> : <><Play size={14} />Resume</>}</Button>}
                     {(row.level === 'ad' || row.level === 'campaign' || budgetField(node)) && (
                       <details className="more-menu"><summary className="btn" aria-label={`More actions for ${node.name}`}>More</summary>
                         <div className="more-list">
-                          {row.level === 'ad' && <button className="btn" disabled={busy} aria-label={`Preview ${node.name}`} onClick={() => setPreview({ adId: node.id, name: node.name, format: 'MOBILE_FEED_STANDARD', src: undefined, error: '' })}><Eye size={14} />Preview</button>}
-                          {row.level === 'campaign' && <button className="btn" disabled={busy} aria-label={`Duplicate ${node.name}`} onClick={() => duplicate(row)}><Copy size={14} />Duplicate</button>}
-                          {row.level !== 'ad' && budgetField(node) && <button className="btn" disabled={busy} aria-label={`Edit budget of ${node.name}`} onClick={() => setEdit({ row, value: String(budgetField(node)!.current) })}><Pencil size={14} />Budget</button>}
+                          {row.level === 'ad' && <Button disabled={busy} aria-label={`Preview ${node.name}`} onClick={() => setPreview({ adId: node.id, name: node.name, format: 'MOBILE_FEED_STANDARD', src: undefined, error: '' })}><Eye size={14} />Preview</Button>}
+                          {row.level === 'campaign' && <Button disabled={busy} aria-label={`Duplicate ${node.name}`} onClick={() => duplicate(row)}><Copy size={14} />Duplicate</Button>}
+                          {row.level !== 'ad' && budgetField(node) && <Button disabled={busy} aria-label={`Edit budget of ${node.name}`} onClick={() => setEdit({ row, value: String(budgetField(node)!.current) })}><Pencil size={14} />Budget</Button>}
                         </div>
                       </details>
                     )}
@@ -212,7 +212,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
         </div>
       )}
       {edit && editTarget && (
-        <Dialog title="Change budget" onClose={() => setEdit(null)} footer={<><button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button><button type="button" className="btn pri" disabled={editAmount === null} onClick={reviewBudget}>Review</button></>}>
+        <Dialog title="Change budget" onClose={() => setEdit(null)} footer={<><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={editAmount === null} onClick={reviewBudget}>Review</Button></>}>
           <p>{edit.row.node.name}</p>
           <p className="muted">Current {rupees(editTarget.current)} {editTarget.field === 'daily_budget' ? 'per day' : 'lifetime'}</p>
           <label className="in"><span>New {editTarget.field === 'daily_budget' ? 'daily' : 'lifetime'} budget (₹)</span>
@@ -227,7 +227,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
         <Dialog title={`Preview: ${preview.name}`} size="wide" dirty={false} onClose={() => setPreview(null)}>
           <Segmented label="Preview format" value={preview.format} onChange={format => { if (format !== preview.format) setPreview({ ...preview, format, src: undefined, error: '' }) }} options={PREVIEW_FORMATS.map(item => ({ id: item.id, label: item.label }))} />
           {preview.src === undefined && <SkeletonRows rows={3} label="Loading preview" />}
-          {preview.src !== undefined && isSafePreviewSrc(preview.src) && <iframe title={`Preview of ${preview.name}`} src={preview.src} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" style={{ width: '100%', height: 560, border: 0 }} />}
+          {preview.src !== undefined && isSafePreviewSrc(preview.src) && <iframe title={`Preview of ${preview.name}`} src={preview.src} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" className="meta-preview" />}
           {preview.src !== undefined && !isSafePreviewSrc(preview.src) && <p className="muted" role="status">{preview.error || "Preview isn't available for this ad."}</p>}
         </Dialog>
       )}

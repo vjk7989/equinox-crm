@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCrm } from './context'
+import { EmptyState } from '../ui/EmptyState'
+import '../styles/pages.css'
 import { useCrmSettings } from './crmSettings'
 import { canOpenMarketing } from '../auth/roles'
 import { TICK_MARKS, botState, canResumeBot, countdownText, friendlyResumeError, resumeBot, friendlySendError, isWindowOpen, newNonce, pickableTemplates, sendWhatsApp, tickState, useApprovalStatuses, useWaMessages, windowRemainingMs } from './waClient'
@@ -70,23 +72,23 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
         {bot.kind === 'active' && 'Bot active'}
         {bot.kind === 'off' && 'Bot off'}
         {bot.kind === 'paused' && `Bot paused until ${when(bot.until)}`}
-        {bot.kind === 'paused' && mayResume && <button type="button" className="btn" style={{ marginLeft: 8 }} disabled={resuming || resumeUnavailable} onClick={() => void resume()}>{resuming ? 'Resuming…' : 'Resume bot'}</button>}
+        {bot.kind === 'paused' && mayResume && <button type="button" className="btn wa-resume" disabled={resuming || resumeUnavailable} onClick={() => void resume()}>{resuming ? 'Resuming…' : 'Resume bot'}</button>}
       </p>
       {resumeError && <em className="err" role="alert">{resumeError}</em>}
       {optedOut && <p className="err" role="alert">This lead has opted out of WhatsApp messages.</p>}
-      <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
-        {messages.length === 0 && <p className="muted">No WhatsApp messages yet.</p>}
+      <div className="wa-thread-log">
+        {messages.length === 0 && <EmptyState message={canSend && !optedOut ? 'No WhatsApp messages yet. Send the first message below.' : 'No WhatsApp messages yet. Messages will appear here once this lead is contacted.'} />}
         {messages.map(message => {
           const tick = tickState(message.direction, message.status)
           return (
-            <div key={message.id} style={{ alignSelf: message.direction === 'out' ? 'flex-end' : 'flex-start', maxWidth: '80%', border: '1px solid var(--line)', borderRadius: 8, padding: '6px 10px' }}>
-              {message.bot && <span className="chip c-gray" style={{ marginBottom: 2 }}>Bot</span>}
-              <div style={{ whiteSpace: 'pre-wrap' }}>{message.text}</div>
+            <div key={message.id} className={`wa-msg ${message.direction === 'out' ? 'out' : 'in'}`}>
+              {message.bot && <span className="chip c-gray">Bot</span>}
+              <div className="wa-msg-text">{message.text}</div>
               <small className="muted" aria-label={message.direction === 'in' ? 'Received' : `Status: ${tick}`}>
                 {message.direction === 'in' ? 'Received' : 'Sent'} {when(message.at)}
-                {message.direction === 'out' && <span style={{ marginLeft: 6, color: tick === 'read' ? 'var(--info)' : tick === 'failed' ? 'var(--bad)' : undefined }}>{TICK_MARKS[tick]}</span>}
+                {message.direction === 'out' && <span className={`wa-tick ${tick}`}>{TICK_MARKS[tick]}</span>}
               </small>
-              {tick === 'failed' && <small className="err" style={{ display: 'block' }}>Failed{message.error ? `: ${message.error}` : ''}</small>}
+              {tick === 'failed' && <small className="err wa-sub">Failed{message.error ? `: ${message.error}` : ''}</small>}
             </div>
           )
         })}
@@ -95,7 +97,7 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
         <div>
           <small className="muted">{countdownText(windowRemainingMs(lead.waLastInboundAt, now))}</small>
           {open ? (
-            <textarea className="in" rows={3} maxLength={MAX_TEXT} value={text} onChange={event => setText(event.target.value)} aria-label="WhatsApp reply" placeholder="Type a reply" style={{ width: '100%' }} />
+            <textarea className="in wa-reply" rows={3} maxLength={MAX_TEXT} value={text} onChange={event => setText(event.target.value)} aria-label="WhatsApp reply" placeholder="Type a reply" />
           ) : (
             <label className="in"><span>Send an approved template</span>
               <select value={templateId} onChange={event => setTemplateId(event.target.value)}>

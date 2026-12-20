@@ -18,3 +18,21 @@
 .wa-cards,.co-cards{display:none}
 .tpl-edit>.ds-tabs{grid-column:1/-1}
 .tpl-w150{min-width:150px}.tpl-w320{min-width:320px}.tpl-w200{min-width:200px}.tpl-w220{min-width:220px}
+.tpl-cards,.tpl-mark{display:none}
+.main .top .sel.tpl-chan,.main .top .sel.tpl-chan select{min-width:140px}
+@media(max-width:1100px){.tpl-wide .tbl td,.tpl-wide .tbl th{white-space:normal;min-width:0!important;max-width:none}.tpl-wide .tbl{table-layout:auto}.tpl-wide .tbl td.tpl-prev{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tpl-wide .acts{flex-wrap:wrap}}
+.wa-grp{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.wa-grp>legend{padding:0;font-size:var(--fs-sm);color:var(--mut);margin-bottom:4px}
+.wa-opts{display:flex;flex-wrap:wrap;gap:4px 12px}
+.wa-opt{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 4px;cursor:pointer;font-size:var(--fs-md);color:var(--tx)}
+.wa-opt input{width:20px;height:20px;margin:0;flex:none}
+@media(min-width:601px) and (pointer:fine){.wa-opt{min-height:32px}}
+.wa-sub{display:block}
+.wa-thread-log{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.wa-msg{max-width:80%;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.wa-msg.out{align-self:flex-end}.wa-msg.in{align-self:flex-start}
+.wa-msg .chip{margin-bottom:2px}
+.wa-msg-text{white-space:pre-wrap}
+.wa-tick{margin-left:6px}.wa-tick.read{color:var(--info)}.wa-tick.failed{color:var(--bad)}
+.wa-resume{margin-left:8px}
+.wa-reply{width:100%}

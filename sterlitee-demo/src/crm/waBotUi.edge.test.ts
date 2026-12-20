@@ -1210,10 +1210,10 @@ describe('Access: Import kit and the bot section', () => {
     expect(page).toMatch(/\{kitOpen && canMeta && canEdit && <TemplateKitDialog/)
   })
 
-  // BUG: Templates.tsx:440-441 the "Import kit" button is rendered twice (duplicated line).
+  // Was a duplicated button; now a design-system Button (UX B6), still exactly one.
   it('the Import kit button appears once', () => {
     const page = source('../pages/Templates.tsx')
-    expect(page.match(/>Import kit<\/button>/g)).toHaveLength(1)
+    expect(page.match(/>Import kit<\/(?:B|b)utton>/g)).toHaveLength(1)
   })
 
   it('CRM Settings (where the bot and email sections live) is only viewable by admin among built-in roles', () => {

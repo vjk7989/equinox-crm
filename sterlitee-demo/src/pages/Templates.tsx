@@ -15,6 +15,7 @@ import { assignTemplateTriggers, clearTemplateTriggers, type LeadSettingsDoc } f
 import { canOpenMarketing } from '../auth/roles'
 import { ConfirmDialog, Dialog } from '../ui/Dialog'
 import { Tabs } from '../ui/Tabs'
+import { Button, IconButton } from '../ui/Button'
 import { SkeletonRows } from '../ui/Skeleton'
 import { TemplateKitDialog } from './TemplateKitDialog'
 import { WhatsAppExtras } from './WhatsAppExtras'
@@ -122,7 +123,7 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
                 </div></div>}
               {draft.kind === 'cp_registration' && <div className="trg-field"><span>Channel partner lead registered</span><small className="muted">Event name cp_registration. Fires when the partner registration flow calls it.</small></div>}
               {draft.kind === 'missed_call' && <div className="trg-field"><span>Missed inbound call</span><small className="muted">Sends when a call to the Sterlitee number is missed.</small></div>}
-              {!readOnly && <button type="button" className="ico solo" aria-label={`Remove ${title}`} title="Remove trigger" onClick={() => remove(draft.id)}><Trash2 size={14} /></button>}
+              {!readOnly && <IconButton label={`Remove ${title}`} icon={<Trash2 size={14} />} onClick={() => remove(draft.id)} />}
             </div>
             {problem && <em className="err">{problem}</em>}
           </div>
@@ -130,7 +131,7 @@ function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerE
       })}
       {!readOnly && <div className="add-row">
         <select aria-label="Trigger type" value={kind} onChange={event => setKind(event.target.value as DraftKind)}>{kindOptions.map(option => <option key={option.kind} value={option.kind}>{option.label}</option>)}</select>
-        <button type="button" className="btn" onClick={add}><Plus size={14} />Add trigger</button>
+        <Button icon={<Plus size={14} />} onClick={add}>Add trigger</Button>
       </div>}
     </div>
   )
@@ -187,7 +188,7 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
   }
   const apiProblem = Boolean(errors.apiName || errors.triggers)
   return (
-    <Dialog title={readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'} size="xl" bodyClass="tpl-edit" dirty={false} onClose={onClose} footer={<><button className="btn" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</button>{!readOnly && <button className="btn pri" onClick={submit}>{editing.isNew ? 'Create template' : 'Save template'}</button>}</>}>
+    <Dialog title={readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'} size="xl" bodyClass="tpl-edit" dirty={false} onClose={onClose} footer={<><Button onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</Button>{!readOnly && <Button variant="primary" onClick={submit}>{editing.isNew ? 'Create template' : 'Save template'}</Button>}</>}>
       <Tabs label="Template sections" active={tab} onChange={setTab} tabs={[{ id: 'message', label: 'Message' }, { id: 'api', label: isWhatsApp ? 'API & triggers' : 'Triggers', count: drafts.length || undefined, alert: apiProblem }]} />
           {tab === 'message' ? <>
             <div className="tpl-form">
@@ -195,7 +196,7 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
               <label className="in"><span>Name</span><input value={input.name} maxLength={MAX_TEMPLATE_NAME} disabled={readOnly} onChange={event => setInput({ ...input, name: event.target.value })} autoFocus />{errors.name && <em className="err">{errors.name}</em>}</label>
               {input.channel === 'email' && <label className="in"><span>Subject</span><input value={input.subject} maxLength={MAX_TEMPLATE_SUBJECT} disabled={readOnly} onChange={event => setInput({ ...input, subject: event.target.value })} />{errors.subject && <em className="err">{errors.subject}</em>}</label>}
               <label className="in"><span>Body ({input.body.length}/{MAX_TEMPLATE_BODY})</span><textarea ref={bodyRef} rows={10} value={input.body} disabled={readOnly} onChange={event => setInput({ ...input, body: event.target.value })} />{errors.body && <em className="err">{errors.body}</em>}{isWhatsApp && approvedBodyEdited(approval, editing.input.body, input.body) && <p className="note-inline" role="alert">{NEEDS_RESUBMIT}</p>}</label>
-              {!readOnly && <div className="in"><span>Insert placeholder</span><div className="ph-btns">{PLACEHOLDERS.map(name => <button key={name} type="button" className="btn" onClick={() => insert(name)}>{`{{${name}}}`}</button>)}</div></div>}
+              {!readOnly && <div className="in"><span>Insert placeholder</span><div className="ph-btns">{PLACEHOLDERS.map(name => <Button key={name} onClick={() => insert(name)}>{`{{${name}}}`}</Button>)}</div></div>}
               {isWhatsApp && <WhatsAppExtras input={input} errors={errors} readOnly={readOnly} botSteps={botSteps} onChange={changes => setInput({ ...input, ...changes })} />}
               {unknownFields.length > 0 && <p className="note-inline" role="alert">Unknown merge field{unknownFields.length > 1 ? 's' : ''}: {unknownFields.map(name => `{{${name}}}`).join(', ')}. {unknownFields.length > 1 ? 'They' : 'It'} will be sent as written.</p>}
             </div>
@@ -300,7 +301,7 @@ function AutomationLog() {
     <div className="pad">
       <div className="log-bar">
         <label className="sel"><select aria-label="Trigger filter" value={filter} onChange={event => setFilter(event.target.value)}>{TRIGGER_FILTERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <button className="btn" onClick={() => { setState('loading'); setReload(value => value + 1) }}><RefreshCw size={14} />Refresh</button>
+        <Button icon={<RefreshCw size={14} />} onClick={() => { setState('loading'); setReload(value => value + 1) }}>Refresh</Button>
         <small className="muted">Automatic WhatsApp sends, newest first. This log is read from lead timelines.</small>
       </div>
       {state === 'error' && <div className="note">Couldn't load the automation log: {message}</div>}
@@ -397,24 +398,36 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
     }
     setEditing(null)
   }
+  const actionsOf = (template: Template) => {
+    const label = `${template.name} (${CHANNEL_LABELS[template.channel]})`
+    const meta = canMeta && template.channel === 'whatsapp' && !!template.api?.name
+    return <>
+      <IconButton label={`${canEdit ? 'Edit' : 'View'} ${label}`} icon={<Pencil size={14} />} onClick={() => setEditing(open(template))} />
+      {canEdit && <IconButton label={`Duplicate ${label}`} icon={<Copy size={14} />} onClick={() => duplicate(template)} />}
+      {canEdit && <IconButton label={`Delete ${label}`} icon={<Trash2 size={14} />} onClick={() => setAsk({ kind: 'delete', template })} />}
+      {meta && <Button disabled={busy !== ''} onClick={() => void submitToMeta(template)}>{busy === template.id ? 'Working…' : 'Submit for approval'}</Button>}
+      {meta && approvalOf(template).approval.status !== '' && <Button disabled={busy !== ''} onClick={() => setAsk({ kind: 'meta', template })}>Delete at Meta</Button>}
+    </>
+  }
   const formatDate = (stamp: number) => (stamp ? new Date(stamp).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—')
   return (
     <>
       <TopBar title="Templates" icon={<FileText size={16} />}>
+        <span className="tpl-mark" />
         <Tabs label="View" active={view} onChange={setView} tabs={[{ id: 'templates', label: 'Templates' }, { id: 'automations', label: 'Automations' }]} />
         {view === 'templates' && <>
           <span className="count">{list.length}</span>
-          <label className="sel"><select aria-label="Channel" value={channel} onChange={event => setChannel(event.target.value as '' | TemplateChannel)}><option value="">All channels</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
-          {canEdit && <button className="btn pri" onClick={() => setEditing(blank(channel || 'whatsapp'))}><Plus size={14} />New</button>}
-          {canMeta && canEdit && <button className="btn" onClick={() => setKitOpen(true)}>Import kit</button>}
-          {canMeta && <button className="btn" disabled={busy !== ''} onClick={() => void syncAll()}><RefreshCw size={14} />{busy === 'sync' ? 'Syncing…' : 'Sync all'}</button>}
+          <label className="sel tpl-chan"><select aria-label="Channel" value={channel} onChange={event => setChannel(event.target.value as '' | TemplateChannel)}><option value="">All channels</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
+          {canEdit && <Button variant="primary" icon={<Plus size={14} />} onClick={() => setEditing(blank(channel || 'whatsapp'))}>New</Button>}
+          {canMeta && canEdit && <Button onClick={() => setKitOpen(true)}>Import kit</Button>}
+          {canMeta && <Button disabled={busy !== ''} icon={<RefreshCw size={14} />} onClick={() => void syncAll()}>{busy === 'sync' ? 'Syncing…' : 'Sync all'}</Button>}
         </>}
       </TopBar>
       {view === 'automations' ? <AutomationLog /> : <div className="tpl-page">
         <ApiSettings canEdit={canEdit} onChange={onChange} />
-        <div className="tbl-wrap">
+        <div className="tpl-wide"><div className="tbl-wrap">
           <table className="tbl small">
-            <thead><tr><th className="tpl-w200">Name</th><th>Channel</th><th>API</th><th className="tpl-w150">Meta approval</th><th className="tpl-w220">Triggers</th><th className="tpl-w320">Preview</th><th>Updated by</th><th>Updated</th><th>Actions</th></tr></thead>
+            <thead><tr><th className="tpl-w200">Name</th><th>Channel</th><th>API</th><th className="tpl-w150">Meta approval</th><th className="tpl-w220">Triggers</th><th className="tpl-w320 tpl-prev">Preview</th><th>Updated by</th><th>Updated</th><th>Actions</th></tr></thead>
             <tbody>{list.map(template => (
               <tr key={template.id}>
                 <td>{template.name}</td>
@@ -422,20 +435,29 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
                 <td>{template.channel === 'whatsapp' ? <><Chip v={template.api?.enabled ? 'API on' : 'API off'} color={template.api?.enabled ? 'green' : 'gray'} />{template.api?.name && <small className="muted block mono">{template.api.name}</small>}</> : <span className="muted">—</span>}</td>
                 <td>{template.channel === 'whatsapp' ? <MetaCell approval={approvalOf(template).approval} syncedAt={approvalOf(template).syncedAt} /> : <span className="muted">—</span>}</td>
                 <td><TriggerSummary template={template} statuses={statuses} rules={dealStageRules} approval={approvalOf(template).approval} /></td>
-                <td className="muted">{template.channel === 'email' && template.subject ? template.subject + ' · ' : ''}{template.body.replace(/\s+/g, ' ')}</td>
+                <td className="muted tpl-prev">{template.channel === 'email' && template.subject ? template.subject + ' · ' : ''}{template.body.replace(/\s+/g, ' ')}</td>
                 <td>{template.updatedBy || '—'}</td>
                 <td>{formatDate(template.updatedAt)}</td>
-                <td><span className="acts">
-                  <button className="ico solo" title={canEdit ? 'Edit' : 'View'} aria-label={`${canEdit ? 'Edit' : 'View'} ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => setEditing(open(template))}><Pencil size={14} /></button>
-                  {canEdit && <button className="ico solo" title="Duplicate" aria-label={`Duplicate ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => duplicate(template)}><Copy size={14} /></button>}
-                  {canEdit && <button className="ico solo" title="Delete" aria-label={`Delete ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => setAsk({ kind: 'delete', template })}><Trash2 size={14} /></button>}
-                  {canMeta && template.channel === 'whatsapp' && template.api?.name && <button className="btn" disabled={busy !== ''} onClick={() => void submitToMeta(template)}>{busy === template.id ? 'Working…' : 'Submit for approval'}</button>}
-                  {canMeta && template.channel === 'whatsapp' && template.api?.name && approvalOf(template).approval.status !== '' && <button className="btn" disabled={busy !== ''} onClick={() => setAsk({ kind: 'meta', template })}>Delete at Meta</button>}
-                </span></td>
+                <td><span className="acts">{actionsOf(template)}</span></td>
               </tr>))}</tbody>
           </table>
-          {!list.length && <EmptyState message="No templates yet." />}
-        </div>
+        </div></div>
+        <div className="tpl-cards">{list.map(template => {
+          const wa = template.channel === 'whatsapp'
+          const triggers = wa ? templateTriggerLabels(template, statuses, dealStageRules).length : 0
+          return (
+            <div key={template.id} className="tpl-card" onClick={() => setEditing(open(template))}>
+              <Button variant="link" className="tpl-card-name" onClick={event => { event.stopPropagation(); setEditing(open(template)) }}>{template.name}</Button>
+              <div className="tpl-card-badges">
+                <Chip v={CHANNEL_LABELS[template.channel]} color={wa ? 'green' : 'blue'} />
+                {wa && <Chip v={template.api?.enabled ? 'API on' : 'API off'} color={template.api?.enabled ? 'green' : 'gray'} />}
+                {wa && <MetaCell approval={approvalOf(template).approval} syncedAt={approvalOf(template).syncedAt} />}
+                {wa && <span className="muted">{triggers} {triggers === 1 ? 'trigger' : 'triggers'}</span>}
+              </div>
+              <div className="acts" onClick={event => event.stopPropagation()}>{actionsOf(template)}</div>
+            </div>)
+        })}</div>
+        {!list.length && <EmptyState message="No templates yet." />}
       </div>}
       {ask && (() => {
         const { kind, template } = ask

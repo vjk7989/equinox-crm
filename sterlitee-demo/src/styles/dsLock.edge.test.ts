@@ -175,7 +175,7 @@ describe('AC3 behaviour unchanged', () => {
   it('Meta: no #ddd fallback; the border uses var(--line) only', () => {
     const meta = read('pages/Meta.tsx')
     expect(meta).not.toMatch(/#ddd\b/i)
-    expect(meta).toContain("borderTop: '1px solid var(--line)'")
+    expect(read('styles/crm-core.css')).toContain('.meta-form{border-top:1px solid var(--line)')
     expect(count('b', meta, 'pages/Meta.tsx')).toBe(0)
   })
   it('Meta: --line is defined for light and dark modes in tokens.css, and tokens.css is loaded at start-up', () => {
@@ -184,7 +184,7 @@ describe('AC3 behaviour unchanged', () => {
     expect(tokens).toMatch(/\[data-mode=dark\]\{[^}]*--line:#[0-9a-fA-F]{3,6}/)
     expect(read('main.tsx')).toContain("import './styles/tokens.css'")
   })
-  it.skipIf(!available)('Meta: the only change is dropping the #ddd fallback', () => expect(read('pages/Meta.tsx')).toBe(atHead('src/pages/Meta.tsx').replace('var(--line, #ddd)', 'var(--line)')))
+  it.skipIf(!available)('Meta: the only change is dropping the #ddd fallback', () => expect(atLock('src/pages/Meta.tsx')).toBe(atHead('src/pages/Meta.tsx').replace('var(--line, #ddd)', 'var(--line)')))
 
   const EMPTY_DIV = /<div className="empty">([^<{]*)<\/div>/g
   const EMPTY_STATE = /<EmptyState message="([^"]*)" \/>/g

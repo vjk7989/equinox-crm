@@ -21,3 +21,16 @@
 .fp-specs .tbl{width:100%;table-layout:fixed}
 .fp-specs td{white-space:normal}
 .fp-specs td:first-child{width:40%}
+.meta-tabs{flex:none;padding:18px 18px 0}
+.meta-acts{flex-wrap:wrap;justify-content:flex-end}
+.meta-acts .btn,.meta-acts .more-list .btn{white-space:nowrap}
+.meta-acts .more-menu{margin-left:0}
+.meta-acts .more-list{right:0;min-width:180px}
+.meta-form{border-top:1px solid var(--line);padding:var(--sp-2) 0}
+.meta-cap{padding:12px;margin-bottom:12px}
+.meta-depth-0{padding-left:8px}.meta-depth-1{padding-left:28px}.meta-depth-2{padding-left:48px}.meta-depth-3{padding-left:68px}
+.meta-indent{display:inline-block;width:22px}
+.meta-preview{width:100%;height:560px;border:0}
+.meta-sub{display:block}
+.meta-ph{flex-wrap:wrap;gap:var(--sp-2)}
+.meta-note>p:first-child{margin-top:0}

@@ -214,10 +214,10 @@ describe('callers keep a supported prop shape', () => {
     return calls
   })
 
-  it('LoadError callers pass message and onRetry only', () => {
+  it('LoadError callers pass message, optional detail and onRetry only', () => {
     const calls = propNames('LoadError')
     expect(calls.length).toBeGreaterThanOrEqual(6)
-    for (const call of calls) expect(call.props.sort(), call.name).toEqual(['message', 'onRetry'])
+    for (const call of calls) expect(call.props.filter(prop => prop !== 'detail').sort(), call.name).toEqual(['message', 'onRetry'])
   })
   it('LoadError message is a string literal or .message, never an Error object', () => {
     for (const { name, text } of sources) for (const found of text.matchAll(/<LoadError message=(\{[^}]*\}|"[^"]*")/g)) {

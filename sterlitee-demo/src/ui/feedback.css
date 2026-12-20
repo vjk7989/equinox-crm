@@ -15,3 +15,4 @@
 .sk-w70{width:70%}.sk-w60{width:60%}.sk-w50{width:50%}.sk-w40{width:40%}
 @keyframes sk-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.sk-bar{animation:none}}
+.banner-detail{display:block;font-size:var(--fs-sm);opacity:.85;overflow-wrap:anywhere}

@@ -19,7 +19,7 @@ export function MetaHub({ isAdmin = false, initialTab, ...props }: ComponentProp
   return (
     <>
       <TopBar title="Meta Ads" />
-      <div className="pad" style={{ paddingBottom: 0 }}><Tabs tabs={TABS} active={tab} onChange={id => { location.hash = '#/meta/' + LINK_FOR_TAB[id] }} label="Meta sections" /></div>
+      <div className="meta-tabs"><Tabs tabs={TABS} active={tab} onChange={id => { location.hash = '#/meta/' + LINK_FOR_TAB[id] }} label="Meta sections" /></div>
       {tab === 'leads' && <Meta {...props} />}
       {tab === 'campaigns' && <MetaCampaigns notify={props.notify} isAdmin={isAdmin} />}
       {tab === 'alerts' && <MetaAlerts isAdmin={isAdmin} />}

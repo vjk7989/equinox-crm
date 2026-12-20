@@ -7,9 +7,9 @@ import type { Template } from '../crm/templates'
 import { EMPTY_FILTER, friendlyBulkError, previewBulk, retryFailed, sendBulk, type BulkFilter, type BulkPreview } from '../crm/waBulkClient'
 import { countBy, groupConversations, leadDisplay, istDay, statusCountsToday, type WaMessage } from '../crm/waInbox'
 import { fmtStamp } from '../data/util'
-import { Empty, Pill, type Tone } from '../hr/hrUi'
+import { Pill, type Tone } from '../hr/hrUi'
 import { Tabs } from '../ui/Tabs'
-import { SkeletonRows, TopBar } from '../ui'
+import { EmptyState, SkeletonRows, TopBar } from '../ui'
 import '../styles/pages.css'
 import { ConfirmDialog } from '../ui/Dialog'
 
@@ -34,10 +34,10 @@ function useRows(source: () => Query) {
   return state
 }
 
-function Feedback({ loading, failed, empty, text: emptyText, what }: { loading: boolean; failed: boolean; empty: boolean; text: string; what: string }) {
+function Feedback({ loading, failed, empty, text: emptyText, what, action }: { loading: boolean; failed: boolean; empty: boolean; text: string; what: string; action?: { label: string; onClick: () => void } }) {
   if (loading) return <SkeletonRows label={`Loading ${what}`} rows={4} />
   if (failed) return <div className="note">Could not load {what}. Check the connection and your access, then try again.</div>
-  return empty ? <Empty>{emptyText}</Empty> : null
+  return empty ? <EmptyState message={emptyText} action={action} /> : null
 }
 
 // Today's recipient list is kept by the sender in wa_stats/<IST date>; its size is what the daily cap counts.
@@ -52,7 +52,7 @@ const useMessages = () => useRows(() => query(collection(db, 'wa_messages'), ord
 function LeadCell({ leadId, names }: { leadId: string; names: Record<string, string> }) {
   if (!leadId) return <>—</>
   const lead = leadDisplay(leadId, names)
-  return <a href={`#/leads/${encodeURIComponent(leadId)}`}>{lead.name}<small className="hr-muted" style={{ display: 'block' }}>{lead.id}</small></a>
+  return <a href={`#/leads/${encodeURIComponent(leadId)}`}>{lead.name}<small className="hr-muted wa-sub">{lead.id}</small></a>
 }
 
 // On phones the table is replaced by cards (see mobile-admin.css .wa-table/.wa-cards).
@@ -63,7 +63,7 @@ function ConversationsTab({ names }: { names: Record<string, string> }) {
   const conversations = useMemo(() => groupConversations(rows as WaMessage[], Date.now()), [rows])
   return (
     <div className="panel"><div className="ph"><h3>Conversations</h3></div>
-      <Feedback loading={loading} failed={failed} empty={!conversations.length} text="No WhatsApp messages yet." what="messages" />
+      <Feedback loading={loading} failed={failed} empty={!conversations.length} text="No WhatsApp messages yet. Open a lead to send the first message." what="messages" action={{ label: 'Open leads', onClick: () => { location.hash = '#/leads' } }} />
       {conversations.length > 0 && (
         <><div className="wa-table"><table className="tbl">
           <thead><tr><th>Lead</th><th>Last inbound</th><th>Window</th><th>Last message</th></tr></thead>
@@ -175,13 +175,16 @@ function OptOutsTab({ names }: { names: Record<string, string> }) {
 }
 
 function Multi({ label, options, value, onChange }: { label: string; options: { id: string; label: string }[]; value: string[]; onChange: (next: string[]) => void }) {
+  if (!options.length) return null
   return (
-    <fieldset><legend>{label}</legend>
-      {options.map(option => (
-        <label key={option.id} style={{ display: 'inline-block', marginRight: 12 }}>
-          <input type="checkbox" checked={value.includes(option.id)} onChange={event => onChange(event.target.checked ? [...value, option.id] : value.filter(item => item !== option.id))} /> {option.label}
-        </label>
-      ))}
+    <fieldset className="wa-grp"><legend>{label}</legend>
+      <div className="wa-opts">
+        {options.map(option => (
+          <label key={option.id} className="wa-opt">
+            <input type="checkbox" checked={value.includes(option.id)} onChange={event => onChange(event.target.checked ? [...value, option.id] : value.filter(item => item !== option.id))} />{option.label}
+          </label>
+        ))}
+      </div>
     </fieldset>
   )
 }
@@ -220,7 +223,7 @@ function BulkTab({ notify, templates, statuses }: Pick<WhatsAppProps, 'notify' |
         </label>
         <button className="btn" disabled={!templateId || busy} onClick={doPreview}>Preview</button>
       </div>
-      {!approved.loading && !choices.length && <Empty>No approved WhatsApp templates yet. Submit one on the Templates page.</Empty>}
+      {!approved.loading && !choices.length && <EmptyState message="No approved WhatsApp templates yet. Submit one on the Templates page." action={{ label: 'Open Templates', onClick: () => { location.hash = '#/templates' } }} />}
       {error && <div className="note" role="alert">{error}</div>}
       {preview && (
         <div role="status">

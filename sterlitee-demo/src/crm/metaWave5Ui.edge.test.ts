@@ -311,7 +311,7 @@ describe('page wiring (source checks)', () => {
   })
 
   it('Send test lead button is disabled while busy and shown only for active forms', () => {
-    expect(metaPage).toMatch(/form\.status === 'ACTIVE' && <button className="btn" disabled=\{busy\} aria-label=\{`Send test lead/)
+    expect(metaPage).toMatch(/form\.status === 'ACTIVE' && <Button disabled=\{busy\} aria-label=\{`Send test lead/)
   })
 
   it('Check status is guarded on busy, disabled while busy, and maps the result through refreshText', () => {

@@ -8,6 +8,8 @@ import { backfillPage, friendlyMetaError, listForms, retryLead, runBackfill, sub
 import { TEST_LEAD_CONFIRM, sendTestLead, testLeadOutcome, archiveForm, buildCreateRequest, buildEditRequest, createForm, draftFromForm, duplicateForm, initialDraft, type FormDraft } from '../crm/metaFormsClient'
 import { fmtStamp } from '../data/util'
 import { Pill, Tabs } from '../hr/hrUi'
+import { Button } from '../ui/Button'
+import { LoadError } from '../ui/LoadError'
 import { EmptyState } from '../ui/EmptyState'
 import { SkeletonRows } from '../ui/Skeleton'
 import { useDraft } from './crmSettings/section'
@@ -24,13 +26,14 @@ const TONE: Record<string, 'good' | 'warn' | 'bad' | 'mute'> = { created: 'good'
 
 function useMetaLeads(source: () => Query) {
   const [state, setState] = useState<{ rows: MetaLead[]; loading: boolean; failed: boolean }>({ rows: [], loading: true, failed: false })
-  useEffect(() => onSnapshot(source(), snap => setState({ rows: snap.docs.map(item => ({ id: item.id, ...item.data() }) as MetaLead), loading: false, failed: false }), () => setState({ rows: [], loading: false, failed: true })), []) // eslint-disable-line react-hooks/exhaustive-deps
-  return state
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => onSnapshot(source(), snap => setState({ rows: snap.docs.map(item => ({ id: item.id, ...item.data() }) as MetaLead), loading: false, failed: false }), () => setState({ rows: [], loading: false, failed: true })), [attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+  return { ...state, retry: () => { setState(current => ({ ...current, loading: true, failed: false })); setAttempt(attempt + 1) } }
 }
 
-function Feedback({ loading, failed, empty, text }: { loading: boolean; failed: boolean; empty: boolean; text: string }) {
+function Feedback({ loading, failed, empty, text, retry }: { loading: boolean; failed: boolean; empty: boolean; text: string; retry: () => void }) {
   if (loading) return <SkeletonRows rows={4} label="Loading Meta leads" />
-  if (failed) return <div className="note">Could not load Meta leads. Check the connection and your access, then try again.</div>
+  if (failed) return <LoadError message="Couldn't load the Meta leads." detail="Check the connection and your access, then try again." onRetry={retry} />
   return empty ? <EmptyState message={text} /> : null
 }
 
@@ -39,17 +42,18 @@ function FormsTab({ save, notify }: MetaProps) {
   const { draft, setDraft, dirty } = useDraft(settings.meta)
   const projects = activeItems(settings.lists.projects)
   const [forms, setForms] = useState<MetaForm[] | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ message: string; detail: string; retry?: () => void } | null>(null)
   const [busy, setBusy] = useState(false)
   const load = () => {
     setBusy(true)
-    setError('')
-    listForms().then(setForms).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+    setError(null)
+    listForms().then(setForms).catch(failure => setError({ message: "Couldn't load the lead forms.", detail: friendlyMetaError(failure), retry: load })).finally(() => setBusy(false))
   }
   useEffect(load, [])
   const connect = () => {
     setBusy(true)
-    subscribePage().then(() => notify('Page connected to the CRM')).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+    setError(null)
+    subscribePage().then(() => notify('Page connected to the CRM')).catch(failure => setError({ message: "Couldn't connect the Page.", detail: friendlyMetaError(failure), retry: connect })).finally(() => setBusy(false))
   }
   const setProject = (formId: string, project: string) => setDraft({ ...draft, formProjects: Object.fromEntries(Object.entries({ ...draft.formProjects, [formId]: project }).filter(([, value]) => value)) })
   const setTarget = (key: string, target: string) => setDraft({ ...draft, fieldMap: Object.fromEntries(Object.entries({ ...draft.fieldMap, [key.toLowerCase()]: target as FieldTarget }).filter(([, value]) => value)) })
@@ -70,41 +74,45 @@ function FormsTab({ save, notify }: MetaProps) {
   }
   const copy = (form: MetaForm) => {
     setBusy(true)
-    duplicateForm(form.id).then(() => { notify('Form duplicated'); load() }).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+    duplicateForm(form.id).then(() => { notify('Form duplicated'); load() }).catch(failure => setError({ message: "Couldn't duplicate the form.", detail: friendlyMetaError(failure) })).finally(() => setBusy(false))
   }
   const [ask, setAsk] = useState<{ kind: 'test' | 'archive'; form: MetaForm } | null>(null)
   const testLead = (form: MetaForm) => {
     setBusy(true)
-    sendTestLead(form.id).then(result => notify(testLeadOutcome(result))).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+    sendTestLead(form.id).then(result => notify(testLeadOutcome(result))).catch(failure => setError({ message: "Couldn't send the test lead.", detail: friendlyMetaError(failure) })).finally(() => setBusy(false))
   }
   const archive = (form: MetaForm) => {
     setBusy(true)
-    archiveForm(form.id).then(() => { notify('Form archived'); load() }).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
+    archiveForm(form.id).then(() => { notify('Form archived'); load() }).catch(failure => setError({ message: "Couldn't archive the form.", detail: friendlyMetaError(failure) })).finally(() => setBusy(false))
   }
   const openBuilder = (form: MetaForm | null) => { setBuilderError(''); setBuilder({ form, initial: form ? draftFromForm(form, formDefaults) : initialDraft(formDefaults) }) }
   return (
     <div className="panel">
-      <div className="ph"><h3>Lead forms</h3>
-        <div className="acts">
-          <button className="btn" onClick={load} disabled={busy}>Refresh forms</button>
-          <button className="btn" onClick={connect} disabled={busy}>Connect Page to CRM</button>
-          <button className="btn" onClick={() => openBuilder(null)} disabled={busy}>New lead form</button>
-          <button className="btn pri" onClick={commit} disabled={!dirty}>Save</button>
+      <div className="ph meta-ph"><h3>Lead forms</h3>
+        <div className="acts meta-acts">
+          <Button onClick={() => openBuilder(null)} disabled={busy}>New lead form</Button>
+          <Button variant="primary" onClick={commit} disabled={!dirty}>Save</Button>
+          <details className="more-menu"><summary className="btn" aria-label="More form actions">More</summary>
+            <div className="more-list">
+              <Button onClick={load} disabled={busy}>Refresh forms</Button>
+              <Button onClick={connect} disabled={busy}>Connect Page to CRM</Button>
+            </div>
+          </details>
         </div>
       </div>
       <p className="hr-muted">Pick a project per form and say where each question goes. Question mapping is shared by all forms; unmapped answers are added to the lead note.</p>
       <p className="hr-muted">Meta forms can't be changed after creation. Edit makes a copy with your changes and archives the old form. Leads keep flowing from both until the old one is archived.</p>
-      {error && <div className="note">{error}</div>}
+      {error && <LoadError message={error.message} detail={error.detail} onRetry={error.retry} />}
       {busy && !forms && <SkeletonRows rows={4} label="Loading forms" />}
       {forms && !forms.length && !error && <EmptyState message="No lead forms found on the connected Page." />}
       {forms?.map(form => (
-        <div key={form.id} className="cset-grid" style={{ borderTop: '1px solid var(--line)', padding: '8px 0' }}>
+        <div key={form.id} className="cset-grid meta-form">
           <div><b>{form.name}</b> <Pill tone={form.status === 'ACTIVE' ? 'good' : 'mute'}>{form.status || 'unknown'}</Pill><br /><small className="hr-muted">{form.id}</small>
             <div className="acts">
-              <button className="btn" disabled={busy} aria-label={`Duplicate ${form.name}`} onClick={() => copy(form)}>Duplicate</button>
-              <button className="btn" disabled={busy} aria-label={`Edit ${form.name}`} onClick={() => openBuilder(form)}>Edit</button>
-              {form.status === 'ACTIVE' && <button className="btn" disabled={busy} aria-label={`Send test lead to ${form.name}`} onClick={() => setAsk({ kind: 'test', form })}>Send test lead</button>}
-              <button className="btn" disabled={busy || form.status === 'ARCHIVED'} aria-label={`Archive ${form.name}`} onClick={() => setAsk({ kind: 'archive', form })}>Archive</button>
+              <Button disabled={busy} aria-label={`Duplicate ${form.name}`} onClick={() => copy(form)}>Duplicate</Button>
+              <Button disabled={busy} aria-label={`Edit ${form.name}`} onClick={() => openBuilder(form)}>Edit</Button>
+              {form.status === 'ACTIVE' && <Button disabled={busy} aria-label={`Send test lead to ${form.name}`} onClick={() => setAsk({ kind: 'test', form })}>Send test lead</Button>}
+              <Button disabled={busy || form.status === 'ARCHIVED'} aria-label={`Archive ${form.name}`} onClick={() => setAsk({ kind: 'archive', form })}>Archive</Button>
             </div>
           </div>
           <label>Project
@@ -149,7 +157,7 @@ function LeadsTable({ rows, retry }: { rows: MetaLead[]; retry?: (leadgenId: str
           <td>{row.formId || '—'}</td>
           <td>{[row.campaignName, row.adName].filter(Boolean).join(' / ') || '—'}</td>
           {retry ? <td>{row.error || '—'}</td> : <td>{row.leadId ? <a href={`#/leads/${encodeURIComponent(row.leadId)}`}>{row.leadId}</a> : '—'}</td>}
-          {retry && <td><button className="btn" onClick={() => retry(row.id)}>Retry</button></td>}
+          {retry && <td><Button onClick={() => retry(row.id)}>Retry</Button></td>}
         </tr>
       ))}</tbody>
     </table></div>
@@ -157,22 +165,22 @@ function LeadsTable({ rows, retry }: { rows: MetaLead[]; retry?: (leadgenId: str
 }
 
 function LeadsTab() {
-  const { rows, loading, failed } = useMetaLeads(() => query(collection(db, 'meta_leads'), orderBy('at', 'desc'), limit(100)))
+  const { rows, loading, failed, retry: reload } = useMetaLeads(() => query(collection(db, 'meta_leads'), orderBy('at', 'desc'), limit(100)))
   return (
     <div className="panel"><div className="ph"><h3>Meta leads</h3><small className="hr-muted">Newest 100</small></div>
-      <Feedback loading={loading} failed={failed} empty={!rows.length} text="No Meta leads yet." />
+      <Feedback loading={loading} failed={failed} empty={!rows.length} text="No Meta leads yet." retry={reload} />
       {rows.length > 0 && <LeadsTable rows={rows} />}
     </div>
   )
 }
 
 function FailedTab({ notify }: Pick<MetaProps, 'notify'>) {
-  const { rows, loading, failed } = useMetaLeads(() => query(collection(db, 'meta_leads'), where('status', '==', 'fetch_failed'), limit(100)))
+  const { rows, loading, failed, retry: reload } = useMetaLeads(() => query(collection(db, 'meta_leads'), where('status', '==', 'fetch_failed'), limit(100)))
   const sorted = [...rows].sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')))
   const retry = (leadgenId: string) => retryLead(leadgenId).then(outcome => notify(`Retry: ${outcome}`)).catch(failure => notify(friendlyMetaError(failure)))
   return (
     <div className="panel"><div className="ph"><h3>Failed fetches</h3></div>
-      <Feedback loading={loading} failed={failed} empty={!rows.length} text="Nothing failed. Every lead was fetched." />
+      <Feedback loading={loading} failed={failed} empty={!rows.length} text="Nothing failed. Every lead was fetched." retry={reload} />
       {rows.length > 0 && <LeadsTable rows={sorted} retry={retry} />}
     </div>
   )
@@ -182,15 +190,16 @@ function BackfillTab({ notify }: Pick<MetaProps, 'notify'>) {
   const [forms, setForms] = useState<MetaForm[]>([])
   const [formId, setFormId] = useState('')
   const [since, setSince] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ message: string; detail: string; retry?: () => void } | null>(null)
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<{ totals: BackfillCounts; pages: number; dryRun: boolean; done: boolean } | null>(null)
   const [previewed, setPreviewed] = useState('')
-  useEffect(() => { listForms().then(setForms).catch(failure => setError(friendlyMetaError(failure))) }, [])
+  const loadForms = () => { setError(null); listForms().then(setForms).catch(failure => setError({ message: "Couldn't load the lead forms.", detail: friendlyMetaError(failure), retry: loadForms })) }
+  useEffect(loadForms, [])
   const key = `${formId}|${since}`
   const run = async (dryRun: boolean) => {
     setRunning(true)
-    setError('')
+    setError(null)
     setPreviewed('')
     setProgress({ totals: { created: 0, duplicate: 0, skipped: 0, failed: 0, seen: 0 }, pages: 0, dryRun, done: false })
     try {
@@ -202,7 +211,7 @@ function BackfillTab({ notify }: Pick<MetaProps, 'notify'>) {
         notify(`Backfill done: ${totals.created} created`)
       }
     } catch (failure) {
-      setError(friendlyMetaError(failure))
+      setError({ message: 'The backfill failed.', detail: friendlyMetaError(failure) })
       setProgress(null)
     } finally {
       setRunning(false)
@@ -220,10 +229,10 @@ function BackfillTab({ notify }: Pick<MetaProps, 'notify'>) {
           </select>
         </label>
         <label>Since<input type="date" value={since} onChange={event => { setSince(event.target.value); setProgress(null); setPreviewed('') }} /></label>
-        <button className="btn" disabled={!ready} onClick={() => void run(true)}>Dry run</button>
-        <button className="btn pri" disabled={!ready || previewed !== key} onClick={() => void run(false)}>Apply</button>
+        <Button disabled={!ready} onClick={() => void run(true)}>Dry run</Button>
+        <Button variant="primary" disabled={!ready || previewed !== key} onClick={() => void run(false)}>Apply</Button>
       </div>
-      {error && <div className="note">{error}</div>}
+      {error && <LoadError message={error.message} detail={error.detail} onRetry={error.retry} />}
       {progress && (
         <p role="status">
           {progress.dryRun ? 'Dry run' : 'Apply'}{progress.done ? ' finished' : ` running, page ${progress.pages}…`}:{' '}

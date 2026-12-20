@@ -20,7 +20,6 @@
   },
   "h-inline-style": {
     "crm/DashboardReports.tsx": 3,
-    "crm/WhatsAppThread.tsx": 8,
     "gre/GreCheckinPanel.tsx": 6,
     "gre/GreDeskApp.tsx": 3,
     "gre/GreSteps.tsx": 1,
@@ -32,15 +31,10 @@
     "pages/crmSettings/MailSection.tsx": 2,
     "pages/crmSettings/MetaManageSection.tsx": 2,
     "pages/crmSettings/MetaSection.tsx": 1,
-    "pages/crmSettings/WhatsAppBotSection.tsx": 11,
+    "pages/crmSettings/WhatsAppBotSection.tsx": 1,
     "pages/crmSettings/WhatsAppSection.tsx": 3,
     "pages/Homes.tsx": 1,
-    "pages/Meta.tsx": 1,
-    "pages/MetaAlerts.tsx": 1,
-    "pages/MetaCampaigns.tsx": 4,
     "pages/MetaFormBuilder.tsx": 2,
-    "pages/MetaHub.tsx": 1,
-    "pages/MetaWizard.tsx": 3,
-    "pages/WhatsApp.tsx": 2
+    "pages/MetaWizard.tsx": 3
   }
 }

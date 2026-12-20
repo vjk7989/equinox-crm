@@ -1,13 +1,9 @@
 {
   "a-raw-colour-css": {},
   "b-raw-colour-tsx": {
-    "pages/Appearance.tsx": 2,
-    "pages/Meta.tsx": 1
+    "pages/Appearance.tsx": 1
   },
-  "c-native-dialog": {
-    "pages/Approvals.tsx": 1,
-    "pages/MetaCampaigns.tsx": 1
-  },
+  "c-native-dialog": {},
   "d-hand-built-overlay": {},
   "e-breakpoint": {
     "gre/greDesk.css": 4,

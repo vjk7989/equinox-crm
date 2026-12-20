@@ -5,7 +5,7 @@ export type AccountStatus = 'Active' | 'Invited' | 'Deactivated'
 export type User = { name: string; email: string; roleId: string; status: AccountStatus; builtIn: boolean }
 export type AccessLevel = 'none' | 'view' | 'edit'
 export type StoredRole = { id: string; label: string; description: string; home: PageId; view: PageId[]; create: PageId[]; ownOnly: boolean }
-type StoredUser = { name: string; email: string; roleId: string; status: AccountStatus }
+type StoredUser = { name: string; email: string; roleId: string; status: AccountStatus; [extra: string]: unknown }
 type Override = { roleId?: string; status?: AccountStatus }
 export type AccessData = { roles: StoredRole[]; users: StoredUser[]; overrides: Record<string, Override>; removed: string[] }
 export type Directory = { roles: Role[]; users: User[] }
@@ -42,7 +42,7 @@ export function sanitizeAccessData(raw: unknown): AccessData {
   for (const item of list(raw.users)) {
     if (!isRecord(item) || !isText(item.name) || !isText(item.email) || !isText(item.roleId) || !isStatus(item.status)) continue
     if (users.length >= MAX_CUSTOM_USERS) break
-    users.push({ name: item.name.trim().slice(0, MAX_NAME_LENGTH), email: item.email.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH), roleId: item.roleId, status: item.status })
+    users.push({ ...item, name: item.name.trim().slice(0, MAX_NAME_LENGTH), email: item.email.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH), roleId: item.roleId, status: item.status })
   }
   const overrides: Record<string, Override> = {}
   if (isRecord(raw.overrides)) {

@@ -1,7 +1,7 @@
 import { labelOf, type ConfigItem, type Lists } from '../../functions/src/crm/listsLib'
 import type { LeadStatus } from './leadStatuses'
 
-// The admin's two lists behind the loss prompt (Settings > Lists); the ids are the seeded ones.
+// The admin's two lists behind the loss reason dialog (Settings > Lists); the ids are the seeded ones.
 export const LOSS_REASONS_LIST = 'c-lossreasons'
 export const COMPETITORS_LIST = 'c-competitors'
 

@@ -103,7 +103,9 @@ export function reassignment(before: Row | null, after: Row): Reassignment | nul
 export const reassignBody = (change: Reassignment): string => `Reassigned from ${change.from} to ${change.to} by ${change.by}. Reason: ${change.reason || '(none given)'}`
 
 // The client asks for the reason before a manual reassignment when the admin requires it.
-export const reasonError = (settings: AssignSettings, reason: string): string => (settings.requireReason && !reason.trim() ? 'Give a reason for the reassignment' : '')
+// trim() keeps zero-width characters, so strip those too when judging and storing a reason.
+export const cleanReason = (reason: string): string => reason.replace(/^[\s\u200b-\u200d\u2060\ufeff]+|[\s\u200b-\u200d\u2060\ufeff]+$/g, '')
+export const reasonError = (settings: AssignSettings, reason: string): string => (settings.requireReason && !cleanReason(reason) ? 'Give a reason for the reassignment' : '')
 
 // Counts per owner name from live leads: open ones, and leads created in the last 90 days with how many of them were won.
 export function ownerStats(leads: Row[], finalIds: ReadonlySet<string>, now: Date, createdMs: (lead: Row) => number): Record<string, { open: number; won90: number; total90: number }> {

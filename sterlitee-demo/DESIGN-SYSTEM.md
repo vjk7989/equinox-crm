@@ -16,7 +16,7 @@ Users: sales executives on phones (outdoors, one hand, slow network), managers a
 7. **Every interactive element** is at least 44×44px on touch, has a visible focus ring, and has an accessible name.
 8. **Every data screen has four states:** loading (skeleton), empty (`EmptyState`), error (`LoadError`) and loaded.
 9. **Format money, dates and phones with the helpers** in `src/data/util.ts` (section 4). Never call `toLocaleString` in a page.
-10. The guard test `src/styles/designSystem.guard.test.ts` enforces rules 1, 3, 5 and the icon-button label rule. It fails when a file's count goes up.
+10. The guard test `src/styles/designSystem.guard.test.ts` enforces rules 1, 3, 5 and the icon-button label rule. It fails when a file's count goes up. The baseline `src/styles/ds-baseline.json` is locked: it lists only the exceptions that remain (each with a reason: Appearance's white contrast sample; the kiosk breakpoints 899/640 (own scale, `gre/greDesk.css`); `styles/crm-settings.css` 900 (moving to 1100 would change layouts on 901-1100px); `inventory.css` 400px (small-phone grid, below the 600 phone tier); `styles/mobile-admin.css` 900px (held by `mobile.ux.test`, which needs desktop-safe rules); px font sizes and inline styles still to migrate). A new exception fails the test. Never raise a number or add a file to the baseline; use the shared component or token instead. After you remove exceptions, run `DS_BASELINE=write npx vitest run src/styles` to shrink it. New UI must use the components in section 3 (`Button`, `Field`, `Select`, `Tabs`, `Badge`, `Panel`, `DataList`, `Banner`, `EmptyState`, dialogs), not hand-built `<button className=...>` variants, chips, empty states or inline styles.
 
 Code style for `src/ui/`: named exports, function components, props type named `<Component>Props`, no abbreviations in prop names, comments only for a non-obvious why.
 
@@ -144,11 +144,11 @@ Shared states for every interactive component: **hover** `--hov` fill (primary: 
 - Shape: `--r-sm`, 20px high, `--fs-sm`. One shape everywhere; no pill variant.
 - Use `tone` when the value means good or bad (Paid, Overdue, Approved). Use `color` for categories with no judgement (lead source, role).
 
-**Chip** (exists, `ui.tsx:6`): `{ v: string; color?: string }`. Maps a known status word to its colour and renders a `Badge`. Use it for lead, deal, visit, payment and unit statuses so the same word has the same colour on every screen. Admin-defined list items pass their stored `color`.
+**Chip** (exists, `ui/Chip.tsx`): `{ v: string; color?: string }`. Maps a known status word to its colour and renders a `Badge`. Use it for lead, deal, visit, payment and unit statuses so the same word has the same colour on every screen. Admin-defined list items pass their stored `color`.
 
 ### Layout
 
-**TopBar** (exists, `ui.tsx:24`): `{ title: string; icon?: ReactNode; children?: ReactNode }`. Exactly one per screen; it is the screen's heading. `children` are the right-side tools. Do not add a second in-page `<h2>` title.
+**TopBar** (exists, `ui/TopBar.tsx`): `{ title: string; icon?: ReactNode; children?: ReactNode }`. Exactly one per screen; it is the screen's heading. `children` are the right-side tools. Do not add a second in-page `<h2>` title.
 
 **Panel** (new; `.panel` 64 uses, `.hr-card` 50, `.ap-card`)
 - Props: `title?: string`, `actions?: ReactNode`, `children`, `as?: 'section' | 'li' | 'div'`.
@@ -169,7 +169,7 @@ Shared states for every interactive component: **hover** `--hov` fill (primary: 
 
 ### Navigation inside a screen
 
-**Tabs** (promote `hr/hrUi.tsx:20`; five looks today: `.hr-tabs`, `.set-tabs`, `.gd-tabs`, `.seg` with `role="tablist"`, inventory view buttons)
+**Tabs** (exists, `ui/Tabs.tsx`; replaces five looks: `.hr-tabs`, `.set-tabs`, `.gd-tabs`, `.seg` with `role="tablist"`, inventory view buttons)
 - Props: `tabs: { id; label; count?: number; alert?: boolean }[]`, `active`, `onChange`, `label: string`.
 - Use to switch between sections of one screen. Underline style, `role="tablist"`/`tab`/`aria-selected`, arrow keys move, scrolls sideways on phones.
 
@@ -205,9 +205,9 @@ Shared states for every interactive component: **hover** `--hov` fill (primary: 
 - Props: `tone: 'info' | 'warn' | 'good' | 'bad'`, `children`, `action?: { label; onClick }`.
 - A message that stays on the screen while it is true ("Not connected to WhatsApp"). `bad` uses `role="alert"`.
 
-**EmptyState** (exists, `ui.tsx:29`): `{ message: string; action?: { label; onClick } }`. Says why it is empty and offers the next step ("No site visits this week." + "Schedule visit"). Used in 1 file today; 33 hand-written empties elsewhere.
+**EmptyState** (exists, `ui/EmptyState.tsx`): `{ message: string; action?: { label; onClick } }`. Says why it is empty and offers the next step ("No site visits this week." + "Schedule visit").
 
-**SkeletonRows**, **SkeletonCards** (exist, `ui.tsx:37`, `:48`): `{ rows? | cards?; label? }`. Show while the first load is pending. Never the text "Loading…" on a full screen.
+**SkeletonRows**, **SkeletonCards** (exist, `ui/Skeleton.tsx`): `{ rows? | cards?; label? }`. Show while the first load is pending. Never the text "Loading…" on a full screen.
 
 **LoadError** (exists, `ui/LoadError.tsx`): `{ message: string; onRetry?: () => void }`. Says what failed and gives Retry when `onRetry` is given.
 

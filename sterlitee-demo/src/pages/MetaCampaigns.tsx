@@ -100,7 +100,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
   }
 
   // Step 2: the same call again with confirm.
-  const confirm = async () => {
+  const applyPending = async () => {
     if (!pending || busy) return
     setBusy(true)
     try {
@@ -228,7 +228,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
           {preview.src !== undefined && !isSafePreviewSrc(preview.src) && <p className="muted" role="status">{preview.error || "Preview isn't available for this ad."}</p>}
         </Dialog>
       )}
-      {pending && <MetaConfirm title={pending.title} what={pending.what} before={pending.before} after={pending.after} moneyText={pending.money} verdict={pending.verdict} busy={busy} onConfirm={() => void confirm()} onCancel={() => setPending(null)} />}
+      {pending && <MetaConfirm title={pending.title} what={pending.what} before={pending.before} after={pending.after} moneyText={pending.money} verdict={pending.verdict} busy={busy} onConfirm={() => void applyPending()} onCancel={() => setPending(null)} />}
     </div>
   )
 }

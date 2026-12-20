@@ -14,9 +14,13 @@ import '../styles/hr.css'
 
 export const HR_ROUTES: PageId[] = ['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings']
 export const isHrPage = (page: string): page is PageId => (HR_ROUTES as string[]).includes(page)
+// Everything after the page segment (an employee id plus its tab, e.g. "emp1/salary").
+export const hrParam = (page: string) => page.split('/').slice(1).join('/')
 
 // page is the first hash segment, param the rest (an employee id, or a My HR tab).
-export function HrRouter({ page, param, env }: { page: PageId; param: string; env: HrEnv }) {
+export function HrRouter({ page, param: rest, env }: { page: PageId; param: string; env: HrEnv }) {
+  // Only Employees reads past the first segment (id/tab); the other pages compare it exactly.
+  const param = page === 'hr-employees' ? rest : rest.split('/')[0]
   const body = (() => {
     switch (page) {
       case 'my-hr': {

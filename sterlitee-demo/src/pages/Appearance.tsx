@@ -54,7 +54,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
             if (isHexColor(next)) onChange(next.toUpperCase())
           }} />
       </div>
-      {!valid && <em className="err">Use a 6-digit hex colour like #181545</em>}
+      {!valid && <em className="err">Use a 6-digit hex colour (a # followed by six characters 0-9 or A-F)</em>}
     </label>
   )
 }
@@ -68,6 +68,7 @@ export function AppearanceSettings({ appearance, onChange, mode, onModeChange }:
   }
   const dirty = draft.primary !== appearance.primary || draft.accent !== appearance.accent
   const isDefault = appearance.primary === DEFAULT_APPEARANCE.primary && appearance.accent === DEFAULT_APPEARANCE.accent
+  // White is the colour the brand sits on in the header, so it is compared as a raw value on purpose.
   const lowContrast = contrastRatio(draft.primary, '#FFFFFF') < 3
 
   return (

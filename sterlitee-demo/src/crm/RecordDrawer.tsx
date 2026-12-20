@@ -1,4 +1,5 @@
-import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from './staff'
+import { AssigneeField, type Staff } from './staff'
+import { useCrmSettings } from './crmSettings'
 import type { ReactNode } from 'react'
 import { Maximize2, Trash2, X } from 'lucide-react'
 import { initials } from '../ui'
@@ -11,6 +12,7 @@ type RecordDrawerProps = { record: Row; config: RecordConfig; manage: boolean; c
 
 export function RecordDrawer({ record, config, manage, canAssign, staff, fields, onDelete, onClose }: RecordDrawerProps) {
   const controls = useRecordControls(config)
+  const { assignment } = useCrmSettings()
   const ctl = useRecordActivity(record, config)
   const title = String(record[config.titleKey])
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
@@ -25,7 +27,7 @@ export function RecordDrawer({ record, config, manage, canAssign, staff, fields,
         {manage && <>
           <div className="sec">Manage</div>
           <label className="in"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>
-          {canAssign && <label className="in"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => controls.patch(record.id, assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>}
+          {canAssign && <AssigneeField record={record} staff={staff} askReason={config.module === 'leads'} assignment={assignment} onChange={changes => controls.patch(record.id, changes)} />}
           {onDelete && <button className="btn" onClick={onDelete}><Trash2 size={14} />{config.module === 'leads' ? 'Archive lead' : `Delete ${config.singular.toLowerCase()}`}</button>}
         </>}
         <div className="sec">Fields</div>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CheckSquare, Filter, MapPin, Plus, Search } from 'lucide-react'
 import { canCreate, type Role } from '../auth/roles'
+import { EmptyState } from '../ui/EmptyState'
 import { fmtDT } from '../data/util'
 import { useCrmSettings } from '../crm/crmSettings'
 import { missingVisitFields } from '../crm/formSettings'
@@ -107,7 +108,7 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
         </div>
       ))}
       {checkInSave.error && <div className="note">{checkInSave.error}</div>}
-      {!list.length && !(loading && !tasks.length && !visits.length) && <div className="empty">Nothing here.</div>}
+      {!list.length && !(loading && !tasks.length && !visits.length) && <EmptyState message="Nothing here." />}
     </div></div>
     {feedback && <Dialog title={`Visit feedback: ${feedback.lead}`} onClose={() => setFeedback(null)} dirty={Object.keys(entered).length > 0 || Object.keys(leadEntered).length > 0}
       footer={requestClose => <><Button onClick={requestClose}>Cancel</Button><Button variant="primary" onClick={complete}>Complete visit</Button></>}>

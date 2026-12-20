@@ -170,6 +170,7 @@
   background:var(--ink);color:var(--white);padding:14px 22px;border-radius:13px;font-size:14px;font-weight:600;max-width:90vw;transition:all .3s;box-shadow:0 18px 40px -18px var(--black-a5)}
 .gre-desk .gd-toast.gd-on{opacity:1;transform:translate(-50%,0)}
 
+/* Kiosk keeps its own breakpoints (899/640): a fixed-size tablet, not the CRM scale (DESIGN-SYSTEM.md 2.7). */
 /* ── Portrait tablets & phones ── */
 @media (max-width:899px){
   .gre-desk .gd-app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}

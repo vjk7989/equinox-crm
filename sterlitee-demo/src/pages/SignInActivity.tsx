@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { fetchLog, type LogEntry } from '../auth/activityLog'
 import { fmtStamp } from '../data/util'
+import { EmptyState } from '../ui/EmptyState'
 import { Chip } from '../ui'
 import { SkeletonRows } from '../ui/Skeleton'
 import { StatTile } from '../ui/StatTile'
@@ -102,7 +103,7 @@ export function SignInActivity({ summary, reloadSummary }: { summary: Summary | 
       {failed && <div className="note">Could not load the activity log. Check the connection and try again.</div>}
       <div className="scroll"><table className="tbl small"><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Event</th><th>Details</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><td>{fmtStamp(row.at)}</td><td>{row.name && <b>{row.name}</b>}{row.name && <br />}<small className="muted">{row.email}</small></td><td>{row.role || '—'}</td><td><Chip v={EVENT_LABELS[row.event] ?? row.event} /></td><td>{row.detail || '—'}</td></tr>)}</tbody></table></div>
-      {!visible.length && !loading && !failed && <div className="empty">No activity recorded yet.</div>}
+      {!visible.length && !loading && !failed && <EmptyState message="No activity recorded yet." />}
       {loading && !rows.length && <SkeletonRows rows={6} label="Loading activity" />}
       {!exhausted && rows.length > 0 && <div className="ph"><button className="btn" onClick={() => void loadMore()}>Load more</button></div>}
     </div>

@@ -98,7 +98,7 @@ function FormsTab({ save, notify }: MetaProps) {
       {busy && !forms && <SkeletonRows rows={4} label="Loading forms" />}
       {forms && !forms.length && !error && <EmptyState message="No lead forms found on the connected Page." />}
       {forms?.map(form => (
-        <div key={form.id} className="cset-grid" style={{ borderTop: '1px solid var(--line, #ddd)', padding: '8px 0' }}>
+        <div key={form.id} className="cset-grid" style={{ borderTop: '1px solid var(--line)', padding: '8px 0' }}>
           <div><b>{form.name}</b> <Pill tone={form.status === 'ACTIVE' ? 'good' : 'mute'}>{form.status || 'unknown'}</Pill><br /><small className="hr-muted">{form.id}</small>
             <div className="acts">
               <button className="btn" disabled={busy} aria-label={`Duplicate ${form.name}`} onClick={() => copy(form)}>Duplicate</button>

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2, Clock } from 'lucide-react'
 import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
+import { EmptyState } from '../ui/EmptyState'
 import { Chip, TopBar, initials } from '../ui'
 import '../styles/pages.css'
 import { ConfirmDialog, Dialog } from '../ui/Dialog'
@@ -162,7 +163,7 @@ export function CollectionsOverview({ store, onOpenCollections }: { store: Store
           {overdue.map(p => <button type="button" className="mem co-card" key={p.id} onClick={onOpenCollections}><div><b>{p.customer}</b><small>{p.milestone} · {p.booking}</small></div><span className="co-amt"><b>{inr(p.amount)}</b><small>{daysLate(p.due)} {daysLate(p.due) === 1 ? 'day' : 'days'} overdue</small></span></button>)}
           <div className="mem co-total"><div><b>Total overdue</b></div><span className="co-amt"><b>{inr(overdueTotal)}</b></span></div>
         </div>}
-        {!overdue.length && <div className="empty">Nothing overdue.</div>}</div>
+        {!overdue.length && <EmptyState message="Nothing overdue." />}</div>
     </div>
   </>)
 }

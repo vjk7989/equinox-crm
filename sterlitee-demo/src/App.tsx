@@ -57,7 +57,7 @@ import { FORM_MODULES, fieldLabel, isFieldRequired, isFieldVisible, type FormMod
 import { DEFAULT_LISTS, activeItems, colorOf, idsWhere, labelOf, type ConfigItem, type Lists } from '../functions/src/crm/listsLib'
 import { computeKpis } from './crm/dashboardKpis'
 import { usePresence } from './hr/presence'
-import { HrRouter, isHrPage } from './hr/HrRouter'
+import { HrRouter, hrParam, isHrPage } from './hr/HrRouter'
 import type { HrEnv } from './hr/env'
 import { TeamCard } from './hr/TeamCard'
 import { NoticesCard } from './hr/NoticesCard'
@@ -400,7 +400,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} leads={scopeRows(role, 'leads', store.leads)} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} archivedRows={cfg.id === 'leads' && role.id === 'admin' ? archivedLeads : undefined} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'approvals' && <ApprovalsPage />}
         {allowed && page === 'tasks' && <Tasks leads={store.leads} loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchLead: (id, changes) => patchLead(id, changes), patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
-        {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
+        {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={hrParam(page)} env={hrEnv} />}
         {allowed && pageBase === 'bookings' && <Bookings />}
         {allowed && pageBase === 'receivables' && <Receivables />}
         {allowed && pageBase === 'service' && <ServiceRequests />}

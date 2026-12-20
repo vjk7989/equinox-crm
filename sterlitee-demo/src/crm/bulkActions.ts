@@ -1,4 +1,5 @@
 import { seesAllRecords, type Role } from '../auth/roles'
+import { cleanReason, reasonError, type AssignSettings } from '../../functions/src/crm/assignLib'
 import { handSelectableStatuses, type LeadStatus } from './leadStatuses'
 
 type Row = Record<string, any>
@@ -18,7 +19,12 @@ export const toggleAll = (selected: ReadonlySet<string>, shownIds: string[]): Se
 export const selectedRows = (rows: Row[], selected: ReadonlySet<string>): Row[] => rows.filter(row => selected.has(String(row.id)))
 
 // The reason rides on the lead; the lead trigger writes it to the history and clears it.
-export const assignChanges = (person: { email: string; name: string }, reason = ''): Row => ({ exec: person.name, execEmail: person.email, ...(reason.trim() ? { reassignReason: reason.trim().slice(0, 300) } : {}) })
+export const assignChanges = (person: { email: string; name: string }, reason = ''): Row => ({ exec: person.name, execEmail: person.email, ...(cleanReason(reason) ? { reassignReason: Array.from(cleanReason(reason)).slice(0, 300).join('') } : {}) })
+// Single-lead reassignment: the same reason rule and the same written fields as the bulk Assign dialog.
+export const reassignOutcome = (settings: AssignSettings, person: { email: string; name: string }, reason: string): { error: string } | { changes: Row } => {
+  const error = reasonError(settings, reason)
+  return error ? { error } : { changes: assignChanges(person, reason) }
+}
 
 // '' removes a pin; the trigger then puts the automatic band back.
 export const pinChanges = (band: 'hot' | 'warm' | 'cold' | ''): Row => ({ scoreBandPin: band })

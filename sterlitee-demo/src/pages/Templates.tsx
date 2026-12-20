@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, ExternalLink, FileText, MapPin, Pencil, Phone, Reply, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react'
 import * as D from '../data'
 import { fmtDT } from '../data/util'
+import { EmptyState } from '../ui/EmptyState'
 import { Chip, TopBar } from '../ui'
 import { listAutomaticSends, type LeadActivity } from '../auth/leadActivities'
 import { useCrm } from '../crm/context'
@@ -305,7 +306,7 @@ function AutomationLog() {
       </div>
       {state === 'error' && <div className="note">Couldn't load the automation log: {message}</div>}
       {state === 'loading' && <SkeletonRows rows={4} label="Loading automation log" />}
-      {state === 'ready' && !shown.length && <div className="empty">No automatic sends yet.</div>}
+      {state === 'ready' && !shown.length && <EmptyState message="No automatic sends yet." />}
       {state === 'ready' && shown.length > 0 && <div className="tbl-wrap">
         <table className="tbl small">
           <thead><tr><th>Sent</th><th>Recipient</th><th className="tpl-w200">Template</th><th className="tpl-w200">Trigger</th><th>Status</th></tr></thead>
@@ -434,7 +435,7 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
                 </span></td>
               </tr>))}</tbody>
           </table>
-          {!list.length && <div className="empty">No templates yet.</div>}
+          {!list.length && <EmptyState message="No templates yet." />}
         </div>
       </div>}
       {ask && (() => {

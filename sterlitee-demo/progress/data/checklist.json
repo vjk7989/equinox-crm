@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-19T23:00:00+05:30",
+ "updated": "2026-12-20T23:00:00+05:30",
  "sections": [
   {
    "id": "03",
@@ -366,21 +366,21 @@
      "id": "07-0",
      "title": "Applicant and co-applicant KYC checklist",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-1",
      "title": "Booking confirmation document from your template",
      "detail": "Booking and deal recorded; no document",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-2",
      "title": "Agreement tracks from draft to registered",
      "detail": "Only an Agreement deal stage today",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
@@ -395,56 +395,56 @@
      "id": "07-4",
      "title": "Demands raised only after milestone certification",
      "detail": "Payment rows planned at booking; no certification step",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-5",
      "title": "Automatic demand letters and email reminders",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-6",
      "title": "Numbered receipts and ageing of dues",
      "detail": "Paid, due and overdue only; no receipt numbers",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-7",
      "title": "Home-loan and registration checklists",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-8",
      "title": "Design change requests with revised demand",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-9",
      "title": "Complaints and service requests with escalation",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-10",
      "title": "Handover, possession and warranty checklists",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
      "id": "07-11",
      "title": "Customer portal for own villa and documents",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     }
    ]
@@ -464,7 +464,7 @@
      "id": "08-1",
      "title": "Separate ATS and ATB payment schedules",
      "detail": "Split in cost sheet; receipts not split",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
@@ -478,7 +478,7 @@
      "id": "08-3",
      "title": "Allocate receipts to instalments, charges or advances",
      "detail": "Not yet built",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {
@@ -513,7 +513,7 @@
      "id": "08-8",
      "title": "Weekly and monthly collection forecast with alerts",
      "detail": "Collections overview exists; no forecast or alerts",
-     "status": "planned",
+     "status": "in-testing",
      "phase": "P4"
     },
     {

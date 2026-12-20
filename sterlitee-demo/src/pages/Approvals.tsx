@@ -28,7 +28,7 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
     setError('')
     setAsking('reduce')
   }
-  const confirm = (decision: 'approve' | 'reduce' | 'reject') => {
+  const decide = (decision: 'approve' | 'reduce' | 'reject') => {
     if (decision === 'reject' && !note.trim()) { setError('Add a reason for rejecting'); return }
     setError('')
     void save.submit(async () => {
@@ -64,7 +64,7 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
           confirmLabel={asking === 'reject' ? 'Reject request' : 'Approve'}
           destructive={asking === 'reject'}
           busy={save.busy}
-          onConfirm={() => confirm(asking)}
+          onConfirm={() => decide(asking)}
           onCancel={close}
         />
       )}

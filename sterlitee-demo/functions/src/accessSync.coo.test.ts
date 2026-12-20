@@ -164,3 +164,10 @@ describe('B6 accessSyncOnLogin trigger', () => {
     expect(index).toMatch(/export \{ accessSyncOnLogin \} from '\.\/accessSync'/)
   })
 })
+
+describe('activateInvited keeps extra fields', () => {
+  it('leaves qaTest on the activated and the untouched entries', () => {
+    const next = activateInvited({ users: [{ email: 'a@x.com', status: 'Invited', qaTest: true }, { email: 'b@x.com', status: 'Active', qaTest: true }] }, 'a@x.com') as { users: Array<{ status: string; qaTest: boolean }> }
+    expect(next.users).toEqual([{ email: 'a@x.com', status: 'Active', qaTest: true }, { email: 'b@x.com', status: 'Active', qaTest: true }])
+  })
+})

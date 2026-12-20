@@ -45,10 +45,10 @@ beforeEach(async () => {
 })
 
 describe('crm_leads rules are untouched', () => {
-  it('the crm_leads match block is byte-identical to the Phase 2 block', () => {
+  it('the crm_leads match block is byte-identical to the reviewed block (updated 20 Dec: imported leads without config stay editable)', () => {
     const start = RULES.indexOf('    match /crm_leads/{id} {')
     const block = RULES.slice(start, RULES.indexOf('\n    }\n', start) + 7)
-    expect(createHash('sha256').update(block).digest('hex')).toBe('1ed62f593a910376579d8b18f2be0516fc61d07529fc035ed247c9fbd504823f')
+    expect(createHash('sha256').update(block).digest('hex')).toBe('0456d62ae2ad896b1c456474036334b70fca469cb4ff9d01938c68c5af04d325')
   })
 })
 

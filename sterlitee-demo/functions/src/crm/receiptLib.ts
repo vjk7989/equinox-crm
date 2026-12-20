@@ -30,7 +30,10 @@ export function outstandingPaise(r: LedgerRow): number {
   return Math.max(0, r.amountPaise - (r.paidPaise ?? 0))
 }
 
-export function allocate(amountPaise: number, rows: LedgerRow[], order: AllocationOrder = DEFAULT_ALLOCATION_ORDER): AllocateResult {
+export interface AllocateOptions { track?: Track; targets?: Allocation[] }
+
+// track: only rows of that track take money (untracked rows are excluded). targets are filled first, then the rest by order.
+export function allocate(amountPaise: number, rows: LedgerRow[], order: AllocationOrder = DEFAULT_ALLOCATION_ORDER, opts: AllocateOptions = {}): AllocateResult {
   if (!isPaise(amountPaise) || amountPaise < 0) throw new Error('amountPaise must be a non-negative integer')
   const ids = new Set<string>()
   for (const r of rows) {
@@ -39,18 +42,45 @@ export function allocate(amountPaise: number, rows: LedgerRow[], order: Allocati
     if (ids.has(r.id)) throw new Error(`duplicate row id ${r.id}`)
     ids.add(r.id)
   }
-  const open = rows.map((r, i) => ({ r, i })).filter(({ r }) => outstandingPaise(r) > 0)
+  const eligible = opts.track ? rows.filter((r) => r.track === opts.track) : rows
+  const taken = new Map<string, number>()
+  let left = amountPaise
+  for (const t of opts.targets ?? []) {
+    const row = eligible.find((r) => r.id === t.rowId)
+    if (!row) throw new Error(`unknown target row ${t.rowId}`)
+    if (!isPaise(t.amountPaise) || t.amountPaise <= 0) throw new Error(`target ${t.rowId}: amountPaise must be a positive integer`)
+    const total = (taken.get(t.rowId) ?? 0) + t.amountPaise
+    if (total > outstandingPaise(row)) throw new Error(`target ${t.rowId} exceeds outstanding`)
+    taken.set(t.rowId, total)
+    left -= t.amountPaise
+  }
+  if (left < 0) throw new Error('targets exceed the receipt amount')
+  const allocations: Allocation[] = [...taken].map(([rowId, amount]) => ({ rowId, amountPaise: amount }))
+  const open = eligible.map((r, i) => ({ r, i })).filter(({ r }) => outstandingPaise(r) - (taken.get(r.id) ?? 0) > 0)
   const key = (r: LedgerRow) => r.dueOn || '9999-12-31'
   if (order === 'oldest-due') open.sort((a, b) => (key(a.r) < key(b.r) ? -1 : key(a.r) > key(b.r) ? 1 : a.i - b.i))
-  let left = amountPaise
-  const allocations: Allocation[] = []
   for (const { r } of open) {
     if (left <= 0) break
-    const take = Math.min(left, outstandingPaise(r))
-    allocations.push({ rowId: r.id, amountPaise: take })
+    const room = outstandingPaise(r) - (taken.get(r.id) ?? 0)
+    const take = Math.min(left, room)
+    const existing = allocations.find((x) => x.rowId === r.id)
+    if (existing) existing.amountPaise += take
+    else allocations.push({ rowId: r.id, amountPaise: take })
     left -= take
   }
   return { allocations, advancePaise: left }
+}
+
+export function applyAdvance(advancePaise: number, rows: LedgerRow[], order: AllocationOrder = DEFAULT_ALLOCATION_ORDER, track?: Track): AllocateResult {
+  return allocate(advancePaise, rows, order, { track })
+}
+
+// Exact split of allocations by the track of their rows; rows without a track count as none.
+export function trackSplit(allocations: Allocation[], rows: LedgerRow[]): { ats: number; atb: number; none: number } {
+  const out = { ats: 0, atb: 0, none: 0 }
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  for (const a of allocations) out[byId.get(a.rowId)?.track ?? 'none'] += a.amountPaise
+  return out
 }
 
 export function reverse(allocations: Allocation[]): Allocation[] {

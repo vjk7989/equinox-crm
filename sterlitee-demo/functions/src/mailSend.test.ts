@@ -6,6 +6,8 @@ import { BACKOFF_SECONDS, flushMail, processMail, scrubMail, type MailItem } fro
 import { blankContext } from './waTriggerLib'
 import { makeDb } from './waFakeDb.testutil'
 
+vi.mock('firebase-admin/storage', () => ({ getStorage: () => ({ bucket: () => ({ file: () => ({ download: async () => [Buffer.from('pdf')] }) }) }) }))
+
 type Data = Record<string, unknown>
 // 2026-12-21 10:00 IST
 const NOW = Date.parse('2026-12-21T04:30:00Z')
@@ -160,6 +162,26 @@ describe('processMail', () => {
       expect(await processMail(db, 'm1', { now: NOW, send })).toBe('failed')
       expect(item(docs).reason).toBe('retries_exhausted')
     })
+  })
+})
+
+describe('processMail without a lead', () => {
+  const customerMail = { leadId: undefined, customerId: 'C1', to: 'Buyer@Example.com', attachment: { path: 'crm-documents/B1/demand-x.pdf', filename: 'demand.pdf' } }
+  it('sends to the customer with the PDF attached, from the company sender, with no unsubscribe header or lead activity', async () => {
+    const { docs, db, send } = setup({ lead: null, item: customerMail })
+    expect(await processMail(db, 'm1', { now: NOW, send })).toBe('sent')
+    const [from, to, , , attachments, options] = send.mock.calls[0] as [string, string, string, string, { filename: string; contentType: string }[], { headers?: unknown }]
+    expect([from, to]).toEqual(['info@sterlitee.com', 'buyer@example.com'])
+    expect(attachments).toMatchObject([{ filename: 'demand.pdf', contentType: 'application/pdf' }])
+    expect(options.headers).toBeUndefined()
+    expect(item(docs).status).toBe('sent')
+    expect([...docs.keys()].some(path => path.startsWith('lead_activities/'))).toBe(false)
+  })
+  it('fails without a customer and an address', async () => {
+    const { docs, db, send } = setup({ lead: null, item: { ...customerMail, to: undefined } })
+    expect(await processMail(db, 'm1', { now: NOW, send })).toBe('failed')
+    expect(item(docs).reason).toBe('no_recipient')
+    expect(send).not.toHaveBeenCalled()
   })
 })
 

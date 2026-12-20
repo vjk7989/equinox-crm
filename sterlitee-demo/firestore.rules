@@ -3,8 +3,10 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function verified() { return request.auth != null && request.auth.token.email_verified == true; }
     function email() { return request.auth.token.email.lower(); }
-    function owner() { return verified() && email() == 'info@sterlitee.com'; }
-    function allowed() { return exists(/databases/$(database)/documents/allowlist/$(email())); }
+    function owner() { return request.auth.token.email_verified == true && allowed() && email() == 'info@sterlitee.com'; }
+    // Every allowlist check also does a get() on the row, so a missing row still denies. A portal buyer (portalCustomerId claim) is never staff;
+    // the claim test replaces exists() to stay under the 1000-expression limit on crm_leads updates.
+    function allowed() { return !('portalCustomerId' in request.auth.token); }
     // The GRE desk role gets no generic staff reads: it only reaches what is named for it (listed() excludes it) (own allowlist doc, own notifications).
     function listed() { return owner() || (verified() && allowed() && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '') != 'gre-desk'); }
     function admin() {
@@ -170,7 +172,7 @@ service cloud.firestore {
       allow read: if roleIn(['admin', 'accounts', 'manager']);
       allow create: if roleIn(['admin', 'accounts', 'manager']) && createOk(request.resource.data);
       allow update: if roleIn(['admin', 'accounts', 'manager']) && updateOk(resource.data, request.resource.data);
-      allow delete: if roleIn(['admin', 'accounts']);
+      allow delete: if false;
     }
 
     // Units: doc id is the normalised villa number = lower-case, spaces removed, '/' and '&' replaced by '-'.
@@ -229,6 +231,44 @@ service cloud.firestore {
       allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked']);
       allow create, delete: if false;
     }
+
+    // Phase 4: customers, bookings and collections are written by Cloud Functions only.
+    // Portal buyers read just their own records (token claim portalCustomerId); documents also need portalVisible.
+    function portalId() { return request.auth != null && request.auth.token.email_verified == true ? request.auth.token.get('portalCustomerId', '') : ''; }
+    function portalOwns(data) { return portalId() is string && portalId() != '' && data.get('customerId', null) == portalId(); }
+    function bookingExec(bookingId) { return get(/databases/$(database)/documents/crm_bookings/$(bookingId)).data.get('execEmail', ''); }
+    // Like readsRow, but accounts always reads the phase 4 records even when crmReadRoles leaves it out.
+    function staffP4() { return listed() && (owner() || myRole() in crmReadRoles() || myRole() == 'accounts'); }
+    function readsP4(data) { return staffP4() && (!ownOnly() || data.get('execEmail', '') == email()); }
+    function readsBooked(data) {
+      return staffP4() && (!ownOnly() || (data.get('bookingId', '') is string && data.get('bookingId', '') != '' && bookingExec(data.bookingId) == email()));
+    }
+    match /crm_customers/{id} {
+      allow read: if readsP4(resource.data) || (portalId() != '' && id == portalId());
+      allow write: if false;
+    }
+    match /crm_bookings/{id} {
+      allow read: if readsP4(resource.data) || portalOwns(resource.data);
+      allow write: if false;
+      match /log/{entry} {
+        allow read: if readsP4(get(/databases/$(database)/documents/crm_bookings/$(id)).data);
+        allow write: if false;
+      }
+    }
+    match /crm_receipts/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
+    match /crm_demands/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
+    match /crm_design_changes/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
+    // Rows hold pdfToken: other buyers, unreleased and archived (superseded) rows stay unreadable to buyers.
+    match /crm_documents/{id} {
+      allow read: if readsBooked(resource.data) || (portalOwns(resource.data) && resource.data.get('portalVisible', false) == true && resource.data.get('archived', false) != true);
+      allow write: if false;
+    }
+    match /crm_service_requests/{id} {
+      allow read: if (staffP4() && (!ownOnly() || resource.data.get('ownerEmail', '') == email())) || portalOwns(resource.data);
+      allow write: if false;
+    }
+    match /milestone_certs/{id} { allow read: if staffP4(); allow write: if false; }
+    match /number_counters/{id} { allow read, write: if false; }
 
     // Notifications are written by Cloud Functions; recipients read, mark read and delete their own.
     match /notifications/{id} {

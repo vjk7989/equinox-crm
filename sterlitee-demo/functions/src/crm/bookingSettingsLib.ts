@@ -21,11 +21,12 @@ export interface BookingSettings {
   allocationOrder: AllocationOrder
   overdueRecipients: string[]
   roles: Record<RoleKey, string[]>
+  handover: { requireChecklist: boolean } // false: possession may be recorded with items unticked (they are noted on the booking)
 }
 export type AllocationOrder = 'oldest-due' | 'schedule'
 export const ROLE_IDS = ['admin', 'manager', 'executive', 'accounts', 'hr', 'gre-desk']
-export type RoleKey = 'confirm' | 'recordReceipt' | 'certify' | 'issueDocument' | 'kycVerify'
-export const ROLE_KEYS: RoleKey[] = ['confirm', 'recordReceipt', 'certify', 'issueDocument', 'kycVerify']
+export type RoleKey = 'confirm' | 'recordReceipt' | 'certify' | 'issueDocument' | 'kycVerify' | 'handover'
+export const ROLE_KEYS: RoleKey[] = ['confirm', 'recordReceipt', 'certify', 'issueDocument', 'kycVerify', 'handover']
 
 const SIGN = '\n\nFor {{entity.name}}\nAuthorised signatory'
 const mk = (id: string, label: string, title: string, series: string, portalVisible: boolean, body: string): DocTemplate => ({
@@ -62,7 +63,9 @@ export const DEFAULT_BOOKINGS: BookingSettings = {
     certify: ['admin'],
     issueDocument: ['admin', 'manager', 'accounts'],
     kycVerify: ['admin', 'accounts'],
+    handover: ['admin', 'manager', 'accounts'],
   },
+  handover: { requireChecklist: true },
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -151,7 +154,7 @@ export function sanitizeBookings(raw: unknown): BookingSettings {
   const roles = isObj(r.roles) ? r.roles : {}
   const d = DEFAULT_BOOKINGS
   const outRoles = {} as Record<RoleKey, string[]>
-  for (const k of ROLE_KEYS) outRoles[k] = Array.isArray(roles[k]) ? strList(roles[k], [], 50).filter(x => ROLE_IDS.includes(x)).slice(0, 20) : [...d.roles[k]]
+  for (const k of ROLE_KEYS) outRoles[k] = Array.isArray(roles[k]) ? strList(roles[k], [], 50).filter(x => ROLE_IDS.includes(x)).slice(0, 20) : [...(k === 'handover' ? outRoles.issueDocument : d.roles[k])]
   return {
     templates: sanitizeTemplates(r.templates),
     rowTrack: sanitizeMap(r.rowTrack, x => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 80) : undefined)),
@@ -165,6 +168,7 @@ export function sanitizeBookings(raw: unknown): BookingSettings {
     allocationOrder: r.allocationOrder === 'schedule' || r.allocationOrder === 'oldest-due' ? r.allocationOrder : d.allocationOrder,
     overdueRecipients: strList(r.overdueRecipients, d.overdueRecipients, 50),
     roles: outRoles,
+    handover: { requireChecklist: !(isObj(r.handover) && r.handover.requireChecklist === false) },
   }
 }
 

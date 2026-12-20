@@ -5,6 +5,11 @@ export type ConfigItem = { id: string; label: string; active: boolean; color?: s
 // unitStatus: the status the deal's villa takes when the deal reaches this stage; '' leaves the villa as it is. closed: the deal is finished (no more approvals or changes).
 export type DealStageItem = ConfigItem & { countsAsBooking: boolean; unitStatus: string; closed?: boolean }
 export type UnitStatusItem = ConfigItem & { bookable: boolean; locked: boolean; available: boolean; tile: boolean; blocked?: boolean }
+export type KycDocItem = ConfigItem & { mandatory: boolean; buyerTypes: string[] }
+export type ChargeTypeItem = ConfigItem & { taxable: boolean }
+export type WarrantyItem = ConfigItem & { months: number }
+export type ServiceCategoryItem = ConfigItem & { slaHours: number; kind: 'complaint' | 'defect'; escalateTo: string }
+export type ServiceStatusItem = ConfigItem & { closed: boolean }
 export type VisitState = 'open' | 'done' | 'cancelled'
 export type VisitStatusItem = ConfigItem & { state: VisitState; removeEvent: boolean }
 
@@ -38,6 +43,17 @@ export type Lists = {
   constructionStatuses: ConfigItem[]
   restrictionTypes: ConfigItem[]
   ownerParties: ConfigItem[]
+  buyerTypes: ConfigItem[]
+  kycDocs: KycDocItem[]
+  chargeTypes: ChargeTypeItem[]
+  loanSteps: ConfigItem[]
+  registrationSteps: ConfigItem[]
+  handoverItems: ConfigItem[]
+  warranties: WarrantyItem[]
+  serviceCategories: ServiceCategoryItem[]
+  serviceStatuses: ServiceStatusItem[]
+  entityKinds: ConfigItem[]
+  projectTypes: ConfigItem[]
 }
 
 export type ListName = Exclude<keyof Lists, 'bookingStage' | 'custom'>
@@ -86,7 +102,7 @@ const defaultLists = (): Lists => ({
     { ...system('Rescheduled'), state: 'open', removeEvent: false },
     { ...system('Cancelled'), state: 'cancelled', removeEvent: true },
   ],
-  paymentModes: plain('NEFT', 'RTGS', 'Cheque', 'UPI', 'Cash', 'Card'),
+  paymentModes: plain('NEFT', 'RTGS', 'Cheque', 'UPI', 'Cash', 'Card', 'TDS (26QB)'),
   milestones: plain('Booking amount', 'On agreement', 'Plinth', 'Slab 1', 'Slab 2', 'Slab 3', 'Slab 4', 'Possession'),
   cities: plain('Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'),
   budgetRanges: plain('Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'),
@@ -100,6 +116,24 @@ const defaultLists = (): Lists => ({
   constructionStatuses: colored(['Not started', 'gray'], ['In progress', 'orange'], ['Completed', 'green']),
   restrictionTypes: colored(['Legal hold', 'red'], ['Lien', 'orange'], ['Dispute', 'purple'], ['Not released for sale', 'gray']),
   ownerParties: colored(['Developer', 'blue'], ['Landowner', 'turquoise']),
+  buyerTypes: plain('Individual', 'Joint', 'NRI', 'Company', 'HUF'),
+  kycDocs: [
+    ['PAN', true, []],
+    ['Aadhaar', true, ['Individual', 'Joint', 'HUF']],
+    ['Passport', true, ['NRI']],
+    ['Address proof', true, []],
+    ['Photo', false, []],
+    ['Company registration', true, ['Company']],
+  ].map(([id, mandatory, buyerTypes]) => ({ ...system(id as string), mandatory: mandatory as boolean, buyerTypes: buyerTypes as string[] })),
+  chargeTypes: [['Registration', false], ['Maintenance deposit', true], ['Legal', true], ['Other', true]].map(([id, taxable]) => ({ ...system(id as string), taxable: taxable as boolean })),
+  loanSteps: plain('Applied', 'Sanctioned', 'Documents submitted', 'Disbursed'),
+  registrationSteps: plain('Stamp duty paid', 'Slot booked', 'Registered'),
+  handoverItems: plain('Final inspection', 'Snag list cleared', 'Keys handed over', 'Possession letter signed'),
+  warranties: [['Structure', 60], ['Waterproofing', 60], ['Fittings', 12]].map(([id, months]) => ({ ...system(id as string), months: months as number })),
+  serviceCategories: [['Plumbing', 48, 'complaint'], ['Electrical', 48, 'complaint'], ['Structural defect', 72, 'defect']].map(([id, slaHours, kind]) => ({ ...system(id as string), slaHours: slaHours as number, kind: kind as 'complaint' | 'defect', escalateTo: '' })),
+  serviceStatuses: [['Open', false], ['In progress', false], ['Resolved', true], ['Closed', true]].map(([id, closed]) => ({ ...system(id as string), closed: closed as boolean })),
+  entityKinds: plain('LLP', 'Private limited', 'Partnership', 'Proprietorship'),
+  projectTypes: plain('Villas', 'Plots', 'Apartments'),
 })
 
 const deepFreeze = <TValue>(value: TValue): TValue => {
@@ -125,7 +159,7 @@ const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   visitStatuses: ['Scheduled', 'Cancelled'],
 }
 
-const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties']
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties', 'buyerTypes', 'kycDocs', 'chargeTypes', 'loanSteps', 'registrationSteps', 'handoverItems', 'warranties', 'serviceCategories', 'serviceStatuses', 'entityKinds', 'projectTypes']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
@@ -134,7 +168,14 @@ const colorOr = (value: unknown): string | undefined => (typeof value === 'strin
 
 type Flags<TItem extends ConfigItem> = (stored: Record<string, unknown>, base: TItem | undefined) => Omit<TItem, keyof ConfigItem>
 
-const FLAGS: { dealStages: Flags<DealStageItem>; unitStatuses: Flags<UnitStatusItem>; visitStatuses: Flags<VisitStatusItem> } = {
+const count = (value: unknown, fallback: number, max: number) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : fallback)
+
+const FLAGS: { dealStages: Flags<DealStageItem>; unitStatuses: Flags<UnitStatusItem>; visitStatuses: Flags<VisitStatusItem>; kycDocs: Flags<KycDocItem>; chargeTypes: Flags<ChargeTypeItem>; warranties: Flags<WarrantyItem>; serviceCategories: Flags<ServiceCategoryItem>; serviceStatuses: Flags<ServiceStatusItem> } = {
+  kycDocs: (stored, base) => ({ mandatory: flag(stored.mandatory, base?.mandatory ?? false), buyerTypes: Array.isArray(stored.buyerTypes) ? stored.buyerTypes.filter((id): id is string => typeof id === 'string').slice(0, MAX_ITEMS) : base?.buyerTypes ?? [] }),
+  chargeTypes: (stored, base) => ({ taxable: flag(stored.taxable, base?.taxable ?? true) }),
+  warranties: (stored, base) => ({ months: count(stored.months, base?.months ?? 12, 600) }),
+  serviceCategories: (stored, base) => ({ slaHours: count(stored.slaHours, base?.slaHours ?? 48, 8760), kind: stored.kind === 'complaint' || stored.kind === 'defect' ? stored.kind : base?.kind ?? 'complaint', escalateTo: typeof stored.escalateTo === 'string' ? clean(stored.escalateTo, 120) : base?.escalateTo ?? '' }),
+  serviceStatuses: (stored, base) => ({ closed: flag(stored.closed, base?.closed ?? false) }),
   dealStages: (stored, base) => ({ countsAsBooking: flag(stored.countsAsBooking, base?.countsAsBooking ?? false), unitStatus: typeof stored.unitStatus === 'string' ? stored.unitStatus : base?.unitStatus ?? '', closed: flag(stored.closed, base?.closed ?? false) }),
   unitStatuses: (stored, base) => ({ bookable: flag(stored.bookable, base?.bookable ?? false), locked: flag(stored.locked, base?.locked ?? false), available: flag(stored.available, base?.available ?? false), tile: flag(stored.tile, base?.tile ?? false), blocked: flag(stored.blocked, base?.blocked ?? false) }),
   visitStatuses: (stored, base) => ({
@@ -221,7 +262,7 @@ export function sanitizeLists(raw: unknown): Lists {
   return lists
 }
 
-const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties' }
+const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties', buyerTypes: 'Buyer types', kycDocs: 'KYC documents', chargeTypes: 'Charge types', loanSteps: 'Loan steps', registrationSteps: 'Registration steps', handoverItems: 'Handover items', warranties: 'Warranties', serviceCategories: 'Service categories', serviceStatuses: 'Service statuses', entityKinds: 'Entity kinds', projectTypes: 'Project types' }
 
 // Every list a dropdown field can point at: the built-in ones by name, the admin's by id.
 export const selectableLists = (lists: Lists): { id: string; label: string }[] => [

@@ -388,7 +388,7 @@ describe('HR breakpoint 900 -> 600 (AC 9)', () => {
 // --- guard (AC 10): same counting rules as styles/designSystem.guard.test.ts ---
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(name => {
   const path = join(dir, name)
-  return statSync(path).isDirectory() ? (name === 'node_modules' ? [] : walk(path)) : [path]
+  return statSync(path).isDirectory() ? (name === 'node_modules' ? [] : walk(path)) : /^zz-.*-probe\./.test(name) ? [] : [path]
 })
 const rel = (file: string) => relative(SRC, file).split('\\').join('/')
 

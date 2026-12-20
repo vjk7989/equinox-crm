@@ -1,7 +1,7 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function verified() { return request.auth != null && request.auth.token.email_verified == true && !('portalCustomerId' in request.auth.token); }
     function email() { return request.auth.token.email.lower(); }
     function listed() {
       return verified() && (email() == 'info@sterlitee.com'
@@ -32,6 +32,10 @@ service firebase.storage {
     }
 
     // Villa site map / layout images (admin uploads, staff view).
+    // Phase 4: KYC and issued documents are reached only by server code (admin SDK, signed URLs, tokens).
+    match /crm-customers/{customerId}/kyc/{path=**} { allow read, write: if false; }
+    match /crm-documents/{path=**} { allow read, write: if false; }
+
     match /inventory/{file} {
       allow read: if listed();
       allow write: if crmAdmin()

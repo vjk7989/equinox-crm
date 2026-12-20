@@ -18,6 +18,8 @@ import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, sanitizeScheduling, type Sche
 import { DEFAULT_APPROVALS, sanitizeApprovals, type ApprovalSettings } from '../../functions/src/crm/approvalsLib'
 import { DEFAULT_INVENTORY_CONTROLS, sanitizeInventoryControls, type InventoryControls } from '../../functions/src/crm/unitControlsLib'
 import { DEFAULT_VILLA_TYPES, sanitizeVillaTypes, type VillaType } from '../../functions/src/crm/villaTypesLib'
+import { DEFAULT_ENTITY, sanitizeEntities, sanitizeProjectMeta, type Entity, type ProjectMeta } from '../../functions/src/crm/entityLib'
+import { DEFAULT_BOOKINGS, sanitizeBookings, type BookingSettings } from '../../functions/src/crm/bookingSettingsLib'
 import { DEFAULT_PERMISSIONS, sanitizePermissions, type RolePermissions } from '../auth/roles'
 import { DEFAULT_DASHBOARD, sanitizeDashboard, type DashboardSettings } from './dashboardSettings'
 import { DEFAULT_FORMS, sanitizeForms, type FormSettings } from './formSettings'
@@ -34,6 +36,9 @@ export const DEFAULT_NEGLECTED_DAYS = 7
 export type SupportContact = { email: string; phone: string }
 export type CrmSettings = {
   lists: Lists
+  entities: Entity[]
+  projectMeta: Record<string, ProjectMeta>
+  bookings: BookingSettings
   scheduling: SchedulingSettings
   googleAds: GoogleAdsSettings
   website: WebsiteSettings
@@ -152,6 +157,9 @@ export const sanitizeFollowUpShortcuts = (raw: unknown): FollowUpShortcut[] => s
 
 export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   lists: freshDefaultLists(),
+  entities: [{ ...DEFAULT_ENTITY, numbering: {} }],
+  projectMeta: {},
+  bookings: structuredClone(DEFAULT_BOOKINGS),
   scheduling: DEFAULT_SCHEDULING,
   googleAds: DEFAULT_GOOGLE_ADS,
   website: DEFAULT_WEBSITE,
@@ -187,8 +195,12 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
   const scheduling = sanitizeScheduling(stored.scheduling)
   // The server reads the link base from scheduling, the settings page edits it under System: keep the two in step.
   const system = isRecord(stored.system) && stored.system.crmBaseUrl !== undefined ? sanitizeScheduling({ crmBaseUrl: stored.system.crmBaseUrl }).crmBaseUrl : scheduling.crmBaseUrl
+  const entities = sanitizeEntities(stored.entities)
   return {
     lists: sanitizeLists(stored.lists),
+    entities,
+    projectMeta: sanitizeProjectMeta(stored.projectMeta, entities),
+    bookings: sanitizeBookings(stored.bookings),
     scheduling: { ...scheduling, crmBaseUrl: system },
     googleAds: sanitizeGoogleAds(stored.googleAds),
     website: sanitizeWebsite(stored.website),

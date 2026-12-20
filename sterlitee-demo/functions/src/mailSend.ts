@@ -1,4 +1,5 @@
 import { type Firestore } from 'firebase-admin/firestore'
+import { getStorage } from 'firebase-admin/storage'
 import { isArchivedLead } from './archived'
 import { CalendarError } from './calendarApi'
 import { istDate } from './googleAdsLib'
@@ -9,7 +10,9 @@ import type { Context } from './waTriggerLib'
 // mail_outbox/{id}: written by triggers (id = sha1 of the dedupe key, so a repeat cannot queue twice), owned by this module after creation.
 export type MailStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'held'
 export type MailItem = {
-  leadId: string
+  leadId?: string // optional when customerId and to are set (demand reminders)
+  customerId?: string
+  attachment?: { path: string; filename: string } // a PDF in Storage, attached at send time
   category: 'marketing' | 'utility'
   subject: string
   body: string
@@ -59,17 +62,17 @@ type Reservation = 'ok' | 'daily_cap' | 'weekly_cap'
 // Counts the send against today's cap and, for marketing, the lead's weekly cap, atomically.
 async function reserve(db: Firestore, id: string, item: MailItem, settings: MailSettings, now: number): Promise<Reservation> {
   const stats = db.doc(`mail_stats/${istDate(new Date(now))}`)
-  const lead = db.doc(`crm_leads/${item.leadId}`)
+  const lead = item.leadId ? db.doc(`crm_leads/${item.leadId}`) : null
   const ref = db.doc(`mail_outbox/${id}`)
   return db.runTransaction(async tx => {
-    const [statsSnap, leadSnap] = await Promise.all([tx.get(stats), tx.get(lead)])
+    const [statsSnap, leadSnap] = await Promise.all([tx.get(stats), lead ? tx.get(lead) : null])
     const count = Number(statsSnap.data()?.count ?? 0)
-    const recent = ((leadSnap.data()?.emailMarketingAt ?? []) as number[]).filter(at => at > now - WEEK_MS)
+    const recent = ((leadSnap?.data()?.emailMarketingAt ?? []) as number[]).filter(at => at > now - WEEK_MS)
     const marketing = item.category === 'marketing'
     if (count >= settings.dailyCap) return 'daily_cap'
     if (marketing && recent.length >= settings.perLeadMarketingPerWeek) return 'weekly_cap'
     tx.set(stats, { count: count + 1 }, { merge: true })
-    if (marketing) tx.update(lead, { emailMarketingAt: [...recent, now] })
+    if (marketing && lead) tx.update(lead, { emailMarketingAt: [...recent, now] })
     tx.update(ref, { reserved: true })
     return 'ok'
   })
@@ -95,9 +98,11 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
 
   const settings = await loadSettings(db)
   if (!settings.enabled) return settle('held', 'email_disabled')
-  const lead = (await db.doc(`crm_leads/${item.leadId}`).get()).data()
+  if (!item.leadId && !(item.customerId && item.to)) return settle('failed', 'no_recipient')
+  if (!item.leadId && item.category === 'marketing') return settle('failed', 'marketing_needs_lead')
+  const lead = item.leadId ? (await db.doc(`crm_leads/${item.leadId}`).get()).data() : {}
   if (!lead) return settle('failed', 'lead_not_found')
-  if (isArchivedLead(lead)) return settle('held', 'lead_archived')
+  if (item.leadId && isArchivedLead(lead)) return settle('held', 'lead_archived')
   const to = String(item.to ?? lead.email ?? '').trim().toLowerCase()
   if (!isEmail(to)) return settle('held', 'bad_email')
   if (lead.emailOptOut === true || (await db.doc(`mail_optouts/${emailKey(to)}`).get()).exists) return settle('held', 'opted_out')
@@ -110,13 +115,14 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
 
   let messageId: string
   try {
-    const key = await getUnsubscribeKey(db, true)
-    const url = `${UNSUBSCRIBE_URL}?t=${signUnsubscribe(key, { email: to, leadId: item.leadId })}`
-    const { subject, html } = renderEmail(item, item.context, url, settings)
-    messageId = await (env.send ?? sendMail)(settings.sender, to, subject, html, [], {
+    // The unsubscribe handler works on a lead, so mail to a customer with no lead carries no unsubscribe link.
+    const url = item.leadId ? `${UNSUBSCRIBE_URL}?t=${signUnsubscribe(await getUnsubscribeKey(db, true), { email: to, leadId: item.leadId })}` : ''
+    const { subject, html } = renderEmail(item, item.context, url, item.leadId ? settings : { ...settings, unsubscribeText: '' })
+    const attachments = item.attachment ? [{ filename: item.attachment.filename, contentType: 'application/pdf', data: (await getStorage().bucket().file(item.attachment.path).download())[0] }] : []
+    messageId = await (env.send ?? sendMail)(settings.sender, to, subject, html, attachments, {
       fromName: settings.senderName,
       replyTo: settings.replyTo || undefined,
-      headers: { 'List-Unsubscribe': `<${url}>, <mailto:${settings.sender}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+      ...(url ? { headers: { 'List-Unsubscribe': `<${url}>, <mailto:${settings.sender}?subject=unsubscribe>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
     })
   } catch (error) {
     const message = scrubMail(error instanceof Error ? error.message : String(error))
@@ -126,7 +132,7 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
   }
 
   await db.runTransaction(async tx => {
-    tx.set(db.doc(`lead_activities/mail-${id}`), { lead_id: item.leadId, at: new Date(now).toISOString(), kind: 'email', author_email: 'email@sterlitee.com', author_name: 'Email', body: item.subject, meta: { direction: 'out', via: 'Gmail', category: item.category, outboxId: id, messageId }, edited_at: null })
+    if (item.leadId) tx.set(db.doc(`lead_activities/mail-${id}`), { lead_id: item.leadId, at: new Date(now).toISOString(), kind: 'email', author_email: 'email@sterlitee.com', author_name: 'Email', body: item.subject, meta: { direction: 'out', via: 'Gmail', category: item.category, outboxId: id, messageId }, edited_at: null })
     tx.update(ref, { status: 'sent', messageId, reason: '' })
   })
   return 'sent'

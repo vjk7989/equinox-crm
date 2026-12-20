@@ -12,7 +12,7 @@ import { Panel } from '../ui/Panel'
 import '../styles/pages.css'
 
 const ACTIONS: Record<string, string> = { submit: 'Requested', 'auto-approve': 'Approved automatically', approve: 'Approved', reduce: 'Approved at a lower amount', reject: 'Rejected' }
-const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : String(value))
+const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : row.type === 'receipt-cancel' ? inr(value / 100) : String(value))
 
 function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) => void }) {
   const [note, setNote] = useState('')

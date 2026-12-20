@@ -12,7 +12,7 @@ const fake = vi.hoisted(() => {
       docs.set(path, structuredClone(data))
     },
   })
-  return { docs, db: { doc: ref }, handler: null as null | ((event: unknown) => Promise<void>) }
+  return { docs, db: { doc: ref, collection: (name: string) => ({ doc: (id: string) => ref(`${name}/${id}`) }), runTransaction: async (run: (tx: unknown) => Promise<void>) => run({ get: (r: { get: () => unknown }) => r.get(), set: (r: { path: string }, data: Data) => docs.set(r.path, structuredClone(data)), create: (r: { path: string }, data: Data) => docs.set(r.path, structuredClone(data)) }) }, handler: null as null | ((event: unknown) => Promise<void>) }
 })
 
 vi.mock('./options', () => ({}))

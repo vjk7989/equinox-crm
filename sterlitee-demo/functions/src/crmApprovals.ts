@@ -1,8 +1,9 @@
 import './options'
 import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { APPROVAL_TYPES, buildSteps, decide, needsApproval, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType } from './crm/approvalsLib'
+import { APPROVAL_TYPES, buildSteps, decide, ledgerRowOf, needsApproval, paymentPatch, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType } from './crm/approvalsLib'
 import { sanitizeLists } from './crm/listsLib'
+import { istToday, reverse, type Allocation } from './crm/receiptLib'
 import { requireActor } from './hr/auth'
 import { OWNER_EMAIL } from './lib'
 
@@ -73,8 +74,30 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
   'meta-budget': async (tx, db, approval, by) => {
     tx.update(db.doc(`meta_changes/${approval.subjectId}`), { status: 'approved', approvedAt: FieldValue.serverTimestamp(), approvedBy: by })
   },
+  // Keeps the receipt and writes a reversal beside it; the rows it paid are recomputed. Nothing is deleted.
+  'receipt-cancel': async (tx, db, approval, by, id) => {
+    const ref = db.doc(`crm_receipts/${approval.subjectId}`)
+    const snap = await tx.get(ref)
+    if (!snap.exists) throw new HttpsError('not-found', 'Receipt not found')
+    const receipt = snap.data() as Row
+    if (receipt.status !== 'active' || receipt.reversalOf) throw new HttpsError('failed-precondition', 'The receipt was already cancelled')
+    const allocations = Array.isArray(receipt.allocations) ? (receipt.allocations as Allocation[]) : []
+    const back = reverse(allocations)
+    const rowRefs = allocations.map(item => db.doc(`crm_payments/${item.rowId}`))
+    const rows = await Promise.all(rowRefs.map(rowRef => tx.get(rowRef)))
+    // Demands that these rows had closed are reopened (same number); reads stay ahead of the writes.
+    const closed = (await Promise.all(allocations.map(item => tx.get(db.collection('crm_demands').where('paymentIds', 'array-contains', item.rowId))))).flatMap(found => found.docs).filter(found => found.data().status === 'paid')
+    const today = istToday()
+    rows.forEach((row, index) => {
+      if (row.exists) tx.update(rowRefs[index], paymentPatch(ledgerRowOf(row.id, row.data() as Row), back.filter(item => item.rowId === row.id), today))
+    })
+    for (const demand of new Map(closed.map(found => [found.id, found])).values()) tx.update(db.doc(`crm_demands/${demand.id}`), { status: 'open', paidAt: FieldValue.delete(), reopenedAt: Date.now() })
+    const reversalRef = db.collection('crm_receipts').doc()
+    tx.set(reversalRef, { ...receipt, number: `${String(receipt.number)}-R`, amountPaise: -Number(receipt.amountPaise), advancePaise: -(Number(receipt.advancePaise) || 0), allocations: back, status: 'cancelled', reversalOf: ref.id, approvalId: id, createdBy: by, created: FieldValue.serverTimestamp() })
+    tx.update(ref, { status: 'cancelled', cancelledBy: by, cancelledAt: FieldValue.serverTimestamp(), reversalId: reversalRef.id, approvalId: id })
+  },
 }
-const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes' }
+const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes', 'receipt-cancel': 'crm_receipts' }
 
 const text = (value: unknown, label: string, max: number): string => {
   if (value === undefined || value === null) return ''
@@ -170,7 +193,7 @@ export const crmApprovalSubmit = onCall(async request => {
   const data = (request.data ?? {}) as Row
   if (!isType(data.type)) throw new HttpsError('invalid-argument', 'Unknown approval type')
   const type = data.type
-  if (type === 'meta-budget') throw new HttpsError('permission-denied', 'This approval is created by the server only')
+  if (type === 'meta-budget' || type === 'receipt-cancel') throw new HttpsError('permission-denied', 'This approval is created by the server only')
   const subjectId = idOf(data.subjectId, 'Subject')
   const amount = data.amount
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw new HttpsError('invalid-argument', 'Amount must be a number, zero or more')
@@ -199,7 +222,7 @@ export const crmApprovalDecide = onCall(async request => {
     const result = decide(snap.data() as Approval, { email: who.email, role: who.role }, decision, note, data.amount as number | undefined, settings.selfApprove, now, settings.adminOverride)
     if (!result.ok) throw new HttpsError('failed-precondition', result.error)
     const next = result.approval
-    if (next.type === 'meta-budget' && decision === 'reduce') throw new HttpsError('invalid-argument', 'A Meta budget change can only be approved or rejected')
+    if ((next.type === 'meta-budget' || next.type === 'receipt-cancel') && decision === 'reduce') throw new HttpsError('invalid-argument', 'This request can only be approved or rejected')
     const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
     if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
     if (next.status === 'approved') await OUTCOMES[next.type](tx, db, next, who.email, id)

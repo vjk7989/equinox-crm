@@ -12,7 +12,7 @@ const OLD = {
   unitStatuses: ['Available', 'Hold', 'Booked', 'Sold', 'Not released'],
   dealStages: ['Enquiry', 'Site Visit', 'Negotiation', 'Token Paid', 'Agreement', 'Registration', 'Possession'],
   visitStatuses: ['Scheduled', 'Completed', 'No-show', 'Rescheduled', 'Cancelled'],
-  paymentModes: ['NEFT', 'RTGS', 'Cheque', 'UPI', 'Cash', 'Card'], // Cash and Card added by UX2-A4
+  paymentModes: ['NEFT', 'RTGS', 'Cheque', 'UPI', 'Cash', 'Card', 'TDS (26QB)'], // Cash and Card added by UX2-A4, TDS by P4-05
   milestones: ['Booking amount', 'On agreement', 'Plinth', 'Slab 1', 'Slab 2', 'Slab 3', 'Slab 4', 'Possession'],
 }
 type Name = keyof typeof OLD

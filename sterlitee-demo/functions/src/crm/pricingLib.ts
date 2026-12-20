@@ -122,7 +122,7 @@ export type PricingInput = {
   typeDefaults?: TypeDefaults
 }
 export type PricedLine = { id: string; label: string; amount: number; gst: number }
-export type ScheduleRow = { particulars: string; percentage: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
+export type ScheduleRow = { key?: string; particulars: string; percentage: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
 export type CostSheet = {
   dimension: string
   basis: string
@@ -281,16 +281,16 @@ export function priceVilla(given: PricingInput, rates: Rates): CostSheet | null 
       preUsed += pre
     }
     const shown = last ? 100 - settings.construction.slice(0, -1).reduce((sum, item) => sum + item.percent, 0) : row.percent
-    return { particulars: row.particulars, percentage: percentText(row, shown), timeline: row.timeline, amount: base + pre }
+    return { key: `c${index + 1}`, particulars: row.particulars, percentage: percentText(row, shown), timeline: row.timeline, amount: base + pre }
   })
 
   const schedule: ScheduleRow[] = [
-    { particulars: fixed.booking?.particulars ?? 'Booking Advance (will be shifted into ATB account)', percentage: fixed.booking?.percentage ?? 'Booking Amount', timeline: fixed.booking?.timeline ?? '0 days', amount: typeof settings.bookingAmount === 'number' && Number.isFinite(settings.bookingAmount) && settings.bookingAmount > 0 ? settings.bookingAmount : null, memo: true },
-    { particulars: fixed.ats?.particulars ?? 'On Registered ATS (incl. Legal Charges)', percentage: fixed.ats?.percentage ?? `${settings.atsLandPercent}%`, timeline: fixed.ats?.timeline ?? '15 Days from Booking', amount: atsLand + rates.legal },
-    { particulars: fixed.saleDeed?.particulars ?? 'On Sale Deed Registration', percentage: fixed.saleDeed?.percentage ?? `${100 - settings.atsLandPercent}%`, timeline: fixed.saleDeed?.timeline ?? '30 Days from ATS', amount: landPart - atsLand + gstPremiums },
-    { particulars: fixed.atb?.particulars ?? 'ATB - AGREEMENT TO BUILD COMMENCES', percentage: '', timeline: '', amount: null, header: true },
+    { key: 'booking', particulars: fixed.booking?.particulars ?? 'Booking Advance (will be shifted into ATB account)', percentage: fixed.booking?.percentage ?? 'Booking Amount', timeline: fixed.booking?.timeline ?? '0 days', amount: typeof settings.bookingAmount === 'number' && Number.isFinite(settings.bookingAmount) && settings.bookingAmount > 0 ? settings.bookingAmount : null, memo: true },
+    { key: 'ats', particulars: fixed.ats?.particulars ?? 'On Registered ATS (incl. Legal Charges)', percentage: fixed.ats?.percentage ?? `${settings.atsLandPercent}%`, timeline: fixed.ats?.timeline ?? '15 Days from Booking', amount: atsLand + rates.legal },
+    { key: 'saleDeed', particulars: fixed.saleDeed?.particulars ?? 'On Sale Deed Registration', percentage: fixed.saleDeed?.percentage ?? `${100 - settings.atsLandPercent}%`, timeline: fixed.saleDeed?.timeline ?? '30 Days from ATS', amount: landPart - atsLand + gstPremiums },
+    { key: 'atb', particulars: fixed.atb?.particulars ?? 'ATB - AGREEMENT TO BUILD COMMENCES', percentage: '', timeline: '', amount: null, header: true },
     ...construction,
-    { particulars: fixed.beforePossession?.particulars ?? 'Before Possession', percentage: fixed.beforePossession?.percentage ?? 'Additional Charges', timeline: fixed.beforePossession?.timeline ?? 'Before Possession', amount: additional + gstAdditional },
+    { key: 'beforePossession', particulars: fixed.beforePossession?.particulars ?? 'Before Possession', percentage: fixed.beforePossession?.percentage ?? 'Additional Charges', timeline: fixed.beforePossession?.timeline ?? 'Before Possession', amount: additional + gstAdditional },
   ]
 
   return {

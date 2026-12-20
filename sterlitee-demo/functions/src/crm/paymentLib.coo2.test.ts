@@ -8,7 +8,14 @@ const fake = vi.hoisted(() => ({
 vi.mock('../options', () => ({}))
 vi.mock('firebase-admin/firestore', () => ({
   getFirestore: () => ({
+    collection: (name: string) => ({ doc: (id: string) => ({ path: `${name}/${id}` }) }),
+    runTransaction: async (run: (tx: unknown) => Promise<void>) => run({
+      get: async (ref: { path: string }) => ({ exists: fake.docs.has(ref.path), data: () => fake.docs.get(ref.path) }),
+      set: (ref: { path: string }, data: Record<string, unknown>) => fake.docs.set(ref.path, structuredClone(data)),
+      create: (ref: { path: string }, data: Record<string, unknown>) => fake.docs.set(ref.path, structuredClone(data)),
+    }),
     doc: (path: string) => ({
+      path,
       get: async () => ({ exists: fake.docs.has(path), data: () => (fake.docs.has(path) ? structuredClone(fake.docs.get(path)) : undefined) }),
       create: async (data: Record<string, unknown>) => {
         if (fake.docs.has(path)) throw Object.assign(new Error('ALREADY_EXISTS'), { code: 6 })

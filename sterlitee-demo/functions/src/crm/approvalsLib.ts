@@ -1,7 +1,8 @@
+import { rowAfter, type Allocation, type LedgerRow } from './receiptLib'
 // CRM approvals engine (pure). Separate from the HR engine but uses the same step model. Every value here is a default;
 // the admin edits chains, bands, approvers, limits and self-approve in CRM settings (key `approvals`).
-export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget'
-export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer', 'meta-budget']
+export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget' | 'receipt-cancel'
+export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer', 'meta-budget', 'receipt-cancel']
 
 export type Approver = { kind: 'role'; role: string } | { kind: 'person'; email: string }
 // upTo null = no upper bound. Bands are matched in ascending upTo order (null last).
@@ -40,6 +41,7 @@ export const DEFAULT_APPROVALS: ApprovalSettings = {
     'restriction-lift': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
     'owner-transfer': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
     'meta-budget': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
+    'receipt-cancel': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
   },
   discountLimits: { executive: 0, manager: 50000, admin: null },
   selfApprove: false,
@@ -156,4 +158,16 @@ export function decide(approval: Approval, actor: Requester, decision: 'approve'
   const entry: ApprovalLogEntry = { at: now, by: email, action: decision, ...(trimmed ? { note: trimmed } : {}), ...(decision === 'reduce' ? { from: approval.amount, to: nextAmount } : {}), ...(override && (!allowed || (isSelf && !selfApprove)) ? { override: true as const } : {}) }
   const open = status === 'pending'
   return { ok: true, approval: { ...approval, amount: nextAmount, steps, status, approverEmails: open ? approverEmailsOf(steps) : [], approverRoles: open ? approverRolesOf(steps) : [], log: [...approval.log, entry] } }
+}
+
+// Payment rows hold whole rupees (`amount`, `paid`) and, once a receipt touched them, the exact `paidPaise`. Shared by recordReceipt and receipt-cancel.
+export function ledgerRowOf(id: string, data: Record<string, unknown>): LedgerRow {
+  const track = data.track === 'ats' || data.track === 'atb' ? data.track : undefined
+  const due = typeof data.due === 'string' ? data.due.slice(0, 10) : ''
+  const paidPaise = Number.isInteger(data.paidPaise) ? (data.paidPaise as number) : Math.round((Number(data.paid) || 0) * 100)
+  return { id, dueOn: due || '9999-12-31', amountPaise: Math.round((Number(data.amount) || 0) * 100), paidPaise, ...(track ? { track } : {}) }
+}
+export function paymentPatch(row: LedgerRow, allocations: Allocation[], today: string): { paidPaise: number; paid: number; status: string } {
+  const after = rowAfter(row, allocations, today)
+  return { paidPaise: after.paidPaise, paid: after.paidPaise / 100, status: after.status === 'Pending' ? 'Due' : after.status }
 }

@@ -113,3 +113,14 @@ describe('admin override', () => {
     expect(sanitizeApprovals({ adminOverride: false }).adminOverride).toBe(false)
   })
 })
+
+describe('payment rows for receipts', () => {
+  it('reads whole rupees, prefers exact paidPaise, and treats a missing due date as not yet due', async () => {
+    const { ledgerRowOf, paymentPatch } = await import('./approvalsLib')
+    expect(ledgerRowOf('P', { due: '2026-12-01T00:00:00Z', amount: 1000, paid: 250, track: 'atb' })).toEqual({ id: 'P', dueOn: '2026-12-01', amountPaise: 100000, paidPaise: 25000, track: 'atb' })
+    expect(ledgerRowOf('P', { amount: 10, paid: 1, paidPaise: 150 })).toMatchObject({ dueOn: '9999-12-31', paidPaise: 150 })
+    const row = ledgerRowOf('P', { due: '2026-12-01', amount: 1000, paid: 0 })
+    expect(paymentPatch(row, [{ rowId: 'P', amountPaise: 100000 }], '2026-12-20')).toEqual({ paidPaise: 100000, paid: 1000, status: 'Paid' })
+    expect(paymentPatch(row, [], '2026-11-01').status).toBe('Due')
+  })
+})

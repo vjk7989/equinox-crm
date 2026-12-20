@@ -20,6 +20,8 @@ import { DEFAULT_APPROVALS } from '../../functions/src/crm/approvalsLib'
 import { DEFAULT_INVENTORY_CONTROLS } from '../../functions/src/crm/unitControlsLib'
 import { DEFAULT_VILLA_TYPES } from '../../functions/src/crm/villaTypesLib'
 import { DEFAULT_GRE } from '../../functions/src/crm/greLib'
+import { DEFAULT_ENTITY } from '../../functions/src/crm/entityLib'
+import { DEFAULT_BOOKINGS } from '../../functions/src/crm/bookingSettingsLib'
 import { DEFAULT_FORMS } from './formSettings'
 
 const withoutTags = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id !== 'tags') // built-in tag fields: tags.oa3.test.ts
@@ -28,7 +30,7 @@ const tagFields = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.fi
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
-      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, whatsapp: DEFAULT_WHATSAPP, waBot: DEFAULT_WA_BOT, mail: DEFAULT_MAIL, metaManage: DEFAULT_META_MANAGE, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
+      lists: DEFAULT_LISTS, entities: [{ ...DEFAULT_ENTITY, numbering: {} }], projectMeta: {}, bookings: DEFAULT_BOOKINGS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, whatsapp: DEFAULT_WHATSAPP, waBot: DEFAULT_WA_BOT, mail: DEFAULT_MAIL, metaManage: DEFAULT_META_MANAGE, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
       forms: DEFAULT_FORMS, fields: [...DEFAULT_FIELD_DEFS, ...tagFields(DEFAULT_CRM_SETTINGS.fields)], history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,

@@ -10,10 +10,10 @@ const fake = vi.hoisted(() => {
     get: async () => ({ exists: docs.has(path), data: () => (docs.has(path) ? structuredClone(docs.get(path)) : undefined) }),
     create: async (data: Data) => {
       if (docs.has(path)) throw Object.assign(new Error('ALREADY_EXISTS'), { code: 6 })
-      docs.set(path, structuredClone(data)); creates.push(path)
+      docs.set(path, structuredClone(data)); if (path.startsWith('crm_payments/')) creates.push(path)
     },
   })
-  return { docs, creates, db: { doc: ref }, handler: null as null | ((event: unknown) => Promise<void>) }
+  return { docs, creates, db: { doc: ref, collection: (name: string) => ({ doc: (id: string) => ref(`${name}/${id}`) }), runTransaction: async (run: (tx: unknown) => Promise<void>) => run({ get: (r: { get: () => unknown }) => r.get(), set: (r: { path: string }, data: Data) => docs.set(r.path, structuredClone(data)), create: (r: { path: string }, data: Data) => docs.set(r.path, structuredClone(data)) }) }, handler: null as null | ((event: unknown) => Promise<void>) }
 })
 
 vi.mock('./options', () => ({}))

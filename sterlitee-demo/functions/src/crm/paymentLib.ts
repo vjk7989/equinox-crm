@@ -115,6 +115,8 @@ export const percentText = (row: Pick<ConstructionRow, 'prePossessionPercent'>, 
   `${percentValue}%${row.prePossessionPercent > 0 ? ` (add ${row.prePossessionPercent}% of pre-possession charges)` : ''}`
 
 export type DealForPayments = { id: string; unit?: unknown; customer?: unknown; value?: unknown; execEmail?: unknown; exec?: unknown }
+// Set once the deal has a booking: payments then carry the ids and the track / certification flags the admin mapped to each row key.
+export type PaymentLink = { bookingId: string; customerId: string; entityId: string; projectId: string; rowTrack: Record<string, string>; rowNeedsCertification: Record<string, boolean> }
 export type PlannedPayment = { id: string; data: Record<string, unknown> }
 
 // "15 Days from Booking" is the only timeline with a date; milestone-linked rows have no due date yet.
@@ -127,10 +129,11 @@ const dueFromBooking = (timeline: string, bookedOn: string): string => {
 }
 
 // Without a priced unit: one payment per construction row, split by the row's percent of the deal value (the last row takes the remainder so the amounts add up exactly).
-export type CostSheetRow = { particulars: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
+export type CostSheetRow = { key?: string; particulars: string; timeline: string; amount: number | null; header?: boolean; memo?: boolean }
 
 // With a cost sheet the payments are exactly its priced rows (land/ATS, sale deed, construction, before possession), so they add up to the sheet's grand total.
-export function planPayments(deal: DealForPayments, settings: PaymentScheduleSettings | null, bookedOn: string, costSheet?: CostSheetRow[] | null): PlannedPayment[] {
+export function planPayments(deal: DealForPayments, settings: PaymentScheduleSettings | null, bookedOn: string, costSheet?: CostSheetRow[] | null, link?: PaymentLink): PlannedPayment[] {
+  const linked = (rowKey: string) => (link ? { bookingId: link.bookingId, customerId: link.customerId, entityId: link.entityId, projectId: link.projectId, rowKey, track: link.rowTrack[rowKey] ?? '', needsCertification: link.rowNeedsCertification[rowKey] === true } : {})
   const priced = (costSheet ?? []).filter(row => !row.header && !row.memo && typeof row.amount === 'number' && row.amount > 0)
   if (priced.length) {
     const sheetTotal = priced.reduce((sum, row) => sum + (row.amount as number), 0)
@@ -149,7 +152,7 @@ export function planPayments(deal: DealForPayments, settings: PaymentScheduleSet
         data: {
           dealId: deal.id, booking: typeof deal.unit === 'string' && deal.unit ? deal.unit : deal.id, customer: typeof deal.customer === 'string' ? deal.customer : '',
           milestone: row.particulars, due: dueFromBooking(row.timeline, bookedOn), amount: scaled, paid: 0, status: 'Due', mode: '',
-          execEmail: typeof deal.execEmail === 'string' ? deal.execEmail.trim().toLowerCase() : '',
+          execEmail: typeof deal.execEmail === 'string' ? deal.execEmail.trim().toLowerCase() : '', ...linked(row.key ?? `m${index + 1}`),
         },
       }
     })
@@ -170,7 +173,7 @@ export function planPayments(deal: DealForPayments, settings: PaymentScheduleSet
       data: {
         dealId: deal.id, booking: typeof deal.unit === 'string' && deal.unit ? deal.unit : deal.id, customer: typeof deal.customer === 'string' ? deal.customer : '',
         milestone: row.particulars, due: dueFromBooking(row.timeline, bookedOn), amount, paid: 0, status: 'Due', mode: '',
-        execEmail: typeof deal.execEmail === 'string' ? deal.execEmail.trim().toLowerCase() : '',
+        execEmail: typeof deal.execEmail === 'string' ? deal.execEmail.trim().toLowerCase() : '', ...linked(`c${index + 1}`),
       },
     }
   })

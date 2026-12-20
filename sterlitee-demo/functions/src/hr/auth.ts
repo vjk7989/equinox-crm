@@ -10,6 +10,8 @@ export async function requireActor(db: Firestore, request: CallableRequest<unkno
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
   if (!token || token.email_verified !== true || !email) throw new HttpsError('unauthenticated', 'Sign in first')
+  // A portal buyer is never staff, even when the email matches an allowlist row.
+  if ('portalCustomerId' in token) throw new HttpsError('permission-denied', 'Staff only')
   if (isOwnerEmail(email)) return { email, isAdmin: true, isHr: true, role: 'admin' }
   const entry = await db.doc(`allowlist/${email}`).get()
   if (!entry.exists) throw new HttpsError('permission-denied', 'Not on the invite list')

@@ -63,7 +63,7 @@ describe('E1.1 approvals given garbage', () => {
     ])
     expect(settings.chains['restriction-lift']).toEqual(DEFAULT_APPROVALS.chains['restriction-lift'])
     expect(settings.chains['owner-transfer']).toEqual(DEFAULT_APPROVALS.chains['owner-transfer'])
-    expect(Object.keys(settings.chains).sort()).toEqual(['discount', 'meta-budget', 'owner-transfer', 'restriction-lift'])
+    expect(Object.keys(settings.chains).sort()).toEqual(['discount', 'meta-budget', 'owner-transfer', 'receipt-cancel', 'restriction-lift'])
     expect(settings.discountLimits).toEqual({ ...DEFAULT_APPROVALS.discountLimits, executive: 1000, admin: null })
     expect(Object.prototype.hasOwnProperty.call(settings.discountLimits, '__proto__')).toBe(false)
     expect(settings.selfApprove).toBe(false)

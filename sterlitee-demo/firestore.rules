@@ -263,7 +263,15 @@ service cloud.firestore {
         allow write: if false;
       }
     }
-    match /crm_receipts/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
+    match /crm_receipts/{id} {
+      allow read: if readsBooked(resource.data) || portalOwns(resource.data);
+      allow write: if false;
+      // Allocation lines follow the parent receipt; finance roles read them too.
+      match /applications/{app} {
+        allow read: if finance() || readsBooked(get(/databases/$(database)/documents/crm_receipts/$(id)).data) || portalOwns(get(/databases/$(database)/documents/crm_receipts/$(id)).data);
+        allow write: if false;
+      }
+    }
     match /crm_demands/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
     match /crm_design_changes/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
     // Rows hold pdfToken: other buyers, unreleased and archived (superseded) rows stay unreadable to buyers.
@@ -275,6 +283,32 @@ service cloud.firestore {
       allow read: if (staffP4() && (!ownOnly() || resource.data.get('ownerEmail', '') == email())) || portalOwns(resource.data);
       allow write: if false;
     }
+    // Finance: crm_settings.doc.permissions.financeRoles (default ['accounts'], like loadFinanceRoles in the functions); admin and the owner always read.
+    // A missing or non-list value falls back to the default, an empty list leaves admin only. Every finance collection is written by Cloud Functions only.
+    function financeRoleList() {
+      return crmReady() && crmDoc().get('permissions', {}).get('financeRoles', ['accounts']) is list ? crmDoc().get('permissions', {}).get('financeRoles', ['accounts']) : ['accounts'];
+    }
+    function finance() { return admin() || (listed() && myRole() in financeRoleList()); }
+    match /crm_vendors/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_bills/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_budgets/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_vendor_payments/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_refunds/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_loans/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_cash_items/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_bank_statements/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_bank_lines/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_commissions/{id} { allow read: if finance(); allow write: if false; }
+    match /crm_commission_payouts/{id} { allow read: if finance(); allow write: if false; }
+    match /finance_exports/{id} { allow read: if finance(); allow write: if false; }
+    // Server-only locks, number keys and partner profiles.
+    match /crm_bill_keys/{id} { allow read, write: if false; }
+    match /crm_bill_slots/{id} { allow read, write: if false; }
+    match /crm_vendor_payment_locks/{id} { allow read, write: if false; }
+    match /crm_commission_partners/{id} { allow read, write: if false; }
+    match /crm_call_locks/{id} { allow read, write: if false; }
+    match /meta_locks/{id} { allow read, write: if false; }
+
     // Public portal settings (service categories) are written by the portalConfigSync trigger and portalConfigRefresh only.
     match /portal_config/{id} { allow read: if listed() || portalId() != ''; allow write: if false; }
     match /milestone_certs/{id} { allow read: if staffP4(); allow write: if false; }

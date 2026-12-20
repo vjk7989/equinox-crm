@@ -8,7 +8,6 @@
   "e-breakpoint": {
     "gre/greDesk.css": 4,
     "inventory.css": 1,
-    "styles/crm-settings.css": 2,
     "styles/mobile-admin.css": 1
   },
   "f-icon-button-label": {},
@@ -16,16 +15,11 @@
     "gre/greDesk.css": 45,
     "inventory.css": 7,
     "styles/call-logs.css": 1,
-    "styles/crm-settings.css": 20,
     "styles/hr-payroll.css": 1,
-    "styles/hr.css": 10,
     "styles/pages.css": 4
   },
   "h-inline-style": {
-    "App.tsx": 14,
     "crm/DashboardReports.tsx": 3,
-    "crm/NotificationBell.tsx": 4,
-    "crm/RecordWorkspace.tsx": 2,
     "crm/WhatsAppThread.tsx": 8,
     "gre/GreCheckinPanel.tsx": 6,
     "gre/GreDeskApp.tsx": 3,

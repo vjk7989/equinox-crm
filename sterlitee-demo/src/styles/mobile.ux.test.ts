@@ -112,10 +112,10 @@ describe('A: record page CSS on phones', () => {
     expect(px(effective(['.out-seg button'], 'height', width))).toBeGreaterThanOrEqual(44)
     expect(effective(['.out-seg'], 'flex-wrap', width)).toBe('wrap')
   })
-  it('Email (3rd comm child) is hidden only inside the record bottom bar, not in the RecordDrawer comm row', () => {
-    const hiding = RULES.filter(rule => mediaMatches(rule.media, 375) && rule.decl.display === 'none' && rule.selectors.some(sel => /\.comm>:nth-child\(3\)/.test(sel)))
+  it('Email and Merge (comm-email/comm-merge) is hidden only inside the record bottom bar, not in the RecordDrawer comm row', () => {
+    const hiding = RULES.filter(rule => mediaMatches(rule.media, 375) && rule.decl.display === 'none' && rule.selectors.some(sel => /\.comm \.comm-email/.test(sel)))
     expect(hiding.length).toBeGreaterThan(0)
-    for (const rule of hiding) for (const sel of rule.selectors.filter(s => /\.comm>:nth-child\(3\)/.test(s))) expect(sel, 'unscoped rule also hides Email in .dr-comm').toMatch(/\.lead-actions/)
+    for (const rule of hiding) for (const sel of rule.selectors.filter(s => /\.comm \.comm-email/.test(s))) expect(sel, 'unscoped rule also hides Email in .dr-comm').toMatch(/\.lead-actions/)
   })
 })
 

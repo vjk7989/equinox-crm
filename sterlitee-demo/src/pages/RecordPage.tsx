@@ -26,7 +26,7 @@ import { dateWindow, dateWindowProblem, digitsOnly, findDuplicateEmail, findDupl
 import { GreCheckinPanel } from '../gre/GreCheckinPanel'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
 import { WhatsAppThread } from '../crm/WhatsAppThread'
-import { CommButtons, ComposeModal, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
+import { CommButtons, ComposeModal, MergeAction, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
 type Row = Record<string, any>
 type RecordPageProps = { record: Row; config: RecordConfig; canAssign: boolean; staff: Staff[]; onBack: () => void; convert?: { units: { id: string; unitNo: string; project: string; price: number }[]; onBook: (unitId: string) => void | Promise<void> }; onArchive?: () => void | Promise<void>; onRestore?: () => void | Promise<void>; leads?: Row[] }
@@ -53,7 +53,7 @@ function usePhone() {
 
 export function RecordPage({ record, config, canAssign, staff, onBack, convert, onArchive, onRestore, leads = [] }: RecordPageProps) {
   const archived = record.archived === 1
-  const { notify, role, user, staffNames, schedule } = useCrm()
+  const { notify, role, user, staffNames, schedule, isAdmin } = useCrm()
   const { lists, forms, validation, fields: customDefs, assignment, callOutcomes, followUpShortcuts } = useCrmSettings()
   const outcomes = callOutcomes.filter(item => item.active)
   const shortcuts = followUpShortcuts.filter(item => item.active)
@@ -66,6 +66,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const [deleting, setDeleting] = useState(false)
   const phoneView = usePhone()
   const [more, setMore] = useState(false)
+  const [merging, setMerging] = useState(false)
   useEffect(() => {
     if (!more) return
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setMore(false) }
@@ -89,6 +90,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const edit = controls.canWrite
   const deal = config.module === 'deals'
   const lead = config.module === 'leads'
+  const canMerge = isAdmin && lead
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const title = String(record[config.titleKey])
   const patch = (changes: Row) => controls.patch(record.id, changes)
@@ -161,10 +163,12 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
               {convert && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
               {lead && edit && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
               {edit && String(record.email ?? '').trim() && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); ctl.setCompose('email') }}>Email</button>}
+              {phoneView && canMerge && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setMerging(true) }}>Merge with another lead</button>}
               {onArchive && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDeleting(true) }}>Archive lead</button>}
             </div>}
           </div>
-          <CommButtons record={record} ctl={ctl} onCall={startCall} leads={leads} />
+          <CommButtons record={record} ctl={ctl} onCall={startCall} onMerge={canMerge ? () => setMerging(true) : undefined} />
+          {merging && <MergeAction record={record} leads={leads} onClose={() => setMerging(false)} />}
         </div>
       </div>
       <div className="lead-grid">

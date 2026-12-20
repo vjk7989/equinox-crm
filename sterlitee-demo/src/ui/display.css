@@ -34,3 +34,5 @@
 .dl-field span:first-child{color:var(--mut)}
 @media(max-width:600px){.dl-wide{display:none}.dl-narrow{display:block}.dl-cards{display:grid}.dl-open{min-height:var(--h-touch)}}
 @media(max-width:600px),(pointer:coarse){.dl-sort{min-height:var(--h-touch)}}
+.rec-progress{appearance:none;border:0;accent-color:var(--chart)}
+.av-1{background:var(--av-1)}.av-2{background:var(--av-2)}.av-3{background:var(--av-3)}.av-4{background:var(--av-4)}.av-5{background:var(--av-5)}.av-6{background:var(--av-6)}.av-7{background:var(--av-7)}.av-8{background:var(--av-8)}

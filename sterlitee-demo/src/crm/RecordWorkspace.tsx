@@ -31,7 +31,7 @@ const UNDO_MS = 7000
 const MEETING_TYPES = ['Google Meet', 'On-site meeting', 'Site visit', 'Office meeting', 'Other']
 const TABS: { id: Tab; label: string }[] = [{ id: 'note', label: 'Note' }, { id: 'call', label: 'Call log' }, { id: 'meeting', label: 'Meeting' }, { id: 'recording', label: 'Recording' }]
 const KIND_ICONS: Record<ActivityKind, typeof Info> = { note: StickyNote, call: Phone, whatsapp: MessageCircle, email: Mail, status: RefreshCw, recording: Mic, meeting: Video, system: Info }
-const AVATAR_COLORS = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `var(--av-${n})`)
+const AVATAR_COUNT = 8
 const KIND_LABELS: Record<ActivityKind, string> = { note: 'Note', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', status: 'Status', recording: 'Recording', meeting: 'Meeting', system: 'System' }
 
 export function telNumber(phone: string): string {
@@ -178,13 +178,17 @@ export function PhoneLink({ record, ctl, startCall }: { record: Row; ctl: Record
   const tel = telNumber(phone)
   if (!phone) return null
   if (!tel || !ctl.canWrite) return <span className="lead-tel">{phone}</span>
-  if (startCall.mcube) return <button className="lead-tel" disabled={startCall.calling} onClick={startCall}><Phone size={14} />{startCall.calling ? 'Calling\u2026' : phone}</button>
+  if (startCall.mcube) return <Button variant="link" disabled={startCall.calling} onClick={startCall} icon={<Phone size={14} />}>{startCall.calling ? 'Calling\u2026' : phone}</Button>
   return <a className="lead-tel" href={'tel:' + tel} onClick={startCall}><Phone size={14} />{phone}</a>
 }
 
-export function CommButtons({ record, ctl, onCall, leads }: { record: Row; ctl: RecordActivityController; onCall?: StartCall; leads?: Row[] }) {
+export function MergeAction({ record, leads, onClose }: { record: Row; leads: Row[]; onClose: () => void }) {
   const crm = useContext(CrmContext)
-  const [merging, setMerging] = useState(false)
+  if (!crm) return null
+  return <MergeLeadsDialog primary={record} leads={leads} notify={crm.notify} onClose={onClose} onMerged={onClose} />
+}
+
+export function CommButtons({ record, ctl, onCall, onMerge }: { record: Row; ctl: RecordActivityController; onCall?: StartCall; onMerge?: () => void }) {
   const noun = ctl.config.singular.toLowerCase()
   const phone = String(record.phone ?? '').trim()
   const email = String(record.email ?? '').trim()
@@ -197,11 +201,10 @@ export function CommButtons({ record, ctl, onCall, leads }: { record: Row; ctl: 
   const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
   return (
     <div className="comm">
-      {callReason ? <button className="btn" disabled title={callReason}><Phone size={14} />Call</button> : startCall.mcube ? <button className="btn" disabled={startCall.calling} title={'Call ' + phone + ' from your MCube number'} onClick={startCall}><Phone size={14} />{startCall.calling ? 'Calling\u2026' : 'Call'}</button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
-      <button className="btn" disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')}><MessageCircle size={14} /><span>WhatsApp</span></button>
-      <button className="btn" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')}><Mail size={14} /><span>Email</span></button>
-      {crm?.isAdmin && ctl.config.module === 'leads' && leads && <button className="btn" onClick={() => setMerging(true)}>Merge with another lead</button>}
-      {merging && leads && crm && <MergeLeadsDialog primary={record} leads={leads} notify={crm.notify} onClose={() => setMerging(false)} onMerged={() => setMerging(false)} />}
+      {callReason ? <Button disabled title={callReason} icon={<Phone size={14} />}>Call</Button> : startCall.mcube ? <Button disabled={startCall.calling} title={'Call ' + phone + ' from your MCube number'} onClick={startCall} icon={<Phone size={14} />}>{startCall.calling ? 'Calling\u2026' : 'Call'}</Button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
+      <Button disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')} icon={<MessageCircle size={14} />}>WhatsApp</Button>
+      <Button className="comm-email" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')} icon={<Mail size={14} />}>Email</Button>
+      {onMerge && <Button className="comm-merge" onClick={onMerge}>Merge with another lead</Button>}
     </div>
   )
 }
@@ -258,7 +261,7 @@ export function RecordingPrompt({ record, ctl }: { record: Row; ctl: RecordActiv
   const lastChange = ctl.items.find(item => item.kind === 'status')
   if (ctl.items.some(item => item.kind === 'recording' && (!lastChange || item.at >= lastChange.at))) return null
   return (
-    <div className="note"><span>{label} needs a call recording.</span><button className="btn" onClick={() => ctl.setTab('recording')}><Mic size={14} />Attach call recording</button></div>
+    <div className="note"><span>{label} needs a call recording.</span><Button onClick={() => ctl.setTab('recording')} icon={<Mic size={14} />}>Attach call recording</Button></div>
   )
 }
 
@@ -274,7 +277,7 @@ function NoteForm({ ctl }: { ctl: RecordActivityController }) {
   return (
     <>
       <label className="in"><textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={text} onChange={event => setText(event.target.value)} placeholder="Write an update… e.g. Onboarding done, client wants 3BHK east-facing" /></label>
-      <div className="form-actions"><button className="btn pri" disabled={busy || !text.trim()} onClick={save}>Add note</button></div>
+      <div className="form-actions"><Button variant="primary" disabled={busy || !text.trim()} onClick={save}>Add note</Button></div>
     </>
   )
 }
@@ -303,7 +306,7 @@ function CallForm({ ctl }: { ctl: RecordActivityController }) {
         <label className="in"><span>Duration (minutes)</span><input type="number" inputMode="numeric" min={0} max={600} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
       </div>
       <label className="in"><span>Notes</span><textarea rows={3} maxLength={3000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
-      <div className="form-actions"><button className="btn pri" disabled={busy} onClick={save}>Log call</button></div>
+      <div className="form-actions"><Button variant="primary" disabled={busy} onClick={save}>Log call</Button></div>
     </>
   )
 }
@@ -334,7 +337,7 @@ function MeetingForm({ ctl }: { ctl: RecordActivityController }) {
       </div>
       <label className="in"><span>Duration (minutes)</span><input type="number" min={0} max={600} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
       <label className="in"><span>Notes</span><textarea rows={3} maxLength={3000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
-      <div className="form-actions"><button className="btn pri" disabled={busy} onClick={save}>Log meeting</button></div>
+      <div className="form-actions"><Button variant="primary" disabled={busy} onClick={save}>Log meeting</Button></div>
     </>
   )
 }
@@ -434,11 +437,11 @@ function RecordingForm({ record, ctl }: { record: Row; ctl: RecordActivityContro
       <label className="in"><span>Upload an audio file (up to 20 MB)</span><input type="file" accept={AUDIO_ACCEPT} disabled={busy || recording} onChange={event => { void chooseFile(event.target.files?.[0]); event.target.value = '' }} /></label>
       <div className="rec">
         {supported ? (recording
-          ? <><button className="btn" onClick={stop}><Square size={14} />Stop</button><span className="rec-time"><i />{formatElapsed(elapsed)}</span></>
-          : <button className="btn" disabled={busy} onClick={start}><Mic size={14} />{clip ? 'Record again' : 'Start recording'}</button>) : <small className="muted">Recording in the browser is not supported here. Upload a file instead.</small>}
+          ? <><Button onClick={stop} icon={<Square size={14} />}>Stop</Button><span className="rec-time"><i />{formatElapsed(elapsed)}</span></>
+          : <Button disabled={busy} onClick={start} icon={<Mic size={14} />}>{clip ? 'Record again' : 'Start recording'}</Button>) : <small className="muted">Recording in the browser is not supported here. Upload a file instead.</small>}
       </div>
-      {clip && !recording && <div className="rec-clip"><audio controls src={clip.url} /><button className="btn pri" disabled={busy} onClick={uploadClip}>Upload recording</button></div>}
-      {busy && <div className="progress" role="status"><div className="bar wide"><i style={{ width: progress + '%', background: 'var(--chart)' }} /></div><small className="muted">Uploading {progress}%</small></div>}
+      {clip && !recording && <div className="rec-clip"><audio controls src={clip.url} /><Button variant="primary" disabled={busy} onClick={uploadClip}>Upload recording</Button></div>}
+      {busy && <div className="progress" role="status"><progress className="bar wide rec-progress" value={progress} max={100} /><small className="muted">Uploading {progress}%</small></div>}
       {error && <em className="err">{error}</em>}
     </>
   )
@@ -499,17 +502,17 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const via = entry.kind === 'whatsapp' && meta.via === 'WhatsApp Cloud'
   const apiSummary = entry.kind === 'whatsapp' && typeof meta.apiTemplate === 'string' ? [`API template ${meta.apiTemplate}`, typeof meta.language === 'string' ? meta.language : '', typeof meta.trigger === 'string' ? `Trigger: ${meta.trigger}` : '', typeof meta.status === 'string' ? meta.status : ''].filter(Boolean).join(' · ') : ''
   const move = entry.kind === 'status' && typeof meta.from === 'string' && typeof meta.to === 'string' ? { from: meta.from, to: meta.to } : null
-  const color = AVATAR_COLORS[[...entry.authorName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COLORS.length]
+  const avatar = 1 + [...entry.authorName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COUNT
   return (
     <li className={'tl-item k-' + entry.kind}>
-      {entry.authorName ? <span className="av" style={{ background: color }}>{initials(entry.authorName)}</span> : <span className="tl-ico"><Icon size={13} /></span>}
+      {entry.authorName ? <span className={'av av-' + avatar}>{initials(entry.authorName)}</span> : <span className="tl-ico"><Icon size={13} /></span>}
       <div className="tl-main">
         <div className="tl-head"><b>{entry.authorName || KIND_LABELS[entry.kind]}</b>{role && <span className="tl-role">{role}</span>}<span className="tl-kind">{KIND_LABELS[entry.kind]}</span>{via && <span className="tl-kind">via WhatsApp Cloud</span>}<small>{fmtRelative(entry.at)} · {fmtDT(entry.at)}{entry.editedAt && ' · edited'}</small>
           {mine && !editing && <span className="tl-acts"><IconButton label="Edit note" icon={<Pencil size={13} />} onClick={() => { setDraft(entry.body); setEditing(true) }} /><IconButton label="Delete note" icon={<Trash2 size={13} />} onClick={remove} /></span>}</div>
         {move && <div className="tl-move"><RecordStatusChip config={ctl.config} value={move.from} /><span>→</span><RecordStatusChip config={ctl.config} value={move.to} /></div>}
         {editing ? <>
           <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={draft} onChange={event => setDraft(event.target.value)} />
-          <div className="form-actions"><button className="btn" onClick={() => setEditing(false)}>Cancel</button><button className="btn pri" disabled={!draft.trim()} onClick={save}>Save</button></div>
+          <div className="form-actions"><Button onClick={() => setEditing(false)}>Cancel</Button><Button variant="primary" disabled={!draft.trim()} onClick={save}>Save</Button></div>
         </> : <p className="tl-body">{mcubeCall ? mcubeCallSummary(mcubeCall) : entry.body}</p>}
         {mcubeAudio && <div className="tl-audio"><audio controls preload="none" src={mcubeAudio} /></div>}
         {apiSummary && <small className="tl-api muted">{apiSummary}</small>}

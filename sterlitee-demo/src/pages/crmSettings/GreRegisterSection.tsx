@@ -55,7 +55,7 @@ export function GreRegisterSection(props: SectionProps) {
         </div>
         {error && <span className="cset-error">{error}</span>}
         {rows.length >= MAX_ROWS && <p className="hr-muted">Showing the latest {MAX_ROWS}. Narrow the dates for the rest.</p>}
-        <table className="cset-table">
+        <div className="tbl-wrap"><table className="cset-table">
           <thead><tr><th>Photo</th><th>Entry</th><th>Date</th><th>Category</th><th>Name</th><th>Mobile</th><th>Host</th><th>Lead</th></tr></thead>
           <tbody>
             {rows.map(row => (
@@ -67,7 +67,7 @@ export function GreRegisterSection(props: SectionProps) {
             ))}
             {!rows.length && !error && <tr><td colSpan={8} className="hr-muted">No check-ins in this period.</td></tr>}
           </tbody>
-        </table>
+        </table></div>
         <h3>Partners seen at desk</h3>
         {partners.length === 0 && <p className="hr-muted">No partners yet.</p>}
         {partners.map(partner => (

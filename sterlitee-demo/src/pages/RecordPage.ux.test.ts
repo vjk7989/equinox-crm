@@ -122,13 +122,24 @@ const head = (html: string) => html.slice(0, html.indexOf('class="lead-actions"'
 const labels = (fragment: string) => [...fragment.matchAll(/<(?:a|button)\b[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map(m => m[1].replace(/<[^>]*>/g, '').trim())
 
 describe('A: phone (<=600px) lead record', () => {
-  it('bottom bar holds Call, WhatsApp, Log call, More (Email is CSS-hidden third comm child)', () => {
+  it('bottom bar holds Call, WhatsApp, Log call, More (Email and Merge are class-hidden)', () => {
     const html = renderPage({ phone: true, onDelete: () => undefined, convert: { units: [], onBook: () => undefined } })
     const items = labels(bar(html))
     expect(items).toEqual(expect.arrayContaining(['Call', 'WhatsApp', 'Log call', 'More']))
     for (const gone of ['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Archive lead']) expect(items).not.toContain(gone)
     expect(bar(html)).not.toContain('<select')
-    expect(css).toMatch(/\.comm>:nth-child\(3\)\{display:none\}/)
+    expect(css).toMatch(/\.lead-actions \.comm \.comm-email,\.lead-actions \.comm \.comm-merge\{display:none\}/)
+    expect(css).not.toContain('nth-child')
+  })
+
+  it('Merge: comm button carries comm-merge on desktop, More menu item only on phones, both admin-only', () => {
+    const comm = readFileSync(fileURLToPath(new URL('../crm/RecordWorkspace.tsx', import.meta.url)), 'utf8')
+    expect(comm).toContain('className="comm-email"')
+    expect(comm).toContain('className="comm-merge"')
+    expect(comm).not.toContain('<button')
+    expect(pageSource).toContain('const canMerge = isAdmin && lead')
+    expect(pageSource).toMatch(/\{phoneView && canMerge && <button[^\n]*setMerging\(true\)[^\n]*>Merge with another lead<\/button>\}/)
+    expect(pageSource).toContain('onMerge={canMerge ?')
   })
 
   it('More is a closed menu button by default (aria-expanded=false, no menu rendered)', () => {
@@ -153,7 +164,7 @@ describe('A: phone (<=600px) lead record', () => {
   it('lead without phone: no header link, Call disabled', () => {
     const html = renderPage({ phone: true, record: { ...LEAD, phone: '' } })
     expect(head(html)).not.toContain('lead-tel')
-    expect(bar(html)).toMatch(/<button class="btn" disabled="" title="No phone number on this lead">/)
+    expect(bar(html)).toMatch(/<button title="No phone number on this lead" type="button" class="btn ds-btn" disabled="">/)
   })
 
   it('deal on phone: no tel link / Log call, but More and status header still present', () => {
@@ -185,7 +196,7 @@ describe('A: More menu contents and gating (source contract)', () => {
     .map(m => ({ gate: m[1].trim(), label: m[2] }))
 
   it('order: Schedule visit, Add task, Send template, Convert to deal, Edit, Email, Archive lead (last)', () => {
-    expect(items.map(item => item.label)).toEqual(['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Email', 'Archive lead'])
+    expect(items.map(item => item.label)).toEqual(['Schedule visit', 'Add task', 'Send template', 'Convert to deal', 'Edit', 'Email', 'Merge with another lead', 'Archive lead'])
   })
   it('gates match desktop: schedule by canSchedule, template/edit by lead && edit, convert by convert, archive by onArchive', () => {
     const gate = Object.fromEntries(items.map(item => [item.label, item.gate]))

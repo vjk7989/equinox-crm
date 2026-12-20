@@ -86,6 +86,8 @@ type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' |
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; statusLabels?: Record<string, string>; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
 
 const sel = (key: string, label: string, options: readonly string[], optional?: boolean, labels?: Record<string, string>): Field => ({ key, label, type: 'select', options, optional, ...(labels ? { labels } : {}) })
+const widthStyle = (width: string) => ({ width })
+const minWidthStyle = (minWidth: number | string | undefined) => ({ minWidth })
 const ids = (items: readonly ConfigItem[]) => activeItems(items).map(item => item.id)
 const labelMap = (items: readonly ConfigItem[]) => Object.fromEntries(items.map(item => [item.id, item.label]))
 const listSel = (key: string, label: string, items: readonly ConfigItem[], optional?: boolean) => sel(key, label, ids(items), optional, labelMap(items))
@@ -350,9 +352,9 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
       {railOpen && <div className="rail-bd" onClick={() => setRailOpen(false)} />}
       <aside className={'side' + (navOpen ? ' open' : '') + (railOpen ? ' rail-open' : '')}>
         <button type="button" className="ico rail-toggle" aria-label={railOpen ? 'Collapse menu' : 'Expand menu'} aria-expanded={railOpen} onClick={() => setRailOpen(open => !open)}><Menu size={18} /></button>
-        <div className="ws-wrap" ref={wsRef} style={{ position: 'relative' }}>
-          <button type="button" className="ws" aria-haspopup="menu" aria-expanded={wsOpen} onClick={() => setWsOpen(o => !o)} style={{ width: '100%', border: 0, background: 'transparent', cursor: 'pointer', font: 'inherit' }}><Logo /><span style={{ textAlign: 'left' }}>{documents.appearance.workspaceName}</span><ChevronDown size={14} /></button>
-          {wsOpen && <div className="menu" role="menu" style={{ top: '100%', bottom: 'auto', margin: '4px 0 0' }}>
+        <div className="ws-wrap" ref={wsRef}>
+          <button type="button" className="ws" aria-haspopup="menu" aria-expanded={wsOpen} onClick={() => setWsOpen(o => !o)}><Logo /><span>{documents.appearance.workspaceName}</span><ChevronDown size={14} /></button>
+          {wsOpen && <div className="menu menu-down" role="menu">
             <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); go('my-hr') }}><span>My profile</span></button>
             {canView(role, 'settings') && <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); go('settings') }}><span>Settings</span></button>}
             <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); signOut() }}><span>Sign out</span></button>
@@ -547,17 +549,17 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
           : def.type === 'select'
           ? <label key={def.id} className="sel"><span>{def.label}</span><select value={customFilter[def.id] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id]: e.target.value }))}><option value="">All</option>{itemsOfList(lists, def.listId).filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           : <label key={def.id} className="sel"><span>{def.label}</span><input type="date" aria-label={def.label + ' from'} value={customFilter[def.id + ':from'] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id + ':from']: e.target.value }))} /><input type="date" aria-label={def.label + ' to'} value={customFilter[def.id + ':to'] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id + ':to']: e.target.value }))} /></label>)}
-        {mode === 'table' && !phone && <div style={{ position: 'relative' }}>
+        {mode === 'table' && !phone && <div className="col-pick">
           <button className="btn" aria-haspopup="menu" aria-expanded={pickColumns} onClick={() => setPickColumns(open => !open)}>Columns</button>
-          {pickColumns && <div className="menu" role="menu" style={{ top: '100%', bottom: 'auto', left: 'auto', right: 0, minWidth: 180, margin: '4px 0 0' }}>{allCols.map(c => <label key={c.key} className="hr-check" style={{ padding: '4px 8px' }}><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
+          {pickColumns && <div className="menu menu-down menu-cols" role="menu">{allCols.map(c => <label key={c.key} className="hr-check col-opt"><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
         </div>}
         {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
-      {isLeads && <div className="views" role="group" aria-label="Saved views" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '8px 16px 0' }}>
+      {isLeads && <div className="views" role="group" aria-label="Saved views">
         {archivedRows.length > 0 || showArchived ? <button className={'btn' + (showArchived ? ' pri' : '')} aria-pressed={showArchived} onClick={() => { setShowArchived(!showArchived); setView(''); setSelected(new Set()) }}>Archived <span className="count">{archivedRows.length}</span></button> : null}
         {visibleLeadViews(leadViews, role.id === 'admin').map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span></button>)}
       </div>}
-      {(isLeads || cfg.id === 'deals') && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '8px 16px' }}>
+      {(isLeads || cfg.id === 'deals') && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions">
         <b>{selectedRows(list, selected).length} selected</b>
         {isLeads && canBulkAssign(role) && <select aria-label="Assign to" value="" onChange={e => { const person = staff.find(item => item.email === e.target.value); if (person) { reasonRef.current = ''; setReason(''); askBulk('assign', person.name, ids => actions.patchMany?.(ids, assignChanges(person, reasonRef.current))) } }}><option value="">Assign to…</option>{staff.map(person => <option key={person.email} value={person.email}>{person.name}</option>)}</select>}
         {isLeads && canBulkAssign(role) && <select aria-label="Pin score band" value="" onChange={e => { const pick = e.target.value; if (pick) askBulk('pin', pick === 'auto' ? 'the automatic band' : BAND_LABEL[pick as ScoreBand], ids => actions.patchMany?.(ids, pinChanges(pick === 'auto' ? '' : (pick as ScoreBand)))) }}><option value="">Pin score band…</option>{SCORE_BANDS.map(band => <option key={band} value={band}>{BAND_LABEL[band]}</option>)}<option value="auto">Automatic (remove pin)</option></select>}
@@ -603,7 +605,7 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
       ) : (
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={list.length > 0 && list.every(r => selected.has(r.id))} onChange={() => setSelected(toggleAll(selected, list.map(r => r.id)))} /></th>{columns.map(c => <th key={c.key} style={{ minWidth: c.w }} tabIndex={0} aria-sort={sort?.k === c.key ? (sort.d === 1 ? 'ascending' : 'descending') : undefined} onClick={() => toggleSort(c.key)} onKeyDown={onEnter(() => toggleSort(c.key))}>{c.label}{sort?.k === c.key && (sort.d === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</th>)}</tr></thead>
+            <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={list.length > 0 && list.every(r => selected.has(r.id))} onChange={() => setSelected(toggleAll(selected, list.map(r => r.id)))} /></th>{columns.map(c => <th key={c.key} style={minWidthStyle(c.w)} tabIndex={0} aria-sort={sort?.k === c.key ? (sort.d === 1 ? 'ascending' : 'descending') : undefined} onClick={() => toggleSort(c.key)} onKeyDown={onEnter(() => toggleSort(c.key))}>{c.label}{sort?.k === c.key && (sort.d === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</th>)}</tr></thead>
             <tbody>{list.map(r => <tr key={r.id} tabIndex={0} onClick={() => setOpen(r)} onKeyDown={onEnter(() => setOpen(r))} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r[cfg.titleKey]}`} checked={selected.has(r.id)} onChange={() => setSelected(toggleId(selected, r.id))} /></td>{columns.map(c => <td key={c.key}>{isLeads && editable && c.kind === 'status' ? <span onClick={e => e.stopPropagation()}><StatusSelect value={r.status} onChange={id => void changeLeadStatus(r, id)} handOnly /></span> : cell(c, r)}</td>)}</tr>)}</tbody>
           </table>
           {!list.length && emptyState}
@@ -806,8 +808,8 @@ function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; 
         <DashboardReports leads={store.leads} />
         <div className="grid2">
           <div className="panel"><h3>Bookings by month</h3>
-            <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} style={{ fill: i === mv.length - 1 ? 'var(--accent)' : 'var(--chart)' }} /><text x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11" style={{ fill: 'var(--tx-2)' }}>{v}</text><text x={37 + i * 56} y={158} textAnchor="middle" fontSize="11" style={{ fill: 'var(--mut)' }}>{months[i]}</text></g> })}</svg></div>
-          <div className="panel"><h3>Pipeline funnel</h3>{stageCounts.map(x => <div className="fun" key={x.id}><span>{x.label}</span><div><i style={{ width: x.count / smax * 100 + '%' }} /></div><b>{x.count}</b></div>)}</div>
+            <svg viewBox="0 0 360 170" className="chart">{mv.map((v, i) => { const h = v / mx * 120; return <g key={i}><rect className={i === mv.length - 1 ? 'chart-bar chart-bar-now' : 'chart-bar'} x={20 + i * 56} y={140 - h} width={34} height={h} rx={4} /><text className="chart-val" x={37 + i * 56} y={134 - h} textAnchor="middle" fontSize="11">{v}</text><text className="chart-mon" x={37 + i * 56} y={158} textAnchor="middle" fontSize="11">{months[i]}</text></g> })}</svg></div>
+          <div className="panel"><h3>Pipeline funnel</h3>{stageCounts.map(x => <div className="fun" key={x.id}><span>{x.label}</span><div><i style={widthStyle(x.count / smax * 100 + '%')} /></div><b>{x.count}</b></div>)}</div>
         </div>
       </div>
     </>

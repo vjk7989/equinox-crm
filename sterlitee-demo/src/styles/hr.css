@@ -1,13 +1,13 @@
 /* HR pages. New class names only (hr-*), theme tokens for colour so dark mode follows. */
 .hr-scroll{overflow:auto}
-.hr-page{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding-bottom:calc(var(--tabbar-h,0px) + 16px)}
+.hr-page{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 .hr-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
-.hr-card h3,.hr-h{margin:0;font-size:14px;color:var(--tx)}
+.hr-card h3,.hr-h{margin:0;font-size:var(--fs-md);color:var(--tx)}
 .hr-h{margin-top:6px}
 .hr-list{display:flex;flex-direction:column;gap:8px}
 .hr-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-direction:row}
 .hr-end{display:flex;align-items:center;gap:10px}
-.hr-muted{color:var(--mut);font-size:12px}
+.hr-muted{color:var(--mut);font-size:var(--fs-sm)}
 .hr-actions{display:flex;gap:8px;flex-wrap:wrap}
 .hr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
 .hr-form .wide{grid-column:1/-1}
@@ -16,24 +16,23 @@
 .hr-monthbar{display:flex;align-items:center;justify-content:center;gap:12px}
 .hr-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .hr-cal i{display:block}
-.hr-cal-h{text-align:center;color:var(--mut);font-size:11px;font-style:normal}
+.hr-cal-h{text-align:center;color:var(--mut);font-size:var(--fs-sm);font-style:normal}
 .hr-cal-d{font:inherit;color:inherit;text-align:left;cursor:default;--k:transparent;min-height:56px;border:1px solid var(--line);border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;gap:2px;background:color-mix(in srgb,var(--k) 16%,var(--surface));overflow:hidden}
-.hr-cal-d b{font-size:12px}
-.hr-cal-d span{font-size:10px;color:var(--tx-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hr-cal-d b{font-size:var(--fs-sm)}
+.hr-cal-d span{font-size:var(--fs-sm);color:var(--tx-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .is-present{--k:var(--good-solid)}.is-late,.is-half-day{--k:var(--warn-solid)}.is-absent{--k:var(--bad-solid)}.is-leave,.is-half-leave{--k:var(--info-solid)}.is-holiday,.is-weekly-off{--k:var(--mut)}
-.hr-legend{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mut);font-size:11px}
+.hr-legend{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mut);font-size:var(--fs-sm)}
 .hr-legend span{display:inline-flex;align-items:center;gap:5px}
 .hr-legend i{--k:transparent;width:10px;height:10px;border-radius:3px;background:var(--k);border:1px solid var(--line)}
 @media(max-width:600px){
-.hr-page{padding-bottom:calc(var(--tabbar-h,56px) + 16px + env(safe-area-inset-bottom))}
 .hr-form{grid-template-columns:1fr}
 .hr-actions .btn{flex:1}
 .hr-cal{gap:3px}
-.hr-cal-d{min-height:44px;padding:2px 3px;font-size:11px}.hr-cal-d b{font-size:11px}
+.hr-cal-d{min-height:44px;padding:2px 3px;font-size:var(--fs-sm)}.hr-cal-d b{font-size:var(--fs-sm)}
 .hr-cal-d span{display:none}
 .hr-row{flex-wrap:wrap}
 }
-.hr-title{margin:0;font-size:18px;color:var(--tx)}
+.hr-title{margin:0;font-size:var(--fs-xl);color:var(--tx)}
 .hr-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .hr-toolbar select{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx)}
 .hr-toolbar .search{flex:1 1 220px}
@@ -65,11 +64,10 @@ a.hr-card{color:inherit;text-decoration:none}
 .hr-chips{display:flex;flex-wrap:wrap;gap:6px}
 .hr-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 10px;border-radius:999px;background:var(--tint);color:var(--primary-tx)}
 .hr-chip button{border:0;background:none;color:inherit;cursor:pointer;min-width:28px;min-height:28px}
-.hr-savebar{position:sticky;bottom:calc(var(--tabbar-h,0px));display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:flex-end;padding:10px 12px;background:var(--surface);border-top:1px solid var(--line)}
+.hr-savebar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:flex-end;padding:10px 12px;background:var(--surface);border-top:1px solid var(--line)}
 @media(max-width:600px){
 .hr-line.two,.hr-line.three,.hr-line.four{grid-template-columns:1fr}
 .hr-line .btn,.hr-line select,.hr-line textarea,.hr-card>input,.hr-line input{min-height:44px}
-.hr-savebar{bottom:calc(var(--tabbar-h,56px) + env(safe-area-inset-bottom))}
 }
 .hr-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
 .hr-checklist{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px}
@@ -83,4 +81,4 @@ a.hr-card{color:inherit;text-decoration:none}
 @media(max-width:600px),(pointer:coarse){.hr-toolbar select,.hr-line input,.hr-line select,.hr-line textarea,.hr-card>input,.hr-card textarea,.hr-card select{font-size:var(--fs-input)}}
 .hr-line.steps{grid-template-columns:24px 1fr 36px 36px 36px;align-items:center}
 @media(max-width:600px){.hr-line.steps{grid-template-columns:24px 1fr 44px 44px 44px}}
-.hr-pulse{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:12px;color:var(--tx-2)}.hr-pulse b{margin-top:6px;color:var(--tx)}
+.hr-pulse{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:var(--fs-sm);color:var(--tx-2)}.hr-pulse b{margin-top:6px;color:var(--tx)}

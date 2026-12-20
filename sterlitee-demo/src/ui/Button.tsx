@@ -23,8 +23,8 @@ const UNSAFE_HREF = /^\s*javascript:/i
 const VARIANT_CLASS: Record<ButtonVariant, string> = { default: '', primary: ' pri', danger: ' pri danger', link: ' ds-link' }
 
 export function Button(props: ButtonProps) {
-  const { variant = 'default', size = 'md', icon, busy = false, busyLabel = 'Saving…', wide = false, children, ...rest } = props
-  const className = 'btn ds-btn' + VARIANT_CLASS[variant] + (size === 'sm' ? ' ds-sm' : '') + (wide ? ' wide' : '') + (busy ? ' is-busy' : '')
+  const { variant = 'default', size = 'md', icon, busy = false, busyLabel = 'Saving…', wide = false, children, className: extra, ...rest } = props
+  const className = (extra ? extra + ' ' : '') + 'btn ds-btn' + VARIANT_CLASS[variant] + (size === 'sm' ? ' ds-sm' : '') + (wide ? ' wide' : '') + (busy ? ' is-busy' : '')
   // The label stays in the layout (hidden) while busy so the button keeps its width.
   const content = (
     <>

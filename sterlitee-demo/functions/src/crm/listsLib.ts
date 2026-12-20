@@ -54,6 +54,9 @@ export type Lists = {
   serviceStatuses: ServiceStatusItem[]
   entityKinds: ConfigItem[]
   projectTypes: ConfigItem[]
+  departments: ConfigItem[]
+  expenseHeads: ConfigItem[]
+  vendorKinds: ConfigItem[]
 }
 
 export type ListName = Exclude<keyof Lists, 'bookingStage' | 'custom'>
@@ -68,6 +71,8 @@ export const BOOKED_UNIT_STATUS = 'Booked'
 const DEAL_UNIT_STATUS: Record<string, string> = { 'Token Paid': 'Booked', Agreement: 'Booked', Registration: 'Sold', Possession: 'Sold' }
 
 const system = (id: string): ConfigItem => ({ id, label: id, active: true, system: true })
+// Finance lists are client data: seeded once, then the admin owns them (no system marker).
+const seed = (...ids: string[]): ConfigItem[] => ids.map(id => ({ id, label: id, active: true }))
 const plain = (...ids: string[]): ConfigItem[] => ids.map(system)
 
 const colored = (...entries: [string, string][]): ConfigItem[] => entries.map(([id, color]) => ({ ...system(id), color }))
@@ -134,6 +139,10 @@ const defaultLists = (): Lists => ({
   serviceStatuses: [['Open', false], ['In progress', false], ['Resolved', true], ['Closed', true]].map(([id, closed]) => ({ ...system(id as string), closed: closed as boolean })),
   entityKinds: plain('LLP', 'Private limited', 'Partnership', 'Proprietorship'),
   projectTypes: plain('Villas', 'Plots', 'Apartments'),
+  // Departments are the questionnaire's finance.departments options; heads and vendor kinds are starting points the admin edits.
+  departments: seed('Sales', 'Marketing', 'Construction', 'Procurement', 'HR', 'Legal', 'Accounts', 'Administration'),
+  expenseHeads: seed('Materials', 'Labour', 'Contractor', 'Professional fees', 'Approvals and statutory', 'Marketing', 'Salaries', 'Office and utilities', 'Other'),
+  vendorKinds: seed('Contractor', 'Material supplier', 'Consultant', 'Service provider', 'Landowner', 'Other'),
 })
 
 const deepFreeze = <TValue>(value: TValue): TValue => {
@@ -149,7 +158,8 @@ export const DEFAULT_LISTS: Lists = deepFreeze(defaultLists())
 export const freshDefaultLists = defaultLists
 
 // Lists the admin may leave with every item hidden (or empty); the rest always keep one item active.
-const OPTIONAL_LISTS: ListName[] = ['channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags']
+const SEEDED_LISTS: ListName[] = ['departments', 'expenseHeads', 'vendorKinds']
+const OPTIONAL_LISTS: ListName[] = [...SEEDED_LISTS, 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags']
 
 // Items other code depends on stay visible whatever the admin does.
 const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
@@ -159,7 +169,7 @@ const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   visitStatuses: ['Scheduled', 'Cancelled'],
 }
 
-const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties', 'buyerTypes', 'kycDocs', 'chargeTypes', 'loanSteps', 'registrationSteps', 'handoverItems', 'warranties', 'serviceCategories', 'serviceStatuses', 'entityKinds', 'projectTypes']
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties', 'buyerTypes', 'kycDocs', 'chargeTypes', 'loanSteps', 'registrationSteps', 'handoverItems', 'warranties', 'serviceCategories', 'serviceStatuses', 'entityKinds', 'projectTypes', 'departments', 'expenseHeads', 'vendorKinds']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
@@ -188,6 +198,7 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
   const stored = Array.isArray(raw) ? raw.filter(isRecord) : []
   const flags = (FLAGS as unknown as Record<string, Flags<TItem> | undefined>)[name]
   const byDefault = new Map(defaults.map(item => [item.id, item]))
+  const seeded = SEEDED_LISTS.includes(name)
   const seen = new Set<string>()
   const result: TItem[] = []
   const key = (label: string) => label.toLowerCase()
@@ -195,7 +206,7 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
   const full = (entry: Record<string, unknown>) => clean(entry.label, Infinity)
   // An added item whose name repeats another is dropped; a built-in item's name always wins.
   const taken = new Set<string>()
-  for (const base of defaults) {
+  for (const base of seeded ? [] : defaults) {
     const entry = stored.find(item => item.id === base.id)
     taken.add(key((entry && full(entry)) || base.label))
   }
@@ -212,10 +223,11 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
     }
     seen.add(id)
     const color = colorOr(entry.color)
-    result.push({ id, label, active: flag(entry.active, true), ...(color ? { color } : {}), ...(base ? { system: true } : {}), ...(flags ? flags(entry, base) : {}) } as TItem)
+    result.push({ id, label, active: flag(entry.active, true), ...(color ? { color } : {}), ...(base && !seeded ? { system: true } : {}), ...(flags ? flags(entry, base) : {}) } as TItem)
   }
   // Built-in items are never removed: any the stored list lacks come back at the end with their defaults.
-  for (const base of defaults) if (!seen.has(base.id)) result.push({ ...base })
+  // A seeded list comes back whole only while the stored value is not a list; after that the admin's removals stand.
+  for (const base of defaults) if (!seen.has(base.id) && (!seeded || !Array.isArray(raw))) result.push({ ...base })
   // However many custom items were stored, the final list never exceeds the cap: extra custom items go, built-ins never do.
   for (let index = result.length - 1; index >= 0 && result.length > MAX_ITEMS; index--) if (!byDefault.has(result[index].id)) result.splice(index, 1)
   for (const id of REQUIRED_ACTIVE[name] ?? []) {
@@ -262,7 +274,7 @@ export function sanitizeLists(raw: unknown): Lists {
   return lists
 }
 
-const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties', buyerTypes: 'Buyer types', kycDocs: 'KYC documents', chargeTypes: 'Charge types', loanSteps: 'Loan steps', registrationSteps: 'Registration steps', handoverItems: 'Handover items', warranties: 'Warranties', serviceCategories: 'Service categories', serviceStatuses: 'Service statuses', entityKinds: 'Entity kinds', projectTypes: 'Project types' }
+const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties', buyerTypes: 'Buyer types', kycDocs: 'KYC documents', chargeTypes: 'Charge types', loanSteps: 'Loan steps', registrationSteps: 'Registration steps', handoverItems: 'Handover items', warranties: 'Warranties', serviceCategories: 'Service categories', serviceStatuses: 'Service statuses', entityKinds: 'Entity kinds', projectTypes: 'Project types', departments: 'Departments', expenseHeads: 'Expense heads', vendorKinds: 'Vendor kinds' }
 
 // Every list a dropdown field can point at: the built-in ones by name, the admin's by id.
 export const selectableLists = (lists: Lists): { id: string; label: string }[] => [

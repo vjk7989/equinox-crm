@@ -1,8 +1,9 @@
 import './options'
 import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { APPROVAL_TYPES, buildSteps, decide, ledgerRowOf, needsApproval, paymentPatch, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType } from './crm/approvalsLib'
+import { APPROVAL_TYPES, FINANCE_APPROVAL_TYPES, buildSteps, decide, ledgerRowOf, needsApproval, paymentPatch, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType } from './crm/approvalsLib'
 import { sanitizeLists } from './crm/listsLib'
+import { negateTax, reverseTaxed, rowEffect, type TaxedAllocation, type TaxSnapshot } from './crm/taxSnapshot'
 import { istToday, reverse, type Allocation } from './crm/receiptLib'
 import { requireActor } from './hr/auth'
 import { OWNER_EMAIL } from './lib'
@@ -49,7 +50,23 @@ function writeUnit(tx: Transaction, db: Firestore, ref: ReturnType<Firestore['do
   tx.set(db.collection('unit_events').doc(), Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)))
 }
 const ownerText = (party: string, share?: number) => `${party}${share === undefined ? '' : ` ${share}%`}`
+// Approval only flips the subject; paying is a separate recorded step (ADR 4). A subject that has moved on is not touched.
+const WAITING = ['requested', 'pending-approval']
+const SETTLED = ['approved', 'paid', 'reversed', 'cancelled']
+// A bill approved over budget goes back to 'open' so it can be paid; the others become 'approved'.
+const financeOutcome = (collection: string, approvedStatus = 'approved', settled = SETTLED): Outcome => async (tx, db, approval, by, id) => {
+  const ref = db.doc(`${collection}/${approval.subjectId}`)
+  const snap = await tx.get(ref)
+  if (!snap.exists) throw new HttpsError('not-found', 'Subject not found')
+  if (settled.includes(String(snap.data()?.status))) throw new HttpsError('failed-precondition', 'This request has already been settled')
+  tx.update(ref, { status: approvedStatus, approvedBy: by, approvedAt: FieldValue.serverTimestamp(), approvalId: id })
+}
+const negated = (split: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(split).map(([key, value]) => [key, -value]))
 const OUTCOMES: Record<ApprovalType, Outcome> = {
+  'vendor-payment': financeOutcome('crm_vendor_payments'),
+  refund: financeOutcome('crm_refunds'),
+  'commission-payout': financeOutcome('crm_commission_payouts'),
+  'over-budget': financeOutcome('crm_bills', 'open', [...SETTLED, 'open', 'part-paid']),
   discount: async (tx, db, approval, by, id) => {
     const ref = db.doc(`crm_deals/${approval.subjectId}`)
     if (!(await tx.get(ref)).exists) throw new HttpsError('not-found', 'Deal not found')
@@ -82,9 +99,13 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
     const receipt = snap.data() as Row
     const booking = (await tx.get(db.doc(`crm_bookings/${String(receipt.bookingId)}`))).data()
     if (receipt.status !== 'active' || receipt.reversalOf) throw new HttpsError('failed-precondition', 'The receipt was already cancelled')
-    const allocations = Array.isArray(receipt.allocations) ? (receipt.allocations as Allocation[]) : []
-    const back = reverse(allocations)
-    const rowRefs = allocations.map(item => db.doc(`crm_payments/${item.rowId}`))
+    // Advance that was later put on other rows is taken back too; each use stays on file, marked reversed.
+    const applied = (await tx.get(db.collection(`crm_receipts/${approval.subjectId}/applications`))).docs.filter(found => found.data().status === 'active')
+    const direct = Array.isArray(receipt.allocations) ? (receipt.allocations as TaxedAllocation[]) : []
+    const allocations = [...direct, ...applied.flatMap(found => (found.data().allocations ?? []) as TaxedAllocation[])]
+    // Rows priced before GST were paid down by the taxable part only.
+    const back = reverse(rowEffect(allocations))
+    const rowRefs = [...new Set(allocations.map(item => item.rowId))].map(rowId => db.doc(`crm_payments/${rowId}`))
     const rows = await Promise.all(rowRefs.map(rowRef => tx.get(rowRef)))
     // Demands that these rows had closed are reopened (same number); reads stay ahead of the writes.
     const closed = (await Promise.all(allocations.map(item => tx.get(db.collection('crm_demands').where('paymentIds', 'array-contains', item.rowId))))).flatMap(found => found.docs).filter(found => found.data().status === 'paid')
@@ -94,11 +115,16 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
     })
     for (const demand of new Map(closed.map(found => [found.id, found])).values()) tx.update(db.doc(`crm_demands/${demand.id}`), { status: 'open', paidAt: FieldValue.delete(), reopenedAt: Date.now() })
     const reversalRef = db.collection('crm_receipts').doc()
-    tx.set(reversalRef, { ...receipt, number: `${String(receipt.number)}-R`, execEmail: receipt.execEmail ?? booking?.execEmail ?? null, amountPaise: -Number(receipt.amountPaise), advancePaise: -(Number(receipt.advancePaise) || 0), allocations: back, status: 'cancelled', reversalOf: ref.id, approvalId: id, createdBy: by, created: FieldValue.serverTimestamp() })
-    tx.update(ref, { status: 'cancelled', cancelledBy: by, cancelledAt: FieldValue.serverTimestamp(), reversalId: reversalRef.id, approvalId: id })
+    tx.set(reversalRef, { ...receipt, number: `${String(receipt.number)}-R`, execEmail: receipt.execEmail ?? booking?.execEmail ?? null, amountPaise: -Number(receipt.amountPaise), advancePaise: -(Number(receipt.advancePaise) || 0), advanceLeftPaise: 0, ...(receipt.trackSplit ? { trackSplit: negated(receipt.trackSplit as Record<string, number>) } : {}), ...(receipt.tax ? { tax: negateTax(receipt.tax as TaxSnapshot) } : {}), allocations: reverseTaxed(direct), status: 'cancelled', reconciled: false, reconciledLineId: null, reversalOf: ref.id, approvalId: id, createdBy: by, created: FieldValue.serverTimestamp() })
+    for (const found of applied) {
+      const items = (found.data().allocations ?? []) as TaxedAllocation[]
+      tx.update(found.ref, { status: 'reversed', reversedBy: by, reversedAt: FieldValue.serverTimestamp() })
+      tx.set(db.collection(`crm_receipts/${approval.subjectId}/applications`).doc(), { allocations: reverseTaxed(items), amountPaise: -Number(found.data().amountPaise), appliedOn: istToday(), status: 'reversal', reversalOf: found.id, by, created: FieldValue.serverTimestamp() })
+    }
+    tx.update(ref, { status: 'cancelled', advanceLeftPaise: 0, cancelledBy: by, cancelledAt: FieldValue.serverTimestamp(), reversalId: reversalRef.id, approvalId: id })
   },
 }
-const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes', 'receipt-cancel': 'crm_receipts' }
+const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes', 'receipt-cancel': 'crm_receipts', 'vendor-payment': 'crm_vendor_payments', refund: 'crm_refunds', 'commission-payout': 'crm_commission_payouts', 'over-budget': 'crm_bills' }
 
 const text = (value: unknown, label: string, max: number): string => {
   if (value === undefined || value === null) return ''
@@ -194,7 +220,7 @@ export const crmApprovalSubmit = onCall(async request => {
   const data = (request.data ?? {}) as Row
   if (!isType(data.type)) throw new HttpsError('invalid-argument', 'Unknown approval type')
   const type = data.type
-  if (type === 'meta-budget' || type === 'receipt-cancel') throw new HttpsError('permission-denied', 'This approval is created by the server only')
+  if (type === 'meta-budget' || type === 'receipt-cancel' || FINANCE_APPROVAL_TYPES.includes(type)) throw new HttpsError('permission-denied', 'This approval is created by the server only')
   const subjectId = idOf(data.subjectId, 'Subject')
   const amount = data.amount
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw new HttpsError('invalid-argument', 'Amount must be a number, zero or more')
@@ -223,11 +249,16 @@ export const crmApprovalDecide = onCall(async request => {
     const result = decide(snap.data() as Approval, { email: who.email, role: who.role }, decision, note, data.amount as number | undefined, settings.selfApprove, now, settings.adminOverride)
     if (!result.ok) throw new HttpsError('failed-precondition', result.error)
     const next = result.approval
-    if ((next.type === 'meta-budget' || next.type === 'receipt-cancel') && decision === 'reduce') throw new HttpsError('invalid-argument', 'This request can only be approved or rejected')
+    if ((next.type === 'meta-budget' || next.type === 'receipt-cancel' || FINANCE_APPROVAL_TYPES.includes(next.type)) && decision === 'reduce') throw new HttpsError('invalid-argument', 'This request can only be approved or rejected')
     const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
     if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
     if (next.status === 'approved') await OUTCOMES[next.type](tx, db, next, who.email, id)
     if (next.status === 'rejected' && next.type === 'meta-budget') tx.update(db.doc(`meta_changes/${next.subjectId}`), { status: 'rejected' })
+    if (next.status === 'rejected' && FINANCE_APPROVAL_TYPES.includes(next.type)) {
+      // A payout or bill may be cancelled while its approval waits; only a subject still waiting is marked rejected.
+      const subjectRef = db.doc(`${SUBJECT_COLLECTION[next.type]}/${next.subjectId}`)
+      if (WAITING.includes(String((await tx.get(subjectRef)).data()?.status))) tx.update(subjectRef, { status: 'rejected', approvalId: id })
+    }
     tx.update(ref, { steps: next.steps, status: next.status, amount: next.amount, approverEmails: next.approverEmails, approverRoles: next.approverRoles, log: next.log, updated: FieldValue.serverTimestamp() })
     if (next.status === 'pending') notify(tx, db, id, next, recipients.emails, now, 'approval_pending')
     else notify(tx, db, id, next, [next.requestedBy], now, 'approval_decided')

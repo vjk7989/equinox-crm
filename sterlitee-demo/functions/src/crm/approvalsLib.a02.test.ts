@@ -288,9 +288,9 @@ describe('A0.2 decide', () => {
 })
 
 describe('A0.2 sanitizeApprovals with garbage', () => {
-  it('ignores unknown chain types and keeps exactly the five known ones', () => {
-    const settings = sanitizeApprovals({ chains: { refund: [{ upTo: null, steps: [{ kind: 'role', role: 'x' }] }] } })
-    expect(Object.keys(settings.chains).sort()).toEqual(['discount', 'meta-budget', 'owner-transfer', 'receipt-cancel', 'restriction-lift'])
+  it('ignores unknown chain types and keeps exactly the known ones', () => {
+    const settings = sanitizeApprovals({ chains: { bogus: [{ upTo: null, steps: [{ kind: 'role', role: 'x' }] }] } })
+    expect(Object.keys(settings.chains).sort()).toEqual(['commission-payout', 'discount', 'meta-budget', 'over-budget', 'owner-transfer', 'receipt-cancel', 'refund', 'restriction-lift', 'vendor-payment'])
     expect(settings.chains).toEqual(DEFAULT_APPROVALS.chains)
   })
   it('drops steps with bad kinds, non-string emails and blank roles; a band left empty is dropped', () => {

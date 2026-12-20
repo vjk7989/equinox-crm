@@ -7,6 +7,8 @@ import { DEFAULT_MAIL, sanitizeMail, type MailSettings } from '../../functions/s
 import { DEFAULT_WA_BOT, sanitizeBot, type WaBotSettings } from '../../functions/src/waBotLib'
 import { DEFAULT_META_MANAGE, sanitizeMetaManage, type MetaManageSettings } from '../../functions/src/metaManageDefaults'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
+import { DEFAULT_FINANCE, sanitizeFinance, type FinanceSettings } from '../../functions/src/crm/financeSettingsLib'
+import { sanitizeCommission, type CommissionSettings } from '../../functions/src/crm/commissionLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { freshDefaultFieldDefs, sanitizeFieldDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
 import { DEFAULT_GRE, sanitizeGre, type GreSettings } from '../../functions/src/crm/greLib'
@@ -67,6 +69,8 @@ export type CrmSettings = {
   villaTypes: VillaType[]
   callOutcomes: QuickItem[]
   followUpShortcuts: FollowUpShortcut[]
+  finance: FinanceSettings
+  commission: CommissionSettings
 }
 // Small admin-editable pick lists (call outcomes, follow-up shortcuts). An item is hidden by unticking active, never lost.
 export type QuickItem = { id: string; label: string; active: boolean }
@@ -188,6 +192,13 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   villaTypes: DEFAULT_VILLA_TYPES,
   callOutcomes: DEFAULT_CALL_OUTCOMES,
   followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS,
+  finance: DEFAULT_FINANCE,
+  commission: sanitizeCommission(undefined),
+}
+
+// sanitizeCommission rejects bad rules; a stored bad value must not break loading, so it falls back to the default.
+function loadCommission(raw: unknown): CommissionSettings {
+  try { return sanitizeCommission(raw) } catch { return sanitizeCommission(undefined) }
 }
 
 export function sanitizeCrmSettings(raw: unknown): CrmSettings {
@@ -229,6 +240,8 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     villaTypes: [...sanitizeVillaTypes(stored.villaTypes)],
     callOutcomes: sanitizeQuickItems(stored.callOutcomes, DEFAULT_CALL_OUTCOMES),
     followUpShortcuts: sanitizeFollowUpShortcuts(stored.followUpShortcuts),
+    finance: sanitizeFinance(stored.finance),
+    commission: loadCommission(stored.commission),
   }
 }
 

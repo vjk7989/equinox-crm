@@ -78,3 +78,20 @@ export function entityOfProject(settings: { entities?: Entity[]; projectMeta?: R
   const wanted = settings?.projectMeta?.[projectId]?.entityId
   return entities.find(entity => entity.id === wanted) ?? defaultEntity(entities)
 }
+
+export type Tags = { entityId: string; projectId: string; unitId?: string }
+
+// Tags for a new finance record. The entity always comes from the project; a caller-supplied entity must agree with it.
+export function resolveTags(
+  settings: { entities?: Entity[]; projectMeta?: Record<string, ProjectMeta> } | null | undefined,
+  input: { projectId?: unknown; entityId?: unknown; unitId?: unknown },
+): { ok: true; tags: Tags } | { ok: false; error: string } {
+  const projectId = text(input.projectId, 200)
+  if (!projectId) return { ok: false, error: 'Project is required' }
+  if (settings?.projectMeta?.[projectId]?.archived === true) return { ok: false, error: 'The project is archived' }
+  const entity = entityOfProject(settings, projectId)
+  const given = text(input.entityId, 80)
+  if (given && given !== entity.id) return { ok: false, error: 'The company does not match the project' }
+  const unitId = text(input.unitId, 200)
+  return { ok: true, tags: { entityId: entity.id, projectId, ...(unitId ? { unitId } : {}) } }
+}

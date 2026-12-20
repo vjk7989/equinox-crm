@@ -250,8 +250,6 @@ describe('U2 letter templates', () => {
   it('leaves an unknown placeholder visible as written, so a typo shows in the preview', () => {
     expect(previewOf('Dear {{customer.nmae}}')).toBe('Dear {{customer.nmae}}')
   })
-  // BUG DocTemplatesSection.tsx:14-19: SAMPLE has no value for "designChange.request", which PLACEHOLDER_NAMES lists, so its
-  // preview shows raw braces like a typo. Fix: add 'designChange.request': 'Move the kitchen wall' to SAMPLE.
   it('previews every listed placeholder with a sample value', () => {
     for (const name of PLACEHOLDER_NAMES) expect(previewOf(`{{${name}}}`), name).not.toContain('{{')
   })

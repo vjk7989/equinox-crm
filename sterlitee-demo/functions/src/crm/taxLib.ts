@@ -27,7 +27,7 @@ export function gstOnTaxable(taxablePaise: number, rateBp: number, interState: b
   return splitTotal(mulDiv(taxablePaise, rateBp, 10_000), interState)
 }
 
-function splitTotal(total: number, interState: boolean): GstSplit {
+export function splitTotal(total: number, interState: boolean): GstSplit {
   if (interState) return { cgst: 0, sgst: 0, igst: total, total }
   const cgst = Math.floor(total / 2)
   return { cgst, sgst: total - cgst, igst: 0, total }

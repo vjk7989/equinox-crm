@@ -27,7 +27,7 @@ const paise = (n: unknown, what: string): number => {
   return n
 }
 
-/** Validates admin input. Throws on the first bad rule; never guesses. Default rule: 2% of agreement value. */
+/** Validates admin input. Throws on the first bad rule; never guesses. No default rule: nothing accrues until admin sets a rate. */
 export function sanitizeCommission(raw: unknown): CommissionSettings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const rawRules = Array.isArray(o.rules) ? o.rules : []

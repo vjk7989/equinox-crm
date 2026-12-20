@@ -18,6 +18,20 @@ function chargeFor(rule: DeductionRule, agreedValuePaise: number): number {
   return int(rule.tokenPaise, 'tokenPaise')
 }
 
+// A stage key such as 'constructor' must not find an inherited property.
+const ownRule = (stages: Record<string, DeductionRule>, key: string): DeductionRule | undefined => (Object.prototype.hasOwnProperty.call(stages, key) ? stages[key] : undefined)
+
+// The admin's refund settings as a policy. A by-stage chargeBp is a share of the amount received, but 'percent' means a share of the
+// agreed value, so each stage becomes a fixed charge worked out from receivedPaise (the quote's own received amount, without TDS).
+export function refundPolicyOf(settings: { kind: string; value: number; byStage: { stageKey: string; chargeBp: number }[] }, receivedPaise: number): RefundPolicy {
+  if (settings.kind === 'percent') return { kind: 'percent', bp: settings.value }
+  if (settings.kind === 'fixed') return { kind: 'fixed', paise: settings.value }
+  if (settings.kind === 'token-forfeit') return { kind: 'token-forfeit', tokenPaise: settings.value }
+  const stages: Record<string, DeductionRule> = {}
+  for (const stage of settings.byStage) stages[stage.stageKey] = { kind: 'fixed', paise: Math.floor((int(receivedPaise, 'receivedPaise') * int(stage.chargeBp, 'chargeBp') + 5000) / 10_000) }
+  return { kind: 'by-stage', stages }
+}
+
 export function refundQuote(a: { receipts: RefundReceipt[]; refunds: RefundRecord[]; policy: RefundPolicy; agreedValuePaise: number; stageKey?: string }): RefundQuote {
   int(a.agreedValuePaise, 'agreedValuePaise')
   let receivedPaise = 0
@@ -28,7 +42,7 @@ export function refundQuote(a: { receipts: RefundReceipt[]; refunds: RefundRecor
     if (r.isTds) tdsPaise += r.amountPaise
     else receivedPaise += r.amountPaise
   }
-  const rule = a.policy.kind === 'by-stage' ? a.policy.stages[a.stageKey ?? ''] : a.policy
+  const rule = a.policy.kind === 'by-stage' ? ownRule(a.policy.stages, a.stageKey ?? '') : a.policy
   if (!rule) throw new Error(`no refund rule for stage ${a.stageKey ?? ''}`)
   const chargePaise = Math.min(receivedPaise, chargeFor(rule, a.agreedValuePaise))
   const refundedPaise = a.refunds.filter((x) => !x.cancelled).reduce((s, x) => s + int(x.amountPaise, 'refund amountPaise'), 0)

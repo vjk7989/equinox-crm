@@ -61,8 +61,10 @@ describe('ApprovalsSection', () => {
   })
   it('a role step for a removed role is shown as removed and blocks saving', () => {
     const draft = draftOf(sanitizeApprovals({ chains: { discount: [{ upTo: null, steps: [{ kind: 'role', role: 'intern' }] }] } }), ids)
-    expect(draftErrors(draft, ids).join('|')).toContain('Choose an existing role')
-    expect(draftErrors(draft, [...ids, 'intern'])).toEqual([])
+    // The default finance chains name accounts, so it is in the valid list here; a list without it would (correctly) block saving too.
+    const valid = [...ids, 'accounts']
+    expect(draftErrors(draft, valid).join('|')).toContain('Choose an existing role')
+    expect(draftErrors(draft, [...valid, 'intern'])).toEqual([])
     const html = renderToStaticMarkup(createElement(ApprovalsSection, { settings: { approvals: sanitizeApprovals({ chains: { discount: [{ upTo: null, steps: [{ kind: 'role', role: 'intern' }] }] } }) } as never, save: () => {}, notify: () => {}, roles }))
     expect(html).toContain('intern (role removed)')
   })

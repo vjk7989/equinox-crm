@@ -8,8 +8,8 @@ const COMMON = ['entity.name', 'entity.address', 'project.name', 'customer.name'
 export const PLACEHOLDERS: Record<DocumentKind, readonly string[]> = {
   'booking-confirmation': [...COMMON, 'booking.date', 'booking.value'],
   allotment: [...COMMON, 'booking.value'],
-  demand: [...COMMON, 'amount', 'dueOn', 'demand.number'],
-  receipt: [...COMMON, 'amount', 'receipt.number', 'receipt.mode', 'receipt.reference', 'receipt.date'],
+  demand: [...COMMON, 'amount', 'dueOn', 'demand.number', 'demand.gst'],
+  receipt: [...COMMON, 'amount', 'receipt.number', 'receipt.mode', 'receipt.reference', 'receipt.date', 'receipt.taxable', 'receipt.cgst', 'receipt.sgst'],
   possession: [...COMMON, 'possession.date', 'dlp.endsOn'],
   'design-change-quote': [...COMMON, 'amount', 'designChange.request'],
 }
@@ -39,8 +39,8 @@ export interface DocumentContext {
   customer?: { applicants?: { name?: string }[] }
   unit?: { no?: string }
   booking?: { number?: string; bookedOn?: string; agreedValuePaise?: number; possessionOn?: string; dlpEndsOn?: string }
-  demand?: { number?: string; amountPaise?: number; dueOn?: string }
-  receipt?: { number?: string; amountPaise?: number; mode?: string; reference?: string; receivedOn?: string }
+  demand?: { number?: string; amountPaise?: number; dueOn?: string; gstPaise?: number }
+  receipt?: { number?: string; amountPaise?: number; mode?: string; reference?: string; receivedOn?: string; taxablePaise?: number; cgstPaise?: number; sgstPaise?: number }
   designChange?: { request?: string; quotePaise?: number }
   now?: Date
 }
@@ -70,6 +70,10 @@ export function buildValues(kind: DocumentKind, ctx: DocumentContext): Record<st
     'receipt.mode': ctx.receipt?.mode ?? '',
     'receipt.reference': ctx.receipt?.reference ?? '',
     'receipt.date': formatDateIst(ctx.receipt?.receivedOn),
+    'receipt.taxable': money(ctx.receipt?.taxablePaise),
+    'receipt.cgst': money(ctx.receipt?.cgstPaise),
+    'receipt.sgst': money(ctx.receipt?.sgstPaise),
+    'demand.gst': money(ctx.demand?.gstPaise),
     'possession.date': formatDateIst(ctx.booking?.possessionOn),
     'dlp.endsOn': formatDateIst(ctx.booking?.dlpEndsOn),
     'designChange.request': ctx.designChange?.request ?? '',

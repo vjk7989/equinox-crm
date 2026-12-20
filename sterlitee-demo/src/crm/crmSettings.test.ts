@@ -3,6 +3,7 @@ import { DEFAULT_LISTS } from '../../functions/src/crm/listsLib'
 import { DEFAULT_SCHEDULING } from '../../functions/src/crm/schedulingLib'
 import { DEFAULT_GOOGLE_ADS } from '../../functions/src/googleAdsLib'
 import { DEFAULT_WEBSITE } from '../../functions/src/websiteLib'
+import { DEFAULT_FINANCE } from '../../functions/src/crm/financeSettingsLib'
 import { DEFAULT_PERMISSIONS } from '../auth/roles'
 import { DEFAULT_CALL_OUTCOMES, DEFAULT_FOLLOW_UP_SHORTCUTS, CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TELEPHONY, sanitizeCrmSettings, sanitizeTelephony, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
 import { DEFAULT_META } from '../../functions/src/metaLib'
@@ -35,7 +36,7 @@ describe('CRM settings aggregator', () => {
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,
       approvals: DEFAULT_APPROVALS, inventoryControls: DEFAULT_INVENTORY_CONTROLS, villaTypes: DEFAULT_VILLA_TYPES,
-      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS,
+      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS, finance: DEFAULT_FINANCE, commission: DEFAULT_CRM_SETTINGS.commission,
     })
   })
 

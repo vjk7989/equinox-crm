@@ -11,7 +11,8 @@ import { pdfRupees } from './crm/moneyLib'
 import { istToday } from './crm/receiptLib'
 import { requireActor } from './hr/auth'
 import { nextNumber } from './numbering'
-import { idOf, issueDocumentPdf, loadCollectionSettings, mayDo, type CollectionSettings } from './receipts'
+import { snapshotTax, type TaxSnapshot } from './crm/taxSnapshot'
+import { idOf, issueDocumentPdf, loadCollectionSettings, mayDo, unitTag, type CollectionSettings } from './receipts'
 import { blankContext } from './waTriggerLib'
 
 type Row = Record<string, unknown>
@@ -42,13 +43,16 @@ async function openDemand(db: Firestore, group: { bookingId: string; dueOn: stri
   const { bookingId, dueOn, rows } = group
   const projectId = text(rows[0].row.projectId, 200)
   const entity = entityOfProject(settings, projectId)
-  const amountPaise = rows.reduce((sum, item) => sum + item.balancePaise, 0)
-  const execEmail = (await db.doc(`crm_bookings/${bookingId}`).get()).data()?.execEmail ?? null
+  const tax = snapshotTax('demand', rows.map(item => ({ rowId: item.id, amountPaise: item.balancePaise })), rows.map(item => ({ id: item.id, data: item.row })), settings.finance, settings.taxableCharges)
+  // The demand asks for what the customer owes: the balances plus any GST added on top.
+  const amountPaise = tax.grossPaise ?? rows.reduce((sum, item) => sum + item.balancePaise, 0)
+  const bookingData = (await db.doc(`crm_bookings/${bookingId}`).get()).data() ?? {}
+  const execEmail = bookingData.execEmail ?? null
   const ref = db.collection('crm_demands').doc()
   const number = await db.runTransaction(async tx => {
     const made = await nextNumber(tx, entity, 'demand', istToday(now), projectId || undefined)
     tx.set(ref, {
-      number: made, bookingId, customerId: rows[0].row.customerId ?? null, execEmail, entityId: entity.id, projectId, paymentIds: rows.map(item => item.id), amountPaise, dueOn,
+      number: made, bookingId, customerId: rows[0].row.customerId ?? null, execEmail, entityId: entity.id, projectId, ...unitTag(bookingData), paymentIds: rows.map(item => item.id), amountPaise, tax, dueOn,
       documentId: null, pdfPath: null, reminders: [], status: 'open', createdAt: now, archived: false,
     })
     return made
@@ -61,10 +65,11 @@ async function attachLetter(db: Firestore, demandId: string, settings: Collectio
   const demandRef = db.doc(`crm_demands/${demandId}`)
   const demand = (await demandRef.get()).data() as Row
   const booking = await db.doc(`crm_bookings/${String(demand.bookingId)}`).get()
+  const tax = demand.tax as TaxSnapshot | undefined
   try {
     const document = await issueDocumentPdf(db, {
       kind: 'demand', booking: { ...(booking.data() ?? {}), id: String(demand.bookingId) }, projectId: String(demand.projectId ?? ''), settings, by: 'system:demand',
-      context: { demand: { number: String(demand.number), amountPaise: Number(demand.amountPaise), dueOn: String(demand.dueOn) } },
+      context: { demand: { number: String(demand.number), amountPaise: Number(demand.amountPaise), dueOn: String(demand.dueOn), ...(tax ? { gstPaise: tax.cgst + tax.sgst + tax.igst } : {}) } },
     })
     await demandRef.update({ documentId: document.documentId, pdfPath: document.pdfPath })
     return document.pdfPath

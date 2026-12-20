@@ -1,8 +1,10 @@
 import { rowAfter, type Allocation, type LedgerRow } from './receiptLib'
 // CRM approvals engine (pure). Separate from the HR engine but uses the same step model. Every value here is a default;
 // the admin edits chains, bands, approvers, limits and self-approve in CRM settings (key `approvals`).
-export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget' | 'receipt-cancel'
-export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer', 'meta-budget', 'receipt-cancel']
+export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget' | 'receipt-cancel' | 'vendor-payment' | 'refund' | 'commission-payout' | 'over-budget'
+export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer', 'meta-budget', 'receipt-cancel', 'vendor-payment', 'refund', 'commission-payout', 'over-budget']
+// Raised by the server only; the amount is in paise and an approver may approve or reject, not reduce.
+export const FINANCE_APPROVAL_TYPES: ApprovalType[] = ['vendor-payment', 'refund', 'commission-payout', 'over-budget']
 
 export type Approver = { kind: 'role'; role: string } | { kind: 'person'; email: string }
 // upTo null = no upper bound. Bands are matched in ascending upTo order (null last).
@@ -42,6 +44,14 @@ export const DEFAULT_APPROVALS: ApprovalSettings = {
     'owner-transfer': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
     'meta-budget': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
     'receipt-cancel': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
+    // Finance amounts are paise: 10000000 = Rs 1,00,000.
+    'vendor-payment': [
+      { upTo: 10000000, steps: [{ kind: 'role', role: 'accounts' }] },
+      { upTo: null, steps: [{ kind: 'role', role: 'accounts' }, { kind: 'role', role: 'admin' }] },
+    ],
+    refund: [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
+    'commission-payout': [{ upTo: null, steps: [{ kind: 'role', role: 'manager' }, { kind: 'role', role: 'accounts' }] }],
+    'over-budget': [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }],
   },
   discountLimits: { executive: 0, manager: 50000, admin: null },
   selfApprove: false,

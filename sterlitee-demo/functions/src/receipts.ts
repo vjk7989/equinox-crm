@@ -1,30 +1,38 @@
 import './options'
 import { randomUUID } from 'node:crypto'
-import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { ledgerRowOf, paymentPatch } from './crm/approvalsLib'
 import { BUILTIN_TEMPLATES, sanitizeBookings, type BookingSettings, type RoleKey } from './crm/bookingSettingsLib'
 import { renderDocument, type DocumentContext } from './crm/documentLib'
 import { entityOfProject, sanitizeEntities, sanitizeProjectMeta, type Entity, type ProjectMeta } from './crm/entityLib'
+import { sanitizeFinance, type FinanceSettings } from './crm/financeSettingsLib'
 import { sanitizeLists } from './crm/listsLib'
 import { toPaise } from './crm/moneyLib'
-import { allocate, istToday } from './crm/receiptLib'
+import { grossLedger, rowEffect, ruleOfRow, snapshotTax, withTaxable } from './crm/taxSnapshot'
+import { allocate, istToday, trackSplit, type Allocation, type Track } from './crm/receiptLib'
 import { submitServerApproval } from './crmApprovals'
 import { renderLetter } from './hr/pdf'
 import { requireActor } from './hr/auth'
 import { nextNumber } from './numbering'
 
 type Row = Record<string, unknown>
-export type CollectionSettings = { bookings: BookingSettings; entities: Entity[]; projectMeta: Record<string, ProjectMeta>; paymentModes: string[] }
+export type CollectionSettings = { bookings: BookingSettings; entities: Entity[]; projectMeta: Record<string, ProjectMeta>; paymentModes: string[]; finance: FinanceSettings; taxableCharges: string[] }
 
 export const TDS_MODE = 'TDS (26QB)'
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+export const unitTag = (booking: Row): { unitId?: string } => (text(booking.unitId, 200) ? { unitId: text(booking.unitId, 200) } : {})
 
 export async function loadCollectionSettings(db: Firestore): Promise<CollectionSettings> {
   const doc = (await db.doc('shared_documents/crm_settings').get()).data()?.doc as Row | undefined
   const entities = sanitizeEntities(doc?.entities)
-  return { bookings: sanitizeBookings(doc?.bookings), entities, projectMeta: sanitizeProjectMeta(doc?.projectMeta, entities), paymentModes: sanitizeLists(doc?.lists).paymentModes.filter(item => item.active).map(item => item.id) }
+  const lists = sanitizeLists(doc?.lists)
+  // Finance settings come from the same document read; loadFinance would read it twice.
+  return {
+    bookings: sanitizeBookings(doc?.bookings), entities, projectMeta: sanitizeProjectMeta(doc?.projectMeta, entities), paymentModes: lists.paymentModes.filter(item => item.active).map(item => item.id),
+    finance: sanitizeFinance(doc?.finance), taxableCharges: lists.chargeTypes.filter(item => item.taxable).map(item => item.id),
+  }
 }
 
 // Admin is always allowed; the rest come from the admin-editable role lists.
@@ -36,12 +44,13 @@ export const idOf = (value: unknown, label: string): string => {
   return id
 }
 
-const validDate = (value: string) => {
+export const validDate = (value: string) => {
   const ms = Date.parse(`${value}T00:00:00Z`)
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value
 }
 
-export type ReceiptInput = { bookingId: string; amountPaise: number; mode: string; reference: string; receivedOn: string; opening: boolean }
+export type ReceiptInput = { bookingId: string; amountPaise: number; mode: string; reference: string; receivedOn: string; opening: boolean; track?: Track; targets?: Allocation[] }
+const MAX_TARGETS = 100
 // modes: the active ids of the admin's paymentModes list; opening receipts use the same list (there is no separate internal mode).
 export function parseReceiptInput(raw: unknown, today: string, modes?: string[]): ReceiptInput {
   const data = (raw ?? {}) as Row
@@ -60,7 +69,34 @@ export function parseReceiptInput(raw: unknown, today: string, modes?: string[])
   if (modes && !modes.includes(mode)) throw new HttpsError('invalid-argument', 'Choose a payment mode from the list')
   const reference = text(data.reference, 100)
   if (mode === TDS_MODE && !reference) throw new HttpsError('invalid-argument', 'Enter the challan number for TDS')
-  return { bookingId: idOf(data.bookingId, 'Booking'), amountPaise, mode, reference, receivedOn, opening: data.opening === true }
+  const track = parseTrack(data.track)
+  const targets = parseTargets(data.allocations)
+  return { bookingId: idOf(data.bookingId, 'Booking'), amountPaise, mode, reference, receivedOn, opening: data.opening === true, ...(track ? { track } : {}), ...(targets ? { targets } : {}) }
+}
+
+export function parseTrack(value: unknown): Track | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (value !== 'ats' && value !== 'atb') throw new HttpsError('invalid-argument', 'Track must be ats or atb')
+  return value
+}
+
+// Manual allocation: [{ rowId, amount }] in rupees. Amounts for one row add up; the library checks them against what is outstanding.
+export function parseTargets(raw: unknown): Allocation[] | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (!Array.isArray(raw) || raw.length > MAX_TARGETS) throw new HttpsError('invalid-argument', 'Allocations must be a list of up to 100 rows')
+  const out: Allocation[] = []
+  for (const item of raw) {
+    const row = (item ?? {}) as Row
+    let amountPaise: number
+    try {
+      amountPaise = toPaise(row.amount as string | number)
+    } catch (error) {
+      throw new HttpsError('invalid-argument', error instanceof Error ? error.message : 'Allocation amount is not valid')
+    }
+    if (amountPaise <= 0) throw new HttpsError('invalid-argument', 'Each allocation must be more than 0')
+    out.push({ rowId: idOf(row.rowId, 'Allocation row'), amountPaise })
+  }
+  return out.length ? out : undefined
 }
 
 // Renders the customer letter for a booking, saves the PDF with a download token and writes the crm_documents row.
@@ -87,6 +123,19 @@ export async function issueDocumentPdf(db: Firestore, input: { kind: 'demand' | 
   return { documentId: ref.id, pdfPath }
 }
 
+// A row that names a different customer than the booking is left out, not paid.
+export async function readOpenRows(tx: Transaction, db: Firestore, bookingId: string, booking: Row) {
+  return (await tx.get(db.collection('crm_payments').where('bookingId', '==', bookingId))).docs
+    .filter(row => row.data().archived !== true)
+    .filter(row => {
+      const owner = row.data().customerId
+      const mismatch = !!owner && !!booking.customerId && owner !== booking.customerId
+      if (mismatch) console.warn('receipt skips a row of another customer', bookingId, row.id)
+      return !mismatch
+    })
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+}
+
 // One transaction: numbers the receipt (gap-free), allocates it over the booking's open rows and updates them. Reads come first.
 export async function bookReceipt(db: Firestore, input: ReceiptInput, by: string, settings: CollectionSettings, now = Date.now()) {
   const today = istToday(now)
@@ -95,32 +144,34 @@ export async function bookReceipt(db: Firestore, input: ReceiptInput, by: string
     if (!bookingSnap.exists) throw new HttpsError('not-found', 'Booking not found')
     const booking = bookingSnap.data() as Row
     if (booking.status === 'cancelled') throw new HttpsError('failed-precondition', 'The booking is cancelled')
-    // A row that names a different customer than the booking is left out, not paid.
-    const rows = (await tx.get(db.collection('crm_payments').where('bookingId', '==', input.bookingId))).docs
-      .filter(row => row.data().archived !== true)
-      .filter(row => {
-        const owner = row.data().customerId
-        const mismatch = !!owner && !!booking.customerId && owner !== booking.customerId
-        if (mismatch) console.warn('receipt skips a row of another customer', input.bookingId, row.id)
-        return !mismatch
-      })
-      .sort((a, b) => (a.id < b.id ? -1 : 1))
+    const rows = await readOpenRows(tx, db, input.bookingId, booking)
     const ledger = rows.map(row => ledgerRowOf(row.id, row.data() as Row))
-    const { allocations, advancePaise } = allocate(input.amountPaise, ledger, settings.bookings.allocationOrder)
+    // Rows priced before GST are paid in gross: what is owed is the outstanding plus its GST.
+    const rules = new Map(rows.map(row => [row.id, ruleOfRow(row.data() as Row, settings.finance, settings.taxableCharges)]))
+    let split: ReturnType<typeof allocate>
+    try {
+      split = allocate(input.amountPaise, grossLedger(ledger, rules), settings.bookings.allocationOrder, { track: input.track, targets: input.targets })
+    } catch (error) {
+      throw new HttpsError('invalid-argument', error instanceof Error ? error.message : 'Allocation is not valid')
+    }
+    const { advancePaise } = split
+    const allocations = withTaxable(split.allocations, ledger, rules)
     const projectId = text(booking.projectId, 200) || text(rows[0]?.data().projectId, 200)
     const entity = entityOfProject(settings, projectId)
     const series = input.opening ? 'open' : 'receipt'
     const number = await nextNumber(tx, entity, series, input.receivedOn, projectId || undefined)
     for (const { rowId } of allocations) {
       const index = ledger.findIndex(item => item.id === rowId)
-      tx.update(db.doc(`crm_payments/${rowId}`), { ...paymentPatch(ledger[index], allocations, today), mode: input.mode, reference: input.reference, paidOn: new Date(`${input.receivedOn}T12:00:00+05:30`).toISOString(), lastReceiptNumber: number })
+      tx.update(db.doc(`crm_payments/${rowId}`), { ...paymentPatch(ledger[index], rowEffect(allocations), today), mode: input.mode, reference: input.reference, paidOn: new Date(`${input.receivedOn}T12:00:00+05:30`).toISOString(), lastReceiptNumber: number })
     }
+    // Opening balances were taxed in earlier books.
+    const tax = input.opening ? undefined : snapshotTax('receipt', allocations, rows.map(row => ({ id: row.id, data: row.data() as Row })), settings.finance, settings.taxableCharges, { amountPaise: advancePaise, track: input.track })
     const ref = db.collection('crm_receipts').doc()
     tx.set(ref, {
-      number, series, bookingId: input.bookingId, customerId: booking.customerId ?? null, execEmail: booking.execEmail ?? null, entityId: entity.id, projectId, amountPaise: input.amountPaise, mode: input.mode, reference: input.reference,
-      receivedOn: input.receivedOn, allocations, advancePaise, status: 'active', ...(input.opening ? { opening: true } : {}), createdBy: by, created: FieldValue.serverTimestamp(), archived: false,
+      number, series, bookingId: input.bookingId, customerId: booking.customerId ?? null, execEmail: booking.execEmail ?? null, entityId: entity.id, projectId, ...unitTag(booking), amountPaise: input.amountPaise, mode: input.mode, reference: input.reference,
+      receivedOn: input.receivedOn, allocations, advancePaise, advanceLeftPaise: advancePaise, trackSplit: trackSplit(allocations, ledger), ...(tax ? { tax } : {}), ...(input.track ? { track: input.track } : {}), status: 'active', reconciled: false, reconciledLineId: null, ...(input.opening ? { opening: true } : {}), createdBy: by, created: FieldValue.serverTimestamp(), archived: false,
     })
-    return { id: ref.id, number, allocations, advancePaise, projectId, booking: { ...booking, id: input.bookingId } }
+    return { id: ref.id, number, allocations, advancePaise, tax, projectId, booking: { ...booking, id: input.bookingId } }
   })
 }
 
@@ -135,7 +186,7 @@ export const recordReceipt = onCall({ timeoutSeconds: 120 }, async request => {
   let documentId: string | null = null
   if (!input.opening) {
     try {
-      const document = await issueDocumentPdf(db, { kind: 'receipt', booking: result.booking, projectId: result.projectId, settings, by: actor.email, context: { receipt: { number: result.number, amountPaise: input.amountPaise, mode: input.mode, reference: input.reference, receivedOn: input.receivedOn } } })
+      const document = await issueDocumentPdf(db, { kind: 'receipt', booking: result.booking, projectId: result.projectId, settings, by: actor.email, context: { receipt: { number: result.number, amountPaise: input.amountPaise, mode: input.mode, reference: input.reference, receivedOn: input.receivedOn, ...(result.tax ? { taxablePaise: result.tax.taxable, cgstPaise: result.tax.cgst, sgstPaise: result.tax.sgst } : {}) } } })
       await db.doc(`crm_receipts/${result.id}`).update({ documentId: document.documentId, pdfPath: document.pdfPath })
       documentId = document.documentId
     } catch (error) {

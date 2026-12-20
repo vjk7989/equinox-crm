@@ -37,8 +37,8 @@ export function scopeRows(role: Role, page: PageId, rows: Rows): Rows {
 export const seesAllRecords = (role: Role, page: PageId) => !(role.ownOnly && OWN_PAGES.includes(page))
 
 // Which roles may do what beyond admin (who always can). Defaults reproduce the fixed rules this replaced.
-export type RolePermissions = { pricingRoles: string[]; unitStatusRoles: string[]; bookingRoles: string[]; releaseRoles: string[]; ownOnlyRoles: string[]; crmReadRoles: string[]; marketingRoles: string[]; landing: Record<string, PageId> }
-export const DEFAULT_PERMISSIONS: RolePermissions = { pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], marketingRoles: [], landing: Object.fromEntries(ROLES.map(role => [role.id, role.home])) }
+export type RolePermissions = { pricingRoles: string[]; unitStatusRoles: string[]; bookingRoles: string[]; releaseRoles: string[]; ownOnlyRoles: string[]; crmReadRoles: string[]; marketingRoles: string[]; financeRoles: string[]; landing: Record<string, PageId> }
+export const DEFAULT_PERMISSIONS: RolePermissions = { pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], marketingRoles: [], financeRoles: ['admin', 'accounts'], landing: Object.fromEntries(ROLES.map(role => [role.id, role.home])) }
 
 const idList = (value: unknown, fallback: string[]): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()))].slice(0, 100) : fallback
@@ -56,6 +56,8 @@ export function sanitizePermissions(raw: unknown): RolePermissions {
     crmReadRoles: [...new Set(['admin', ...idList(rec.crmReadRoles, DEFAULT_PERMISSIONS.crmReadRoles)])],
     // Admin is always allowed by the rules and checks, so it is not stored; custom role ids are unknown here, so only blank or non-string ids are dropped.
     marketingRoles: idList(rec.marketingRoles, DEFAULT_PERMISSIONS.marketingRoles).filter(id => id !== 'admin'),
+    // Admin always keeps finance access.
+    financeRoles: [...new Set(['admin', ...idList(rec.financeRoles, DEFAULT_PERMISSIONS.financeRoles)])],
     // Only built-in roles and known page ids are kept; whether the role may view the page is checked in withPermissions.
     landing: { ...DEFAULT_PERMISSIONS.landing, ...Object.fromEntries(Object.entries(typeof rec.landing === 'object' && rec.landing !== null && !Array.isArray(rec.landing) ? rec.landing : {}).filter(([id, page]) => ROLES.some(role => role.id === id) && typeof page === 'string' && isPageId(page))) as Record<string, PageId> },
   }

@@ -25,6 +25,13 @@ describe('documentLib', () => {
     const out = renderDocument('receipt', 'Dear {{customer.name}} ({{applicants}}), {{receipt.number}} {{amount}} via {{receipt.mode}} {{receipt.reference}} on {{receipt.date}} unit {{unit.no}} {{nope.x}} {{plain}}', ctx)
     expect(out.text).toBe('Dear Asha (Asha, Ravi and Meena), R-9 Rs. 1,23,456.50 via UPI UTR1 on 1 Jan 2027 unit V-12 {{nope.x}} {{plain}}')
   })
+  it('has the GST placeholders, blank until a tax snapshot exists', () => {
+    expect(PLACEHOLDERS.receipt).toEqual(expect.arrayContaining(['receipt.taxable', 'receipt.cgst', 'receipt.sgst']))
+    expect(PLACEHOLDERS.demand).toContain('demand.gst')
+    expect(renderDocument('receipt', '{{receipt.taxable}}|{{receipt.cgst}}|{{receipt.sgst}}', { receipt: { taxablePaise: 10000000, cgstPaise: 250000, sgstPaise: 250000 } }).text).toBe('Rs. 1,00,000.00|Rs. 2,500.00|Rs. 2,500.00')
+    expect(renderDocument('demand', 'GST {{demand.gst}}', { demand: { gstPaise: 500000 } }).text).toBe('GST Rs. 5,000.00')
+    expect(renderDocument('demand', 'GST {{demand.gst}}', {}).text).toBe('GST {{demand.gst}}')
+  })
   it('missing data stays visible', () => {
     expect(fillDocument('{{entity.name}} {{dueOn}}', buildValues('demand', { entity: { name: 'X' } }))).toBe('X {{dueOn}}')
   })

@@ -16,6 +16,7 @@ const SAMPLE: Record<string, string> = {
   'entity.name': 'Sample Developers LLP', 'entity.address': '1 Main Road, Hyderabad', 'project.name': 'Sample Villas', 'customer.name': 'A. Buyer', applicants: 'A. Buyer and B. Buyer',
   'unit.no': 'V-12', 'booking.number': 'SDL/BKG/26-27/0001', date: '05 Dec 2026', 'booking.date': '05 Dec 2026', 'booking.bookedOn': '05 Dec 2026', 'booking.value': 'Rs. 1,20,00,000', 'booking.agreedValue': 'Rs. 1,20,00,000',
   amount: 'Rs. 12,00,000', dueOn: '20 Dec 2026', 'demand.number': 'SDL/DMD/26-27/0001', 'receipt.number': 'SDL/RCT/26-27/0001', 'receipt.mode': 'NEFT', 'receipt.reference': 'UTR123456', 'receipt.date': '06 Dec 2026',
+  'receipt.taxable': 'Rs. 11,42,857', 'receipt.cgst': 'Rs. 28,571', 'receipt.sgst': 'Rs. 28,572', 'demand.gst': 'Rs. 60,000',
   'designChange.request': 'Move the kitchen wall', 'possession.date': '01 Mar 2027', 'dlp.endsOn': '01 Mar 2028',
 }
 

@@ -5,6 +5,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { sanitizeLists } from './crm/listsLib'
 import { isArchivedLead } from './archived'
 import { isFinalLeadFor } from './crm/finalStatuses'
+import { onlyScoreChanged } from './crm/scoringLib'
 import { computeKpis, sanitizeDashboard } from './crm/summaryLib'
 
 const SUMMARY_PATH = 'shared_documents/dashboard_summary'
@@ -31,7 +32,16 @@ export async function recomputeSummary(db: Firestore, options: { reconcile?: boo
 }
 
 const onChange = (path: string) => onDocumentWritten(path, async () => recomputeSummary(getFirestore()))
-export const summaryOnLead = onChange('crm_leads/{id}')
+type LeadEvent = { data?: { before: { exists: boolean; data: () => Record<string, unknown> | undefined }; after: { exists: boolean; data: () => Record<string, unknown> | undefined } } }
+
+// The nightly score job rewrites many leads; its score-only writes never change the KPIs, so skip them.
+export async function leadSummaryHandler(event: LeadEvent, db: Firestore = getFirestore()): Promise<void> {
+  const before = event.data?.before, after = event.data?.after
+  if (before?.exists && after?.exists && onlyScoreChanged(before.data() ?? null, after.data() ?? {})) return
+  await recomputeSummary(db)
+}
+// 512MiB: each run loads every lead, deal, unit and visit. maxInstances bounds concurrent full loads during bulk writes.
+export const summaryOnLead = onDocumentWritten({ document: 'crm_leads/{id}', memory: '512MiB', maxInstances: 5 }, event => leadSummaryHandler(event as unknown as LeadEvent))
 export const summaryOnDeal = onChange('crm_deals/{id}')
 export const summaryOnUnit = onChange('crm_units/{id}')
 export const summaryOnVisit = onChange('crm_visits/{id}')

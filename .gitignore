@@ -71,3 +71,6 @@ screenshots/
 /.diag*.mjs
 /.compare*.mjs
 /.narrow*.mjs
+
+# CI plan output (ci/plan-from-git.sh, ci/local-gate.sh)
+/.ci/

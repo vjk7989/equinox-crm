@@ -1,0 +1,39 @@
+name: setup-deps
+description: Node 22 plus cached node_modules for sterlitee-demo (and its functions)
+inputs:
+  functions:
+    description: also install sterlitee-demo/functions
+    default: 'false'
+  root:
+    description: install sterlitee-demo (root) dependencies
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: |
+          sterlitee-demo/package-lock.json
+          sterlitee-demo/functions/package-lock.json
+    - id: root-cache
+      if: inputs.root == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: sterlitee-demo/node_modules
+        key: nm-root-${{ runner.os }}-n22-${{ hashFiles('sterlitee-demo/package-lock.json') }}
+    - if: inputs.root == 'true' && steps.root-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: sterlitee-demo
+      run: npm ci --no-audit --no-fund
+    - id: functions-cache
+      if: inputs.functions == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: sterlitee-demo/functions/node_modules
+        key: nm-functions-${{ runner.os }}-n22-${{ hashFiles('sterlitee-demo/functions/package-lock.json') }}
+    - if: inputs.functions == 'true' && steps.functions-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: sterlitee-demo/functions
+      run: npm ci --no-audit --no-fund

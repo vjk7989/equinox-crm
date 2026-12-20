@@ -1,4 +1,4 @@
-// Splits the Firestore/Storage rules tests across parallel Cloud Build steps, each with its own emulator ports.
+// Splits the Firestore/Storage rules tests across parallel CI jobs, each with its own emulator ports.
 //   node ci/rules-shards.mjs files  <tests dir> <index> <count>   -> whole test files for shard <index> (1-based)
 //   node ci/rules-shards.mjs config <firebase.json> <index>       -> firebase.json with this shard's emulator ports
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -17,7 +17,7 @@ export function assignShards(files, count) {
   return shards.map((shard) => shard.files.sort())
 }
 
-// Each shard's emulators sit 10 ports apart so parallel steps on one VM never collide.
+// Each shard's emulators sit 10 ports apart so shards on one machine never collide.
 export function shardEmulators(index) {
   const offset = (index - 1) * 10
   return {

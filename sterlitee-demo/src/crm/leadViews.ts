@@ -34,9 +34,10 @@ const dayOf = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d
 
 export function buildLeadViewContext(input: { email: string; today: string; tasks: Row[]; visits: Row[]; doneVisitStatuses: string[]; isFinal: (lead: Row) => boolean; neglectedDays?: number; now?: number; isReactivatable?: (lead: Row) => boolean; leads?: Row[] }): LeadViewContext {
   const week = istWeek(input.today)
+  const now = input.now ?? Date.now()
   const overdueTaskLeadIds = new Set(input.tasks.filter(task => task.status !== 'Done' && task.status !== 'Cancelled' && task.leadId && dayOf(task.start) !== '' && dayOf(task.start) < input.today).map(task => String(task.leadId)))
   const visitedLeadIds = new Set(input.visits.filter(visit => input.doneVisitStatuses.includes(String(visit.status)) && visit.leadId && dayOf(visit.when) >= week.start && dayOf(visit.when) <= week.end).map(visit => String(visit.leadId)))
-  return { email: input.email.trim().toLowerCase(), today: input.today, weekStart: week.start, weekEnd: week.end, overdueTaskLeadIds, visitedLeadIds, isFinal: input.isFinal, neglectedDays: input.neglectedDays ?? DEFAULT_NEGLECTED_DAYS, now: input.now ?? Date.now(), isReactivatable: input.isReactivatable ?? (() => false), ...(input.leads ? { dataIssueLeadIds: dataIssueLeadIds(input.leads) } : {}) }
+  return { email: input.email.trim().toLowerCase(), today: input.today, weekStart: week.start, weekEnd: week.end, overdueTaskLeadIds, visitedLeadIds, isFinal: input.isFinal, neglectedDays: input.neglectedDays ?? DEFAULT_NEGLECTED_DAYS, now, isReactivatable: input.isReactivatable ?? (() => false), ...(input.leads ? { dataIssueLeadIds: dataIssueLeadIds(input.leads, now) } : {}) }
 }
 
 // The last real contact, else the day the lead arrived; a lead with neither date is never called neglected.

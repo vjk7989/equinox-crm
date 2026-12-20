@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner } from '../ui/Banner'
 import { doc, getDoc } from 'firebase/firestore'
 import { Eye, EyeOff } from 'lucide-react'
@@ -8,6 +8,8 @@ import { requestPasswordReset } from './googleAuth'
 import { Wordmark } from '../ui'
 
 const FALLBACK_SUPPORT = { email: 'info@sterlitee.com', phone: '+91 90080 32626' }
+const SLOW_SIGN_IN_MS = 10000
+export const SLOW_SIGN_IN = 'Sign-in did not complete. Check your username and password, then try again.'
 const RESET_MESSAGES = {
   sent: 'If an account exists for that email, a password reset link has been sent.',
   'ask-admin': 'Ask your admin to reset your password.',
@@ -62,11 +64,17 @@ export function Login({ error, onSignIn, onSignInWithLogin }: { error: string; o
   const [busy, setBusy] = useState(false)
   const [resetMessage, setResetMessage] = useState('')
   const [failure, setFailure] = useState('')
+  const watchdog = useRef<ReturnType<typeof setTimeout>>()
+  const mounted = useRef(true)
+  useEffect(() => () => { mounted.current = false; clearTimeout(watchdog.current) }, [])
   const submit = async () => {
     setBusy(true)
     setFailure('')
+    clearTimeout(watchdog.current)
     try {
       await onSignInWithLogin(login, password)
+      // A good sign-in unmounts this page; still being here with no error means it ended silently.
+      if (mounted.current) watchdog.current = setTimeout(() => setFailure(SLOW_SIGN_IN), SLOW_SIGN_IN_MS)
     } catch {
       setFailure('Sign-in failed. Try again.')
     } finally {

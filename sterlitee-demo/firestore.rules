@@ -84,7 +84,7 @@ service cloud.firestore {
     function stampOk(data) { return !('updatedBy' in data) || data.updatedBy == email(); }
     function restampOk(before, after) { return !after.diff(before).affectedKeys().hasAny(['updatedBy']) || after.updatedBy == email(); }
     function createOk(data) { return data.created == request.time && data.execEmail is string && customOk(data) && stampOk(data); }
-    function updateOk(before, after) { return after.created == before.created && customOk(after) && restampOk(before, after); }
+    function updateOk(before, after) { return !after.diff(before).affectedKeys().hasAny(['created']) && customOk(after) && restampOk(before, after); }
     function crmWriter() { return roleIn(['admin', 'manager', 'executive']); }
 
     function leadFieldsOk(data) {

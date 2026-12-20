@@ -23,7 +23,7 @@ export function useListsSection(props: SectionProps, names: (keyof Lists)[]) {
 
 function SimpleLists({ props, title, hint, lists }: { props: SectionProps; title: string; hint: string; lists: { name: SimpleName; title: string; noun: string; color?: boolean }[] }) {
   const { draft, setDraft, dirty, save, reset } = useListsSection(props, lists.map(item => item.name))
-  const errors = lists.flatMap(item => listErrors(item.title, (draft[item.name] ?? []) as ConfigItem[]))
+  const errors = lists.flatMap(item => listErrors(item.title, (draft[item.name] ?? []) as ConfigItem[], { optional: item.name === 'channelPartners' }))
   return (
     <SectionFrame title={title} hint={hint} dirty={dirty} errors={errors} onSave={save} onReset={reset}>
       {lists.map(item => (

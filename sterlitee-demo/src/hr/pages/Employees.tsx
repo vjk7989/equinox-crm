@@ -133,7 +133,8 @@ function Directory({ env }: { env: HrEnv }) {
     }
     return { roots, children }
   }, [rows])
-  const managerName = (id?: string) => rows.find(row => row.id === id)?.name ?? ''
+  const names = useMemo(() => rows.reduce((map, row) => (map.has(row.id) ? map : map.set(row.id, row.name)), new Map<string, string>()), [rows])
+  const managerName = (id?: string) => names.get(id ?? '') ?? ''
   return (
     <div className="hr-page">
       <div className="hr-toolbar">

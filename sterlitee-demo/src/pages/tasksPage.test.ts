@@ -6,6 +6,12 @@ import { describe, expect, it } from 'vitest'
 const source = readFileSync(fileURLToPath(new URL('./Tasks.tsx', import.meta.url)), 'utf8')
 
 describe('Tasks page (T12.7)', () => {
+  it('only the checkbox toggles done: the row is not a label', () => {
+    expect(source).not.toMatch(/<label[^>]*className=\{'task'/)
+    expect(source).toContain('aria-label={`Mark ${item.title} done`}')
+    expect(source.match(/toggle\(item\)/g)).toHaveLength(1)
+  })
+
   it('no longer uses prompt()', () => {
     expect(source).not.toMatch(/\bprompt\(/)
   })

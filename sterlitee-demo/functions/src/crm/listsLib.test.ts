@@ -252,3 +252,9 @@ describe('selectableLists', () => {
     expect(options).toContainEqual({ id: 'c-pets', label: 'Pets' })
   })
 })
+
+describe('lists that may be empty', () => {
+  it('keeps channelPartners: [] empty and does not invent an active item', () => {
+    expect(sanitizeLists({ ...freshDefaultLists(), channelPartners: [] }).channelPartners).toEqual([])
+  })
+})

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Download, Wallet } from 'lucide-react'
-import { where } from 'firebase/firestore'
+import { collection, getDocs, where } from 'firebase/firestore'
+import { db } from '../../firebase'
 import type { Payslip, RunTotals } from '../../../functions/src/hr/payrollLib'
 import { Chip, TopBar } from '../../ui'
 import { ConfirmDialog } from '../../ui/Dialog'
@@ -68,7 +69,6 @@ export function Payroll({ settings, notify }: PayrollProps) {
   const run = useDocument<Run>('hr_payroll_runs', month)
   const payslips = useCollection<Payslip & { id: string }>('hr_payslips', [where('month', '==', month)], month)
   const employees = useEmployees()
-  const privateDocs = useCollection<Private>('hr_private', [], 'all')
   const requests = useAllRequests(true)
   const nameOf = (id: string) => employees.rows.find(employee => employee.id === id)?.name ?? id
   const verified = settings.statutory.verified
@@ -87,10 +87,20 @@ export function Payroll({ settings, notify }: PayrollProps) {
     setBusy(false)
     notify(result.ok ? done : result.error ?? 'Something went wrong')
   }
-  const registerRows = (): RegisterRow[] => payslips.rows.map(slip => {
-    const owner = privateDocs.rows.find(item => item.id === slip.employeeId)
-    return { name: nameOf(slip.employeeId), uan: field(owner, 'uan'), esiNo: field(owner, 'esiNo'), pan: field(owner, 'pan'), slip }
-  })
+  // Statutory ids are only needed for a register download, so they are read then, not on every page open.
+  const reading = useRef(false)
+  const downloadRegister = async (label: string, build: (rows: RegisterRow[]) => string) => {
+    if (reading.current) return
+    reading.current = true
+    let snapshot
+    try { snapshot = await getDocs(collection(db, 'hr_private')) } finally { reading.current = false }
+    const owners = new Map(snapshot.docs.map(item => [item.id, item.data() as Private]))
+    const rows = payslips.rows.map(slip => {
+      const owner = owners.get(slip.employeeId)
+      return { name: nameOf(slip.employeeId), uan: field(owner, 'uan'), esiNo: field(owner, 'esiNo'), pan: field(owner, 'pan'), slip }
+    })
+    download(`${label.toLowerCase().replace(/ /g, '-')}-${month}.csv`, build(rows))
+  }
   const registers: [string, (rows: RegisterRow[]) => string][] = [['EPF ECR', epfEcrCsv], ['ESI', esiCsv], ['Professional tax', ptCsv], ['TDS', tdsCsv]]
 
   return (<>
@@ -114,7 +124,7 @@ export function Payroll({ settings, notify }: PayrollProps) {
       {!!run.data?.skipped?.length && <div className="note">Skipped: {run.data.skipped.map(item => `${item.name} (${item.reason})`).join(', ')}</div>}
       <div className="panel">
         <div className="ph"><h3>Payslips</h3>
-          {payslips.rows.length > 0 && <div className="pr-regs">{registers.map(([label, build]) => <button key={label} className="btn" onClick={() => download(`${label.toLowerCase().replace(/ /g, '-')}-${month}.csv`, build(registerRows()))}><Download size={14} />{label}</button>)}</div>}
+          {payslips.rows.length > 0 && <div className="pr-regs">{registers.map(([label, build]) => <button key={label} className="btn" onClick={() => void downloadRegister(label, build).catch(() => notify('Could not read the statutory ids. Try again.'))}><Download size={14} />{label}</button>)}</div>}
         </div>
         {payslips.error && <Banner tone="bad">{payslips.error}</Banner>}
         {payslips.rows.length > 0 && <div className="pr-colhead"><span>Employee</span><span>Paid days</span><span>Gross</span><span>Deductions</span><span>Net</span></div>}

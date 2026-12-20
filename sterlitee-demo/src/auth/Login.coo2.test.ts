@@ -14,6 +14,7 @@ vi.mock('react', () => ({
   },
   useEffect: (effect: () => unknown) => { h.effects.push(effect) },
   useCallback: (callback: unknown) => callback,
+  useRef: (initial: unknown) => ({ current: initial }),
 }))
 const store = vi.hoisted(() => ({ getDoc: vi.fn(), doc: vi.fn((_db: unknown, ...path: string[]) => ({ path: path.join('/') })) }))
 vi.mock('firebase/firestore', () => store)
@@ -165,5 +166,14 @@ describe('sign in', () => {
     process.off('unhandledRejection', swallow)
     const button = find(render({ onSignInWithLogin }), element => element.type === 'button' && element.props.type === 'submit')!
     expect(button.props.disabled).toBe(false)
+  })
+  it('shows a message when sign-in resolves but the page is still here after the wait', async () => {
+    vi.useFakeTimers()
+    try {
+      const form = find(render(), element => element.type === 'form')!
+      ;(form.props.onSubmit as (event: unknown) => void)({ preventDefault: () => undefined })
+      await vi.advanceTimersByTimeAsync(11000)
+      expect(text(render())).toMatch(/Sign-in did not complete/)
+    } finally { vi.useRealTimers() }
   })
 })

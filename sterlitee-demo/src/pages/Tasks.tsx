@@ -95,8 +95,8 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
       <div className="panel tasks">
       {loading && !tasks.length && !visits.length && <SkeletonRows />}
       {list.map(item => (
-        <label key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '')}>
-          <input type="checkbox" checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
+        <div key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '')}>
+          <input type="checkbox" aria-label={`Mark ${item.title} done`} checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
           <span className="tt">{item.leadId ? <a href={'#/leads/' + encodeURIComponent(item.leadId)}>{item.title}</a> : item.title}</span>
           <Chip v={kindLabel(item.kind, scheduling)} />
           <span className="muted">{item.exec}</span>
@@ -104,7 +104,7 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
           <SyncBadge item={item} />
           {item.source === 'visit' && item.row.checkedInAt && <span className="muted" title={item.row.checkInLat ? 'Location recorded' : undefined}><MapPin size={12} /> Checked in {fmtDT(String(item.row.checkedInAt))}</span>}
           {item.source === 'visit' && actions.checkIn && editable(item) && canCheckIn({ when: item.start, status: String(item.row.status), checkedInAt: item.row.checkedInAt ? String(item.row.checkedInAt) : undefined }, today) && <button type="button" className="btn" disabled={checkInSave.busy} onClick={event => { event.preventDefault(); checkIn(item) }}>Check in</button>}
-        </label>
+        </div>
       ))}
       {checkInSave.error && <div className="note">{checkInSave.error}</div>}
       {!list.length && !(loading && !tasks.length && !visits.length) && <div className="empty">Nothing here.</div>}

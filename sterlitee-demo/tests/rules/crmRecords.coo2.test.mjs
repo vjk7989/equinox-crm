@@ -207,3 +207,18 @@ describe('migrations, shared_public, notifications edges', () => {
     await assertFails(getDoc(doc(as(OWNER), 'notifications/n1')))
   })
 })
+
+describe('rows seeded without a created stamp', () => {
+  it('the assignee can still update a task or visit that has no created field', async () => {
+    await seed(async db => {
+      await setDoc(doc(db, 'crm_tasks/t-nocreated'), { title: 'T', status: 'Open', execEmail: EXEC })
+      await setDoc(doc(db, 'crm_visits/v-nocreated'), { lead: 'L', status: 'Scheduled', execEmail: EXEC })
+    })
+    await assertSucceeds(updateDoc(doc(as(EXEC), 'crm_tasks/t-nocreated'), { status: 'Done' }))
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'crm_visits/v-nocreated'), { status: 'Completed' }))
+  })
+  it('created still cannot be added or changed by a client', async () => {
+    await seed(db => setDoc(doc(db, 'crm_tasks/t-nocreated'), { title: 'T', status: 'Open', execEmail: EXEC }))
+    await assertFails(updateDoc(doc(as(EXEC), 'crm_tasks/t-nocreated'), { created: new Date('2030-01-01') }))
+  })
+})

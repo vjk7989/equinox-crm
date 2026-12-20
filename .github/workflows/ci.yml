@@ -189,10 +189,11 @@ jobs:
       contents: write
       id-token: write
     env:
-      DEPLOY_LOG_DIR: ${{ runner.temp }}/deploy-ci
       PLAN_DEPLOY: ${{ needs.plan.outputs.deploy }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The runner context is not available in job-level env, so set the log dir here.
+      - run: echo "DEPLOY_LOG_DIR=$RUNNER_TEMP/deploy-ci" >> "$GITHUB_ENV"
       # A newer commit may have deployed while this run waited for the lock: never deploy older code over it.
       - id: guard
         env:

@@ -152,7 +152,8 @@ describe('Chip renders through Badge with unchanged bytes (DS-B1)', () => {
   let head: string | null = null
   try { head = execSync('git show HEAD:sterlitee-demo/src/ui.tsx', { cwd: new URL('.', import.meta.url), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { head = null }
 
-  it.skipIf(!head)('is byte-for-byte the pre-change Chip for every mapped word and edge labels', () => {
+  // Only meaningful while HEAD still holds the pre-design-system Chip (CHIP map + PAL); skipped once that code is gone.
+  it.skipIf(!head || !/const CHIP: Record<string, string> = \{/.test(head) || !/const PAL = \[/.test(head))('is byte-for-byte the pre-change Chip for every mapped word and edge labels', () => {
     const source = head!
     const chipMap = source.match(/const CHIP: Record<string, string> = (\{[^\n]*\})/)![1]
     const palette = source.match(/const PAL = (\[[^\n]*\])/)![1]

@@ -5,7 +5,7 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { useSubmit } from '../crm/useSubmit'
 import { fmtDT, inr } from '../data/util'
 import { Tabs } from '../hr/hrUi'
-import { SkeletonRows, TopBar } from '../ui'
+import { EmptyState, SkeletonRows, TopBar } from '../ui'
 import { Badge } from '../ui/Badge'
 import { ConfirmDialog } from '../ui/Dialog'
 import { Panel } from '../ui/Panel'
@@ -103,7 +103,7 @@ export function ApprovalsPage() {
       <Tabs tabs={[{ id: 'waiting', label: `Waiting for me (${waiting.length})` }, { id: 'mine', label: `My requests (${mine.length})` }]} active={tab} onChange={setTab} label="Approval filters" />
       {failed && <p className="err">Couldn't load approvals.</p>}
       {loading && <SkeletonRows label="Loading approvals" rows={3} />}
-      {!loading && !shown.length && !failed && <p className="muted">{tab === 'waiting' ? 'Nothing is waiting for you.' : 'You have not asked for any approvals.'}</p>}
+      {!loading && !shown.length && !failed && <EmptyState message={tab === 'waiting' ? 'Nothing is waiting for you. New requests from your team will show up here.' : 'You have not asked for any approvals. Requests you raise, such as a discount or a restriction lift, will be tracked here.'} />}
       <ul className="ap-list">{shown.map(row => <Card key={row.id} row={row} roleLabels={{ [role.id]: role.label }} partyLabels={partyLabels} notify={notify} canDecide={tab === 'waiting'} />)}</ul>
     </div>
   </>)

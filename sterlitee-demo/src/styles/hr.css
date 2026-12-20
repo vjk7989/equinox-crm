@@ -9,7 +9,7 @@
 .hr-end{display:flex;align-items:center;gap:10px}
 .hr-muted{color:var(--mut);font-size:var(--fs-sm)}
 .hr-actions{display:flex;gap:8px;flex-wrap:wrap}
-.hr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
+.hr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:start}
 .hr-form .wide{grid-column:1/-1}
 .hr-check{display:flex;align-items:center;gap:8px;min-height:32px}
 .hr-today{flex-direction:row;flex-wrap:wrap;gap:6px 14px;align-items:center}
@@ -82,3 +82,15 @@ a.hr-card{color:inherit;text-decoration:none}
 .hr-line.steps{grid-template-columns:24px 1fr 36px 36px 36px;align-items:center}
 @media(max-width:600px){.hr-line.steps{grid-template-columns:24px 1fr 44px 44px 44px}}
 .hr-pulse{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:var(--fs-sm);color:var(--tx-2)}.hr-pulse b{margin-top:6px;color:var(--tx)}
+
+/* B7: progress bar without an inline style; payslip row header as a Button */
+.pf-bar{appearance:none;border:0;height:8px;border-radius:4px;overflow:hidden;background:var(--hov);width:min(180px,100%);margin-right:8px}
+.pf-bar::-webkit-progress-bar{background:var(--hov)}
+.pf-bar::-webkit-progress-value{background:var(--chart);border-radius:4px}
+.pf-bar::-moz-progress-bar{background:var(--chart);border-radius:4px}
+.pf-row .pf-bar{flex:1 1 100%}
+.pr-head.ds-btn{display:grid;justify-content:stretch;height:auto;border:0;border-radius:0;background:none;padding:10px 0;text-decoration:none;color:inherit}
+.pr-head.ds-btn:hover{background:none}
+.pr-head .ds-btn-label{display:contents}
+.pr-head .ds-btn-label>*{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:600px),(pointer:coarse){.pad .pf-row input[type=number]{height:var(--h-touch);font-size:var(--fs-input)}}

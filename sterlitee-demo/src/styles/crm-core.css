@@ -9,7 +9,7 @@
 .login-signout{margin-top:var(--sp-2)}
 .rep-filters{gap:var(--sp-2);flex-wrap:wrap;margin-bottom:var(--sp-2)}
 .rep-row{cursor:pointer}
-.fp-empty{padding:20px}
+.fp-empty{padding:0}
 .floor-plan{max-width:100%;min-width:0}
 .fp-head{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin-bottom:var(--sp-2)}
 .fp-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:var(--sp-2)}
@@ -34,3 +34,6 @@
 .meta-sub{display:block}
 .meta-ph{flex-wrap:wrap;gap:var(--sp-2)}
 .meta-note>p:first-child{margin-top:0}
+.rep-filters{display:flex;align-items:flex-end}.rep-filters .ds-select{flex:0 1 200px}.rep-filters .rep-count{flex:1 1 100%}.rep-count{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--sp-1);min-height:var(--h-ctl)}
+.fun .fun-bar{flex:1;min-width:0;height:14px;appearance:none;border:0;border-radius:4px;background:var(--hov);overflow:hidden}
+.fun .fun-bar::-webkit-progress-bar{background:var(--hov)}.fun .fun-bar::-webkit-progress-value{background:var(--chart);border-radius:4px}.fun .fun-bar::-moz-progress-bar{background:var(--chart);border-radius:4px}

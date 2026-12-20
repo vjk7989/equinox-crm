@@ -76,7 +76,8 @@ const lists = sanitizeLists({})
 const card = (target: Unit, role: string, userEmail = 'me@x.com') => renderToStaticMarkup(createElement(VillaControls, {
   unit: target, userEmail, role, tags: lists.unitTags, tracks: [], restrictionTypes: lists.restrictionTypes, ownerParties: lists.ownerParties, type: undefined,
 }))
-const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map(match => match[1]).filter(label => label !== 'Floor plan')
+// The Button component wraps its label in a span, so the label may sit inside <span class="ds-btn-label">.
+const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(?:<span class="ds-btn-label">)?([^<]*)/g)].map(match => match[1]).filter(label => label !== 'Floor plan')
 const HOUR = 3600000
 const block = (by: string, until: unknown) => ({ status: 'Hold', block: { by, byName: by, at: 0, until, extensions: 0 } })
 const RESTRICTED = { restriction: { typeId: 'Lien', reason: 'Bank charge', by: 'admin@x.com', at: 0 } }

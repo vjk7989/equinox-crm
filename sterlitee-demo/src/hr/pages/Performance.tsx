@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Target } from 'lucide-react'
 import { doc, getDoc, limit, setDoc, updateDoc, where } from 'firebase/firestore'
 import { db } from '../../firebase'
 import { canCreate, type Role } from '../../auth/roles'
-import { Chip, TopBar } from '../../ui'
+import { Chip } from '../../ui'
+import { Button } from '../../ui/Button'
+import { Select } from '../../ui/Select'
 import { Dialog } from '../../ui/Dialog'
 import { extendDays, isIsoDay, revisionPreview } from '../revision'
 import { fmtDate, inr } from '../../data/util'
@@ -62,14 +63,14 @@ function Tracking({ subject, canEditManual, canApplyIncentive, settings, crm, no
   }
   return (<>
     <div className="pf-bar">
-      <label className="sel"><select aria-label="Period" value={period} onChange={event => setPeriod(event.target.value as KpiPeriodKind)}>{PERIODS.map(item => <option key={item}>{item}</option>)}</select></label>
+      <Select label="Period" hideLabel compact value={period} options={PERIODS.map(item => ({ value: String(item), label: String(item) }))} onChange={value => setPeriod(value as KpiPeriodKind)} />
       <span className="muted">{fmtDate(range.start)} to {fmtDate(range.end)}</span>
       <span className="pf-score">Score <b>{score}%</b></span>
     </div>
     {settings.incentives.enabled && suggestion.amount > 0 && (
       <div className="pf-bar">
         <span>Suggested {inr(suggestion.amount)} ({suggestion.deals} {suggestion.deals === 1 ? 'deal' : 'deals'}){isDefault ? ' (default rule)' : ''}</span>
-        {canApplyIncentive && <button className="btn" onClick={() => void applyIncentive()}>Apply</button>}
+        {canApplyIncentive && <Button onClick={() => void applyIncentive()}>Apply</Button>}
       </div>
     )}
     <ul className="pf-list">
@@ -84,7 +85,7 @@ function Tracking({ subject, canEditManual, canApplyIncentive, settings, crm, no
             {def.source === 'manual' && canEditManual
               ? <input type="number" min={0} aria-label={`${def.label} actual`} defaultValue={actual} key={actual} onBlur={event => { const value = Number(event.target.value); if (value !== actual && value >= 0) void saveManual(def.key, value) }} />
               : <span className="pf-actual">{money(def.key, actual)}</span>}
-            {goal > 0 && <div className="bar"><i style={{ width: Math.min(100, Math.round((actual / goal) * 100)) + '%' }} /></div>}
+            {goal > 0 && <progress className="pf-bar" max={100} value={Math.min(100, Math.round((actual / goal) * 100))} aria-label={`${kpiLabel(def)} progress`} />}
             {behind && <Chip v="Behind plan" color="red" />}
           </li>
         )
@@ -127,11 +128,10 @@ function Targets({ employees, notify }: { employees: Employee[]; notify: Props['
   return (
     <div className="panel pf-form">
       <div className="two-col">
-        <label className="in"><span>Level</span><select value={scope} onChange={event => { setScope(event.target.value as 'employee' | 'dept'); setScopeId('') }}><option value="employee">Individual</option><option value="dept">Department</option></select></label>
-        <label className="in"><span>Period</span><select value={period} onChange={event => setPeriod(event.target.value as KpiPeriodKind)}>{PERIODS.map(item => <option key={item}>{item}</option>)}</select></label>
+        <Select label="Level" value={scope} options={[{ value: 'employee', label: 'Individual' }, { value: 'dept', label: 'Department' }]} onChange={value => { setScope(value as 'employee' | 'dept'); setScopeId('') }} />
+        <Select label="Period" value={period} options={PERIODS.map(item => ({ value: String(item), label: String(item) }))} onChange={value => setPeriod(value as KpiPeriodKind)} />
       </div>
-      <label className="in"><span>{scope === 'dept' ? 'Department' : 'Employee'}</span>
-        <select value={scopeId} onChange={event => setScopeId(event.target.value)}><option value="">Choose…</option>{scope === 'dept' ? departments.map(name => <option key={name}>{name}</option>) : employees.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <Select label={scope === 'dept' ? 'Department' : 'Employee'} value={scopeId} options={[{ value: '', label: 'Choose…' }, ...(scope === 'dept' ? departments.map(name => ({ value: name, label: name })) : employees.map(item => ({ value: item.id, label: item.name })))]} onChange={value => setScopeId(value)} />
       {id && KPI_DEFS.map(def => (
         <div key={def.key} className="two-col">
           <label className="in"><span>{kpiLabel(def)} target</span><input type="number" min={0} value={values.targets[def.key]} onChange={event => edit('targets', def.key, event.target.value)} /></label>
@@ -145,7 +145,7 @@ function Targets({ employees, notify }: { employees: Employee[]; notify: Props['
         </div>
       )}
       {id && scope === 'employee' && <div className={totalWeight === 100 ? 'muted' : 'err'}>Weights total {totalWeight}%</div>}
-      {id && <div className="pf-actions"><button className="btn pri" onClick={() => void save()}>Save targets</button>{scope === 'dept' && <button className="btn" onClick={() => void roll()}>Roll down to employees</button>}</div>}
+      {id && <div className="pf-actions"><Button variant="primary" onClick={() => void save()}>Save targets</Button>{scope === 'dept' && <Button onClick={() => void roll()}>Roll down to employees</Button>}</div>}
     </div>
   )
 }
@@ -159,11 +159,11 @@ function RatingForm({ initial, submit, label, withScore }: { initial?: Record<st
   const [recommendation, setRecommendation] = useState(RECOMMENDATIONS[0])
   return (
     <div className="pf-form">
-      {COMPETENCIES.map(name => <label key={name} className="in"><span>{name}</span><select value={ratings[name]} onChange={event => setRatings({ ...ratings, [name]: Number(event.target.value) })}>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select></label>)}
+      {COMPETENCIES.map(name => <Select key={name} label={name} value={String(ratings[name])} options={[1, 2, 3, 4, 5].map(n => ({ value: String(n), label: String(n) }))} onChange={value => setRatings({ ...ratings, [name]: Number(value) })} />)}
       {withScore && <><label className="in"><span>KPI score % (see Tracking)</span><input type="number" min={0} max={100} value={score} onChange={event => setScore(Math.min(100, Math.max(0, Number(event.target.value) || 0)))} /></label>
-        <label className="in"><span>Recommendation</span><select value={recommendation} onChange={event => setRecommendation(event.target.value)}>{RECOMMENDATIONS.map(item => <option key={item}>{item}</option>)}</select></label></>}
+        <Select label="Recommendation" value={recommendation} options={RECOMMENDATIONS.map(item => ({ value: String(item), label: String(item) }))} onChange={value => setRecommendation(value)} /></>}
       <label className="in"><span>Comment</span><textarea rows={3} maxLength={500} value={comment} onChange={event => setComment(event.target.value)} /></label>
-      <button className="btn pri" onClick={() => submit(ratings, comment.trim(), score, recommendation)}>{label}</button>
+      <Button variant="primary" onClick={() => submit(ratings, comment.trim(), score, recommendation)}>{label}</Button>
     </div>
   )
 }
@@ -218,8 +218,8 @@ function Appraisals({ me, employees, isHr, user, settings, notify }: { me: Emplo
     {revising && preview && (
       <Dialog title={`Salary revision: ${nameOf(revising.row.empId)}`} busy={sending} onClose={() => setRevising(null)}
         footer={review
-          ? <><button className="btn" disabled={sending} onClick={() => setReview(false)}>Back</button><button className="btn pri" disabled={sending} onClick={() => void sendRevision()}>Propose revision</button></>
-          : <><button className="btn" onClick={() => setRevising(null)}>Cancel</button><button className="btn pri" disabled={!canReview} onClick={() => setReview(true)}>Review</button></>}>
+          ? <><Button disabled={sending} onClick={() => setReview(false)}>Back</Button><Button variant="primary" disabled={sending} onClick={() => void sendRevision()}>Propose revision</Button></>
+          : <><Button onClick={() => setRevising(null)}>Cancel</Button><Button variant="primary" disabled={!canReview} onClick={() => setReview(true)}>Review</Button></>}>
         {review ? (
           <div className="pf-review">
             <div><span className="muted">Current monthly basic</span> <b>{inr(revising.salary.basic)}</b></div>
@@ -238,8 +238,8 @@ function Appraisals({ me, employees, isHr, user, settings, notify }: { me: Emplo
       </Dialog>
     )}
     <div className="pf-bar">
-      <label className="sel"><select aria-label="Cycle" value={cycleId} onChange={event => setCycleId(event.target.value)}>{cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.name}</option>)}</select></label>
-      {isHr && cycleId && <button className="btn" onClick={() => void start()}>Start cycle</button>}
+      <Select label="Cycle" hideLabel compact value={cycleId} options={cycles.map(cycle => ({ value: cycle.id, label: cycle.name }))} onChange={value => setCycleId(value)} />
+      {isHr && cycleId && <Button onClick={() => void start()}>Start cycle</Button>}
     </div>
     {!cycles.length && <EmptyState message="No appraisal cycles. HR adds them in HR Settings." action={{ label: 'Open HR Settings', onClick: () => { location.hash = '#/hr-settings' } }} />}
     <ul className="pf-list">
@@ -252,7 +252,7 @@ function Appraisals({ me, employees, isHr, user, settings, notify }: { me: Emplo
             {row.status === 'self' && mineRow && <RatingForm label="Submit self review" submit={(ratings, comment) => void guard(() => updateDoc(ref(row), { selfRatings: ratings, selfComment: comment, selfSubmittedAt: Date.now(), status: 'manager' }))} />}
             {row.status === 'manager' && managing && <RatingForm withScore label="Submit manager review" submit={(ratings, comment, score, recommendation) => void guard(() => updateDoc(ref(row), { managerRatings: ratings, managerComment: comment, managerSubmittedAt: Date.now(), kpiScore: score, recommendation, status: 'review' }))} />}
             {row.status === 'review' && <span className="muted">KPI {row.kpiScore ?? 0}% · {row.recommendation}</span>}
-            {row.status === 'review' && isHr && <button className="btn" onClick={() => void propose(row)}>Propose revision</button>}
+            {row.status === 'review' && isHr && <Button onClick={() => void propose(row)}>Propose revision</Button>}
           </li>
         )
       })}
@@ -288,8 +288,8 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
   return (<>
     {asking && (
       <Dialog title={asking.outcome === 'extend' ? `Extend probation: ${asking.employee.name}` : `Terminate: ${asking.employee.name}`} onClose={() => setAsking(null)}
-        footer={<><button className="btn" onClick={() => setAsking(null)}>Cancel</button>
-          <button className={`btn pri${asking.outcome === 'terminate' ? ' danger' : ''}`} disabled={asking.outcome === 'extend' ? !extendDays(days) : !isIsoDay(lastDay)} onClick={() => void submit(asking.employee, asking.outcome)}>{asking.outcome === 'extend' ? 'Submit extension' : 'Submit termination'}</button></>}>
+        footer={<><Button onClick={() => setAsking(null)}>Cancel</Button>
+          <Button variant={asking.outcome === 'terminate' ? 'danger' : 'primary'} disabled={asking.outcome === 'extend' ? !extendDays(days) : !isIsoDay(lastDay)} onClick={() => void submit(asking.employee, asking.outcome)}>{asking.outcome === 'extend' ? 'Submit extension' : 'Submit termination'}</Button></>}>
         {asking.outcome === 'extend'
           ? <label className="in"><span>Extend by (days, 1 to 365)</span><input type="number" inputMode="numeric" min={1} max={365} step={1} value={days} onChange={event => setDays(event.target.value)} /></label>
           : <label className="in"><span>Last working day</span><input type="date" value={lastDay} onChange={event => setLastDay(event.target.value)} /></label>}
@@ -297,7 +297,7 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
       </Dialog>
     )}
     {waiting > 0 && <div className="note">{waiting} probation review{waiting === 1 ? '' : 's'} waiting for your approval in My HR.</div>}
-    {isHr && <label className="in"><span>Letter template</span><select value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Choose…</option>{settings.letterTemplates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+    {isHr && <Select label="Letter template" value={templateId} options={[{ value: '', label: 'Choose…' }, ...settings.letterTemplates.map(item => ({ value: item.id, label: item.name }))]} onChange={value => setTemplateId(value)} />}
     <ul className="pf-list">
       {list.map(employee => {
         const days = employee.probationEnd ? Math.ceil((Date.parse(employee.probationEnd) - Date.parse(today())) / 86400000) : null
@@ -305,10 +305,10 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
           <li key={employee.id} className="pf-row">
             <b>{employee.name}</b><span className="muted">{employee.designation ?? ''} · ends {employee.probationEnd ? fmtDate(employee.probationEnd) : 'not set'}{days !== null ? ` (${days < 0 ? `${-days} days over` : `${days} days left`})` : ''}</span>
             <div className="pf-actions">
-              <button className="btn" onClick={() => void submit(employee, 'confirm')}>Confirm</button>
-              <button className="btn" onClick={() => ask(employee, 'extend')}>Extend</button>
-              <button className="btn" onClick={() => ask(employee, 'terminate')}>Terminate</button>
-              {isHr && <button className="btn" onClick={() => void letter(employee)}>Issue letter</button>}
+              <Button onClick={() => void submit(employee, 'confirm')}>Confirm</Button>
+              <Button onClick={() => ask(employee, 'extend')}>Extend</Button>
+              <Button onClick={() => ask(employee, 'terminate')}>Terminate</Button>
+              {isHr && <Button onClick={() => void letter(employee)}>Issue letter</Button>}
             </div>
           </li>
         )
@@ -330,12 +330,12 @@ export function Performance({ role, user, settings, crm, notify }: Props) {
   const subject = subjects.find(item => item.id === subjectId) ?? subjects[0] ?? null
   const tabs: [Tab, string, boolean][] = [['tracking', 'Tracking', true], ['targets', 'Targets', isHr], ['appraisals', 'Appraisals', true], ['probation', 'Probation', isHr || team.length > 0]]
   return (<>
-    <TopBar title="Performance" icon={<Target size={16} />}>
+    <div className="hr-toolbar">
       <Tabs tabs={tabs.filter(item => item[2]).map(([id, label]) => ({ id, label }))} active={tab} onChange={setTab} label="Performance sections" />
-    </TopBar>
+    </div>
     <div className="pad">
       {tab === 'tracking' && (<>
-        {subjects.length > 1 && <label className="in"><span>Person</span><select value={subject?.id ?? ''} onChange={event => setSubjectId(event.target.value)}>{subjects.map(item => <option key={item.id} value={item.id}>{item.id === me?.id ? `${item.name} (me)` : item.name}</option>)}</select></label>}
+        {subjects.length > 1 && <Select label="Person" value={subject?.id ?? ''} options={subjects.map(item => ({ value: item.id, label: item.id === me?.id ? `${item.name} (me)` : item.name }))} onChange={value => setSubjectId(value)} />}
         {subject ? <Tracking key={subject.id} subject={subject} canEditManual={isHr || (subject.managerEmail ?? '').toLowerCase() === email} canApplyIncentive={canCreate(role, 'hr-payroll')} settings={settings} crm={crm} notify={notify} /> : <EmptyState message="No employee record is linked to your login. Ask HR to add you in Employees." />}
       </>)}
       {tab === 'targets' && isHr && <Targets employees={employees.rows} notify={notify} />}

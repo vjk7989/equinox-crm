@@ -107,7 +107,8 @@ describe('RR-E3 Lost widget edges', () => {
 
   it('DashboardReports shows "with reason / without" and the empty state only at 0', () => {
     const text = source('./DashboardReports.tsx')
-    expect(text).toContain('report.total > 0 && <span className="muted">with reason {report.total - withoutReasonCount(report)} / without {withoutReasonCount(report)}')
+    // Wording now reads "54 lost · with reason 0 · without 54" (separators changed from "/" to dots).
+    expect(text).toContain('report.total > 0 && <span className="muted"> · with reason {report.total - withoutReasonCount(report)} · without {withoutReasonCount(report)}')
     expect(text).toContain('report.total === 0 ? <p className="muted">No lost leads in this period.</p>')
     expect(text).not.toContain('with a recorded reason')
   })

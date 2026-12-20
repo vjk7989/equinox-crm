@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { getDownloadURL, ref } from 'firebase/storage'
 import { storage } from '../firebase'
 import type { VillaType } from '../../functions/src/crm/villaTypesLib'
+import { EmptyState } from '../ui/EmptyState'
 
 export type FloorPlanLabels = { bua: string; carpet: string; empty: string; open: string; loading: string; failed: string }
 export const DEFAULT_FLOOR_PLAN_LABELS: FloorPlanLabels = { bua: 'BUA', carpet: 'Carpet', empty: 'No villa type assigned', open: 'Open PDF', loading: 'Loading plan…', failed: 'Plan could not be loaded' }
 
 // Floor plans, areas and specs of one villa type. Labels are props so the admin's wording can be passed in.
-export function FloorPlanPanel({ type, labels }: { type: VillaType | null | undefined; labels?: Partial<FloorPlanLabels> }) {
+export function FloorPlanPanel({ type, labels, admin = false }: { type: VillaType | null | undefined; labels?: Partial<FloorPlanLabels>; admin?: boolean }) {
   const text = { ...DEFAULT_FLOOR_PLAN_LABELS, ...labels }
   const [index, setIndex] = useState(0)
   const [urls, setUrls] = useState<Record<string, string | 'error'>>({})
@@ -21,7 +22,14 @@ export function FloorPlanPanel({ type, labels }: { type: VillaType | null | unde
     return () => { live = false }
   }, [path, urls])
 
-  if (!type) return <div className="empty fp-empty">{text.empty}</div>
+  if (!type) {
+    return (
+      <div className="fp-empty">
+        <EmptyState message={`${text.empty}. Floor plans and areas come from the villa type, so choose one for this villa first.`}
+          action={admin ? { label: 'Open Villa types in Settings', onClick: () => { location.hash = '#/settings/crm/villa-types' } } : undefined} />
+      </div>
+    )
+  }
   const url = path ? urls[path] : undefined
   return (
     <div className="floor-plan">

@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Button } from './ui/Button'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 type Element = { type: unknown; props: Record<string, unknown> }
@@ -216,7 +217,7 @@ describe('AC3 Payroll: hr_private read on demand', () => {
   let notify: Mock
   const month = () => new Date().toISOString().slice(0, 7)
   const render = () => { h.index = 0; return Payroll({ settings: { statutory: { verified: true }, incentives: { enabled: false, label: 'Incentive' } } as never, notify }) as unknown }
-  const button = (tree: unknown, label: string) => find(tree, element => element.type === 'button' && text(element) === label)
+  const button = (tree: unknown, label: string) => find(tree, element => (element.type === 'button' || element.type === Button) && text(element) === label) // Payroll now uses the ui Button, not a raw button
   const click = (label: string) => (button(render(), label)!.props.onClick as () => void)()
   const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 

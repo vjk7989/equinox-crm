@@ -7,6 +7,8 @@ import { submitApproval } from '../../crm/approvalsClient'
 import { allocateUnit, blockUnit, extendBlock, releaseBlock, restrictUnit } from '../../crm/unitControlsClient'
 import { tagIds } from '../../crm/inventoryReports'
 import type { Unit } from '../../data'
+import { Button } from '../../ui/Button'
+import { Select } from '../../ui/Select'
 
 export type TrackField = 'agreementStatus' | 'registrationStatus' | 'constructionStatus'
 export type VillaControlsProps = {
@@ -84,38 +86,32 @@ export function VillaControls({ unit, userEmail, role, tags, tracks, restriction
       {unit.restriction && <div><b>Restricted: {labelIn(restrictionTypes, unit.restriction.typeId)}</b> <span className="muted">{unit.restriction.reason}</span></div>}
       {unit.ownerParty && <div><span className="muted">Owner: {labelIn(ownerParties, unit.ownerParty)}{unit.ownerSharePct == null ? '' : ` (${unit.ownerSharePct}%)`}</span></div>}
       <div className="inv-bar inv-bar-tight inv-bar-my">
-        {!block && !unit.restriction && <button className="btn inv-tap" disabled={busy} onClick={() => run(() => blockUnit(unit.id), 'Villa blocked')}>Block</button>}
-        {block && (mine || admin) && <button className="btn inv-tap" disabled={busy} onClick={() => run(() => extendBlock(unit.id), 'Block extended')}>Extend</button>}
-        {block && (mine || admin) && <button className="btn inv-tap" disabled={busy} onClick={() => run(() => releaseBlock(unit.id), 'Block released')}>Release</button>}
-        {unit.restriction && <button className="btn inv-tap" onClick={() => setForm('lift')}>Request lift</button>}
-        {unit.ownerParty && <button className="btn inv-tap" onClick={() => setForm('owner')}>Request owner change</button>}
-        {admin && !unit.restriction && <button className="btn inv-tap" onClick={() => setForm('restrict')}>Restrict</button>}
-        {admin && !unit.ownerParty && <button className="btn inv-tap" onClick={() => setForm('allocate')}>Set owner</button>}
-        <button className="btn inv-tap" aria-expanded={plan} onClick={() => setPlan(!plan)}>Floor plan</button>
+        {!block && !unit.restriction && <Button className="inv-tap" disabled={busy} onClick={() => run(() => blockUnit(unit.id), 'Villa blocked')}>Block</Button>}
+        {block && (mine || admin) && <Button className="inv-tap" disabled={busy} onClick={() => run(() => extendBlock(unit.id), 'Block extended')}>Extend</Button>}
+        {block && (mine || admin) && <Button className="inv-tap" disabled={busy} onClick={() => run(() => releaseBlock(unit.id), 'Block released')}>Release</Button>}
+        {unit.restriction && <Button className="inv-tap" onClick={() => setForm('lift')}>Request lift</Button>}
+        {unit.ownerParty && <Button className="inv-tap" onClick={() => setForm('owner')}>Request owner change</Button>}
+        {admin && !unit.restriction && <Button className="inv-tap" onClick={() => setForm('restrict')}>Restrict</Button>}
+        {admin && !unit.ownerParty && <Button className="inv-tap" onClick={() => setForm('allocate')}>Set owner</Button>}
+        <Button className="inv-tap" aria-expanded={plan} onClick={() => setPlan(!plan)}>Floor plan</Button>
       </div>
       {form && (
         <div className="inv-bar inv-bar-tight inv-bar-mb3">
           {needsChoice && (
-            <select aria-label={form === 'restrict' ? 'Restriction type' : 'Owner party'} value={choice} onChange={event => setChoice(event.target.value)}>
-              <option value="">Choose…</option>{choices.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
+            <Select label={form === 'restrict' ? 'Restriction type' : 'Owner party'} hideLabel value={choice} onChange={setChoice}
+              options={[{ value: '', label: 'Choose…' }, ...choices.filter(item => item.active).map(item => ({ value: item.id, label: item.label }))]} />
           )}
           {(form === 'allocate' || form === 'owner') && <input aria-label="Owner share (%)" inputMode="decimal" placeholder="Share %" value={share} onChange={event => setShare(event.target.value)} className="inv-share" />}
           {form !== 'allocate' && <input aria-label="Reason" placeholder="Reason" value={reason} onChange={event => setReason(event.target.value)} />}
-          <button className="btn pri inv-tap" disabled={!ready} onClick={submit}>Submit</button>
-          <button className="btn inv-tap" onClick={() => setForm('')}>Cancel</button>
+          <Button variant="primary" className="inv-tap" disabled={!ready} onClick={submit}>Submit</Button>
+          <Button className="inv-tap" onClick={() => setForm('')}>Cancel</Button>
         </div>
       )}
-      {tracks.map(track => (
-        <label key={track.field} className="muted inv-track">{track.title}{' '}
-          {onSetTrack
-            ? <select aria-label={track.title} value={unit[track.field] ?? ''} onChange={event => onSetTrack(unit.id, track.field, event.target.value)}>
-              <option value="">Not set</option>{track.items.filter(item => item.active || item.id === unit[track.field]).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-            </select>
-            : <b>{labelIn(track.items, unit[track.field]) || '–'}</b>}
-        </label>
-      ))}
-      {plan && <FloorPlanPanel type={type} />}
+      {tracks.map(track => onSetTrack
+        ? <Select key={track.field} label={track.title} value={unit[track.field] ?? ''} onChange={value => onSetTrack(unit.id, track.field, value)}
+          options={[{ value: '', label: 'Not set' }, ...track.items.filter(item => item.active || item.id === unit[track.field]).map(item => ({ value: item.id, label: item.label }))]} />
+        : <div key={track.field} className="muted inv-track">{track.title}{' '}<b>{labelIn(track.items, unit[track.field]) || '–'}</b></div>)}
+      {plan && <FloorPlanPanel type={type} admin={admin} />}
       {message && <div role="status" className="muted">{message}</div>}
     </div>
   )

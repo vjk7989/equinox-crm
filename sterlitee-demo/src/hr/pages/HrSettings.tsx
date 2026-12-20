@@ -6,6 +6,8 @@ import { CHAIN_TYPES, MAX_LETTER_BODY, sanitizeHrSettings, type ChainStep, type 
 import { REQUEST_LABELS } from '../hrUi'
 import type { HrEnv } from '../env'
 import { Banner } from '../../ui/Banner'
+import { Button, IconButton } from '../../ui/Button'
+import { Select } from '../../ui/Select'
 import '../../styles/hr.css'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -41,8 +43,8 @@ function StringList({ items, onChange, placeholder }: { items: string[]; onChang
   }
   return (
     <>
-      <div className="hr-chips">{items.map(item => <span className="hr-chip" key={item}>{item}<button aria-label={`Remove ${item}`} onClick={() => onChange(items.filter(entry => entry !== item))}>×</button></span>)}</div>
-      <div className="hr-line two"><input value={text} placeholder={placeholder} onChange={event => setText(event.target.value)} onKeyDown={event => event.key === 'Enter' && add()} /><button className="btn" onClick={add}><Plus size={14} />Add</button></div>
+      <div className="hr-chips">{items.map(item => <span className="hr-chip" key={item}>{item}<IconButton label={`Remove ${item}`} onClick={() => onChange(items.filter(entry => entry !== item))} icon={<>×</>} /></span>)}</div>
+      <div className="hr-line two"><input aria-label={placeholder} value={text} placeholder={placeholder} onChange={event => setText(event.target.value)} onKeyDown={event => event.key === 'Enter' && add()} /><Button onClick={add}><Plus size={14} />Add</Button></div>
     </>
   )
 }
@@ -97,7 +99,7 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
           <Num label="Late marks per half day (0 = off)" value={shift.latesPerHalfDay ?? 0} onChange={value => update({ latesPerHalfDay: value })} />
         </div>
         <div className="hr-checks">{DAYS.map((label, day) => <label className="hr-check" key={label}><input type="checkbox" checked={shift.weeklyOffs.includes(day)} onChange={event => update({ weeklyOffs: event.target.checked ? [...shift.weeklyOffs, day].sort() : shift.weeklyOffs.filter(item => item !== day) })} />{label} off</label>)}</div>
-        <div className="hr-actions"><button className="btn" disabled={draft.shifts.length < 2 || draft.defaultShiftId === shift.id} onClick={() => set({ shifts: draft.shifts.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</button></div>
+        <div className="hr-actions"><Button disabled={draft.shifts.length < 2 || draft.defaultShiftId === shift.id} onClick={() => set({ shifts: draft.shifts.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</Button></div>
       </div>
     )
   }
@@ -109,7 +111,7 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
         <div className="hr-form">
           <label className="in"><span>Name</span><input value={type.name} onChange={event => update({ name: event.target.value })} /></label>
           <Num label="Days per year" value={type.perYear} onChange={value => update({ perYear: value })} />
-          <label className="in"><span>Credited</span><select value={type.accrual} onChange={event => update({ accrual: event.target.value as LeaveType['accrual'] })}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+          <Select label="Credited" value={type.accrual} options={[{ value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }]} onChange={value => update({ accrual: value as LeaveType['accrual'] })} />
           <Num label="Carry-forward cap (days)" value={type.carryForwardCap} onChange={value => update({ carryForwardCap: value })} />
         </div>
         <div className="hr-checks">
@@ -117,7 +119,7 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
           <label className="hr-check"><input type="checkbox" checked={Boolean(type.encashable)} onChange={event => update({ encashable: event.target.checked })} />Encashable at exit</label>
           <label className="hr-check"><input type="checkbox" checked={type.probationAllowed} onChange={event => update({ probationAllowed: event.target.checked })} />Usable during probation</label>
         </div>
-        <div className="hr-actions"><button className="btn" onClick={() => set({ leaveTypes: draft.leaveTypes.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ leaveTypes: draft.leaveTypes.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</Button></div>
       </div>
     )
   }
@@ -158,59 +160,55 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
                 <label className="in"><span>Website</span><input value={item.website ?? ''} onChange={event => update({ website: event.target.value })} /></label>
                 <label className="in"><span>RERA number (shown on letter footers)</span><input value={item.rera ?? ''} onChange={event => update({ rera: event.target.value })} /></label>
               </div>
-              <div className="hr-actions"><button className="btn" disabled={draft.entities.length < 2} onClick={() => set({ entities: draft.entities.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</button></div>
+              <div className="hr-actions"><Button disabled={draft.entities.length < 2} onClick={() => set({ entities: draft.entities.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</Button></div>
             </div>
           )
         })}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ entities: [...draft.entities, { id: uniqueId('entity', draft.entities.map(item => item.id)), name: '', address: '' }] })}><Plus size={14} />Add entity</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ entities: [...draft.entities, { id: uniqueId('entity', draft.entities.map(item => item.id)), name: '', address: '' }] })}><Plus size={14} />Add entity</Button></div>
         {draft.departments.map((item, index) => (
           <div className="hr-line two" key={item.id}>
             <input aria-label="Department name" placeholder="Department" value={item.name} onChange={event => set({ departments: draft.departments.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)) })} />
-            <select aria-label="Department head" value={item.headEmail} onChange={event => set({ departments: draft.departments.map((row, at) => (at === index ? { ...row, headEmail: event.target.value } : row)) })}><option value="">No head</option>{env.directory.users.map(user => <option key={user.email} value={user.email}>{user.name}</option>)}</select>
-            <button className="ico" aria-label="Remove department" onClick={() => set({ departments: draft.departments.filter((_, at) => at !== index) })}><Trash2 size={14} /></button>
+            <Select label="Department head" hideLabel value={item.headEmail} options={[{ value: '', label: 'No head' }, ...env.directory.users.map(user => ({ value: user.email, label: user.name }))]} onChange={value => set({ departments: draft.departments.map((row, at) => (at === index ? { ...row, headEmail: value } : row)) })} />
+            <IconButton label={`Remove department ${item.name || index + 1}`} onClick={() => set({ departments: draft.departments.filter((_, at) => at !== index) })} icon={<Trash2 size={14} />} />
           </div>
         ))}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ departments: [...draft.departments, { id: uniqueId('department', draft.departments.map(item => item.id)), name: '', headEmail: '' }] })}><Plus size={14} />Add department</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ departments: [...draft.departments, { id: uniqueId('department', draft.departments.map(item => item.id)), name: '', headEmail: '' }] })}><Plus size={14} />Add department</Button></div>
         <b>Exit clearances (who signs off an exit)</b>
         {draft.exitClearances.map((item, index) => (
           <div className="hr-line two" key={item.id}>
             <input aria-label="Clearance name" value={item.label} onChange={event => set({ exitClearances: draft.exitClearances.map((row, at) => (at === index ? { ...row, label: event.target.value } : row)) })} />
             <span className="hr-muted">{item.id}</span>
-            <button className="ico" aria-label="Remove clearance" disabled={draft.exitClearances.length < 2} onClick={() => set({ exitClearances: draft.exitClearances.filter((_, at) => at !== index) })}><Trash2 size={14} /></button>
+            <IconButton label={`Remove clearance ${item.label || index + 1}`} disabled={draft.exitClearances.length < 2} onClick={() => set({ exitClearances: draft.exitClearances.filter((_, at) => at !== index) })} icon={<Trash2 size={14} />} />
           </div>
         ))}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ exitClearances: [...draft.exitClearances, { id: uniqueId('clearance', draft.exitClearances.map(item => item.id)), label: '' }] })}><Plus size={14} />Add clearance</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ exitClearances: [...draft.exitClearances, { id: uniqueId('clearance', draft.exitClearances.map(item => item.id)), label: '' }] })}><Plus size={14} />Add clearance</Button></div>
         <b>Designations</b>
         <StringList items={draft.designations} onChange={designations => set({ designations })} placeholder="Add a designation" />
       </Section>
 
       <Section title="Shifts" hint="Default shift, and shift by role">
         {draft.shifts.map(shiftRow)}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ shifts: [...draft.shifts, { id: uniqueId('shift', draft.shifts.map(item => item.id)), name: 'New shift', start: '09:30', end: '18:30', graceMinutes: 15, halfDayMinutes: 240, fullDayMinutes: 480, weeklyOffs: [0], latesPerHalfDay: 3 }] })}><Plus size={14} />Add shift</button></div>
-        <label className="in"><span>Default shift</span><select value={draft.defaultShiftId} onChange={event => set({ defaultShiftId: event.target.value })}>{draft.shifts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <div className="hr-actions"><Button onClick={() => set({ shifts: [...draft.shifts, { id: uniqueId('shift', draft.shifts.map(item => item.id)), name: 'New shift', start: '09:30', end: '18:30', graceMinutes: 15, halfDayMinutes: 240, fullDayMinutes: 480, weeklyOffs: [0], latesPerHalfDay: 3 }] })}><Plus size={14} />Add shift</Button></div>
+        <Select label="Default shift" value={draft.defaultShiftId} options={draft.shifts.map(item => ({ value: item.id, label: item.name }))} onChange={value => set({ defaultShiftId: value })} />
         <b>Shift by role</b>
         <p className="hr-muted">An employee's own shift wins, then the role's shift, then the default.</p>
         {roles.map(role => (
-          <label className="in" key={role.id}><span>{role.label}</span>
-            <select value={draft.roleShiftDefaults[role.id] ?? ''} onChange={event => { const next = { ...draft.roleShiftDefaults }; if (event.target.value) next[role.id] = event.target.value; else delete next[role.id]; set({ roleShiftDefaults: next }) }}>
-              <option value="">Use default</option>{draft.shifts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
+          <Select key={role.id} label={role.label} value={draft.roleShiftDefaults[role.id] ?? ''} options={[{ value: '', label: 'Use default' }, ...draft.shifts.map(item => ({ value: item.id, label: item.name }))]} onChange={value => { const next = { ...draft.roleShiftDefaults }; if (value) next[role.id] = value; else delete next[role.id]; set({ roleShiftDefaults: next }) }} />
         ))}
       </Section>
 
       <Section title="Leave types and holidays">
         {draft.leaveTypes.map(leaveRow)}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ leaveTypes: [...draft.leaveTypes, { id: uniqueId('leave', draft.leaveTypes.map(item => item.id)), name: '', perYear: 0, accrual: 'monthly', carryForwardCap: 0, paid: true, probationAllowed: false }] })}><Plus size={14} />Add leave type</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ leaveTypes: [...draft.leaveTypes, { id: uniqueId('leave', draft.leaveTypes.map(item => item.id)), name: '', perYear: 0, accrual: 'monthly', carryForwardCap: 0, paid: true, probationAllowed: false }] })}><Plus size={14} />Add leave type</Button></div>
         <b>Holidays</b>
         {draft.holidays.map((item, index) => (
           <div className="hr-line two" key={index}>
             <input type="date" aria-label="Date" value={item.date} onChange={event => set({ holidays: draft.holidays.map((row, at) => (at === index ? { ...row, date: event.target.value } : row)) })} />
             <input aria-label="Holiday name" placeholder="Name" value={item.name} onChange={event => set({ holidays: draft.holidays.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)) })} />
-            <button className="ico" aria-label="Remove holiday" onClick={() => set({ holidays: draft.holidays.filter((_, at) => at !== index) })}><Trash2 size={14} /></button>
+            <IconButton label={`Remove holiday ${item.name || index + 1}`} onClick={() => set({ holidays: draft.holidays.filter((_, at) => at !== index) })} icon={<Trash2 size={14} />} />
           </div>
         ))}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ holidays: [...draft.holidays, { date: '', name: '' }] })}><Plus size={14} />Add holiday</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ holidays: [...draft.holidays, { date: '', name: '' }] })}><Plus size={14} />Add holiday</Button></div>
       </Section>
 
       <Section title="Policies and payroll dates">
@@ -245,13 +243,13 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
         </div>
         <b>Professional tax slabs (monthly gross)</b>
         {ptRows}
-        <div className="hr-actions"><button className="btn" onClick={() => setStat({ ptSlabs: [...statutory.ptSlabs, { from: 0, amount: 0 }] })}><Plus size={14} />Add slab</button></div>
+        <div className="hr-actions"><Button onClick={() => setStat({ ptSlabs: [...statutory.ptSlabs, { from: 0, amount: 0 }] })}><Plus size={14} />Add slab</Button></div>
         <b>Income tax slabs, new regime (annual)</b>
         {taxRows('newSlabs')}
         <b>Income tax slabs, old regime (annual)</b>
         {taxRows('oldSlabs')}
         <p className="hr-muted">Defaults are indicative. {statutory.verified ? `Verified by ${statutory.verifiedBy}.` : 'Have the accountant check every figure, then verify.'} Changing any figure clears the verification.</p>
-        <div className="hr-actions"><button className="btn pri" disabled={statutory.verified || dirty} title={dirty ? 'Save your changes first' : ''} onClick={verify}>Mark statutory config verified</button></div>
+        <div className="hr-actions"><Button variant="primary" disabled={statutory.verified || dirty} title={dirty ? 'Save your changes first' : ''} onClick={verify}>Mark statutory config verified</Button></div>
       </Section>
 
       <Section title="Recruitment and onboarding">
@@ -272,16 +270,13 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
               {steps.map((step, index) => (
                 <div className="hr-line steps" key={index}>
                   <span className="hr-muted">{index + 1}.</span>
-                  <select aria-label={`Step ${index + 1}`} value={step} onChange={event => setSteps(steps.map((item, at) => (at === index ? (event.target.value as ChainStep) : item)))}>
-                    {Object.entries(STEP_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                    {roles.map(role => <option key={role.id} value={`role:${role.id}`}>Anyone with role: {role.label}</option>)}
-                  </select>
-                  <button className="ico" aria-label="Move up" disabled={index === 0} onClick={() => setSteps(steps.map((item, at) => (at === index - 1 ? steps[index] : at === index ? steps[index - 1] : item)))}>↑</button>
-                  <button className="ico" aria-label="Move down" disabled={index === steps.length - 1} onClick={() => setSteps(steps.map((item, at) => (at === index + 1 ? steps[index] : at === index ? steps[index + 1] : item)))}>↓</button>
-                  <button className="ico" aria-label="Remove step" disabled={steps.length < 2} onClick={() => setSteps(steps.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
+                  <Select label={`Approver for step ${index + 1} of ${REQUEST_LABELS[type] ?? type}`} hideLabel value={step} options={[...Object.entries(STEP_LABELS).map(([id, label]) => ({ value: id, label })), ...roles.map(role => ({ value: `role:${role.id}`, label: `Anyone with role: ${role.label}` }))]} onChange={value => setSteps(steps.map((item, at) => (at === index ? (value as ChainStep) : item)))} />
+                  <IconButton label={`Move ${REQUEST_LABELS[type] ?? type} step ${index + 1} up`} disabled={index === 0} onClick={() => setSteps(steps.map((item, at) => (at === index - 1 ? steps[index] : at === index ? steps[index - 1] : item)))} icon={<>↑</>} />
+                  <IconButton label={`Move ${REQUEST_LABELS[type] ?? type} step ${index + 1} down`} disabled={index === steps.length - 1} onClick={() => setSteps(steps.map((item, at) => (at === index + 1 ? steps[index] : at === index ? steps[index + 1] : item)))} icon={<>↓</>} />
+                  <IconButton label={`Remove ${REQUEST_LABELS[type] ?? type} step ${index + 1}`} disabled={steps.length < 2} onClick={() => setSteps(steps.filter((_, at) => at !== index))} icon={<Trash2 size={14} />} />
                 </div>
               ))}
-              <div className="hr-actions"><button className="btn" disabled={steps.length >= 6} onClick={() => setSteps([...steps, 'hr'])}><Plus size={14} />Add step</button></div>
+              <div className="hr-actions"><Button disabled={steps.length >= 6} onClick={() => setSteps([...steps, 'hr'])}><Plus size={14} />Add step</Button></div>
             </div>
           )
         })}
@@ -339,10 +334,10 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
           <div className="hr-card" key={item.id}>
             <input aria-label="Template name" placeholder="Template name" value={item.name} onChange={event => set({ letterTemplates: draft.letterTemplates.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)) })} />
             <textarea aria-label="Template body" rows={8} maxLength={MAX_LETTER_BODY} value={item.body} onChange={event => set({ letterTemplates: draft.letterTemplates.map((row, at) => (at === index ? { ...row, body: event.target.value } : row)) })} />
-            <div className="hr-row"><span className="hr-muted">{item.body.length}/{MAX_LETTER_BODY}</span><button className="btn" onClick={() => set({ letterTemplates: draft.letterTemplates.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</button></div>
+            <div className="hr-row"><span className="hr-muted">{item.body.length}/{MAX_LETTER_BODY}</span><Button onClick={() => set({ letterTemplates: draft.letterTemplates.filter((_, at) => at !== index) })}><Trash2 size={14} />Remove</Button></div>
           </div>
         ))}
-        <div className="hr-actions"><button className="btn" disabled={draft.letterTemplates.length >= 20} onClick={() => set({ letterTemplates: [...draft.letterTemplates, { id: uniqueId('letter', draft.letterTemplates.map(item => item.id)), name: '', body: '' }] })}><Plus size={14} />Add template</button></div>
+        <div className="hr-actions"><Button disabled={draft.letterTemplates.length >= 20} onClick={() => set({ letterTemplates: [...draft.letterTemplates, { id: uniqueId('letter', draft.letterTemplates.map(item => item.id)), name: '', body: '' }] })}><Plus size={14} />Add template</Button></div>
       </Section>
 
       <Section title="Email sender and appraisal cycles">
@@ -352,16 +347,16 @@ export function HrSettingsPage({ env }: { env: HrEnv }) {
             <input aria-label="Cycle name" placeholder="Name" value={item.name} onChange={event => set({ appraisalCycles: draft.appraisalCycles.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)) })} />
             <input type="date" aria-label="From" value={item.from} onChange={event => set({ appraisalCycles: draft.appraisalCycles.map((row, at) => (at === index ? { ...row, from: event.target.value } : row)) })} />
             <input type="date" aria-label="To" value={item.to} onChange={event => set({ appraisalCycles: draft.appraisalCycles.map((row, at) => (at === index ? { ...row, to: event.target.value } : row)) })} />
-            <button className="ico" aria-label="Remove cycle" onClick={() => set({ appraisalCycles: draft.appraisalCycles.filter((_, at) => at !== index) })}><Trash2 size={14} /></button>
+            <IconButton label={`Remove appraisal cycle ${item.name || index + 1}`} onClick={() => set({ appraisalCycles: draft.appraisalCycles.filter((_, at) => at !== index) })} icon={<Trash2 size={14} />} />
           </div>
         ))}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ appraisalCycles: [...draft.appraisalCycles, { id: uniqueId('cycle', draft.appraisalCycles.map(item => item.id)), name: '', from: '', to: '' }] })}><Plus size={14} />Add cycle</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ appraisalCycles: [...draft.appraisalCycles, { id: uniqueId('cycle', draft.appraisalCycles.map(item => item.id)), name: '', from: '', to: '' }] })}><Plus size={14} />Add cycle</Button></div>
       </Section>
 
       <div className="hr-savebar">
         {errors.slice(0, 3).map(error => <Banner key={error} tone="bad">{error}</Banner>)}
         {notice && <span className="hr-muted">{notice}</span>}
-        <button className="btn pri" disabled={!dirty || errors.length > 0} onClick={save}>Save settings</button>
+        <Button variant="primary" disabled={!dirty || errors.length > 0} onClick={save}>Save settings</Button>
       </div>
     </div>
   )

@@ -10,6 +10,8 @@ import {
 } from '../../crm/questionnaire'
 import type { SectionProps } from './section'
 import { Banner } from '../../ui/Banner'
+import { Button } from '../../ui/Button'
+import { Select } from '../../ui/Select'
 import { SkeletonRows } from '../../ui/Skeleton'
 
 // The bundled bank may not exist yet; a glob keeps the build working either way.
@@ -50,7 +52,7 @@ export function QuestionnaireSection({ notify }: SectionProps) {
     <div className="cset-section">
       <div className="cset-head"><h2>Questionnaire</h2><p className="hr-muted">Share the client questionnaire, read the answers, export them and edit the questions.</p></div>
       <nav className="cset-nav cset-nav-row" aria-label="Questionnaire">
-        {([['share', 'Share'], ['responses', 'Responses'], ['questions', 'Questions']] as [Tab, string][]).map(([id, label]) => <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}
+        {([['share', 'Share'], ['responses', 'Responses'], ['questions', 'Questions']] as [Tab, string][]).map(([id, label]) => <Button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</Button>)}
       </nav>
       <div className="cset-body">
         {!bank.modules.length && tab !== 'responses' && <p className="hr-muted">The question bank isn't available yet (no saved copy and no bundled questions.json).</p>}
@@ -66,7 +68,7 @@ function CopyLink({ url, notify }: { url: string; notify: (m: string) => void })
   return (
     <div className="cset-row">
       <input readOnly value={url} aria-label="Link" onFocus={event => event.currentTarget.select()} />
-      <button className="btn" onClick={() => { void navigator.clipboard.writeText(url).then(() => notify('Link copied'), () => notify("Couldn't copy, select the link and copy it")) }}>Copy</button>
+      <Button onClick={() => { void navigator.clipboard.writeText(url).then(() => notify('Link copied'), () => notify("Couldn't copy, select the link and copy it")) }}>Copy</Button>
     </div>
   )
 }
@@ -99,16 +101,13 @@ function ResponsesPanel({ bank, responses, error, reload, notify }: { bank: QBan
   return (
     <>
       <div className="cset-row">
-        <select aria-label="Module" value={moduleId} onChange={event => setModuleId(event.target.value)}>
-          <option value="">All modules</option>
-          {bank.modules.map(module => <option key={module.id} value={module.id}>{module.title}</option>)}
-        </select>
-        <select aria-label="Status" value={status} onChange={event => setStatus(event.target.value)}>
-          <option value="">Any status</option><option value="draft">Draft</option><option value="submitted">Submitted</option>
-        </select>
-        <button className="btn" onClick={() => void reload()}>Refresh</button>
-        <button className="btn" disabled={!responses?.length} onClick={() => download('questionnaire-responses.csv', responsesToCsv(bank, rows), 'text/csv')}>Export CSV</button>
-        <button className="btn" disabled={!responses?.length} onClick={() => download('questionnaire-responses.json', JSON.stringify(rows, null, 2), 'application/json')}>Export JSON</button>
+        <Select label="Module" hideLabel value={moduleId} onChange={setModuleId}
+          options={[{ value: '', label: 'All modules' }, ...bank.modules.map(module => ({ value: module.id, label: module.title }))]} />
+        <Select label="Status" hideLabel value={status} onChange={setStatus}
+          options={[{ value: '', label: 'Any status' }, { value: 'draft', label: 'Draft' }, { value: 'submitted', label: 'Submitted' }]} />
+        <Button onClick={() => void reload()}>Refresh</Button>
+        <Button disabled={!responses?.length} onClick={() => download('questionnaire-responses.csv', responsesToCsv(bank, rows), 'text/csv')}>Export CSV</Button>
+        <Button disabled={!responses?.length} onClick={() => download('questionnaire-responses.json', JSON.stringify(rows, null, 2), 'application/json')}>Export JSON</Button>
       </div>
       {error && <Banner tone="bad">{error}</Banner>}
       {responses === null ? <SkeletonRows rows={4} label="Loading responses" /> : !rows.length ? <p className="hr-muted">No responses yet.</p> : (
@@ -175,9 +174,9 @@ function ResponseDetail({ response, bank, onBack, reload, notify }: { response: 
   return (
     <>
       <div className="cset-row">
-        <button className="btn" onClick={onBack}>Back</button>
-        <button className="btn" disabled={lock.busy} onClick={toggleLock}>{response.locked ? 'Unlock' : 'Lock'}</button>
-        <button className="btn" onClick={() => download(`questionnaire-${response.id}.json`, JSON.stringify(response, null, 2), 'application/json')}>Export JSON</button>
+        <Button onClick={onBack}>Back</Button>
+        <Button disabled={lock.busy} onClick={toggleLock}>{response.locked ? 'Unlock' : 'Lock'}</Button>
+        <Button onClick={() => download(`questionnaire-${response.id}.json`, JSON.stringify(response, null, 2), 'application/json')}>Export JSON</Button>
       </div>
       {lock.error && <Banner tone="bad">{lock.error}</Banner>}
       <h3>{module?.title ?? response.moduleId} · {response.status ?? ''}{response.locked ? ' · locked' : ''}</h3>
@@ -225,9 +224,7 @@ function QuestionEditor({ bank, source, answeredIds, onSaved, notify }: { bank: 
   return (
     <>
       <p className="hr-muted cset-tight">Showing the {source === 'saved' ? 'saved' : 'bundled'} questions. Hide a question instead of deleting it; ids never change.</p>
-      <label className="cset-field"><span>Module</span>
-        <select value={mi} onChange={event => setM(Number(event.target.value))}>{draft.modules.map((item, i) => <option key={item.id} value={i}>{item.title}</option>)}</select>
-      </label>
+      <div className="cset-field"><Select label="Module" value={String(mi)} onChange={value => setM(Number(value))} options={draft.modules.map((item, i) => ({ value: String(i), label: item.title }))} /></div>
       <div className="cset-grid">
         <label><span>Module title</span><input value={module.title} onChange={event => setModule({ title: event.target.value })} /></label>
         <label><span>Who should fill it</span><input value={module.who ?? ''} onChange={event => setModule({ who: event.target.value })} /></label>
@@ -246,9 +243,7 @@ function QuestionEditor({ bank, source, answeredIds, onSaved, notify }: { bank: 
                   <span className="hr-muted">{q.id}</span>
                   <label className="cset-field cset-field-full"><span>Question</span><input value={q.text} onChange={event => edit({ text: event.target.value })} /></label>
                   <label className="cset-field cset-field-full"><span>Help text</span><input value={q.help ?? ''} onChange={event => edit({ help: event.target.value })} /></label>
-                  <label className="cset-field"><span>Type</span>
-                    <select value={q.type} onChange={event => edit({ type: event.target.value as QQuestion['type'] })}>{Q_TYPES.map(type => <option key={type}>{type}</option>)}</select>
-                  </label>
+                  <div className="cset-field"><Select label="Type" value={q.type} onChange={value => edit({ type: value as QQuestion['type'] })} options={Q_TYPES.map(type => ({ value: type, label: type }))} /></div>
                   {(q.type === 'single' || q.type === 'multi') && (
                     <label className="cset-field cset-field-full"><span>Options, one per line</span>
                       <textarea rows={4} defaultValue={(q.options ?? []).join('\n')} onBlur={event => edit({ options: lines(event.target.value) })} />
@@ -266,8 +261,8 @@ function QuestionEditor({ bank, source, answeredIds, onSaved, notify }: { bank: 
                   </div>
                   {q.upload && <label className="cset-field cset-field-full"><span>Upload hint</span><input value={q.uploadHint ?? ''} onChange={event => edit({ uploadHint: event.target.value })} /></label>}
                   <div className="cset-row">
-                    <button className="btn" disabled={qi === 0} onClick={() => setDraft(current => moveQuestion(current, at, -1))}>Move up</button>
-                    <button className="btn" disabled={qi === section.questions.length - 1} onClick={() => setDraft(current => moveQuestion(current, at, 1))}>Move down</button>
+                    <Button disabled={qi === 0} onClick={() => setDraft(current => moveQuestion(current, at, -1))}>Move up</Button>
+                    <Button disabled={qi === section.questions.length - 1} onClick={() => setDraft(current => moveQuestion(current, at, 1))}>Move down</Button>
                   </div>
                 </div>
               </details>
@@ -275,15 +270,15 @@ function QuestionEditor({ bank, source, answeredIds, onSaved, notify }: { bank: 
           })}
           <div className="cset-row">
             <input placeholder="New question" aria-label="New question" value={newText[si] ?? ''} onChange={event => setNewText(current => ({ ...current, [si]: event.target.value }))} />
-            <button className="btn" disabled={!(newText[si] ?? '').trim()} onClick={() => { setDraft(current => addQuestion(current, { module: mi, section: si }, newText[si])); setNewText(current => ({ ...current, [si]: '' })) }}>Add question</button>
+            <Button disabled={!(newText[si] ?? '').trim()} onClick={() => { setDraft(current => addQuestion(current, { module: mi, section: si }, newText[si])); setNewText(current => ({ ...current, [si]: '' })) }}>Add question</Button>
           </div>
         </div>
       ))}
       <div className="cset-actions">
         {check.errors.slice(0, 3).map(error => <Banner tone="bad" key={error}>{error}</Banner>)}
         {save.error && <Banner tone="bad">{save.error}</Banner>}
-        <button className="btn" disabled={!dirty} onClick={() => setDraft(bank)}>Discard changes</button>
-        <button className="btn pri" disabled={!dirty || check.errors.length > 0 || save.busy} onClick={commit}>Save questions</button>
+        <Button disabled={!dirty} onClick={() => setDraft(bank)}>Discard changes</Button>
+        <Button variant="primary" disabled={!dirty || check.errors.length > 0 || save.busy} onClick={commit}>Save questions</Button>
       </div>
       <p className="hr-muted cset-tight">{visibleQuestions(module).length} questions shown in this module.</p>
     </>

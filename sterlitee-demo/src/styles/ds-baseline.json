@@ -19,11 +19,9 @@
     "styles/pages.css": 4
   },
   "h-inline-style": {
-    "crm/DashboardReports.tsx": 3,
     "gre/GreCheckinPanel.tsx": 6,
     "gre/GreDeskApp.tsx": 3,
     "gre/GreSteps.tsx": 1,
-    "hr/pages/Performance.tsx": 1,
     "main.tsx": 1,
     "pages/Appearance.tsx": 3,
     "pages/crmSettings/CostSheetSection.tsx": 1,

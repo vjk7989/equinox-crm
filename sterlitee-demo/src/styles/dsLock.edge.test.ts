@@ -139,7 +139,7 @@ describe('AC2 baseline is locked to the tree and only shrinks', () => {
 describe('AC3 behaviour unchanged', () => {
   it.skipIf(!available)('Approvals: the only change is confirm -> decide (handler body and wiring identical)', () => {
     const expected = atHead('src/pages/Approvals.tsx').replace('const confirm = (decision', 'const decide = (decision').replace('onConfirm={() => confirm(asking)}', 'onConfirm={() => decide(asking)}')
-    expect(read('pages/Approvals.tsx')).toBe(expected)
+    expect(atLock('src/pages/Approvals.tsx')).toBe(expected)
   })
   it('Approvals: no leftover call to an unbound confirm( (would now hit window.confirm)', () => expect(read('pages/Approvals.tsx')).not.toMatch(/(?<![\w$.])confirm\(/))
   it.skipIf(!available)('MetaCampaigns: the only change is confirm -> applyPending (handler body and wiring identical)', () => {

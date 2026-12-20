@@ -16,6 +16,8 @@ import { ConfirmDialog } from '../../ui/Dialog'
 import { SkeletonRows } from '../../ui/Skeleton'
 import { StatTile } from '../../ui/StatTile'
 import { Banner } from '../../ui/Banner'
+import { Button, IconButton } from '../../ui/Button'
+import { Select } from '../../ui/Select'
 import '../../styles/hr.css'
 
 export const MY_HR_TABS = [
@@ -51,9 +53,9 @@ function AttendanceTab({ env, employee }: TabProps) {
         {shift && <span className="hr-muted">Shift {shift.name}: {shift.start} to {shift.end}</span>}
       </div>
       <div className="hr-monthbar">
-        <button className="btn ico" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={16} /></button>
+        <IconButton label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))} icon={<ChevronLeft size={16} />} />
         <b>{monthLabel(month)}</b>
-        <button className="btn ico" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={16} /></button>
+        <IconButton label="Next month" onClick={() => setMonth(shiftMonth(month, 1))} icon={<ChevronRight size={16} />} />
       </div>
       {env.settings.regularize.enabled && <FixAttendanceForm env={env} />}
       {summary && (
@@ -88,7 +90,7 @@ function FixAttendanceForm({ env }: { env: HrEnv }) {
     setOpen(false)
     env.notify('Attendance fix sent')
   }
-  if (!open) return <button className="btn" onClick={() => setOpen(true)}>Fix attendance</button>
+  if (!open) return <Button onClick={() => setOpen(true)}>Fix attendance</Button>
   return (
     <div className="hr-card">
       <h3>Fix attendance</h3>
@@ -100,7 +102,7 @@ function FixAttendanceForm({ env }: { env: HrEnv }) {
       </div>
       <p className="hr-muted">You can correct days up to {maxDaysBack} days back. Your manager and HR approve it.</p>
       {error && <Banner tone="bad">{error}</Banner>}
-      <div className="hr-actions"><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn pri" onClick={() => void submit()}>Send</button></div>
+      <div className="hr-actions"><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" onClick={() => void submit()}>Send</Button></div>
     </div>
   )
 }
@@ -120,7 +122,7 @@ function CompOffForm({ env }: { env: HrEnv }) {
     setOpen(false)
     env.notify('Comp-off claim sent')
   }
-  if (!open) return <button className="btn" onClick={() => setOpen(true)}>Claim comp-off</button>
+  if (!open) return <Button onClick={() => setOpen(true)}>Claim comp-off</Button>
   return (
     <div className="hr-card">
       <h3>Claim comp-off</h3>
@@ -131,7 +133,7 @@ function CompOffForm({ env }: { env: HrEnv }) {
       </div>
       <p className="hr-muted">For a Sunday, weekly off or holiday you worked. Claim within {claimWindowDays} days.</p>
       {error && <Banner tone="bad">{error}</Banner>}
-      <div className="hr-actions"><button className="btn" onClick={() => setOpen(false)}>Cancel</button><button className="btn pri" onClick={() => void submit()}>Send</button></div>
+      <div className="hr-actions"><Button onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" onClick={() => void submit()}>Send</Button></div>
     </div>
   )
 }
@@ -186,7 +188,7 @@ function LeaveTab({ env, employee }: TabProps) {
       <div className="hr-card">
         <h3>Request leave</h3>
         <div className="hr-form">
-          <label className="in"><span>Type</span><select value={typeId} onChange={event => setTypeId(event.target.value)}>{leaveTypes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <Select label="Type" value={typeId} options={leaveTypes.map(item => ({ value: item.id, label: item.name }))} onChange={value => setTypeId(value)} />
           <label className="in"><span>From</span><input type="date" value={from} onChange={event => { setFrom(event.target.value); if (to < event.target.value) setTo(event.target.value) }} /></label>
           <label className="in"><span>To</span><input type="date" value={to} min={from} onChange={event => setTo(event.target.value)} /></label>
           <label className="hr-check"><input type="checkbox" checked={halfDay} disabled={from !== to} onChange={event => setHalfDay(event.target.checked)} />Half day</label>
@@ -194,7 +196,7 @@ function LeaveTab({ env, employee }: TabProps) {
         </div>
         <p className="hr-muted">{days} working day(s), {available} available.{env.settings.holidays.length ? ' Holidays and weekly offs are not counted.' : ''}</p>
         {error && <Banner tone="bad">{error}</Banner>}
-        <button className="btn pri" disabled={busy || days <= 0} onClick={() => void submit()}>Send request</button>
+        <Button variant="primary" disabled={busy || days <= 0} onClick={() => void submit()}>Send request</Button>
       </div>
       {env.settings.compOff.enabled && <CompOffForm env={env} />}
       <h3 className="hr-h">My leave requests</h3>
@@ -214,7 +216,7 @@ function PayslipsTab({ env }: TabProps) {
       {slips.rows.map(slip => (
         <div className="hr-card hr-row" key={slip.id}>
           <div><b>{monthLabel(slip.month)}</b><div className="hr-muted">Gross {money(slip.gross)} - Deductions {money(slip.totalDeductions)}</div></div>
-          <div className="hr-end"><b>{money(slip.net)}</b>{slip.pdfPath && <button className="btn" onClick={() => void openStoredFile(slip.pdfPath as string)}>Download</button>}</div>
+          <div className="hr-end"><b>{money(slip.net)}</b>{slip.pdfPath && <Button onClick={() => void openStoredFile(slip.pdfPath as string)}>Download</Button>}</div>
         </div>
       ))}
     </div>
@@ -255,7 +257,7 @@ function ClaimsTab({ env }: TabProps) {
           <label className="in wide"><span>{kind === 'advance' ? 'Reason' : 'Description'}</span><input value={text} maxLength={200} onChange={event => setText(event.target.value)} /></label>
         </div>
         {error && <Banner tone="bad">{error}</Banner>}
-        <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit</button>
+        <Button variant="primary" disabled={busy} onClick={() => void submit()}>Submit</Button>
       </div>
       <h3 className="hr-h">My claims</h3>
       <RequestList rows={requests.rows.filter(row => row.type === 'reimbursement' || row.type === 'advance')} />
@@ -271,7 +273,7 @@ function LettersTab({ env }: TabProps) {
       {letters.rows.sort((a, b) => b.issuedAt - a.issuedAt).map(letter => (
         <div className="hr-card hr-row" key={letter.id}>
           <div><b>{letter.title}</b><div className="hr-muted">{fmtDate(new Date(letter.issuedAt).toISOString())}</div></div>
-          <button className="btn" onClick={() => void openStoredFile(letter.path)}>Download</button>
+          <Button onClick={() => void openStoredFile(letter.path)}>Download</Button>
         </div>
       ))}
     </div>
@@ -329,7 +331,7 @@ function ResignTab({ env }: TabProps) {
         <label className="in wide"><span>Reason</span><input value={reason} maxLength={300} onChange={event => setReason(event.target.value)} /></label>
       </div>
       {error && <Banner tone="bad">{error}</Banner>}
-      <button className="btn pri" disabled={busy} onClick={() => setConfirming(true)}>Submit resignation</button>
+      <Button variant="primary" disabled={busy} onClick={() => setConfirming(true)}>Submit resignation</Button>
       {confirming && <ConfirmDialog title="Submit resignation" body={`Your manager and HR will review it. If it is approved, your ${env.settings.noticeDays}-day notice period applies (${env.settings.probationNoticeDays} during probation).`} confirmLabel="Submit resignation" destructive onConfirm={() => void submit()} onCancel={() => setConfirming(false)} />}
     </div>
   )
@@ -367,8 +369,8 @@ function ApprovalsTab({ env }: { env: HrEnv }) {
           <span className="hr-muted">{describeRequest(row)}</span>
           <label className="in"><span>Note (optional)</span><input value={note[row.id] ?? ''} maxLength={200} onChange={event => setNote({ ...note, [row.id]: event.target.value })} /></label>
           <div className="hr-actions">
-            <button className="btn pri" disabled={busy === row.id} onClick={() => void decide(row.id, 'approve')}>Approve</button>
-            <button className="btn" disabled={busy === row.id} onClick={() => void decide(row.id, 'reject')}>Reject</button>
+            <Button variant="primary" disabled={busy === row.id} onClick={() => void decide(row.id, 'approve')}>Approve</Button>
+            <Button disabled={busy === row.id} onClick={() => void decide(row.id, 'reject')}>Reject</Button>
           </div>
         </div>
       ))}

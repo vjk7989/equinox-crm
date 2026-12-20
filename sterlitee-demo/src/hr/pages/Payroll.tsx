@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react'
-import { Download, Wallet } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { collection, getDocs, where } from 'firebase/firestore'
 import { db } from '../../firebase'
 import type { Payslip, RunTotals } from '../../../functions/src/hr/payrollLib'
-import { Chip, TopBar } from '../../ui'
+import { Chip } from '../../ui'
+import { Button } from '../../ui/Button'
+import { Field } from '../../ui/Field'
+import { Select } from '../../ui/Select'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { inr } from '../../data/util'
 import { canCreate } from '../../auth/roles'
@@ -48,13 +51,13 @@ function IncentiveForm({ employees, month, label, onSubmit }: { employees: { id:
   const valid = empId !== '' && Number(amount) > 0
   return (
     <div className="pr-incentive">
-      <label className="in"><span>Employee</span><select value={empId} onChange={event => setEmpId(event.target.value)}><option value="">Choose…</option>{employees.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <Select label="Employee" value={empId} options={[{ value: '', label: 'Choose…' }, ...employees.map(item => ({ value: item.id, label: item.name }))]} onChange={value => setEmpId(value)} />
       <div className="two-col">
-        <label className="in"><span>Amount (Rs.)</span><input type="number" inputMode="decimal" min={0} value={amount} onChange={event => setAmount(event.target.value)} /></label>
+        <label className="in"><span>Amount (₹)</span><input type="number" inputMode="decimal" min={0} value={amount} onChange={event => setAmount(event.target.value)} /></label>
         <label className="in"><span>Label</span><input value={text} maxLength={60} placeholder={label} onChange={event => setText(event.target.value)} /></label>
       </div>
       <label className="in"><span>Note (optional)</span><input value={note} maxLength={120} onChange={event => setNote(event.target.value)} /></label>
-      <button className="btn pri" disabled={!valid} onClick={() => void onSubmit({ empId, month, amount: Number(amount), label: text.trim(), note: note.trim() }).then(() => { setAmount(''); setText(''); setNote('') })}>Submit for approval</button>
+      <Button variant="primary" disabled={!valid} onClick={() => void onSubmit({ empId, month, amount: Number(amount), label: text.trim(), note: note.trim() }).then(() => { setAmount(''); setText(''); setNote('') })}>Submit for approval</Button>
     </div>
   )
 }
@@ -104,11 +107,11 @@ export function Payroll({ settings, notify }: PayrollProps) {
   const registers: [string, (rows: RegisterRow[]) => string][] = [['EPF ECR', epfEcrCsv], ['ESI', esiCsv], ['Professional tax', ptCsv], ['TDS', tdsCsv]]
 
   return (<>
-    <TopBar title="Payroll" icon={<Wallet size={16} />}>
-      <label className="sel"><input type="month" aria-label="Payroll month" value={month} onChange={event => { if (event.target.value) setMonth(event.target.value) }} /></label>
-      {canEdit && !locked && <button className="btn" disabled={busy || !verified} onClick={() => void act(() => hrPayrollCompute(month), 'Payroll computed')}>{status ? 'Recompute' : 'Compute'}</button>}
-      {canEdit && status === 'computed' && <button className="btn pri" disabled={busy} onClick={() => setApproving(true)}>Approve</button>}
-    </TopBar>
+    <div className="hr-toolbar">
+      <Field label="Payroll month" required><input type="month" value={month} onChange={event => { if (event.target.value) setMonth(event.target.value) }} /></Field>
+      {canEdit && !locked && <Button disabled={busy || !verified} onClick={() => void act(() => hrPayrollCompute(month), 'Payroll computed')}>{status ? 'Recompute' : 'Compute'}</Button>}
+      {canEdit && status === 'computed' && <Button variant="primary" disabled={busy} onClick={() => setApproving(true)}>Approve</Button>}
+    </div>
     {approving && <ConfirmDialog title={`Approve payroll for ${month}?`} destructive confirmLabel="Approve and lock" busy={busy}
       body={<>This locks the month, the attendance and every payslip.{run.data?.totals && <> {run.data.totals.count} payslip{run.data.totals.count === 1 ? '' : 's'}, net total <b>{inr(run.data.totals.net)}</b>.</>}</>}
       onCancel={() => setApproving(false)} onConfirm={() => { setApproving(false); void act(() => hrPayrollApprove(month), 'Payroll approved and released') }} />}
@@ -124,20 +127,20 @@ export function Payroll({ settings, notify }: PayrollProps) {
       {!!run.data?.skipped?.length && <div className="note">Skipped: {run.data.skipped.map(item => `${item.name} (${item.reason})`).join(', ')}</div>}
       <div className="panel">
         <div className="ph"><h3>Payslips</h3>
-          {payslips.rows.length > 0 && <div className="pr-regs">{registers.map(([label, build]) => <button key={label} className="btn" onClick={() => void downloadRegister(label, build).catch(() => notify('Could not read the statutory ids. Try again.'))}><Download size={14} />{label}</button>)}</div>}
+          {payslips.rows.length > 0 && <div className="pr-regs">{registers.map(([label, build]) => <Button key={label} onClick={() => void downloadRegister(label, build).catch(() => notify('Could not read the statutory ids. Try again.'))}><Download size={14} />{label}</Button>)}</div>}
         </div>
         {payslips.error && <Banner tone="bad">{payslips.error}</Banner>}
         {payslips.rows.length > 0 && <div className="pr-colhead"><span>Employee</span><span>Paid days</span><span>Gross</span><span>Deductions</span><span>Net</span></div>}
         <ul className="pr-list">
           {payslips.rows.map(slip => (
             <li key={slip.id} className="pr-row">
-              <button className="pr-head" aria-expanded={open === slip.id} onClick={() => setOpen(open === slip.id ? '' : slip.id)}>
+              <Button variant="link" className="pr-head" aria-expanded={open === slip.id} onClick={() => setOpen(open === slip.id ? '' : slip.id)}>
                 <b className="pr-name">{nameOf(slip.employeeId)}</b>
                 <span className="pr-cell"><small>Paid days</small>{slip.paidDays}/{slip.calendarDays}</span>
                 <span className="pr-cell"><small>Gross</small>{inr(slip.gross)}</span>
                 <span className="pr-cell"><small>Deductions</small>{inr(slip.totalDeductions)}</span>
                 <span className="pr-cell"><small>Net</small><b>{inr(slip.net)}</b></span>
-              </button>
+              </Button>
               {open === slip.id && (
                 <div className="pr-detail">
                   <Lines title="Earnings" lines={slip.earnings} />

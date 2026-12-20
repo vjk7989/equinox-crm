@@ -11,6 +11,8 @@ import type { HrEnv } from '../env'
 import { Empty, Pill, Tabs, money, todayIst } from '../hrUi'
 import { useCollection, useDocument, useEmployees, type AssetRecord, type EmployeeRecord, type LetterRecord } from '../store'
 import { Banner } from '../../ui/Banner'
+import { Button, IconButton } from '../../ui/Button'
+import { Select } from '../../ui/Select'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { SkeletonRows } from '../../ui/Skeleton'
 import '../../styles/hr.css'
@@ -47,22 +49,18 @@ export function EmployeeFields({ form, setForm, errors, env, employees, empId }:
           set({ email, ...(match && !form.crmName ? { crmName: match.name } : {}) })
         }} />
       </Field>
-      <Field label="CRM user (name on leads and visits)" error={errors.crmName}>
-        <select value={form.crmName} onChange={event => set({ crmName: event.target.value })}><option value="">Not a CRM user</option>{crmUsers.map(user => <option key={user.email} value={user.name}>{user.name}</option>)}</select>
-      </Field>
-      <Field label="Entity"><select value={form.entity} onChange={event => set({ entity: event.target.value })}><option value="">None</option>{env.settings.entities.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-      <Field label="Department"><select value={form.department} onChange={event => set({ department: event.target.value })}><option value="">None</option>{env.settings.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>
+      <Select label="CRM user (name on leads and visits)" value={form.crmName} options={[{ value: '', label: 'Not a CRM user' }, ...crmUsers.map(user => ({ value: user.name, label: user.name }))]} onChange={value => set({ crmName: value })} />
+      <Select label="Entity" value={form.entity} options={[{ value: '', label: 'None' }, ...env.settings.entities.map(item => ({ value: item.id, label: item.name }))]} onChange={value => set({ entity: value })} />
+      <Select label="Department" value={form.department} options={[{ value: '', label: 'None' }, ...env.settings.departments.map(item => ({ value: item.name, label: item.name }))]} onChange={value => set({ department: value })} />
       <Field label="Designation"><input list="hr-designations" value={form.designation} onChange={event => set({ designation: event.target.value })} /><datalist id="hr-designations">{env.settings.designations.map(item => <option key={item} value={item} />)}</datalist></Field>
-      <Field label="Reports to" error={errors.managerEmpId}>
-        <select value={form.managerEmpId} onChange={event => set({ managerEmpId: event.target.value })}><option value="">Nobody</option>{employees.filter(item => item.id !== empId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-      </Field>
+      <Select label="Reports to" value={form.managerEmpId} options={[{ value: '', label: 'Nobody' }, ...employees.filter(item => item.id !== empId).map(item => ({ value: item.id, label: item.name }))]} onChange={value => set({ managerEmpId: value })} />
       <Field label="Join date" error={errors.joinDate}><input type="date" value={form.joinDate} onChange={event => set({ joinDate: event.target.value, ...(form.status === 'probation' && !form.probationEnd && event.target.value ? { probationEnd: addDays(event.target.value, env.settings.probationDays) } : {}) })} /></Field>
-      <Field label="Status"><select value={form.status} onChange={event => set({ status: event.target.value as EmployeeForm['status'] })}>{EMPLOYEE_STATUSES.map(status => <option key={status}>{status}</option>)}</select></Field>
+      <Select label="Status" value={form.status} options={EMPLOYEE_STATUSES.map(status => ({ value: String(status), label: String(status) }))} onChange={value => set({ status: value as EmployeeForm['status'] })} />
       <Field label="Probation ends" error={errors.probationEnd}><input type="date" value={form.probationEnd} onChange={event => set({ probationEnd: event.target.value })} /></Field>
-      <Field label="Shift (blank = role default)"><select value={form.shiftId} onChange={event => set({ shiftId: event.target.value })}><option value="">Inherit</option>{env.settings.shifts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+      <Select label="Shift (blank = role default)" value={form.shiftId} options={[{ value: '', label: 'Inherit' }, ...env.settings.shifts.map(item => ({ value: item.id, label: item.name }))]} onChange={value => set({ shiftId: value })} />
       <Field label={`Probation days (blank = ${env.settings.probationDays})`} error={errors.probationDays}><input inputMode="numeric" value={form.probationDays} onChange={event => set({ probationDays: event.target.value })} /></Field>
       <Field label={`Notice days (blank = ${env.settings.noticeDays})`} error={errors.noticeDays}><input inputMode="numeric" value={form.noticeDays} onChange={event => set({ noticeDays: event.target.value })} /></Field>
-      <Field label="Tax regime"><select value={form.regime} onChange={event => set({ regime: event.target.value as EmployeeForm['regime'] })}><option value="new">New regime</option><option value="old">Old regime</option></select></Field>
+      <Select label="Tax regime" value={form.regime} options={[{ value: 'new', label: 'New regime' }, { value: 'old', label: 'Old regime' }]} onChange={value => set({ regime: value as EmployeeForm['regime'] })} />
     </div>
   )
 }
@@ -85,7 +83,7 @@ function JobTab({ env, employee, employees }: { env: HrEnv; employee: EmployeeRe
   return (
     <div className="hr-card">
       <EmployeeFields form={form} setForm={setForm} errors={errors} env={env} employees={employees} empId={employee.id} />
-      <div className="hr-actions"><button className="btn pri" disabled={busy} onClick={() => void save()}>Save</button></div>
+      <div className="hr-actions"><Button variant="primary" disabled={busy} onClick={() => void save()}>Save</Button></div>
     </div>
   )
 }
@@ -136,7 +134,7 @@ function PersonalTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }
         <Field label="Account number" error={errors.account}><input inputMode="numeric" value={form.account} onChange={event => set({ account: event.target.value })} /></Field>
         <Field label="IFSC" error={errors.ifsc}><input autoCapitalize="characters" value={form.ifsc} onChange={event => set({ ifsc: event.target.value.toUpperCase() })} placeholder="HDFC0001234" /></Field>
       </div>
-      <div className="hr-actions"><button className="btn pri" onClick={() => void save()}>Save</button></div>
+      <div className="hr-actions"><Button variant="primary" onClick={() => void save()}>Save</Button></div>
     </div>
   )
 }
@@ -178,7 +176,7 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
       <div className="hr-card">
         <div className="hr-form">
           <Field label="Monthly gross (to split by default)"><input inputMode="decimal" value={gross} onChange={event => setGross(event.target.value)} /></Field>
-          <div className="hr-actions"><button className="btn" disabled={!(Number(gross) > 0)} onClick={() => setStructure(defaultStructure(Number(gross), env.settings))}>Apply default split</button></div>
+          <div className="hr-actions"><Button disabled={!(Number(gross) > 0)} onClick={() => setStructure(defaultStructure(Number(gross), env.settings))}>Apply default split</Button></div>
         </div>
         <div className="hr-form">
           <Field label="Basic (monthly)"><input inputMode="decimal" value={structure.basic || ''} onChange={event => set({ basic: Number(event.target.value) || 0 })} /></Field>
@@ -188,10 +186,10 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
           <div className="hr-line" key={index}>
             <input aria-label="Allowance name" value={item.name} onChange={event => set({ allowances: structure.allowances.map((row, at) => (at === index ? { ...row, name: event.target.value } : row)) })} />
             <input aria-label="Allowance amount" inputMode="decimal" value={item.amount || ''} onChange={event => set({ allowances: structure.allowances.map((row, at) => (at === index ? { ...row, amount: Number(event.target.value) || 0 } : row)) })} />
-            <button className="ico" aria-label="Remove allowance" onClick={() => set({ allowances: structure.allowances.filter((_, at) => at !== index) })}><Trash2 size={14} /></button>
+            <IconButton label="Remove allowance" onClick={() => set({ allowances: structure.allowances.filter((_, at) => at !== index) })} icon={<Trash2 size={14} />} />
           </div>
         ))}
-        <div className="hr-actions"><button className="btn" onClick={() => set({ allowances: [...structure.allowances, { name: '', amount: 0 }] })}>Add allowance</button></div>
+        <div className="hr-actions"><Button onClick={() => set({ allowances: [...structure.allowances, { name: '', amount: 0 }] })}>Add allowance</Button></div>
         <div className="hr-checks">
           {(['epf', 'esi', 'pt', 'tds'] as const).map(key => <label className="hr-check" key={key}><input type="checkbox" checked={structure[key]} onChange={event => set({ [key]: event.target.checked })} />{key.toUpperCase()}</label>)}
         </div>
@@ -200,10 +198,10 @@ function SalaryTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
           <Field label="Effective from"><input type="date" value={effective} onChange={event => setEffective(event.target.value)} /></Field>
           <Field label="Reason (optional)"><input value={reason} onChange={event => setReason(event.target.value)} /></Field>
           {hasSalary && <Field label="Designation (promotion, optional)"><input list="hr-revision-designations" value={designation} onChange={event => setDesignation(event.target.value)} /><datalist id="hr-revision-designations">{env.settings.designations.map(item => <option key={item} value={item} />)}</datalist></Field>}
-          {hasSalary && <Field label="Department (transfer, optional)"><select value={department} onChange={event => setDepartment(event.target.value)}><option value="">None</option>{env.settings.departments.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}</select></Field>}
+          {hasSalary && <Select label="Department (transfer, optional)" value={department} options={[{ value: '', label: 'None' }, ...env.settings.departments.map(item => ({ value: item.name, label: item.name }))]} onChange={value => setDepartment(value)} />}
         </div>
         {error && <Banner tone="bad">{error}</Banner>}
-        <div className="hr-actions"><button className="btn pri" onClick={() => void save()}>{hasSalary ? 'Submit revision for approval' : 'Save structure'}</button></div>
+        <div className="hr-actions"><Button variant="primary" onClick={() => void save()}>{hasSalary ? 'Submit revision for approval' : 'Save structure'}</Button></div>
       </div>
       <h3 className="hr-h">History</h3>
       {history.length ? <div className="hr-list">{history.map((item, index) => <div className="hr-card hr-row" key={index}><div><b>From {fmtDate(item.effectiveDate)}</b><div className="hr-muted">Gross {money(structureGross(item.structure))}{item.reason ? ` - ${item.reason}` : ''}</div></div></div>)}</div> : <Empty>No changes recorded yet.</Empty>}
@@ -246,11 +244,11 @@ function DocumentsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord 
     <>
       <div className="hr-card">
         <div className="hr-form">
-          <Field label="Type"><select value={type} onChange={event => setType(event.target.value)}>{DOC_TYPES.map(item => <option key={item}>{item}</option>)}</select></Field>
+          <Select label="Type" value={type} options={DOC_TYPES.map(item => ({ value: String(item), label: String(item) }))} onChange={value => setType(value)} />
           <Field label="Expiry (optional)"><input type="date" value={expiry} onChange={event => setExpiry(event.target.value)} /></Field>
           <Field label="File"><input type="file" onChange={event => setFile(event.target.files?.[0] ?? null)} /></Field>
         </div>
-        <div className="hr-actions"><button className="btn pri" disabled={!file || busy} onClick={() => void upload()}>Upload</button></div>
+        <div className="hr-actions"><Button variant="primary" disabled={!file || busy} onClick={() => void upload()}>Upload</Button></div>
       </div>
       {documents.length ? <div className="hr-list">{documents.map(item => {
         const state = expiryState(item.expiry, todayIst())
@@ -259,8 +257,8 @@ function DocumentsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord 
             <div><b>{item.type}</b><div className="hr-muted">{item.name}{item.expiry ? ` - expires ${fmtDate(item.expiry)}` : ''}</div></div>
             <div className="hr-end">
               {state === 'expired' && <Pill tone="bad">Expired</Pill>}{state === 'soon' && <Pill tone="warn">Expires soon</Pill>}
-              <button className="btn" onClick={() => void openStoredFile(item.path)}>Open</button>
-              <button className="ico" aria-label="Delete document" onClick={() => setDeleting(item)}><Trash2 size={14} /></button>
+              <Button onClick={() => void openStoredFile(item.path)}>Open</Button>
+              <IconButton label="Delete document" onClick={() => setDeleting(item)} icon={<Trash2 size={14} />} />
             </div>
           </div>
         )
@@ -312,14 +310,14 @@ function AssetsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord }) 
           <Field label="Asset"><input value={name} placeholder="Laptop, phone, SIM…" onChange={event => setName(event.target.value)} /></Field>
           <Field label="Tag or serial (optional)"><input value={tag} onChange={event => setTag(event.target.value)} /></Field>
         </div>
-        <div className="hr-actions"><button className="btn pri" disabled={!name.trim()} onClick={() => void add()}>Issue asset</button></div>
+        <div className="hr-actions"><Button variant="primary" disabled={!name.trim()} onClick={() => void add()}>Issue asset</Button></div>
       </div>
       {assets.rows.length ? <div className="hr-list">{assets.rows.map(asset => (
         <div className="hr-card hr-row" key={asset.id}>
           <div><b>{asset.name}{asset.tag ? ` (${asset.tag})` : ''}</b><div className="hr-muted">{asset.issuedOn ? `Issued ${fmtDate(asset.issuedOn)}` : ''}{asset.returnedOn ? ` - returned ${fmtDate(asset.returnedOn)}` : ''}</div></div>
           <div className="hr-end">
-            {!asset.returnedOn && <button className="btn" onClick={() => void updateDoc(doc(db, 'hr_assets', asset.id), { returnedOn: todayIst() })}>Mark returned</button>}
-            <button className="ico" aria-label="Delete asset" onClick={() => setDeletingAsset(asset.id)}><Trash2 size={14} /></button>
+            {!asset.returnedOn && <Button onClick={() => void updateDoc(doc(db, 'hr_assets', asset.id), { returnedOn: todayIst() })}>Mark returned</Button>}
+            <IconButton label="Delete asset" onClick={() => setDeletingAsset(asset.id)} icon={<Trash2 size={14} />} />
           </div>
         </div>
       ))}</div> : <Empty>No assets recorded.</Empty>}
@@ -345,13 +343,13 @@ function LettersTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord })
     <>
       <div className="hr-card">
         <div className="hr-form">
-          <Field label="Template"><select value={templateId} onChange={event => setTemplateId(event.target.value)}>{env.settings.letterTemplates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <Select label="Template" value={templateId} options={env.settings.letterTemplates.map(item => ({ value: item.id, label: item.name }))} onChange={value => setTemplateId(value)} />
           <label className="hr-check"><input type="checkbox" checked={email} disabled={!employee.email} onChange={event => setEmail(event.target.checked)} />Email a copy to {employee.email || 'the employee (no email on file)'}</label>
         </div>
-        <div className="hr-actions"><button className="btn pri" disabled={busy || !templateId} onClick={() => void issue()}>Issue letter</button></div>
+        <div className="hr-actions"><Button variant="primary" disabled={busy || !templateId} onClick={() => void issue()}>Issue letter</Button></div>
       </div>
       {letters.rows.length ? <div className="hr-list">{[...letters.rows].sort((a, b) => b.issuedAt - a.issuedAt).map(letter => (
-        <div className="hr-card hr-row" key={letter.id}><div><b>{letter.title}</b><div className="hr-muted">{fmtDate(new Date(letter.issuedAt).toISOString())} by {letter.issuedBy}</div></div><button className="btn" onClick={() => void openStoredFile(letter.path)}>Download</button></div>
+        <div className="hr-card hr-row" key={letter.id}><div><b>{letter.title}</b><div className="hr-muted">{fmtDate(new Date(letter.issuedAt).toISOString())} by {letter.issuedBy}</div></div><Button onClick={() => void openStoredFile(letter.path)}>Download</Button></div>
       ))}</div> : <Empty>No letters issued yet.</Empty>}
     </>
   )
@@ -367,7 +365,7 @@ export function EmployeeFile({ env, empId, tab, onTab }: { env: HrEnv; empId: st
   return (
     <div className="hr-page">
       <div className="hr-row">
-        <a className="btn" href="#/hr-employees"><ArrowLeft size={14} />Employees</a>
+        <Button href="#/hr-employees" icon={<ArrowLeft size={14} />}>Employees</Button>
         <Pill tone={stateTone(employee.status)}>{employee.status}</Pill>
       </div>
       <div><h2 className="hr-title">{employee.name}</h2><span className="hr-muted">{[employee.designation, employee.department, employee.email].filter(Boolean).join(' - ')}</span></div>

@@ -174,7 +174,7 @@ describe('UX2-C1 Performance.tsx: salary revision dialog and probation forms (so
   const source = read('./hr/pages/Performance.tsx')
   it('Review is disabled until the amount is valid and the date is a real day', () => {
     expect(source).toContain('const canReview = !!preview?.valid && isIsoDay(effectiveDate)')
-    expect(source).toContain('disabled={!canReview} onClick={() => setReview(true)}>Review</button>')
+    expect(source).toContain('disabled={!canReview} onClick={() => setReview(true)}>Review</Button>') // ui Button replaced the raw button
   })
   it('"Propose revision" (the submit) only exists in the review footer, which shows current and new together', () => {
     const footer = source.slice(source.indexOf('footer={review'), source.indexOf('>Review</button>'))
@@ -206,7 +206,8 @@ describe('UX2-C1 Performance.tsx: salary revision dialog and probation forms (so
     expect(source).toContain('payload.lastWorkingDay = lastDay')
   })
   it('terminate is styled as destructive and the dialog closes only on success', () => {
-    expect(source).toContain("asking.outcome === 'terminate' ? ' danger' : ''")
+    // ui Button: the destructive look is variant="danger"
+    expect(source).toContain("variant={asking.outcome === 'terminate' ? 'danger' : 'primary'}")
     expect(source).toContain('if (result.ok) setAsking(null)')
     expect(source).toContain('if (result.ok) setRevising(null)')
   })
@@ -222,7 +223,7 @@ describe('UX2-C1 Payroll.tsx: approval confirm text', () => {
     expect(source).toContain('net total <b>{inr(run.data.totals.net)}</b>')
   })
   it('the Approve button opens the dialog instead of locking at once', () => {
-    expect(source).toContain('onClick={() => setApproving(true)}>Approve</button>')
+    expect(source).toContain('onClick={() => setApproving(true)}>Approve</Button>') // ui Button replaced the raw button
   })
 })
 

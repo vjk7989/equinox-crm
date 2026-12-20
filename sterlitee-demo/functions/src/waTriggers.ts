@@ -1,35 +1,40 @@
 import './options'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { sanitizeMail } from './mailSettings'
 import { sanitizeWhatsApp } from './waSettings'
 import {
-  CP_SOURCE, buildOutbox, dealContext, dedupeKeyOf, formatVisit, leadContext, matchTemplates, templateById,
-  type Candidate, type Context, type Row, type TemplateLite, type TriggerEvent,
+  CP_SOURCE, buildMailOutbox, buildOutbox, dealContext, dedupeKeyOf, formatVisit, leadContext, matchTemplates, templateById,
+  type Candidate, type Channel, type Context, type Row, type TemplateLite, type TriggerEvent,
 } from './waTriggerLib'
 
 const ALREADY_EXISTS = 6
+const CHANNELS: Channel[] = ['whatsapp', 'email']
 
 type Config = { templates: TemplateLite[]; statuses: Row[]; stageRules: Row }
 
 const record = (value: unknown): Row => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Row) : {})
 
-// Null when WhatsApp is off, so nothing is enqueued.
+// Null when both channels are off, so nothing is enqueued. A channel that is off drops its templates, so the other still runs.
 export async function loadConfig(db: Firestore): Promise<Config | null> {
   const [settings, templates, leadSettings] = await Promise.all(['crm_settings', 'templates', 'lead_settings'].map(id => db.doc(`shared_documents/${id}`).get()))
-  if (!sanitizeWhatsApp(record(settings.data()?.doc).whatsapp).enabled) return null
+  const crm = record(settings.data()?.doc)
+  const on: Record<Channel, boolean> = { whatsapp: sanitizeWhatsApp(crm.whatsapp).enabled, email: sanitizeMail(crm.mail).enabled }
+  if (!on.whatsapp && !on.email) return null
   const lead = record(leadSettings.data()?.doc)
   const list = record(templates.data()?.doc).templates
   const objects = (value: unknown) => (Array.isArray(value) ? value.filter(item => typeof item === 'object' && item !== null && !Array.isArray(item)) : [])
-  return { templates: objects(list) as TemplateLite[], statuses: objects(lead.statuses) as Row[], stageRules: record(lead.dealStageRules) }
+  return { templates: (objects(list) as TemplateLite[]).filter(template => (template.channel === 'email' ? on.email : on.whatsapp)), statuses: objects(lead.statuses) as Row[], stageRules: record(lead.dealStageRules) }
 }
 
 // The outbox id is sha1(dedupeKey), so a repeated trigger or a re-run creates nothing new.
 export async function enqueue(db: Firestore, candidates: Candidate[], now = Date.now()): Promise<number> {
   let created = 0
   for (const candidate of candidates) {
-    const item = buildOutbox(candidate, now)
+    const email = candidate.template.channel === 'email'
+    const item = email ? buildMailOutbox(candidate, now) : buildOutbox(candidate, now)
     try {
-      await db.doc(`wa_outbox/${item.id}`).create(item.data)
+      await db.doc(`${email ? 'mail_outbox' : 'wa_outbox'}/${item.id}`).create(item.data)
       created += 1
     } catch (error) {
       const code = (error as { code?: unknown }).code
@@ -47,10 +52,10 @@ export async function onLeadCreated(db: Firestore, leadId: string, lead: Row, no
   if (!config) return 0
   const context = leadContext(lead)
   const source = String(lead.source ?? '')
-  const items = [
-    ...matchTemplates(config.templates, 'new_lead', source).map(template => candidate('new_lead', leadId, template, 'created', leadId, context)),
-    ...(source === CP_SOURCE ? matchTemplates(config.templates, 'cp_registration').map(template => candidate('cp_registration', leadId, template, 'created', leadId, context)) : []),
-  ]
+  const items = CHANNELS.flatMap(channel => [
+    ...matchTemplates(config.templates, 'new_lead', source, channel).map(template => candidate('new_lead', leadId, template, 'created', leadId, context)),
+    ...(source === CP_SOURCE ? matchTemplates(config.templates, 'cp_registration', '', channel).map(template => candidate('cp_registration', leadId, template, 'created', leadId, context)) : []),
+  ])
   return enqueue(db, items, now)
 }
 
@@ -58,8 +63,9 @@ export async function onLeadStatusChanged(db: Firestore, leadId: string, before:
   if (before.status === after.status || typeof after.status !== 'string') return 0
   const config = await loadConfig(db)
   if (!config) return 0
-  const template = templateById(config.templates, config.statuses.find(status => status.id === after.status)?.autoTemplateId)
-  return template ? enqueue(db, [candidate('lead_status', leadId, template, after.status, leadId, leadContext(after))], now) : 0
+  const rule = config.statuses.find(status => status.id === after.status)
+  const templates = [templateById(config.templates, rule?.autoTemplateId), templateById(config.templates, rule?.autoEmailTemplateId, 'email')].filter((template): template is TemplateLite => !!template)
+  return enqueue(db, templates.map(template => candidate('lead_status', leadId, template, after.status as string, leadId, leadContext(after))), now)
 }
 
 export async function resolveDealLead(db: Firestore, deal: Row): Promise<string> {
@@ -84,17 +90,18 @@ export async function onDealStageChanged(db: Firestore, dealId: string, before: 
   if (before.stage === after.stage || typeof after.stage !== 'string') return 0
   const config = await loadConfig(db)
   if (!config) return 0
-  const template = templateById(config.templates, record(config.stageRules[after.stage]).autoTemplateId)
-  if (!template) return 0
+  const rule = record(config.stageRules[after.stage])
+  const templates = [templateById(config.templates, rule.autoTemplateId), templateById(config.templates, rule.autoEmailTemplateId, 'email')].filter((template): template is TemplateLite => !!template)
+  if (!templates.length) return 0
   const leadId = await resolveDealLead(db, after)
-  return leadId ? enqueue(db, [candidate('deal_stage', dealId, template, after.stage, leadId, dealContext(after))], now) : 0
+  return leadId ? enqueue(db, templates.map(template => candidate('deal_stage', dealId, template, after.stage as string, leadId, dealContext(after))), now) : 0
 }
 
 export async function onVisitCreated(db: Firestore, visitId: string, visit: Row, now = Date.now()): Promise<number> {
   if (visit.status !== 'Scheduled' || typeof visit.leadId !== 'string' || !visit.leadId) return 0
   const config = await loadConfig(db)
   if (!config) return 0
-  const templates = matchTemplates(config.templates, 'site_visit_scheduled')
+  const templates = CHANNELS.flatMap(channel => matchTemplates(config.templates, 'site_visit_scheduled', '', channel))
   if (!templates.length) return 0
   const lead = (await db.doc(`crm_leads/${visit.leadId}`).get()).data()
   if (!lead) return 0

@@ -415,6 +415,11 @@ service cloud.firestore {
     match /wa_outbox/{id} { allow read: if marketing(); allow write: if false; }
     match /wa_stats/{id} { allow read: if marketing(); allow write: if false; }
     match /wa_optouts/{id} { allow read: if marketing(); allow write: if false; }
+    // Bot sessions and email queue/caps/opt-outs: written by the server only. integrations/mail (the unsubscribe key) has no rule, so clients can never read it.
+    match /wa_bot_sessions/{id} { allow read: if marketing(); allow write: if false; }
+    match /mail_outbox/{id} { allow read: if marketing(); allow write: if false; }
+    match /mail_stats/{id} { allow read: if marketing(); allow write: if false; }
+    match /mail_optouts/{id} { allow read: if marketing(); allow write: if false; }
     match /integrations/whatsapp { allow read: if admin(); allow write: if false; }
 
     // MCube webhook key; the functions read it with the Admin SDK.

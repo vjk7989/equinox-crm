@@ -172,3 +172,23 @@ describe('sendMail', () => {
     expect(await sendMail(FROM, TO, 's', 'h')).toBe('')
   })
 })
+
+describe('buildMime options', () => {
+  it('is unchanged without options', () => {
+    const mime = buildMime(FROM, TO, 'Hello', '<p>x</p>', [], 'B')
+    expect(mime).toContain(`From: ${FROM}\r\nTo: ${TO}\r\nSubject: Hello\r\nMIME-Version: 1.0`)
+    expect(mime).not.toContain('Reply-To')
+  })
+  it('adds a quoted from name, reply-to and safe custom headers', () => {
+    const mime = buildMime(FROM, TO, 'Hello', '<p>x</p>', [], 'B', { fromName: 'Sterlitee, Regal "Park"', replyTo: 'r@x.co\r\nBcc: z', headers: { 'List-Unsubscribe': '<https://u>', 'Bad Name': 'x', 'X-A': 'v\r\nBcc: y' } })
+    expect(mime).toContain('From: "Sterlitee, Regal Park" <info@sterlitee.com>')
+    expect(mime).toContain('Reply-To: r@x.co Bcc: z\r\n')
+    expect(mime).toContain('List-Unsubscribe: <https://u>')
+    expect(mime).toContain('X-A: v Bcc: y')
+    expect(mime).not.toContain('Bad Name')
+    expect(mime).not.toMatch(/\r\nBcc:/)
+  })
+  it('encodes a non-ASCII from name', () => {
+    expect(buildMime(FROM, TO, 's', 'h', [], 'B', { fromName: 'स्टर्लाइट' })).toMatch(/From: =\?UTF-8\?B\?.+\?= <info@sterlitee.com>/)
+  })
+})

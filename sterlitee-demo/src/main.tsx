@@ -9,6 +9,7 @@ import './styles.css'
 import './styles/mobile-shell.css'
 import './styles/mobile-record.css'
 import './styles/mobile-admin.css'
+import './styles/dialog.css'
 import { applyStoredTheme } from './theme'
 import { ErrorBoundary, startMonitoring } from './monitoring'
 const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))

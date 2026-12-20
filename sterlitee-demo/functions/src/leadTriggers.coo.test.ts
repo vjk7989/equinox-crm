@@ -64,7 +64,7 @@ describe('B4 follow-up task on status change', () => {
     await leadEvent({ status: 'pre-fresh', name: 'Asha' }, { status: 'pre-rnr', name: 'Asha', exec: 'Ravi', execEmail: 'ravi@x.com' })
     expect(tasks()).toEqual(['crm_tasks/fu-L1-pre-rnr-2026121818'])
     const task = fake.docs.get(tasks()[0])!
-    expect(task).toMatchObject({ kind: 'call', leadId: 'L1', exec: 'Ravi', execEmail: 'ravi@x.com', status: 'Open', start: '2026-12-19T18:45:00.000Z' })
+    expect(task).toMatchObject({ kind: 'call', leadId: 'L1', exec: 'Ravi', execEmail: 'ravi@x.com', status: 'Open', start: '2026-12-21T11:50:00.000Z' })
   })
 
   it('replaying the same event creates nothing more and does not throw', async () => {

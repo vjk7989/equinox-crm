@@ -145,7 +145,7 @@ export function decide(approval: Approval, actor: Requester, decision: 'approve'
   if (!allowed && !override) return { ok: false, error: 'This step is waiting for someone else' }
   let nextAmount = approval.amount
   if (decision === 'reduce') {
-    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0 || amount >= approval.amount) return { ok: false, error: 'A reduced amount must be lower than the requested amount' }
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount >= approval.amount) return { ok: false, error: 'A reduced amount must be lower than the requested amount' }
     nextAmount = amount
   }
   const trimmed = note.trim()

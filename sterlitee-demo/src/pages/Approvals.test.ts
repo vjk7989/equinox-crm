@@ -28,11 +28,13 @@ describe('ApprovalsPage', () => {
     const html = render()
     expect(html).toContain('Waiting for me (1)')
     expect(html).toContain('D9')
-    expect(html).toContain('asked ₹1,50,000')
-    expect(html).toContain('Chain: Sales Manager (pending) → admin (pending)')
+    expect(html).toContain('admin: pending')
+    expect(html).toContain('Requested ₹1,50,000')
+    expect(html).toContain('Sales Manager: pending')
     expect(html).toContain('Log (1)')
     expect(html).toContain('client asked')
-    for (const label of ['Approve', 'Approve lower amount', 'Reject']) expect(html).toContain(`>${label}</button>`)
+    expect(html).not.toContain('Lower amount (₹)')
+    for (const label of ['Approve', 'Approve a lower amount', 'Reject']) expect(html).toContain(`>${label}</button>`)
   })
   it('shows an owner-change payload in words', () => {
     state.rows = [mk('a3', { type: 'owner-transfer', amount: 0, requestedAmount: 0, payload: { ownerParty: 'Landowner', ownerSharePct: 40 } })]

@@ -14,6 +14,7 @@ export type LossReport = { total: number; reasons: Tally[]; competitors: Tally[]
 
 const DAY_MS = 86_400_000
 export const NO_REASON = 'none'
+export const withoutReasonCount = (report: LossReport): number => report.reasons.find(item => item.key === NO_REASON)?.count ?? 0
 
 const tally = (map: Map<string, number>, label: (key: string) => string): Tally[] =>
   [...map].map(([key, count]) => ({ key, label: label(key), count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
@@ -37,7 +38,7 @@ export function buildLossReport(input: { leads: Row[]; statuses: LeadStatus[]; l
       if (!Number.isFinite(lost) || lost > now || now - lost > period * DAY_MS) continue
     }
     total++
-    const reason = String(lead.lossReason || NO_REASON)
+    const reason = String(lead.lossReason ?? '').trim() || NO_REASON
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
     if (lead.lossCompetitor) competitors.set(String(lead.lossCompetitor), (competitors.get(String(lead.lossCompetitor)) ?? 0) + 1)
     const from = lead.lossFrom ? resolveStatus(lead.lossFrom, statuses).status : null

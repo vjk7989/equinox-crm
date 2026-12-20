@@ -11,6 +11,7 @@ export type GreConfig = {
   permissions: GreSettings['permissions']
   texts: GreSettings['texts']
   waOptIn: GreSettings['waOptIn']
+  idleSeconds?: number
   phoneLength: number
 }
 

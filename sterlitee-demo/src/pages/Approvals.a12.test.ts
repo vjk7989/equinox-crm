@@ -36,13 +36,13 @@ describe('ApprovalsPage renders stored text as text', () => {
     state.rows = [mk('a2', { type: 'constructor' })]
     const html = render()
     expect(html).not.toContain('[native code]')
-    expect(html).toContain('<b>constructor</b>')
+    expect(html).toContain('></i>constructor</span>')
   })
   it('a step for a prototype-named role renders the role name', () => {
     state.rows = [mk('a3', { steps: [{ approver: { kind: 'role', role: 'toString' }, status: 'pending' }] })]
     const html = render()
     expect(html).not.toContain('[native code]')
-    expect(html).toContain('Chain: toString (pending)')
+    expect(html).toContain('toString: pending')
   })
   it('an unknown status does not offer decision buttons', () => {
     state.rows = [mk('a4', { status: 'cancelled' })]

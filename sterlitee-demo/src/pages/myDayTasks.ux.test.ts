@@ -73,7 +73,7 @@ describe('B: My Day rows link to the lead', () => {
   it('overdue task links when leadId, plain when undefined', () => {
     const overdue = panel(html, 'md-overdue')
     expect(overdue).toContain('href="#/leads/L3"')
-    expect(overdue).toMatch(/<div class="mem"><div><b>Old chore/)
+    expect(overdue).toMatch(/<div class="mem"><span class="muted">[^<]*<\/span><div><b>Old chore/)
   })
   it('never emits a link to #/leads/undefined or #/leads/null', () => {
     expect(html).not.toMatch(/#\/leads\/(undefined|null)"/)
@@ -125,8 +125,9 @@ describe('B: KPI tiles jump to panels without touching the hash route', () => {
 describe('B: phone panel order and touch targets (mobile-admin.css)', () => {
   const phoneBlock = adminCss.slice(adminCss.lastIndexOf('@media(max-width:600px){'))
   const order = (selector: string) => Number(phoneBlock.match(new RegExp(selector.replace(/[.#]/g, m => '\\' + m) + '\\{order:(\\d+)\\}'))?.[1])
-  it('Overdue, Tasks, Visits, New leads after the KPIs', () => {
-    const values = ['.myday .kpis', '.myday #md-overdue', '.myday #md-tasks', '.myday #md-visits', '.myday #md-new'].map(order)
+  it('Tasks, Visits, New leads, Overdue after the KPIs; Overdue first only when .late', () => {
+    const values = ['.myday .kpis', '.myday #md-tasks', '.myday #md-visits', '.myday #md-new', '.myday #md-overdue'].map(order)
+    expect(order('.myday.late #md-overdue')).toBe(1)
     expect(values.every(Number.isFinite)).toBe(true)
     expect([...values].sort((a, b) => a - b)).toEqual(values)
     expect(new Set(values).size).toBe(values.length)
@@ -166,10 +167,11 @@ describe('B: Tasks calendar sync messaging', () => {
   it('banner counts rows hidden by the Open filter (Done error row still raises it)', () => {
     expect(renderTasks({ tasks: [task('1', { calSync: 'error', status: 'Done' })] })).toContain(BANNER)
   })
-  it('Synced chip kept; Pending kept', () => {
-    const html = renderTasks({ tasks: [task('1', { calSync: 'synced' }), task('2', { calSync: '' })] })
+  it('Synced chip kept; Pending only for calSync pending, not for a calendar never connected', () => {
+    const html = renderTasks({ tasks: [task('1', { calSync: 'synced' }), task('2', { calSync: 'pending' })] })
     expect(html).toContain('Synced')
     expect(html).toContain('Pending')
+    expect(renderTasks({ tasks: [task('3', { calSync: '' })] })).not.toContain('Pending')
   })
 })
 

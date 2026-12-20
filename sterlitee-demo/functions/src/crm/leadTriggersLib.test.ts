@@ -33,7 +33,7 @@ describe('planLeadChange', () => {
   it('creates a deterministic follow-up task when the status changes to one with a follow-up', () => {
     const plan = planLeadChange({ ...lead, status: 'pre-fresh' }, lead, 'L1', rules, AT)
     expect(plan.task?.id).toBe('fu-L1-pre-rnr-2026121809')
-    expect(plan.task?.data).toMatchObject({ kind: 'call', leadId: 'L1', exec: 'Ravi', execEmail: 'ravi@x.com', status: 'Open', start: '2026-12-19T09:45:00.000Z', end: '2026-12-19T10:15:00.000Z' })
+    expect(plan.task?.data).toMatchObject({ kind: 'call', leadId: 'L1', exec: 'Ravi', execEmail: 'ravi@x.com', status: 'Open', start: '2026-12-21T11:50:00.000Z', end: '2026-12-21T12:20:00.000Z' })
     expect(planLeadChange({ ...lead, status: 'pre-fresh' }, lead, 'L1', rules, AT)).toEqual(plan)
   })
   it('creates a task for a newly created lead already in that status', () => {

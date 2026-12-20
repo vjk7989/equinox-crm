@@ -58,7 +58,7 @@ export function inboxQueries(email: string, role: string): Query[] {
   ]
 }
 
-export function useApprovals(email: string, role: string): { rows: ApprovalRow[]; failed: boolean } {
+export function useApprovals(email: string, role: string): { rows: ApprovalRow[]; failed: boolean; loading: boolean } {
   // Snapshots are filed under the user they were opened for, so a late one from a previous user or role is never shown.
   const who = `${lower(email)}|${lower(role)}`
   const [parts, setParts] = useState<Record<string, ApprovalRow[]>>({})
@@ -69,7 +69,8 @@ export function useApprovals(email: string, role: string): { rows: ApprovalRow[]
   }, [email, role, who])
   const byId = new Map<string, ApprovalRow>()
   for (const [key, part] of Object.entries(parts)) if (key.startsWith(`${who}#`)) for (const row of part) byId.set(row.id, row)
-  return { rows: [...byId.values()], failed: failedFor === who }
+  const loaded = Object.keys(parts).filter(key => key.startsWith(`${who}#`)).length
+  return { rows: [...byId.values()], failed: failedFor === who, loading: failedFor !== who && loaded < (role ? 3 : 2) }
 }
 
 export type CallResult = { ok: true; id: string; status: string } | { ok: false; error: string }
@@ -103,6 +104,16 @@ export const approverText = (approver: Approver, roleLabels: Record<string, stri
 // Checks a reduce before it is sent; the server checks again.
 export function reduceError(raw: string, current: number): string {
   const value = Number(raw)
-  if (!raw.trim() || !Number.isFinite(value) || value < 0) return 'Enter the lower amount to approve'
+  if (!raw.trim() || !Number.isFinite(value) || value <= 0) return 'Enter the lower amount to approve'
+  if (!Number.isInteger(value)) return 'Enter a whole rupee amount'
   return value >= current ? 'The reduced amount must be lower than the requested amount' : ''
+}
+
+// "3 h ago" for the request card; the clock is passed in so it is testable.
+export function ageText(at: number, now: number): string {
+  if (!at) return ''
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`
+  return `${Math.floor(minutes / 1440)} d ago`
 }

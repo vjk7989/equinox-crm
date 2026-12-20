@@ -41,7 +41,7 @@ describe('sanitizeForms: section and order', () => {
   })
 
   it('garbage documents give the defaults', () => {
-    for (const raw of [null, undefined, [], 'x', { leads: [] }, { leads: null }]) expect(sanitizeForms(raw)).toEqual({ leads: { config: { required: true } }, deals: {}, visits: {}, payments: {} })
+    for (const raw of [null, undefined, [], 'x', { leads: [] }, { leads: null }]) expect(sanitizeForms(raw)).toEqual({ leads: { config: { required: true } }, deals: {}, visits: {}, payments: {}, visitDoneRequires: ['config', 'budgetRange'] })
   })
 
   it('fieldLabel falls back when the label is empty', () => {

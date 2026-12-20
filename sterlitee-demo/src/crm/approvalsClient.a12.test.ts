@@ -182,17 +182,17 @@ describe('parseApproval with junk docs', () => {
 
 describe('reduceError', () => {
   it.each([
-    ['0', 500, ''],
+    ['0', 500, 'Enter the lower amount to approve'],
     ['500', 500, 'The reduced amount must be lower than the requested amount'],
     ['501', 500, 'The reduced amount must be lower than the requested amount'],
     ['-1', 500, 'Enter the lower amount to approve'],
-    ['249.5', 500, ''],
+    ['249.5', 500, 'Enter a whole rupee amount'],
     ['abc', 500, 'Enter the lower amount to approve'],
     ['', 500, 'Enter the lower amount to approve'],
     ['   ', 500, 'Enter the lower amount to approve'],
     ['Infinity', 500, 'Enter the lower amount to approve'],
     ['NaN', 500, 'Enter the lower amount to approve'],
-    ['499.99', 500, ''],
+    ['499.99', 500, 'Enter a whole rupee amount'],
     ['500.0', 500, 'The reduced amount must be lower than the requested amount'],
   ])('%j against %d', (raw, current, expected) => {
     expect(reduceError(raw, current)).toBe(expected)

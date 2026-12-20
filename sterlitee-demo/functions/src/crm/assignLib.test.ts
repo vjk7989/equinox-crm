@@ -81,6 +81,6 @@ describe('sanitizeAssign', () => {
   it('defaults, clamps and filters', () => {
     expect(sanitizeAssign(null)).toEqual(DEFAULT_ASSIGN)
     const clean = sanitizeAssign({ enabled: false, weights: { availability: 500, openLeads: -1, conversion: 'x' }, eligibleRoles: ['manager', 'bad role!', 'manager'], requireReason: false })
-    expect(clean).toEqual({ enabled: false, weights: { availability: 100, openLeads: 0, conversion: 30 }, eligibleRoles: ['manager'], requireReason: false })
+    expect(clean).toEqual({ enabled: false, weights: { availability: 100, openLeads: 0, conversion: 30 }, eligibleRoles: ['manager'], requireReason: false, reclaimOrphans: true })
   })
 })

@@ -3,6 +3,8 @@ import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../fu
 import { DEFAULT_TELEPHONY, sanitizeTelephony, type Telephony } from '../../functions/src/mcubeLib'
 import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaSettings'
 import { DEFAULT_WHATSAPP, sanitizeWhatsApp, type WhatsAppSettings } from '../../functions/src/waSettings'
+import { DEFAULT_MAIL, sanitizeMail, type MailSettings } from '../../functions/src/mailSettings'
+import { DEFAULT_WA_BOT, sanitizeBot, type WaBotSettings } from '../../functions/src/waBotLib'
 import { DEFAULT_META_MANAGE, sanitizeMetaManage, type MetaManageSettings } from '../../functions/src/metaManageDefaults'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
@@ -37,6 +39,8 @@ export type CrmSettings = {
   website: WebsiteSettings
   meta: MetaSettings
   whatsapp: WhatsAppSettings
+  waBot: WaBotSettings
+  mail: MailSettings
   metaManage: MetaManageSettings
   permissions: RolePermissions
   gre: GreSettings
@@ -56,7 +60,13 @@ export type CrmSettings = {
   approvals: ApprovalSettings
   inventoryControls: InventoryControls
   villaTypes: VillaType[]
+  callOutcomes: QuickItem[]
+  followUpShortcuts: FollowUpShortcut[]
 }
+// Small admin-editable pick lists (call outcomes, follow-up shortcuts). An item is hidden by unticking active, never lost.
+export type QuickItem = { id: string; label: string; active: boolean }
+// days after today at time (HH:MM, 24h): { days: 0, time: '18:00' } is "Today evening".
+export type FollowUpShortcut = QuickItem & { days: number; time: string }
 export type TelephonySettings = Telephony
 export { DEFAULT_TELEPHONY, sanitizeTelephony }
 export type CrmSettingsDoc = CrmSettings
@@ -106,6 +116,39 @@ export function sanitizeSupport(raw: unknown): SupportContact {
   return { email: /^[^\s@:<>]+@[^\s@:<>]+\.[^\s@:<>]+$/.test(email) ? email : '', phone: /^[+\d\s()-]*$/.test(phone) ? phone : '' }
 }
 
+const MAX_QUICK_ITEMS = 30
+const item = (id: string, label: string): QuickItem => ({ id, label, active: true })
+export const DEFAULT_CALL_OUTCOMES: QuickItem[] = [item('connected', 'Connected'), item('no_answer', 'No answer'), item('busy', 'Busy'), item('wrong_number', 'Wrong number')]
+export const DEFAULT_FOLLOW_UP_SHORTCUTS: FollowUpShortcut[] = [
+  { ...item('today_evening', 'Today evening'), days: 0, time: '18:00' },
+  { ...item('tomorrow', 'Tomorrow'), days: 1, time: '10:00' },
+  { ...item('in_3_days', 'In 3 days'), days: 3, time: '10:00' },
+  { ...item('next_week', 'Next week'), days: 7, time: '10:00' },
+]
+
+// Stored entries with a usable id and name are kept in the admin's order (repeat ids dropped). Nothing usable, or nothing active, falls back to the defaults.
+function sanitizeQuick<T extends QuickItem>(raw: unknown, defaults: T[], extra: (entry: Record<string, unknown>, base: T | undefined) => Omit<T, keyof QuickItem> | null): T[] {
+  if (!Array.isArray(raw)) return defaults.map(entry => ({ ...entry }))
+  const seen = new Set<string>()
+  const result: T[] = []
+  for (const entry of raw) {
+    if (!isRecord(entry) || result.length >= MAX_QUICK_ITEMS) continue
+    const id = text(entry.id, 40)
+    const label = text(entry.label, 40)
+    const more = extra(entry, defaults.find(base => base.id === id))
+    if (!/^[a-z0-9_-]+$/i.test(id) || !label || seen.has(id) || !more) continue
+    seen.add(id)
+    result.push({ id, label, active: entry.active !== false, ...more } as T)
+  }
+  return result.some(entry => entry.active) ? result : defaults.map(entry => ({ ...entry }))
+}
+export const sanitizeQuickItems = (raw: unknown, defaults: QuickItem[]): QuickItem[] => sanitizeQuick(raw, defaults, () => ({}))
+export const sanitizeFollowUpShortcuts = (raw: unknown): FollowUpShortcut[] => sanitizeQuick(raw, DEFAULT_FOLLOW_UP_SHORTCUTS, (entry, base) => {
+  const days = Number(entry.days ?? base?.days)
+  const time = typeof entry.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time) ? entry.time : base?.time ?? '10:00'
+  return Number.isInteger(days) && days >= 0 && days <= 365 ? { days, time } : null
+})
+
 export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   lists: freshDefaultLists(),
   scheduling: DEFAULT_SCHEDULING,
@@ -113,6 +156,8 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   website: DEFAULT_WEBSITE,
   meta: DEFAULT_META,
   whatsapp: DEFAULT_WHATSAPP,
+  waBot: DEFAULT_WA_BOT,
+  mail: DEFAULT_MAIL,
   metaManage: DEFAULT_META_MANAGE,
   permissions: DEFAULT_PERMISSIONS,
   gre: DEFAULT_GRE,
@@ -132,6 +177,8 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   approvals: DEFAULT_APPROVALS,
   inventoryControls: DEFAULT_INVENTORY_CONTROLS,
   villaTypes: DEFAULT_VILLA_TYPES,
+  callOutcomes: DEFAULT_CALL_OUTCOMES,
+  followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS,
 }
 
 export function sanitizeCrmSettings(raw: unknown): CrmSettings {
@@ -146,6 +193,8 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     website: sanitizeWebsite(stored.website),
     meta: sanitizeMeta(stored.meta),
     whatsapp: sanitizeWhatsApp(stored.whatsapp),
+    waBot: sanitizeBot(stored.waBot),
+    mail: sanitizeMail(stored.mail),
     metaManage: sanitizeMetaManage(stored.metaManage),
     permissions: sanitizePermissions(stored.permissions),
     gre: sanitizeGre(stored.gre),
@@ -165,6 +214,8 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     approvals: sanitizeApprovals(stored.approvals),
     inventoryControls: sanitizeInventoryControls(stored.inventoryControls),
     villaTypes: [...sanitizeVillaTypes(stored.villaTypes)],
+    callOutcomes: sanitizeQuickItems(stored.callOutcomes, DEFAULT_CALL_OUTCOMES),
+    followUpShortcuts: sanitizeFollowUpShortcuts(stored.followUpShortcuts),
   }
 }
 

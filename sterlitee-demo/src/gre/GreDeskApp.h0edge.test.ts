@@ -123,9 +123,17 @@ describe('GreDeskApp: clientRef (H1.1 one crypto.randomUUID per visitor, reused 
     await flush()
     expect(api.greSubmit.mock.calls[1][0].clientRef).not.toBe(first)
   })
-  it('a failed validation does not mint a clientRef or call the server', () => {
+  it('without consent the host step hands over to the guest screen and does not mint a clientRef or call the server', () => {
     const refs: { current: unknown }[] = []
-    button(desk(atStep4({ [S.values]: { ...READY, consent: '' } }), vi.fn(), refs).tree, 'Complete check-in').props.onClick?.()
+    const { tree, setters } = desk(atStep4({ [S.values]: { ...READY, consent: '' } }), vi.fn(), refs)
+    button(tree, 'Hand to guest').props.onClick?.()
+    expect(setters[16]).toHaveBeenCalledWith(true)
+    expect(api.greSubmit).not.toHaveBeenCalled()
+    expect(crypto.randomUUID).not.toHaveBeenCalled()
+  })
+  it('on the guest screen a missing consent tick still blocks the check-in', () => {
+    const refs: { current: unknown }[] = []
+    button(desk(atStep4({ [S.values]: { ...READY, consent: '' }, 16: true }), vi.fn(), refs).tree, 'Complete check-in').props.onClick?.()
     expect(api.greSubmit).not.toHaveBeenCalled()
     expect(crypto.randomUUID).not.toHaveBeenCalled()
   })

@@ -161,6 +161,70 @@ describe('processOutbox', () => {
     expect(sends()[0].body).toMatchObject({ type: 'text', text: { body: 'hi' } })
   })
 
+  it('sends interactive list, buttons and media with Meta payload shapes', async () => {
+    lead('L1', { waLastInboundAt: NOW - 3600_000 })
+    const base = { template: undefined, category: 'service', body: undefined }
+    outbox('l', { ...base, interactive: { type: 'list', header: 'H', body: 'Pick', footer: 'F', button: 'Open', rows: [{ id: 'n:a', title: 'A', description: 'd' }, { id: 'n:b', title: 'B' }] } })
+    outbox('b', { ...base, interactive: { type: 'button', body: 'Sure?', buttons: [{ id: 'c:yes', title: 'Yes' }] } })
+    outbox('m', { ...base, media: { type: 'document', link: 'https://x.test/a.pdf', filename: 'a.pdf', caption: 'Brochure' } })
+    outbox('i', { ...base, media: { type: 'image', link: 'https://x.test/a.png' } })
+    for (const id of ['l', 'b', 'm', 'i']) expect(await processOutbox(db, id, env)).toBe('sent')
+    const [list, button, doc, image] = sends().map(r => r.body)
+    expect(list).toMatchObject({ type: 'interactive', interactive: { type: 'list', header: { type: 'text', text: 'H' }, body: { text: 'Pick' }, footer: { text: 'F' }, action: { button: 'Open', sections: [{ rows: [{ id: 'n:a', title: 'A', description: 'd' }, { id: 'n:b', title: 'B' }] }] } } })
+    expect(button).toMatchObject({ interactive: { type: 'button', action: { buttons: [{ type: 'reply', reply: { id: 'c:yes', title: 'Yes' } }] } } })
+    expect(doc).toMatchObject({ type: 'document', document: { link: 'https://x.test/a.pdf', filename: 'a.pdf', caption: 'Brochure' } })
+    expect(image).toMatchObject({ type: 'image', image: { link: 'https://x.test/a.png' } })
+  })
+
+  it('timeline body lists row titles; interactive bypasses quiet hours and needs the window', async () => {
+    env.now = Date.parse('2026-12-19T17:00:00Z') // 22:30 IST
+    const item = { template: undefined, body: undefined, category: 'service', interactive: { type: 'list', body: 'Pick', rows: [{ id: 'n:a', title: 'Alpha' }, { id: 'n:b', title: 'Beta' }] } }
+    outbox('o1', item)
+    await processOutbox(db, 'o1', env)
+    expect(get('wa_outbox/o1')).toMatchObject({ status: 'failed', reason: 'session_closed' })
+    lead('L1', { waLastInboundAt: env.now }); outbox('o2', item)
+    expect(await processOutbox(db, 'o2', env)).toBe('sent')
+    expect(get('wa_messages/wamid.FAKE').body).toBe('Pick\n• Alpha\n• Beta')
+  })
+
+  it('bot outbox items mark the message bot: true, others do not', async () => {
+    lead('L1', { waLastInboundAt: NOW - 3600_000 })
+    outbox('o1', { template: undefined, category: 'service', text: 'a', source: 'bot' }); outbox('o2', { template: undefined, category: 'service', text: 'b' })
+    await processOutbox(db, 'o1', env)
+    expect(get('wa_messages/wamid.FAKE')).toMatchObject({ bot: true })
+    docs.delete('wa_messages/wamid.FAKE')
+    await processOutbox(db, 'o2', env)
+    expect(get('wa_messages/wamid.FAKE')).not.toHaveProperty('bot')
+  })
+
+  it('a later part of a reply waits for an earlier one in retry, then follows it', async () => {
+    lead('L1', { waLastInboundAt: NOW - 3600_000 })
+    const part = { template: undefined, category: 'service', body: undefined }
+    outbox('p0', { ...part, text: 'first', seq: 0 }); outbox('p1', { ...part, text: 'second', seq: 1, after: 'p0' })
+    fake.inject('messages', { status: 500, times: 1 })
+    expect(await processOutbox(db, 'p0', env)).toBe('queued')
+    expect(await processOutbox(db, 'p1', env)).toBeNull()
+    expect(get('wa_outbox/p1').status).toBe('queued')
+    env.now = NOW + 60_000
+    expect(await processOutbox(db, 'p0', env)).toBe('sent')
+    expect(get('wa_outbox/p1').status).toBe('sent')
+    expect(sends().map(r => ((r.body as Data).text as Data).body)).toEqual(['first', 'first', 'second'])
+  })
+
+  it('a later part goes out when the earlier one failed for good', async () => {
+    lead('L1', { waLastInboundAt: NOW - 3600_000 })
+    outbox('q0', { template: undefined, category: 'service', body: undefined, text: '', interactive: undefined, seq: 0 }); outbox('q1', { template: undefined, category: 'service', body: undefined, text: 'next', seq: 1, after: 'q0' })
+    expect(await processOutbox(db, 'q0', env)).toBe('failed')
+    expect(get('wa_outbox/q1').status).toBe('sent')
+  })
+
+  it('text with a link gets preview_url', async () => {
+    lead('L1', { waLastInboundAt: NOW - 3600_000 })
+    outbox('o1', { template: undefined, category: 'service', text: 'see https://x.test' }); outbox('o2', { template: undefined, category: 'service', text: 'plain' })
+    await processOutbox(db, 'o1', env); await processOutbox(db, 'o2', env)
+    expect(sends().map(r => (r.body as Data).text)).toMatchObject([{ preview_url: true }, { preview_url: false }])
+  })
+
   it('queues in quiet hours with sendAfter, and human replies bypass', async () => {
     env.now = Date.parse('2026-12-19T17:00:00Z') // 22:30 IST
     outbox('o1')

@@ -10,6 +10,7 @@ import { fmtStamp } from '../data/util'
 import { Empty, Pill, Tabs } from '../hr/hrUi'
 import { useDraft } from './crmSettings/section'
 import { MetaFormBuilder } from './MetaFormBuilder'
+import { ConfirmDialog } from '../ui/Dialog'
 
 type MetaProps = { save: (change: (current: CrmSettings) => CrmSettings) => void; notify: (message: string) => void }
 type MetaLead = { id: string; status: string; formId?: string; adName?: string; campaignName?: string; platform?: string; leadId?: string; error?: string; at?: string }
@@ -69,13 +70,12 @@ function FormsTab({ save, notify }: MetaProps) {
     setBusy(true)
     duplicateForm(form.id).then(() => { notify('Form duplicated'); load() }).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
   }
+  const [ask, setAsk] = useState<{ kind: 'test' | 'archive'; form: MetaForm } | null>(null)
   const testLead = (form: MetaForm) => {
-    if (!window.confirm(TEST_LEAD_CONFIRM)) return
     setBusy(true)
     sendTestLead(form.id).then(result => notify(testLeadOutcome(result))).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
   }
   const archive = (form: MetaForm) => {
-    if (!window.confirm('Archive this form? Ads using it stop collecting leads.')) return
     setBusy(true)
     archiveForm(form.id).then(() => { notify('Form archived'); load() }).catch(failure => setError(friendlyMetaError(failure))).finally(() => setBusy(false))
   }
@@ -101,8 +101,8 @@ function FormsTab({ save, notify }: MetaProps) {
             <div className="acts">
               <button className="btn" disabled={busy} aria-label={`Duplicate ${form.name}`} onClick={() => copy(form)}>Duplicate</button>
               <button className="btn" disabled={busy} aria-label={`Edit ${form.name}`} onClick={() => openBuilder(form)}>Edit</button>
-              {form.status === 'ACTIVE' && <button className="btn" disabled={busy} aria-label={`Send test lead to ${form.name}`} onClick={() => testLead(form)}>Send test lead</button>}
-              <button className="btn" disabled={busy || form.status === 'ARCHIVED'} aria-label={`Archive ${form.name}`} onClick={() => archive(form)}>Archive</button>
+              {form.status === 'ACTIVE' && <button className="btn" disabled={busy} aria-label={`Send test lead to ${form.name}`} onClick={() => setAsk({ kind: 'test', form })}>Send test lead</button>}
+              <button className="btn" disabled={busy || form.status === 'ARCHIVED'} aria-label={`Archive ${form.name}`} onClick={() => setAsk({ kind: 'archive', form })}>Archive</button>
             </div>
           </div>
           <label>Project
@@ -121,6 +121,16 @@ function FormsTab({ save, notify }: MetaProps) {
           ))}
         </div>
       ))}
+      {ask && (
+        <ConfirmDialog
+          title={ask.kind === 'test' ? 'Send a test lead?' : 'Archive this form?'}
+          body={<p>{ask.kind === 'test' ? TEST_LEAD_CONFIRM : `Archive "${ask.form.name}"? Ads using it stop collecting leads.`}</p>}
+          confirmLabel={ask.kind === 'test' ? 'Send test lead' : 'Archive form'}
+          destructive={ask.kind === 'archive'}
+          onConfirm={() => { const { kind, form } = ask; setAsk(null); if (kind === 'test') testLead(form); else archive(form) }}
+          onCancel={() => setAsk(null)}
+        />
+      )}
       {builder && <MetaFormBuilder title={builder.form ? `Edit "${builder.form.name}"` : 'New lead form'} initial={builder.initial} defaults={formDefaults} editing={!!builder.form} busy={busy} error={builderError} onSubmit={submitBuilder} onClose={() => setBuilder(null)} />}
     </div>
   )

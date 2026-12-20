@@ -3,6 +3,7 @@ import { Download, Wallet } from 'lucide-react'
 import { where } from 'firebase/firestore'
 import type { Payslip, RunTotals } from '../../../functions/src/hr/payrollLib'
 import { Chip, TopBar } from '../../ui'
+import { ConfirmDialog } from '../../ui/Dialog'
 import { inr } from '../../data/util'
 import { canCreate } from '../../auth/roles'
 import { useCrm } from '../../crm/context'
@@ -60,6 +61,7 @@ export function Payroll({ settings, notify }: PayrollProps) {
   const [month, setMonth] = useState(thisMonth)
   const [open, setOpen] = useState('')
   const [busy, setBusy] = useState(false)
+  const [approving, setApproving] = useState(false)
   const run = useDocument<Run>('hr_payroll_runs', month)
   const payslips = useCollection<Payslip & { id: string }>('hr_payslips', [where('month', '==', month)], month)
   const employees = useEmployees()
@@ -92,8 +94,11 @@ export function Payroll({ settings, notify }: PayrollProps) {
     <TopBar title="Payroll" icon={<Wallet size={16} />}>
       <label className="sel"><input type="month" aria-label="Payroll month" value={month} onChange={event => { if (event.target.value) setMonth(event.target.value) }} /></label>
       {canEdit && !locked && <button className="btn" disabled={busy || !verified} onClick={() => void act(() => hrPayrollCompute(month), 'Payroll computed')}>{status ? 'Recompute' : 'Compute'}</button>}
-      {canEdit && status === 'computed' && <button className="btn pri" disabled={busy} onClick={() => { if (confirm(`Approve payroll for ${month}? It locks the month, the attendance and every payslip.`)) void act(() => hrPayrollApprove(month), 'Payroll approved and released') }}>Approve</button>}
+      {canEdit && status === 'computed' && <button className="btn pri" disabled={busy} onClick={() => setApproving(true)}>Approve</button>}
     </TopBar>
+    {approving && <ConfirmDialog title={`Approve payroll for ${month}?`} destructive confirmLabel="Approve and lock" busy={busy}
+      body={<>This locks the month, the attendance and every payslip.{run.data?.totals && <> {run.data.totals.count} payslip{run.data.totals.count === 1 ? '' : 's'}, net total <b>{inr(run.data.totals.net)}</b>.</>}</>}
+      onCancel={() => setApproving(false)} onConfirm={() => { setApproving(false); void act(() => hrPayrollApprove(month), 'Payroll approved and released') }} />}
     <div className="pad">
       {!canEdit && <div className="note">You can view payroll but not change it.</div>}
       {canEdit && !verified && <div className="note">Statutory rates (EPF, ESI, PT, TDS) are not verified yet. Ask your accountant to confirm them in HR Settings; Compute stays off until then.</div>}

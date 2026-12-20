@@ -94,7 +94,7 @@ describe('AC3: App wiring (source)', () => {
 describe('AC1: no client UI path deletes a lead', () => {
   it('RecordDrawer for leads gets onDelete only for admin, and it archives instead of removing', () => {
     const line = app.split('\n').find(text => text.includes('<RecordDrawer'))!
-    const leadBranch = line.slice(line.indexOf("onDelete={cfg.id === 'leads'"), line.indexOf(': () => { if (confirm(`Delete'))
+    const leadBranch = line.slice(line.indexOf("onDelete={cfg.id === 'leads'"), line.indexOf(': () => setRemoval({ title: `Delete'))
     expect(leadBranch).toContain("role.id === 'admin'")
     expect(leadBranch).toContain('actions.patch(open.id, { archived: 1')
     expect(leadBranch).not.toContain('actions.remove')

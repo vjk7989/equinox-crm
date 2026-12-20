@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_GRE } from '../../functions/src/crm/greLib'
 import type { GreConfig } from './greApi'
-import { applyLookup, collect, emptyValues, validateStep, visibleFields } from './greForm'
+import { applyLookup, collect, emptyValues, idlePhase, validateStep, visibleFields } from './greForm'
 
 const config = (over: Partial<GreConfig> = {}): GreConfig => ({
   categories: {},
@@ -119,5 +119,17 @@ describe('collect WhatsApp opt-in', () => {
   it('sends waOptIn only when ticked', () => {
     expect(collect(config(), { name: 'R', waOptIn: '1' }, 'direct').waOptIn).toBe(true)
     expect(collect(config(), { name: 'R', waOptIn: '' }, 'direct')).not.toHaveProperty('waOptIn')
+  })
+})
+
+describe('idlePhase', () => {
+  it('stays active before the idle period and when off', () => {
+    expect(idlePhase(10, 120).phase).toBe('active')
+    expect(idlePhase(9999, 0).phase).toBe('active')
+  })
+  it('warns with a 30 second countdown, then clears', () => {
+    expect(idlePhase(120, 120)).toEqual({ phase: 'warn', remaining: 30 })
+    expect(idlePhase(149.2, 120)).toEqual({ phase: 'warn', remaining: 1 })
+    expect(idlePhase(150, 120).phase).toBe('clear')
   })
 })

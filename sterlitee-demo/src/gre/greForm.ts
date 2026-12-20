@@ -140,3 +140,12 @@ export function applyLookup(values: GreValues, reply: GreLookupReply | null, cat
 }
 
 export const emptyValues = (): GreValues => ({ visitType: FRESH_VISIT })
+
+export const IDLE_WARNING_SECONDS = 30
+
+// 'active' until the idle period passes, then 'warn' with the seconds left, then 'clear'. 0 turns it off.
+export function idlePhase(elapsedSeconds: number, idleSeconds: number): { phase: 'active' | 'warn' | 'clear'; remaining: number } {
+  if (!(idleSeconds > 0) || elapsedSeconds < idleSeconds) return { phase: 'active', remaining: 0 }
+  const remaining = Math.ceil(idleSeconds + IDLE_WARNING_SECONDS - elapsedSeconds)
+  return remaining > 0 ? { phase: 'warn', remaining } : { phase: 'clear', remaining: 0 }
+}

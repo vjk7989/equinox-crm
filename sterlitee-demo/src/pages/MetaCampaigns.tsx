@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Copy, Eye, Pause, Pencil, Play, Plus, RefreshCw, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, Eye, Pause, Pencil, Play, Plus, RefreshCw } from 'lucide-react'
 import { MetaConfirm } from '../components/MetaConfirm'
 import { MetaWizard } from './MetaWizard'
 import { friendlyMetaError } from '../crm/metaClient'
@@ -8,6 +8,9 @@ import {
   outcomeOf, parseRupees, rupees, verdictKind, type AccountHealth, type ChangeResult, type FlatRow, type MetaTree, type TreeRange, type VerdictKind,
 } from '../crm/metaCampaignsClient'
 import { Chip, SkeletonRows } from '../ui'
+import { LoadError } from '../ui/LoadError'
+import { Dialog } from '../ui/Dialog'
+import '../styles/pages.css'
 
 type Pending = { id: string; title: string; what: string; before: string; after: string; money: string; verdict: VerdictKind; run: (confirm: boolean) => Promise<unknown> }
 type Edit = { row: FlatRow; value: string }
@@ -142,7 +145,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
   const editAmount = edit ? parseRupees(edit.value) : null
 
   return (
-    <div className="page">
+    <div className="pad">
       {issues.map(issue => (
         <p key={issue.text} className="login-err" role="alert">{issue.text} <a href={issue.href} target="_blank" rel="noreferrer">{issue.linkText}</a></p>
       ))}
@@ -164,7 +167,7 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
         </div>
       )}
       {state === 'loading' && <SkeletonRows label="Loading campaigns" />}
-      {state === 'error' && <p className="login-err">Couldn't load the campaigns. Try again in a moment.</p>}
+      {state === 'error' && <LoadError message="Couldn't load the campaigns." onRetry={() => void refresh(range)} />}
       {state === 'ready' && !rows.length && <div className="empty">No campaigns yet. Create one with New lead campaign.</div>}
       {state === 'ready' && rows.length > 0 && (
         <div className="tbl-wrap">
@@ -188,9 +191,15 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
                   <td>{rupees(node.cpl)}</td>
                   <td>
                     {canToggle && <button className="btn" disabled={busy} aria-label={`${node.status === 'ACTIVE' ? 'Pause' : 'Resume'} ${node.name}`} onClick={() => toggleStatus(row)}>{node.status === 'ACTIVE' ? <><Pause size={14} />Pause</> : <><Play size={14} />Resume</>}</button>}
-                    {row.level === 'ad' && <button className="btn" disabled={busy} aria-label={`Preview ${node.name}`} onClick={() => setPreview({ adId: node.id, name: node.name, format: 'MOBILE_FEED_STANDARD', src: undefined, error: '' })}><Eye size={14} />Preview</button>}
-                    {row.level === 'campaign' && <button className="btn" disabled={busy} aria-label={`Duplicate ${node.name}`} onClick={() => duplicate(row)}><Copy size={14} />Duplicate</button>}
-                    {row.level !== 'ad' && budgetField(node) && <button className="btn" disabled={busy} aria-label={`Edit budget of ${node.name}`} onClick={() => setEdit({ row, value: String(budgetField(node)!.current) })}><Pencil size={14} />Budget</button>}
+                    {(row.level === 'ad' || row.level === 'campaign' || budgetField(node)) && (
+                      <details className="more-menu"><summary className="btn" aria-label={`More actions for ${node.name}`}>More</summary>
+                        <div className="more-list">
+                          {row.level === 'ad' && <button className="btn" disabled={busy} aria-label={`Preview ${node.name}`} onClick={() => setPreview({ adId: node.id, name: node.name, format: 'MOBILE_FEED_STANDARD', src: undefined, error: '' })}><Eye size={14} />Preview</button>}
+                          {row.level === 'campaign' && <button className="btn" disabled={busy} aria-label={`Duplicate ${node.name}`} onClick={() => duplicate(row)}><Copy size={14} />Duplicate</button>}
+                          {row.level !== 'ad' && budgetField(node) && <button className="btn" disabled={busy} aria-label={`Edit budget of ${node.name}`} onClick={() => setEdit({ row, value: String(budgetField(node)!.current) })}><Pencil size={14} />Budget</button>}
+                        </div>
+                      </details>
+                    )}
                   </td>
                 </tr>
               )
@@ -199,34 +208,26 @@ export function MetaCampaigns({ notify, isAdmin = false }: { notify: (message: s
         </div>
       )}
       {edit && editTarget && (
-        <div className="ov" onMouseDown={() => setEdit(null)}>
-          <div className="modal" role="dialog" aria-label="Edit budget" onMouseDown={event => event.stopPropagation()}>
-            <div className="mo-h">Change budget</div>
-            <div className="mo-b one">
-              <label className="in"><span>{edit.row.node.name} — new {editTarget.field === 'daily_budget' ? 'daily' : 'lifetime'} budget (₹)</span>
-                <input autoFocus inputMode="numeric" value={edit.value} onChange={event => setEdit({ ...edit, value: event.target.value })} />
-              </label>
-              {editAmount === null && <em className="err">Enter a whole rupee amount above 0.</em>}
-            </div>
-            <div className="mo-f"><button className="btn" onClick={() => setEdit(null)}>Cancel</button><button className="btn pri" disabled={editAmount === null} onClick={reviewBudget}>Review</button></div>
-          </div>
-        </div>
+        <Dialog title="Change budget" onClose={() => setEdit(null)} footer={<><button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button><button type="button" className="btn pri" disabled={editAmount === null} onClick={reviewBudget}>Review</button></>}>
+          <p>{edit.row.node.name}</p>
+          <p className="muted">Current {rupees(editTarget.current)} {editTarget.field === 'daily_budget' ? 'per day' : 'lifetime'}</p>
+          <label className="in"><span>New {editTarget.field === 'daily_budget' ? 'daily' : 'lifetime'} budget (₹)</span>
+            <input autoFocus inputMode="numeric" value={edit.value} onChange={event => setEdit({ ...edit, value: event.target.value })} />
+          </label>
+          {editAmount === null && <em className="err">Enter a whole rupee amount above 0.</em>}
+          {editAmount !== null && <p role="status"><b>New {rupees(editAmount)}</b> ({editAmount >= editTarget.current ? '+' : '-'} {rupees(Math.abs(editAmount - editTarget.current))})</p>}
+        </Dialog>
       )}
       {wizard && <MetaWizard notify={notify} isAdmin={isAdmin} onClose={() => setWizard(false)} onDone={() => { setWizard(false); void refresh(range) }} />}
       {preview && (
-        <div className="ov" onMouseDown={() => setPreview(null)}>
-          <div className="modal wide" role="dialog" aria-label="Ad preview" onMouseDown={event => event.stopPropagation()}>
-            <div className="mo-h">Preview: {preview.name}<button className="ico" aria-label="Close" onClick={() => setPreview(null)}><X size={16} /></button></div>
-            <div className="mo-b one">
-              <div className="seg" role="group" aria-label="Preview format">
-                {PREVIEW_FORMATS.map(item => <button key={item.id} type="button" className={preview.format === item.id ? 'on' : ''} disabled={preview.format === item.id} onClick={() => setPreview({ ...preview, format: item.id, src: undefined, error: '' })}>{item.label}</button>)}
-              </div>
-              {preview.src === undefined && <SkeletonRows rows={3} label="Loading preview" />}
-              {preview.src !== undefined && isSafePreviewSrc(preview.src) && <iframe title={`Preview of ${preview.name}`} src={preview.src} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" style={{ width: '100%', height: 560, border: 0 }} />}
-              {preview.src !== undefined && !isSafePreviewSrc(preview.src) && <p className="muted" role="status">{preview.error || "Preview isn't available for this ad."}</p>}
-            </div>
+        <Dialog title={`Preview: ${preview.name}`} size="wide" dirty={false} onClose={() => setPreview(null)}>
+          <div className="seg" role="group" aria-label="Preview format">
+            {PREVIEW_FORMATS.map(item => <button key={item.id} type="button" className={preview.format === item.id ? 'on' : ''} disabled={preview.format === item.id} onClick={() => setPreview({ ...preview, format: item.id, src: undefined, error: '' })}>{item.label}</button>)}
           </div>
-        </div>
+          {preview.src === undefined && <SkeletonRows rows={3} label="Loading preview" />}
+          {preview.src !== undefined && isSafePreviewSrc(preview.src) && <iframe title={`Preview of ${preview.name}`} src={preview.src} sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" style={{ width: '100%', height: 560, border: 0 }} />}
+          {preview.src !== undefined && !isSafePreviewSrc(preview.src) && <p className="muted" role="status">{preview.error || "Preview isn't available for this ad."}</p>}
+        </Dialog>
       )}
       {pending && <MetaConfirm title={pending.title} what={pending.what} before={pending.before} after={pending.after} moneyText={pending.money} verdict={pending.verdict} busy={busy} onConfirm={() => void confirm()} onCancel={() => setPending(null)} />}
     </div>

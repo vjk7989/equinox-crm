@@ -19,10 +19,10 @@
 .cset-tag{font-size:11px}
 .cset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
 .cset-grid label{display:flex;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px}
-.cset-grid input,.cset-grid select{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);min-width:0}
-@media(max-width:900px){.cset{grid-template-columns:1fr}.cset-nav{flex-direction:row;overflow-x:auto;position:static}.cset-nav button{flex:0 0 auto;min-height:44px}}
+.cset-grid input:not([type=checkbox]):not([type=radio]),.cset-grid select{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);min-width:0}
+@media(max-width:900px){.cset{grid-template-columns:1fr}.cset-nav{display:none}}
 @media(max-width:600px){
-.cset-row input,.cset-row select,.cset-grid input,.cset-grid select{height:44px;font-size:16px}
+.cset-row input,.cset-row select,.cset-grid input:not([type=checkbox]):not([type=radio]),.cset-grid select{height:44px;font-size:16px}
 .cset-actions .btn{flex:1}
 }
 .cset-field{display:flex;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px;max-width:360px}.cset-field select,.cset-field input{height:32px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx)}
@@ -36,3 +36,30 @@
 
 .cset-num { width: 64px; }
 .cset-roles summary { cursor: pointer; }
+
+.cset-grid label.hr-check,.cset-body label.hr-check{flex-direction:row;align-items:center;gap:10px;min-height:44px;font-size:14px;color:var(--tx)}
+.cset-body input[type=checkbox],.cset-body input[type=radio]{width:20px;height:20px;flex:0 0 auto;margin:0}
+.cset-url{display:flex;gap:8px;align-items:center;max-width:620px}
+.cset-url input{flex:1 1 auto;min-width:0;height:36px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--soft);color:var(--tx)}
+@media(max-width:600px){.cset-url input{height:44px}}
+
+.cset-nav{max-height:calc(100vh - 24px);overflow-y:auto}
+.cset-group{display:flex;flex-direction:column;gap:2px;margin-top:8px}
+.cset-group h3{margin:0 0 2px;padding:0 10px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--tx-2)}
+.cset-find{height:36px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);min-width:0}
+.cset-pick{display:none;flex-direction:column;gap:4px;color:var(--tx-2);font-size:12px}
+.cset-pick select{height:44px;border:1px solid var(--line);border-radius:6px;padding:0 8px;background:var(--surface);color:var(--tx);font-size:16px}
+@media(max-width:900px){.cset-pick{display:flex}}
+.cset-actions{position:sticky;bottom:var(--tabbar-h,0px);background:var(--surface);border-radius:0 0 10px 10px;z-index:2}
+
+/* WhatsApp bot editor */
+.wabot-flow{display:grid;grid-template-columns:minmax(180px,240px) minmax(0,1fr) minmax(200px,260px);gap:14px;align-items:start}
+.wabot-tree{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;padding:4px;max-height:520px;overflow:auto}
+.wabot-item{display:flex;justify-content:space-between;gap:6px;min-height:36px;align-items:center;text-align:left;border:0;border-radius:6px;background:none;color:var(--tx-2);cursor:pointer;font-size:13px}
+.wabot-item.on{background:var(--tint);color:var(--primary-tx);font-weight:600}
+.wabot-kind{font-size:11px;color:var(--mut);white-space:nowrap}
+.wabot-phone{border:1px solid var(--line);border-radius:16px;background:var(--hov);padding:10px;display:flex;flex-direction:column;gap:8px;min-height:160px;position:sticky;top:8px}
+.wabot-bubble{background:var(--surface);border-radius:10px;padding:8px 10px;font-size:13px;color:var(--tx);display:flex;flex-direction:column;gap:4px;box-shadow:var(--sh-1)}
+.wabot-bubble p{margin:0;white-space:pre-wrap}.wabot-bubble ol{margin:0;padding-left:18px}
+.wabot-btn{display:block;text-align:center;border-top:1px solid var(--line);padding:6px 0;color:var(--primary-tx);font-weight:600}
+@media(max-width:1100px){.wabot-flow{grid-template-columns:1fr}.wabot-phone{position:static}}

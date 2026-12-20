@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Dialog } from '../ui/Dialog'
 import { useSubmit } from './useSubmit'
 import type { ConfigItem } from '../../functions/src/crm/listsLib'
 import type { LossChoice } from './lossReason'
@@ -23,10 +23,8 @@ export function StatusChangeModal({ title, from, to, required, onSave, onCancel,
     await submit(() => onSave(clean, asksLoss ? { reason, competitor } : null))
   }
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onCancel}>
-      <div className="modal" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">{title}<button className="ico" disabled={busy} onClick={onCancel}><X size={16} /></button></div>
-        <div className="mo-b one">
+    <Dialog title={title} onClose={onCancel} busy={busy}
+      footer={requestClose => <><button className="btn" disabled={busy} onClick={requestClose}>Cancel</button><button className="btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : saveError ? 'Retry' : 'Save'}</button></>}>
           <div className="tl-move">{from}<span>→</span>{to}</div>
           {asksLoss && <label className="in"><span>Loss reason</span>
             <select aria-label="Loss reason" value={reason} onChange={event => { setReason(event.target.value); setError('') }}><option value="">— Select —</option>{lossReasons!.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
@@ -35,9 +33,6 @@ export function StatusChangeModal({ title, from, to, required, onSave, onCancel,
           <label className="in"><span>Note{required ? '' : ' (optional)'}</span>
             <textarea autoFocus enterKeyHint="done" rows={4} maxLength={MAX_NOTE} value={note} placeholder="What happened? e.g. Client confirmed visit on Saturday with family" onChange={event => { setNote(event.target.value); setError('') }} /></label>
           {(error || saveError) && <em className="err">{error || saveError}</em>}
-        </div>
-        <div className="mo-f"><button className="btn" disabled={busy} onClick={onCancel}>Cancel</button><button className="btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : saveError ? 'Retry' : 'Save'}</button></div>
-      </div>
-    </div>
+    </Dialog>
   )
 }

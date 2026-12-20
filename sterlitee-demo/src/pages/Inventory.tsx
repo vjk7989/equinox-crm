@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { canEditPricing, type Role } from '../auth/roles'
 import { getDownloadURL, ref } from 'firebase/storage'
 import { storage } from '../firebase'
 import { CalendarCheck, CheckCircle2, Hourglass, Layers, LayoutGrid, List, Map as MapIcon } from 'lucide-react'
@@ -31,7 +32,7 @@ type SortKey = 'plot-asc' | 'plot-desc' | 'cost-asc' | 'cost-desc'
 type View = 'grid' | 'table' | 'map'
 type Tab = 'villas' | 'assign' | 'reports'
 // Optional write hooks and who is signed in; without them the page is read-only.
-export type InventoryActions = { assignVillaType?: (ids: string[], typeId: string) => void | Promise<void>; setTrack?: (unitId: string, field: TrackField, value: string) => void; role?: string; userEmail?: string }
+export type InventoryActions = { assignVillaType?: (ids: string[], typeId: string) => void | Promise<void>; setTrack?: (unitId: string, field: TrackField, value: string) => void; role?: string; userEmail?: string; canEditPricing?: boolean }
 function PlaceholderMap({ units, statuses, onOpen, fillFor }: { units: Unit[]; statuses: UnitStatusItem[]; onOpen: (id: string) => void; fillFor?: (unit: { id: string }) => string | undefined }) {
   const tiles = layoutTiles(units, statuses, undefined, fillFor)
   const size = mapSize(tiles.length)
@@ -79,6 +80,8 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
   const [area, setArea] = useState('')
   const [sort, setSort] = useState<SortKey>('plot-asc')
   const [selected, setSelected] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const priceEditor = actions.canEditPricing ?? canEditPricing({ id: actions.role ?? '' } as Role)
 
   const sheets = useMemo(() => new Map(units.map(unit => [unit.id, rates ? priceVilla(unitPricingInput(unit, villaTypeDefaults(typeOf(unit))), rates) : null])), [units, rates, villaTypes])
   const cost = (unit: Unit) => sheets.get(unit.id)?.grandTotal ?? Infinity
@@ -117,10 +120,10 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
     Sold: { cls: 't-sold', icon: <CheckCircle2 size={26} /> },
   }
   const kpis = [
-    { cls: 't-total', icon: <Layers size={26} />, value: units.length, label: crm.inventory.totalLabel },
+    { cls: 't-total', status: '', icon: <Layers size={26} />, value: units.length, label: crm.inventory.totalLabel },
     ...statuses.filter(item => item.tile && item.active).map(item => {
       const style = TILE_STYLE[item.id] ?? { cls: 't-sold', icon: <CheckCircle2 size={26} /> }
-      return { cls: style.cls, icon: style.icon, value: count(item.id), label: style.label && item.label === item.id ? style.label : item.label }
+      return { cls: style.cls, status: item.id, icon: style.icon, value: count(item.id), label: style.label && item.label === item.id ? style.label : item.label }
     }),
   ]
 
@@ -128,7 +131,7 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
     <div className="inv">
       <div className="inv-kpis">
         {kpis.map(kpi => (
-          <div className={'inv-kpi ' + kpi.cls} key={kpi.label}>{kpi.icon}<div><b>{kpi.value}</b><span>{kpi.label}</span></div></div>
+          <button type="button" className={'inv-kpi ' + kpi.cls + (kpi.status && availability === kpi.status ? ' on' : '')} key={kpi.label} aria-pressed={kpi.status !== '' && availability === kpi.status} onClick={() => setAvailability(availability === kpi.status ? '' : kpi.status)}>{kpi.icon}<div><b>{kpi.value}</b><span>{kpi.label}</span></div></button>
         ))}
       </div>
       {!rates && <div className="inv-banner warn">Rates not set. Costs are hidden until an admin sets the rates.</div>}
@@ -148,7 +151,8 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
       {tab === 'reports' && <InventoryReports units={units as never} events={events} lists={lists} rates={rates} types={villaTypes} bookedStatuses={lists.unitStatuses.filter(item => item.locked).map(item => item.id)} unsoldStatuses={lists.unitStatuses.filter(item => item.bookable).map(item => item.id)} velocityPerMonth={crm.inventoryControls.velocityPerMonth} />}
       {tab === 'assign' && actions.assignVillaType && <VillaTypeAssign units={units.map(unit => ({ id: unit.id, label: unit.unitNo, villaTypeId: unit.villaTypeId, bua: unit.buaOverride }))} types={villaTypes} onAssign={actions.assignVillaType} />}
       {tab === 'villas' && <>
-      <div className="inv-filters">
+      <button type="button" className="btn inv-filter-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)}>Filters ({[availability, facing, area, owner, typeFilter, tag].filter(Boolean).length})</button>
+      <div className={'inv-filters' + (filtersOpen ? ' open' : '')}>
         <select aria-label="Availability" value={availability} onChange={event => setAvailability(event.target.value)}>
           <option value="">Availability: All</option>
           {unique(units.map(unit => unit.status)).map(status => <option key={status} value={status}>{labelOf(statuses, status)}</option>)}
@@ -196,8 +200,8 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
               <span>{unit.plotArea > 0 ? `${unit.plotArea} sq ft` : '–'} · {unit.facing || '–'}</span>
               <span>{sheets.get(unit.id) ? inr(sheets.get(unit.id)!.grandTotal) : '–'}</span>
               {sheets.get(unit.id) && <small className="muted">Villa cost (A+B) {inr(sheets.get(unit.id)!.totalVillaCost)}</small>}
-              {isPlaceholder(unit) && <span className="muted">Placeholder — verify</span>}
-              {isBuaEstimated(sheets.get(unit.id)) && <span className="muted">BUA estimated — verify</span>}
+              {isPlaceholder(unit) && priceEditor && <span className="inv-badge">Price not confirmed</span>}
+              {isBuaEstimated(sheets.get(unit.id)) && priceEditor && <span className="muted">BUA estimated — verify</span>}
             </button>
             <VillaControls unit={unit} userEmail={userEmail} role={actions.role ?? ''} tags={lists.unitTags} tracks={tracks} restrictionTypes={lists.restrictionTypes} ownerParties={lists.ownerParties} type={typeOf(unit)} onSetTrack={actions.setTrack} />
             </div>
@@ -213,7 +217,7 @@ export function Inventory({ units, rates, onOpen, statuses = DEFAULT_LISTS.unitS
                 return (
                   <tr key={unit.id} onClick={() => open(unit.id)}>
                     <td>{unit.unitNo}</td><td>{sheet?.dimension ?? unit.dimension ?? '—'}</td><td>{unit.facing}</td>
-                    <td className="num">{unit.plotArea}</td><td className="num">{sheet ? sheet.bua : '—'}</td><td>{sheet?.basis ?? '—'}{isBuaEstimated(sheet) && <small className="muted"> · BUA estimated — verify</small>}</td><td>{unit.plc || '—'}</td>
+                    <td className="num">{unit.plotArea}</td><td className="num">{sheet ? sheet.bua : '—'}</td><td>{sheet?.basis ?? '—'}{isBuaEstimated(sheet) && priceEditor && <small className="muted"> · BUA estimated — verify</small>}</td><td>{unit.plc || '—'}</td>
                     <td><StatusPill status={unit.status} label={labelOf(statuses, unit.status)} color={statuses.find(item => item.id === unit.status)?.color} /></td>
                     <td className="num">{sheet ? inr(sheet.baseSalePrice) : '—'}</td><td className="num">{sheet ? inr(sheet.totalVillaCost) : '—'}</td><td className="num">{sheet ? inr(sheet.grandTotal) : '—'}</td>
                   </tr>

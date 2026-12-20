@@ -194,13 +194,8 @@ describe('A0.2 decide', () => {
   })
   describe('reduce', () => {
     const start = () => approval(pending([{ kind: 'role', role: 'manager' }, { kind: 'role', role: 'admin' }]), { amount: 1000, requestedAmount: 1000 })
-    it('reduce to 0 is allowed and logs from/to; requestedAmount is kept', () => {
-      const result = decide(start(), manager, 'reduce', '', 0, false, 1)
-      if (!result.ok) throw new Error(result.error)
-      expect(result.approval.amount).toBe(0)
-      expect(result.approval.requestedAmount).toBe(1000)
-      expect(result.approval.log[0]).toMatchObject({ action: 'reduce', from: 1000, to: 0 })
-      expect(result.approval.status).toBe('pending')
+    it('reduce to 0 is refused (use Reject instead)', () => {
+      expect(decide(start(), manager, 'reduce', '', 0, false, 1).ok).toBe(false)
     })
     it('just below the current amount is allowed', () => {
       expect(decide(start(), manager, 'reduce', '', 999.99, false, 1).ok).toBe(true)

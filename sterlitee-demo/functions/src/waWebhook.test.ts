@@ -178,6 +178,27 @@ describe('inbound', () => {
   })
 })
 
+describe('inbound reply ids', () => {
+  const pick = (id: string, replyId: string, kind = 'list_reply') => inbound({ id, type: 'interactive', interactive: { type: kind, [kind]: { id: replyId, title: 'Masterplan' } } })
+  it('stores replyId and replyTitle for interactive replies only, and replay changes nothing', async () => {
+    await post(pick('r1', 'n:masterplan'))
+    await post(pick('r1', 'n:other'))
+    await post(pick('r2', 'c:yes', 'button_reply'))
+    await post(text('r3', 'hello'))
+    expect(get('wa_messages/r1')).toMatchObject({ replyId: 'n:masterplan', replyTitle: 'Masterplan', text: 'Masterplan' })
+    expect(get('wa_messages/r2')).toMatchObject({ replyId: 'c:yes' })
+    expect(get('wa_messages/r3')).not.toHaveProperty('replyId')
+    expect(list('wa_messages/')).toHaveLength(3)
+  })
+  it('drops a reply id with a slash or over 200 characters but keeps the message', async () => {
+    await post(pick('r4', 'n:a/b'))
+    await post(pick('r5', 'n:' + 'x'.repeat(200)))
+    expect(get('wa_messages/r4')).toMatchObject({ replyTitle: 'Masterplan' })
+    expect(get('wa_messages/r4')).not.toHaveProperty('replyId')
+    expect(get('wa_messages/r5')).not.toHaveProperty('replyId')
+  })
+})
+
 describe('opt-out', () => {
   it('STOP opts out once with one reply, START clears it', async () => {
     fake.docs.set('crm_leads/L1', { id: 'L1', phoneKey: KEY })

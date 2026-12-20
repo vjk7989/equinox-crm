@@ -6,6 +6,7 @@ import { friendlyWaError } from '../../crm/waTemplatesClient'
 import leadDefaults from '../../crm/leadSettingsDefaults.json'
 import { activeItems } from '../../../functions/src/crm/listsLib'
 import { DEFAULT_WHATSAPP, sanitizeWhatsApp, type WhatsAppSettings } from '../../../functions/src/waSettings'
+import { ConfirmDialog } from '../../ui/Dialog'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 const WEBHOOK_URL = 'https://asia-south1-regal-park-crm.cloudfunctions.net/waWebhook'
@@ -52,6 +53,7 @@ function VerifyToken({ notify, isAdmin }: { notify: (message: string) => void; i
   const [state, setState] = useState<'checking' | 'set' | 'missing' | 'unknown'>('checking')
   const [fresh, setFresh] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     getDoc(doc(db, 'integrations', 'whatsapp')).then(snap => setState(typeof snap.data()?.verifyToken === 'string' && snap.data()!.verifyToken ? 'set' : 'missing')).catch(() => setState('unknown'))
   }, [])
@@ -60,12 +62,14 @@ function VerifyToken({ notify, isAdmin }: { notify: (message: string) => void; i
   }
   const generate = async () => {
     if (busy) return
-    if (state === 'set' && !confirm('Generate a new verify token?\n\nThe current Meta webhook stops working until you enter the new token in Meta.')) return
+    if (state === 'set' && !confirming) return setConfirming(true)
+    setConfirming(false)
     setBusy(true)
     try { setFresh(await generateToken()); setState('set') } catch (error) { notify(friendlyWaError(error)) } finally { setBusy(false) }
   }
   return (
     <div>
+      {confirming && <ConfirmDialog title="Generate a new verify token?" body="The current Meta webhook stops working until you enter the new token in Meta." confirmLabel="Generate new token" destructive onCancel={() => setConfirming(false)} onConfirm={() => void generate()} />}
       <h3>Webhook</h3>
       <p className="hr-muted">Set this as the Callback URL in the Meta app WhatsApp configuration, with the verify token below.</p>
       <input readOnly aria-label="WhatsApp webhook URL" value={WEBHOOK_URL} onFocus={event => event.target.select()} style={{ width: '100%', maxWidth: 560 }} />

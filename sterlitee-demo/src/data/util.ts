@@ -6,6 +6,12 @@ function grp(n: number) {
   return rest + ',' + last
 }
 export const inr = (n: number) => '₹' + grp(n)
+// For money being recorded: whole rupees read as inr (₹4,29,32,480), an amount with paise shows both digits (₹1,000.50) so it is never misstated.
+export const inrExact = (n: number) => {
+  const cents = Math.round(Math.abs(n) * 100)
+  const paise = cents % 100
+  return (n < 0 ? '-₹' : '₹') + grp(Math.floor(cents / 100)) + (paise ? '.' + String(paise).padStart(2, '0') : '')
+}
 export const inrShort = (n: number) => {
   if (n >= 1e7) return '₹' + (n / 1e7).toFixed(2).replace(/\.?0+$/, '') + ' Cr'
   if (n >= 1e5) return '₹' + (n / 1e5).toFixed(n % 1e5 === 0 ? 0 : 1).replace(/\.0$/, '') + ' L'

@@ -4,7 +4,7 @@ import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 
 // wa_messages/{wamid}: inbound docs carry `text`, outbound docs carry `body`; `at` is an ISO string.
-export type WaMessage = { id: string; direction: 'in' | 'out'; status: string; text: string; template: string; at: number; error: string }
+export type WaMessage = { id: string; direction: 'in' | 'out'; status: string; text: string; template: string; at: number; error: string; bot: boolean }
 export type WaTick = 'received' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed'
 
 const WINDOW_MS = 24 * 3600_000
@@ -51,7 +51,7 @@ export function parseMessage(id: string, raw: Record<string, unknown>): WaMessag
   const error = typeof raw.error === 'string' ? raw.error : raw.error && typeof raw.error === 'object' ? str((raw.error as { title?: unknown }).title) : ''
   const template = str(raw.template)
   return {
-    id, direction, status: str(raw.status), at: millisOf(raw.at), error,
+    id, direction, status: str(raw.status), at: millisOf(raw.at), error, bot: raw.bot === true,
     text: str(direction === 'in' ? raw.text : raw.body || raw.text) || (template ? `Template: ${template}` : direction === 'in' && str(raw.type) && raw.type !== 'text' ? '[media]' : ''), template,
   }
 }
@@ -105,4 +105,26 @@ export function useApprovalStatuses(enabled: boolean): Record<string, { status: 
     }, () => setItems(null))
   }, [enabled])
   return items
+}
+
+// The bot's state for one lead. waBotPausedUntil (epoch ms) is mirrored onto the lead by the bot; the session itself is server-only.
+export type BotState = { kind: 'active' } | { kind: 'paused'; until: number } | { kind: 'off' }
+
+export function botState(bot: { enabled: boolean; testNumbers: string[] }, lead: Record<string, unknown>, now: number): BotState {
+  const digits = (value: unknown) => String(value ?? '').replace(/\D/g, '').slice(-10)
+  const key = digits(lead.phone)
+  if (!bot.enabled || (bot.testNumbers.length > 0 && !bot.testNumbers.some(number => digits(number) === key))) return { kind: 'off' }
+  const until = Number(lead.waBotPausedUntil)
+  return Number.isFinite(until) && until > now ? { kind: 'paused', until } : { kind: 'active' }
+}
+
+export const canResumeBot = (isMarketingOrAdmin: boolean, leadOwnerEmail: unknown, userEmail: string) => isMarketingOrAdmin || (userEmail !== '' && String(leadOwnerEmail ?? '').trim().toLowerCase() === userEmail.trim().toLowerCase())
+
+export const resumeBot = (leadId: string) => httpsCallable<{ leadId: string }, { ok: true }>(functions, 'waBotResume')({ leadId }).then(result => result.data)
+
+export function friendlyResumeError(error: unknown): { message: string; unavailable: boolean } {
+  const code = String((error as { code?: unknown } | null)?.code ?? '')
+  if (/not-found|unimplemented/.test(code)) return { message: 'Resume is not available yet.', unavailable: true }
+  if (/permission-denied/.test(code)) return { message: 'Only the owner, an admin or marketing can resume the bot.', unavailable: false }
+  return { message: 'Could not resume the bot. Try again.', unavailable: false }
 }

@@ -38,6 +38,40 @@ const asHttps = (error: unknown): never => {
 
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
 
+const MAX_FOOTER = 60
+const MAX_HEADER = 60
+const MAX_BUTTON = 25
+
+// Media headers need Meta's resumable upload for a header_handle; until that exists only text headers go out.
+function headerComponent(raw: unknown): Row[] {
+  const header = (raw ?? null) as Row | null
+  if (!header || typeof header !== 'object') return []
+  if (header.type !== 'text') {
+    const kind = str(header.type, 20) || 'media'
+    throw new HttpsError('invalid-argument', `${kind.charAt(0).toUpperCase()}${kind.slice(1)} headers: upload in WhatsApp Manager for now`)
+  }
+  const text = str(header.text, 200)
+  if (!text) return []
+  if (text.length > MAX_HEADER) throw new HttpsError('invalid-argument', `Header is over ${MAX_HEADER} characters`)
+  if (/[{}]/.test(text)) throw new HttpsError('invalid-argument', 'Header text cannot contain variables')
+  return [{ type: 'HEADER', format: 'TEXT', text }]
+}
+
+function buttonComponents(raw: unknown): Row[] {
+  if (!Array.isArray(raw)) return []
+  const items = raw as Row[]
+  const out = items.map((item): Row => {
+    const text = str(item?.label, 100)
+    if (!text || text.length > MAX_BUTTON) throw new HttpsError('invalid-argument', `Button labels must be 1 to ${MAX_BUTTON} characters`)
+    if (item.type === 'url') return { type: 'URL', text, url: str(item.value, 2000) }
+    if (item.type === 'phone') return { type: 'PHONE_NUMBER', text, phone_number: str(item.value, 30).replace(/[^\d+]/g, '') }
+    return { type: 'QUICK_REPLY', text }
+  })
+  const quick = out.filter(button => button.type === 'QUICK_REPLY').length
+  if ((quick && quick !== out.length) || quick > 3 || (!quick && out.length > 2)) throw new HttpsError('invalid-argument', 'Use at most 3 quick replies, or 2 URL or phone buttons, and do not mix them')
+  return out
+}
+
 // CRM {{placeholder}} tokens become Meta {{1..n}} in order of first appearance; each gets a sample for example.body_text.
 export function buildSubmitPayload(template: Row): { name: string; language: string; category: string; components: Row[]; placeholders: string[] } {
   const api = (template.api ?? {}) as Row
@@ -55,8 +89,17 @@ export function buildSubmitPayload(template: Row): { name: string; language: str
   if (/[{}]/.test(text.replace(/\{\{\d+\}\}/g, ''))) throw new HttpsError('invalid-argument', 'Template text has stray { or } characters. Use {{name}} style variables only.')
   if (text.length > MAX_BODY) throw new HttpsError('invalid-argument', `Template body is over ${MAX_BODY} characters`)
   const body: Row = { type: 'BODY', text }
-  if (placeholders.length) body.example = { body_text: [placeholders.map(key => `Sample ${key.replace(/_/g, ' ')}`)] }
-  return { name, language, category, components: [body], placeholders }
+  const samples = Array.isArray(template.samples) ? template.samples.map(sample => str(sample, 100)) : []
+  if (placeholders.length) body.example = { body_text: [placeholders.map((key, index) => samples[index] || `Sample ${key.replace(/_/g, ' ')}`)] }
+  const components: Row[] = [...headerComponent(template.header), body]
+  const footer = str(template.footer, 200)
+  if (footer) {
+    if (footer.length > MAX_FOOTER) throw new HttpsError('invalid-argument', `Footer is over ${MAX_FOOTER} characters`)
+    components.push({ type: 'FOOTER', text: footer })
+  }
+  const buttons = buttonComponents(template.buttons)
+  if (buttons.length) components.push({ type: 'BUTTONS', buttons })
+  return { name, language, category, components, placeholders }
 }
 
 function summarize(components: unknown): Row[] {

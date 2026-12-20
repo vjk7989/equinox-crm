@@ -7,7 +7,9 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { toCsv, type CsvColumn } from '../crm/csvExport'
 import { idsWhere, type Lists } from '../../functions/src/crm/listsLib'
 import { istDay, summarize, type AdDeal, type AdLead, type AdLevel, type AdRange, type AdStat, type AdSummaryRow } from '../../functions/src/metaAdsLib'
-import { SkeletonRows, TopBar } from '../ui'
+import { SkeletonRows } from '../ui'
+import '../styles/pages.css'
+import { LoadError } from '../ui/LoadError'
 
 type Row = Record<string, any>
 export type AdsTotals = Omit<AdSummaryRow, 'id' | 'name'>
@@ -105,22 +107,20 @@ export function MetaAds() {
     URL.revokeObjectURL(url)
   }
   return (<>
-    <TopBar title="Meta ads">
-      <button className="btn" disabled={syncing} onClick={syncNow}><RefreshCw size={14} />{syncing ? 'Syncing…' : 'Sync now'}</button>
-      <button className="btn" disabled={!rows.length} onClick={exportCsv}><Download size={14} />CSV</button>
-    </TopBar>
-    <div className="page">
+    <div className="pad">
       <div className="cl-filters">
+        <button className="btn" disabled={syncing} onClick={syncNow}><RefreshCw size={14} />{syncing ? 'Syncing…' : 'Sync now'}</button>
+        <button className="btn" disabled={!rows.length} onClick={exportCsv}><Download size={14} />CSV</button>
         <label className="in"><span>From</span><input type="date" value={range.from} onChange={event => setRange({ ...range, from: event.target.value })} /></label>
         <label className="in"><span>To</span><input type="date" value={range.to} onChange={event => setRange({ ...range, to: event.target.value })} /></label>
         <label className="in"><span>Level</span><select value={level} onChange={event => setLevel(event.target.value as AdLevel)}><option value="campaign">Campaign</option><option value="adset">Ad set</option><option value="ad">Ad</option></select></label>
       </div>
       {note && <p className="muted" role="status">{note}</p>}
       {state === 'loading' && <SkeletonRows label="Loading ad stats" />}
-      {state === 'error' && <p className="login-err">Couldn't load the ad stats. Try again in a moment.</p>}
+      {state === 'error' && <LoadError message="Couldn't load the ad stats." onRetry={() => void load()} />}
       {state === 'ready' && !rows.length && <div className="empty">No ad data in this range. Use Sync now to fetch it from Meta.</div>}
       {state === 'ready' && rows.length > 0 && (
-        <div className="tbl-wrap">
+        <><div className="tbl-wrap wa-table">
           <table className="tbl small">
             <thead><tr><th>Name</th><th>Spend</th><th>Meta leads</th><th>CRM leads</th><th>CPL</th><th>Site visits</th><th>Bookings</th><th>Cost per booking</th></tr></thead>
             <tbody>{rows.map(row => (
@@ -129,6 +129,17 @@ export function MetaAds() {
             <tfoot><tr><th>Total</th><th>{fmtInr(totals.spend)}</th><th>{totals.metaLeads}</th><th>{totals.crmLeads}</th><th>{fmtInr(totals.cpl)}</th><th>{totals.siteVisits}</th><th>{totals.bookings}</th><th>{fmtInr(totals.costPerBooking)}</th></tr></tfoot>
           </table>
         </div>
+        <ul className="rc-list wa-cards">
+          {rows.map(row => (
+            <li key={row.id} className="rc">
+              <div className="rc-h"><b>{row.name || row.id}</b></div>
+              <div className="ap-amt">{fmtInr(row.spend)}<small>spend · CPL {fmtInr(row.cpl)}</small></div>
+              <div className="rc-m"><span>Meta leads {row.metaLeads}</span><span>CRM leads {row.crmLeads}</span><span>Site visits {row.siteVisits}</span><span>Bookings {row.bookings}</span><span>Cost per booking {fmtInr(row.costPerBooking)}</span></div>
+            </li>
+          ))}
+          <li className="rc"><div className="rc-h"><b>Total</b></div><div className="ap-amt">{fmtInr(totals.spend)}<small>spend · CPL {fmtInr(totals.cpl)}</small></div>
+            <div className="rc-m"><span>Meta leads {totals.metaLeads}</span><span>CRM leads {totals.crmLeads}</span><span>Site visits {totals.siteVisits}</span><span>Bookings {totals.bookings}</span><span>Cost per booking {fmtInr(totals.costPerBooking)}</span></div></li>
+        </ul></>
       )}
     </div>
   </>)

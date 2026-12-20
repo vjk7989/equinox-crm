@@ -9,9 +9,11 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { activeItems, labelOf } from '../../functions/src/crm/listsLib'
 import { statusName, type DealStageRules, type LeadStatus } from '../crm/leadStatuses'
 import { recordHash } from '../crm/recordConfig'
-import { API_CATEGORIES, approvedBodyEdited, metaApproval, NEEDS_RESUBMIT, triggerBlocked, WILL_NOT_SEND, type MetaApproval, API_LANGUAGE_LABELS, apiBody, apiVariables, BLANK_API, CHANNEL_LABELS, formatIndianPhone, isValidIndianPhone, MAX_API_NAME, MAX_PAYMENT_DAYS, MAX_REMINDER_HOURS, MAX_TEMPLATE_BODY, MAX_TEMPLATE_NAME, MAX_TEMPLATE_SUBJECT, MAX_TRIGGERS_PER_TEMPLATE, MIN_PAYMENT_DAYS, MIN_REMINDER_HOURS, newTemplateId, normalizeIndianPhone, PLACEHOLDERS, PROVIDER_LABELS, removeTemplate, renderTemplate, SAMPLE_CONTEXT, triggerProblem, updateWhatsAppConfig, upsertTemplate, validateTemplate, type ApiCategory, type ApiLanguage, type Template, type TemplateApi, type TemplateChannel, type TemplateInput, type TemplatesDoc, type TemplateTrigger, type WhatsAppProvider } from '../crm/templates'
+import { unknownPlaceholders, MAX_FOOTER, MAX_HEADER_TEXT, MAX_LINK_BUTTONS, MAX_QUICK_REPLIES, type TemplateButton, type TemplateHeader, API_CATEGORIES, approvedBodyEdited, metaApproval, NEEDS_RESUBMIT, triggerBlocked, WILL_NOT_SEND, type MetaApproval, API_LANGUAGE_LABELS, apiBody, apiVariables, BLANK_API, CHANNEL_LABELS, formatIndianPhone, isValidIndianPhone, MAX_API_NAME, MAX_PAYMENT_DAYS, MAX_REMINDER_HOURS, MAX_TEMPLATE_BODY, MAX_TEMPLATE_NAME, MAX_TEMPLATE_SUBJECT, MAX_TRIGGERS_PER_TEMPLATE, MIN_PAYMENT_DAYS, MIN_REMINDER_HOURS, newTemplateId, normalizeIndianPhone, PLACEHOLDERS, PROVIDER_LABELS, removeTemplate, renderTemplate, SAMPLE_CONTEXT, triggerProblem, updateWhatsAppConfig, upsertTemplate, validateTemplate, type ApiCategory, type ApiLanguage, type Template, type TemplateApi, type TemplateChannel, type TemplateInput, type TemplatesDoc, type TemplateTrigger, type WhatsAppProvider } from '../crm/templates'
 import { assignTemplateTriggers, clearTemplateTriggers, type LeadSettingsDoc } from '../crm/leadStatuses'
 import { canOpenMarketing } from '../auth/roles'
+import { ConfirmDialog } from '../ui/Dialog'
+import { TemplateKitDialog } from './TemplateKitDialog'
 import { deleteAtMeta, friendlyWaError, submitTemplate, syncTemplates, useWaTemplates, waTemplateKey } from '../crm/waTemplatesClient'
 import { TRIGGER_LOG_LIMIT, templateTriggerLabels } from '../crm/whatsappTriggers'
 
@@ -39,15 +41,18 @@ function NumberField({ label, value, min, max, onChange }: { label: string; valu
 type TriggerEditorProps = {
   drafts: Draft[]
   readOnly: boolean
+  channel: TemplateChannel
   owners: { statuses: Map<string, string>; stages: Map<string, string> }
   onChange: (drafts: Draft[]) => void
 }
 
-function TriggerEditor({ drafts, readOnly, owners, onChange }: TriggerEditorProps) {
+function TriggerEditor({ drafts, readOnly, channel, owners, onChange }: TriggerEditorProps) {
   const { groups, statuses, notify } = useCrm()
   const { lists } = useCrmSettings()
   const stageIds = activeItems(lists.dealStages).map(stage => stage.id)
-  const [kind, setKind] = useState<DraftKind>('status')
+  // Status and stage mappings belong to WhatsApp sending; email gets the event triggers only.
+  const kindOptions = channel === 'email' ? KIND_OPTIONS.filter(option => option.kind !== 'status' && option.kind !== 'stage') : KIND_OPTIONS
+  const [kind, setKind] = useState<DraftKind>(kindOptions[0].kind)
   const chosenStatuses = drafts.flatMap(draft => (draft.kind === 'status' ? [draft.statusId] : []))
   const chosenStages = drafts.flatMap(draft => (draft.kind === 'stage' ? [draft.stage] : []))
   const replace = (id: string, next: Draft) => onChange(drafts.map(draft => (draft.id === id ? next : draft)))
@@ -116,9 +121,46 @@ function TriggerEditor({ drafts, readOnly, owners, onChange }: TriggerEditorProp
         )
       })}
       {!readOnly && <div className="add-row">
-        <select aria-label="Trigger type" value={kind} onChange={event => setKind(event.target.value as DraftKind)}>{KIND_OPTIONS.map(option => <option key={option.kind} value={option.kind}>{option.label}</option>)}</select>
+        <select aria-label="Trigger type" value={kind} onChange={event => setKind(event.target.value as DraftKind)}>{kindOptions.map(option => <option key={option.kind} value={option.kind}>{option.label}</option>)}</select>
         <button type="button" className="btn" onClick={add}><Plus size={14} />Add trigger</button>
       </div>}
+    </div>
+  )
+}
+
+const BLANK_BUTTON: TemplateButton = { type: 'quick_reply', label: '', value: '' }
+
+function WhatsAppExtras({ input, errors, readOnly, onChange }: { input: TemplateInput; errors: Record<string, string>; readOnly: boolean; onChange: (changes: Partial<TemplateInput>) => void }) {
+  const buttons = input.buttons ?? []
+  const setButton = (index: number, changes: Partial<TemplateButton>) => onChange({ buttons: buttons.map((button, at) => (at === index ? { ...button, ...changes } : button)) })
+  return (
+    <div className="wa-section">
+      <h4>Header, footer and buttons (optional)</h4>
+      <div className="two-col">
+        <label className="in"><span>Header</span>
+          <select disabled={readOnly} value={input.header?.type ?? ''} onChange={event => onChange({ header: event.target.value ? { type: event.target.value as TemplateHeader['type'] } : undefined })}>
+            <option value="">None</option><option value="text">Text</option><option value="image">Image</option><option value="document">Document</option><option value="video">Video</option>
+          </select>
+        </label>
+        {input.header?.type === 'text' && <label className="in"><span>Header text ({(input.header.text ?? '').length}/{MAX_HEADER_TEXT})</span><input disabled={readOnly} value={input.header.text ?? ''} onChange={event => onChange({ header: { type: 'text', text: event.target.value } })} /></label>}
+        {input.header && input.header.type !== 'text' && <label className="in"><span>Media link (https)</span><input disabled={readOnly} value={input.header.mediaUrl ?? ''} onChange={event => onChange({ header: { type: input.header!.type, mediaUrl: event.target.value } })} /></label>}
+      </div>
+      {input.header && input.header.type !== 'text' && <p className="note-inline">{input.header.type.charAt(0).toUpperCase() + input.header.type.slice(1)} headers: upload in WhatsApp Manager for now. This template cannot be submitted from the CRM with a media header.</p>}
+      {errors.header && <em className="err">{errors.header}</em>}
+      <label className="in"><span>Footer ({(input.footer ?? '').length}/{MAX_FOOTER})</span><input disabled={readOnly} value={input.footer ?? ''} onChange={event => onChange({ footer: event.target.value || undefined })} />{errors.footer && <em className="err">{errors.footer}</em>}</label>
+      <div className="in"><span>Buttons (up to {MAX_QUICK_REPLIES} quick replies, or {MAX_LINK_BUTTONS} URL or phone)</span>
+        {buttons.map((button, index) => (
+          <div className="row" key={index}>
+            <select aria-label={`Button ${index + 1} type`} disabled={readOnly} value={button.type} onChange={event => setButton(index, { type: event.target.value as TemplateButton['type'] })}><option value="quick_reply">Quick reply</option><option value="url">URL</option><option value="phone">Phone</option></select>
+            <input aria-label={`Button ${index + 1} label`} placeholder="Label" disabled={readOnly} value={button.label} onChange={event => setButton(index, { label: event.target.value })} />
+            {button.type !== 'quick_reply' && <input aria-label={`Button ${index + 1} ${button.type === 'url' ? 'link' : 'phone'}`} placeholder={button.type === 'url' ? 'https://' : '+91…'} disabled={readOnly} value={button.value} onChange={event => setButton(index, { value: event.target.value })} />}
+            {!readOnly && <button type="button" className="btn" onClick={() => onChange({ buttons: buttons.filter((_, at) => at !== index) })}>Remove</button>}
+          </div>
+        ))}
+        {!readOnly && buttons.length < MAX_QUICK_REPLIES && <div><button type="button" className="btn" onClick={() => onChange({ buttons: [...buttons, BLANK_BUTTON] })}>Add button</button></div>}
+        {errors.buttons && <em className="err">{errors.buttons}</em>}
+      </div>
+      <label className="in"><span>Sample values for Meta, one per variable, separated by |</span><input disabled={readOnly} value={(input.samples ?? []).join('|')} onChange={event => onChange({ samples: event.target.value ? event.target.value.split('|') : undefined })} /></label>
     </div>
   )
 }
@@ -135,9 +177,10 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
     ...statuses.filter(status => status.autoTemplateId === editing.id).map((status): Draft => ({ id: 'st-' + status.id, kind: 'status', statusId: status.id })),
     ...Object.entries(dealStageRules).filter(([, rule]) => rule.autoTemplateId === editing.id).map(([stage]): Draft => ({ id: 'stg-' + stage, kind: 'stage', stage })),
     ...editing.input.triggers,
-  ])
+  ].filter(draft => editing.input.channel === 'whatsapp' || (draft.kind !== 'status' && draft.kind !== 'stage')))
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const isWhatsApp = input.channel === 'whatsapp'
+  const unknownFields = unknownPlaceholders(input.body, isWhatsApp ? '' : input.subject)
   const owners = useMemo(() => {
     const nameOf = (templateId: string) => templates.find(template => template.id === templateId)?.name ?? 'another template'
     const statusOwners = new Map<string, string>()
@@ -174,25 +217,30 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
       <div className="modal xl" role="dialog" aria-label={readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'} onMouseDown={event => event.stopPropagation()}>
         <div className="mo-h">{readOnly ? 'Template' : editing.isNew ? 'New template' : 'Edit template'}<button className="ico" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
         <div className="mo-b tpl-edit">
-          {isWhatsApp && <div className="seg tpl-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'message'} className={tab === 'message' ? 'on' : ''} onClick={() => setTab('message')}>Message</button><button type="button" role="tab" aria-selected={tab === 'api'} className={tab === 'api' ? 'on' : ''} onClick={() => setTab('api')}>API &amp; triggers{drafts.length > 0 && <span className="count">{drafts.length}</span>}{apiProblem && <span className="tab-dot" aria-label="Needs attention" />}</button></div>}
-          {tab === 'message' || !isWhatsApp ? <>
+          <div className="seg tpl-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'message'} className={tab === 'message' ? 'on' : ''} onClick={() => setTab('message')}>Message</button><button type="button" role="tab" aria-selected={tab === 'api'} className={tab === 'api' ? 'on' : ''} onClick={() => setTab('api')}>{isWhatsApp ? 'API & triggers' : 'Triggers'}{drafts.length > 0 && <span className="count">{drafts.length}</span>}{apiProblem && <span className="tab-dot" aria-label="Needs attention" />}</button></div>
+          {tab === 'message' ? <>
             <div className="tpl-form">
               <label className="in"><span>Channel</span><select value={input.channel} disabled={readOnly || !editing.isNew} onChange={event => setInput({ ...input, channel: event.target.value as TemplateChannel })}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
               <label className="in"><span>Name</span><input value={input.name} maxLength={MAX_TEMPLATE_NAME} disabled={readOnly} onChange={event => setInput({ ...input, name: event.target.value })} autoFocus />{errors.name && <em className="err">{errors.name}</em>}</label>
               {input.channel === 'email' && <label className="in"><span>Subject</span><input value={input.subject} maxLength={MAX_TEMPLATE_SUBJECT} disabled={readOnly} onChange={event => setInput({ ...input, subject: event.target.value })} />{errors.subject && <em className="err">{errors.subject}</em>}</label>}
               <label className="in"><span>Body ({input.body.length}/{MAX_TEMPLATE_BODY})</span><textarea ref={bodyRef} rows={10} value={input.body} disabled={readOnly} onChange={event => setInput({ ...input, body: event.target.value })} />{errors.body && <em className="err">{errors.body}</em>}{isWhatsApp && approvedBodyEdited(approval, editing.input.body, input.body) && <p className="note-inline" role="alert">{NEEDS_RESUBMIT}</p>}</label>
               {!readOnly && <div className="in"><span>Insert placeholder</span><div className="ph-btns">{PLACEHOLDERS.map(name => <button key={name} type="button" className="btn" onClick={() => insert(name)}>{`{{${name}}}`}</button>)}</div></div>}
+              {isWhatsApp && <WhatsAppExtras input={input} errors={errors} readOnly={readOnly} onChange={changes => setInput({ ...input, ...changes })} />}
+              {unknownFields.length > 0 && <p className="note-inline" role="alert">Unknown merge field{unknownFields.length > 1 ? 's' : ''}: {unknownFields.map(name => `{{${name}}}`).join(', ')}. {unknownFields.length > 1 ? 'They' : 'It'} will be sent as written.</p>}
             </div>
             <div className="tpl-preview">
               <span className="muted">Preview with a sample lead</span>
               <div className={'preview ' + input.channel}>
                 {input.channel === 'email' && <b>{renderTemplate(input.subject, SAMPLE_CONTEXT) || 'No subject'}</b>}
+                {isWhatsApp && input.header && <b>{input.header.type === 'text' ? renderTemplate(input.header.text ?? '', SAMPLE_CONTEXT) : `[${input.header.type}]`}</b>}
                 <p>{renderTemplate(input.body, SAMPLE_CONTEXT) || 'Nothing to preview yet.'}</p>
+                {isWhatsApp && input.footer && <small className="muted">{input.footer}</small>}
+                {isWhatsApp && (input.buttons ?? []).map((button, index) => <span key={index} className="chip c-gray">{button.label || 'Button'}</span>)}
               </div>
             </div>
           </> : <>
             <div className="tpl-form">
-              <div className="wa-section">
+              {isWhatsApp && <div className="wa-section">
                 <h4>WhatsApp API</h4>
                 <label className="chk-inline"><input type="checkbox" disabled={readOnly} checked={input.api.enabled} onChange={event => setApi({ enabled: event.target.checked })} />Enabled for API</label>
                 <label className="in"><span>Provider template name</span><input className="mono" value={input.api.name} maxLength={MAX_API_NAME} placeholder="sterlitee_project_info" disabled={readOnly} onChange={event => setApi({ name: event.target.value.toLowerCase().replace(/\s+/g, '_') })} />{errors.apiName ? <em className="err">{errors.apiName}</em> : <small className="muted">The name registered at Meta. Lowercase letters, numbers and underscores, starting with a letter, up to {MAX_API_NAME} characters. Required to enable API sending.</small>}</label>
@@ -202,19 +250,19 @@ function TemplateModal({ editing, readOnly, approval, onClose, onSave }: { editi
                 </div>
                 {!input.api.enabled && drafts.length > 0 && <p className="note-inline">Triggers will not send until API is enabled.</p>}
                 {triggerBlocked(drafts.length, approval) && <p className="note-inline">{WILL_NOT_SEND}.</p>}
-              </div>
+              </div>}
               <div className="wa-section">
                 <h4>Triggers</h4>
-                <TriggerEditor drafts={drafts} readOnly={readOnly} owners={owners} onChange={setDrafts} />
+                <TriggerEditor drafts={drafts} readOnly={readOnly} channel={input.channel} owners={owners} onChange={setDrafts} />
                 {errors.triggers && <em className="err">{errors.triggers}</em>}
               </div>
             </div>
-            <div className="tpl-preview">
+            {isWhatsApp ? <div className="tpl-preview">
               <span className="muted">API variables, in body order</span>
               {variables.length ? <div className="scroll"><table className="tbl small var-map"><thead><tr><th>API variable</th><th>CRM placeholder</th><th>Sample</th></tr></thead><tbody>{variables.map(variable => <tr key={variable.index}><td className="mono">{`{{${variable.index}}}`}</td><td className="mono">{`{{${variable.placeholder}}}`}</td><td>{renderTemplate(`{{${variable.placeholder}}}`, SAMPLE_CONTEXT) || '—'}</td></tr>)}</tbody></table></div> : <p className="muted">This body has no placeholders, so the provider template takes no variables.</p>}
               <span className="muted">Body as registered with the provider</span>
               <div className="preview whatsapp mono"><p>{apiBody(input.body)}</p></div>
-            </div>
+            </div> : <div className="tpl-preview"><span className="muted">Email triggers send from the CRM sender address.</span></div>}
           </>}
         </div>
         <div className="mo-f"><button className="btn" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</button>{!readOnly && <button className="btn pri" onClick={submit}>{editing.isNew ? 'Create template' : 'Save template'}</button>}</div>
@@ -344,9 +392,11 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
   }
   const syncAll = () => run('sync', async () => { const { synced } = await syncTemplates(); return `Synced ${synced} ${synced === 1 ? 'template' : 'templates'} from Meta` })
   const submitToMeta = (template: Template) => run(template.id, async () => { const { status } = await submitTemplate(template.id); return `Submitted "${template.name}" to Meta: ${metaApproval({ status, reason: '' }).label}` })
+  const [ask, setAsk] = useState<{ kind: 'delete' | 'meta'; template: Template } | null>(null)
+  const [kitOpen, setKitOpen] = useState(false)
   const deleteFromMeta = (template: Template) => {
     const name = template.api?.name ?? ''
-    if (!name || !confirm(`Delete "${name}" at Meta?\n\nThis removes it for every language at Meta. The template stays in the CRM, but it cannot send until it is submitted and approved again.`)) return
+    if (!name) return
     void run(template.id, async () => { const { deleted, removed } = await deleteAtMeta(name); return deleted ? `Deleted ${name} at Meta (${removed} removed)` : `${name} was not found at Meta` })
   }
   const [view, setView] = useState<'templates' | 'automations'>('templates')
@@ -354,20 +404,17 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const list = templates.filter(template => !channel || template.channel === channel)
   const blank = (kind: TemplateChannel): Editing => ({ id: newTemplateId(), isNew: true, input: { name: '', channel: kind, subject: '', body: '', api: BLANK_API, triggers: [] } })
-  const open = (template: Template): Editing => ({ id: template.id, isNew: false, input: { name: template.name, channel: template.channel, subject: template.subject ?? '', body: template.body, api: template.api ?? BLANK_API, triggers: template.triggers ?? [] } })
+  const open = (template: Template): Editing => ({ id: template.id, isNew: false, input: { name: template.name, channel: template.channel, subject: template.subject ?? '', body: template.body, api: template.api ?? BLANK_API, triggers: template.triggers ?? [], header: template.header, footer: template.footer, buttons: template.buttons, samples: template.samples } })
   const duplicate = (template: Template) => {
     const names = new Set(templates.filter(item => item.channel === template.channel).map(item => item.name.toLowerCase()))
     let name = `${template.name} (copy)`.slice(0, MAX_TEMPLATE_NAME)
     for (let index = 2; names.has(name.toLowerCase()); index += 1) name = `${template.name} (copy ${index})`.slice(0, MAX_TEMPLATE_NAME)
     // A copy starts without triggers and API name: the provider name must be unique and triggers would send twice.
-    const input: TemplateInput = { name, channel: template.channel, subject: template.subject ?? '', body: template.body, api: { ...(template.api ?? BLANK_API), enabled: false, name: '' }, triggers: [] }
+    const input: TemplateInput = { name, channel: template.channel, subject: template.subject ?? '', body: template.body, api: { ...(template.api ?? BLANK_API), enabled: false, name: '' }, triggers: [], header: template.header, footer: template.footer, buttons: template.buttons, samples: template.samples }
     const id = newTemplateId()
     onChange(doc => upsertTemplate(doc, id, input, user.name))
   }
   const remove = (template: Template) => {
-    const labels = templateTriggerLabels(template, statuses, dealStageRules)
-    const warning = labels.length ? `\n\nIts triggers will be removed too:\n- ${labels.join('\n- ')}` : ''
-    if (!confirm(`Delete template "${template.name}"?${warning}`)) return
     onChange(doc => removeTemplate(doc, template.id))
     onSettingsChange(doc => clearTemplateTriggers(doc, template.id))
   }
@@ -390,6 +437,8 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
           <span className="count">{list.length}</span>
           <label className="sel"><select aria-label="Channel" value={channel} onChange={event => setChannel(event.target.value as '' | TemplateChannel)}><option value="">All channels</option><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
           {canEdit && <button className="btn pri" onClick={() => setEditing(blank(channel || 'whatsapp'))}><Plus size={14} />New</button>}
+          {canMeta && canEdit && <button className="btn" onClick={() => setKitOpen(true)}>Import kit</button>}
+          {canMeta && canEdit && <button className="btn" onClick={() => setKitOpen(true)}>Import kit</button>}
           {canMeta && <button className="btn" disabled={busy !== ''} onClick={() => void syncAll()}><RefreshCw size={14} />{busy === 'sync' ? 'Syncing…' : 'Sync all'}</button>}
         </>}
       </TopBar>
@@ -411,15 +460,29 @@ export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
                 <td><span className="acts">
                   <button className="ico solo" title={canEdit ? 'Edit' : 'View'} aria-label={`${canEdit ? 'Edit' : 'View'} ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => setEditing(open(template))}><Pencil size={14} /></button>
                   {canEdit && <button className="ico solo" title="Duplicate" aria-label={`Duplicate ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => duplicate(template)}><Copy size={14} /></button>}
-                  {canEdit && <button className="ico solo" title="Delete" aria-label={`Delete ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => remove(template)}><Trash2 size={14} /></button>}
+                  {canEdit && <button className="ico solo" title="Delete" aria-label={`Delete ${template.name} (${CHANNEL_LABELS[template.channel]})`} onClick={() => setAsk({ kind: 'delete', template })}><Trash2 size={14} /></button>}
                   {canMeta && template.channel === 'whatsapp' && template.api?.name && <button className="btn" disabled={busy !== ''} onClick={() => void submitToMeta(template)}>{busy === template.id ? 'Working…' : 'Submit for approval'}</button>}
-                  {canMeta && template.channel === 'whatsapp' && template.api?.name && approvalOf(template).approval.status !== '' && <button className="btn" disabled={busy !== ''} onClick={() => deleteFromMeta(template)}>Delete at Meta</button>}
+                  {canMeta && template.channel === 'whatsapp' && template.api?.name && approvalOf(template).approval.status !== '' && <button className="btn" disabled={busy !== ''} onClick={() => setAsk({ kind: 'meta', template })}>Delete at Meta</button>}
                 </span></td>
               </tr>))}</tbody>
           </table>
           {!list.length && <div className="empty">No templates yet.</div>}
         </div>
       </div>}
+      {ask && (() => {
+        const { kind, template } = ask
+        const labels = kind === 'delete' ? templateTriggerLabels(template, statuses, dealStageRules) : []
+        return <ConfirmDialog
+          title={kind === 'delete' ? 'Delete template?' : 'Delete at Meta?'}
+          body={kind === 'delete'
+            ? <><p>Delete template "{template.name}"?</p>{labels.length > 0 && <><p>Its triggers will be removed too:</p><ul>{labels.map(label => <li key={label}>{label}</li>)}</ul></>}</>
+            : <p>Delete "{template.api?.name}" at Meta? This removes it for every language at Meta. The template stays in the CRM, but it cannot send until it is submitted and approved again.</p>}
+          confirmLabel={kind === 'delete' ? 'Delete template' : 'Delete at Meta'}
+          destructive
+          onConfirm={() => { setAsk(null); if (kind === 'delete') remove(template); else deleteFromMeta(template) }}
+          onCancel={() => setAsk(null)} />
+      })()}
+      {kitOpen && canMeta && canEdit && <TemplateKitDialog templates={templates} updatedBy={user.name} statusOf={template => approvalOf(template).approval.status} onImport={onChange} submit={async template => (await submitTemplate(template.id)).status} onClose={() => setKitOpen(false)} />}
       {editing && <TemplateModal key={editing.id} editing={editing} readOnly={!canEdit} approval={approvalOfInput(editing)} onClose={() => setEditing(null)} onSave={save} />}
     </>
   )

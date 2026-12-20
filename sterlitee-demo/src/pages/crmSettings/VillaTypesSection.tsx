@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { DEFAULT_VILLA_TYPES, MAX_PLANS, MAX_SPECS, MAX_VILLA_TYPES, sanitizeVillaTypes, typesFromFar, type VillaType } from '../../../functions/src/crm/villaTypesLib'
 import { uploadFloorPlan } from '../../crm/floorPlanUpload'
+import { ConfirmDialog } from '../../ui/Dialog'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 const tap = { minHeight: 44 } as const
@@ -32,6 +33,7 @@ export function VillaTypesSection({ settings, save, notify, rates }: SectionProp
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [open, setOpen] = useState('')
+  const [removing, setRemoving] = useState('')
   const change = (id: string, patch: Partial<VillaType>) => setDraft(draft.map(type => (type.id === id ? { ...type, ...patch } : type)))
   const errors = [
     ...(draft.length > MAX_VILLA_TYPES ? [`At most ${MAX_VILLA_TYPES} villa types`] : []),
@@ -69,6 +71,8 @@ export function VillaTypesSection({ settings, save, notify, rates }: SectionProp
       dirty={dirty} errors={[...errors, ...(error ? [error] : [])]}
       onSave={() => { save(current => ({ ...current, villaTypes: sanitizeVillaTypes(named(draft, settings.villaTypes)) })); notify('Saved') }}
       onReset={() => setDraft(DEFAULT_VILLA_TYPES)}>
+      {removing && <ConfirmDialog title="Delete this villa type?" body='Villas using it will show "no type". Hiding it (untick Active) is safer.' confirmLabel="Delete villa type" destructive
+        onCancel={() => setRemoving('')} onConfirm={() => { setDraft(draft.filter(item => item.id !== removing)); setOpen(''); setRemoving('') }} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
         <button className="btn pri" style={tap} disabled={draft.length >= MAX_VILLA_TYPES} onClick={add}>Add villa type</button>
         <button className="btn" style={tap} disabled={!rates} onClick={fromRates}>Start from rate card</button>
@@ -120,7 +124,7 @@ export function VillaTypesSection({ settings, save, notify, rates }: SectionProp
                   onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void upload(type, file) }} />
               </label>
               <p className="hr-muted">PNG, JPEG, WebP or PDF, up to 15 MB. Removing a plan only detaches it; the file stays in storage. Upload, then Save.</p>
-              <div><button className="btn" style={tap} onClick={() => { if (typeof window !== 'undefined' && !window.confirm('Delete this villa type? Villas using it will show "no type". Hiding it (untick Active) is safer.')) return; setDraft(draft.filter(item => item.id !== type.id)); setOpen('') }}>Delete villa type</button></div>
+              <div><button className="btn" style={tap} onClick={() => setRemoving(type.id)}>Delete villa type</button></div>
             </div>
           )}
         </div>

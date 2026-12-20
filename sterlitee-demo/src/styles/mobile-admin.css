@@ -40,7 +40,9 @@
 .myday .grid2{display:contents}
 .myday .kpis{order:0}
 .myday .panel{order:5}
-.myday #md-overdue{order:1}.myday #md-tasks{order:2}.myday #md-visits{order:3}.myday #md-new{order:4}
+.myday #md-tasks{order:2}.myday #md-visits{order:3}.myday #md-new{order:4}.myday #md-overdue{order:5}.myday.late #md-overdue{order:1}
+.kpi-late{border-color:#b42318}.kpi-late small{color:#b42318;font-weight:600}
+.co-table,.wa-table{display:none}.wa-table+.wa-cards,.co-table+.co-cards{display:block}.co-card{width:100%;background:none;border:0;border-bottom:1px solid var(--line);text-align:left;font:inherit;color:inherit;flex-wrap:nowrap}.co-amt{text-align:right;font-variant-numeric:tabular-nums}.co-amt b{display:block}.co-total{border-bottom:0;font-weight:600;flex-wrap:nowrap}
 .myday .mem{min-height:44px}
 .myday a.kpi{color:inherit;text-decoration:none}
 .task{position:relative;padding-left:54px}

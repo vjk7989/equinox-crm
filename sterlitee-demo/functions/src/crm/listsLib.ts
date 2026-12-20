@@ -86,7 +86,7 @@ const defaultLists = (): Lists => ({
     { ...system('Rescheduled'), state: 'open', removeEvent: false },
     { ...system('Cancelled'), state: 'cancelled', removeEvent: true },
   ],
-  paymentModes: plain('NEFT', 'RTGS', 'Cheque', 'UPI'),
+  paymentModes: plain('NEFT', 'RTGS', 'Cheque', 'UPI', 'Cash', 'Card'),
   milestones: plain('Booking amount', 'On agreement', 'Plinth', 'Slab 1', 'Slab 2', 'Slab 3', 'Slab 4', 'Possession'),
   cities: plain('Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'),
   budgetRanges: plain('Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'),

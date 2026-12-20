@@ -109,3 +109,30 @@ describe('waTemplates', () => {
     await fails(run({ action: 'delete', name: 'Bad Name' }), 'invalid-argument', /name/)
   })
 })
+
+describe('buildSubmitPayload header, footer, buttons and samples', () => {
+  const base = { id: 't', name: 'Welcome', channel: 'whatsapp', body: 'Hi {{1}}, welcome to {{2}} today', api: { name: 'welcome', language: 'en', category: 'Utility' } }
+  it('builds HEADER, BODY with samples, FOOTER and BUTTONS in order', async () => {
+    const { buildSubmitPayload } = await import('./waTemplates')
+    const { components } = buildSubmitPayload({ ...base, header: { type: 'text', text: 'Hello' }, footer: 'Regal Park', samples: ['Rohan', 'Regal Park'], buttons: [{ type: 'quick_reply', label: 'Yes', value: '' }, { type: 'quick_reply', label: 'No', value: '' }] })
+    expect(components.map(item => item.type)).toEqual(['HEADER', 'BODY', 'FOOTER', 'BUTTONS'])
+    expect(components[1].example).toEqual({ body_text: [['Rohan', 'Regal Park']] })
+    expect(components[3].buttons).toEqual([{ type: 'QUICK_REPLY', text: 'Yes' }, { type: 'QUICK_REPLY', text: 'No' }])
+  })
+  it('maps url and phone buttons', async () => {
+    const { buildSubmitPayload } = await import('./waTemplates')
+    const { components } = buildSubmitPayload({ ...base, buttons: [{ type: 'url', label: 'Brochure', value: 'https://x.com/b' }, { type: 'phone', label: 'Call', value: '+91 98765 43210' }] })
+    expect(components[1].buttons).toEqual([{ type: 'URL', text: 'Brochure', url: 'https://x.com/b' }, { type: 'PHONE_NUMBER', text: 'Call', phone_number: '+919876543210' }])
+  })
+  it('rejects media headers, mixed or too many buttons, long footers', async () => {
+    const { buildSubmitPayload } = await import('./waTemplates')
+    expect(() => buildSubmitPayload({ ...base, header: { type: 'image', mediaUrl: 'https://x.com/a.png' } })).toThrow(/Image headers: upload in WhatsApp Manager for now/)
+    expect(() => buildSubmitPayload({ ...base, buttons: [{ type: 'quick_reply', label: 'a', value: '' }, { type: 'url', label: 'b', value: 'https://x.com' }] })).toThrow(/do not mix/)
+    expect(() => buildSubmitPayload({ ...base, buttons: ['a', 'b', 'c', 'd'].map(label => ({ type: 'quick_reply', label, value: '' })) })).toThrow(/at most 3/)
+    expect(() => buildSubmitPayload({ ...base, footer: 'f'.repeat(61) })).toThrow(/Footer/)
+  })
+  it('falls back to generated samples', async () => {
+    const { buildSubmitPayload } = await import('./waTemplates')
+    expect(buildSubmitPayload(base).components[0].example).toEqual({ body_text: [['Sample 1', 'Sample 2']] })
+  })
+})

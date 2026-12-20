@@ -158,10 +158,10 @@ describe('decide validation edges', () => {
     expect(row(`approvals/${id}`)).toMatchObject({ status: 'pending', amount: 1000 })
     expect(row('crm_deals/D1').approvedDiscount).toBeUndefined()
   })
-  it('reduce to 0 is allowed and writes 0 on the deal', async () => {
+  it('reduce to 0 is refused and leaves the deal untouched', async () => {
     const id = await pendingOne()
-    expect((await decideAs('mgr@x.com', { id, decision: 'reduce', amount: 0 })).status).toBe('approved')
-    expect(row('crm_deals/D1')).toMatchObject({ approvedDiscount: 0, discountApprovalId: id })
+    await expect(decideAs('mgr@x.com', { id, decision: 'reduce', amount: 0 })).rejects.toMatchObject(rejectedOrInvalid)
+    expect(row('crm_deals/D1')?.approvedDiscount).not.toBe(0)
   })
   it('an amount sent with approve is ignored', async () => {
     const id = await pendingOne()

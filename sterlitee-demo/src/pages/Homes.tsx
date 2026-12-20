@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2 } from 'lucide-react'
+import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2, Clock } from 'lucide-react'
 import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
 import { Chip, TopBar, initials } from '../ui'
+import '../styles/pages.css'
+import { ConfirmDialog, Dialog } from '../ui/Dialog'
 import { removeAllowlistEntry, setAllowlistEntry } from '../auth/allowlist'
 import { hrOffboard } from '../hr/api'
 import { createStaffUser, deleteStaffUser, resetStaffPassword, setStaffDisabled, type StaffResult } from '../auth/staffAccounts'
@@ -42,22 +44,20 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
     }
     apply()
   }
-  const resetPassword = (user: User) => {
-    const tempPassword = prompt(`Temporary password for ${user.name} (at least ${MIN_PASSWORD} characters)`)
-    if (tempPassword === null) return
-    if (tempPassword.length < MIN_PASSWORD) return setNotice(`Password must be at least ${MIN_PASSWORD} characters.`)
-    void run([() => resetStaffPassword(user.email, tempPassword)], () => setNotice(`Temporary password set for ${user.name}. They must change it at next sign-in.`))
-  }
+  const [passwordFor, setPasswordFor] = useState<User | null>(null)
+  const [deleting, setDeleting] = useState<{ kind: 'role'; role: Role } | { kind: 'user'; user: User } | null>(null)
   const removeRole = (role: Role) => {
     const count = users.filter(user => user.roleId === role.id).length
     if (count) return setNotice(`Cannot delete "${role.label}": ${count} ${count === 1 ? 'user has' : 'users have'} this role. Reassign them first.`)
-    if (!confirm(`Delete role "${role.label}"?`)) return
-    setNotice('')
-    onChange(data => deleteRole(data, role.id))
+    setDeleting({ kind: 'role', role })
   }
-  const removeUserRow = (user: User) => {
-    if (!confirm(`Delete ${user.name}?`)) return
-    void run([() => deleteStaffUser(user.email)], () => onChange(data => removeUser(data, user)))
+  const removeUserRow = (user: User) => setDeleting({ kind: 'user', user })
+  const confirmDelete = () => {
+    const target = deleting
+    setDeleting(null)
+    if (!target) return
+    if (target.kind === 'role') { setNotice(''); onChange(data => deleteRole(data, target.role.id)) }
+    else void run([() => deleteStaffUser(target.user.email)], () => onChange(data => removeUser(data, target.user)))
   }
   return (<>
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
@@ -74,7 +74,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
               <td className="td-acts"><div className="acts">
                 <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => void run(user.status === 'Deactivated' ? [] : [() => setAllowlistEntry(user.email, e.target.value)], () => onChange(data => setUserRole(data, user, e.target.value)))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
                 <button className="btn" disabled={protectedUser} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
-                <button className="btn" disabled={protectedUser} onClick={() => resetPassword(user)}>Reset password</button>
+                <button className="btn" disabled={protectedUser} onClick={() => setPasswordFor(user)}>Reset password</button>
                 <button className="btn" disabled={protectedUser || self} onClick={() => setOffboarding(user)}>Offboard</button>
                 <button className="ico" aria-label={`Delete ${user.name}`} title={protectedUser ? 'The primary admin cannot be deleted' : self ? 'You cannot delete your own account' : 'Delete user'} disabled={protectedUser || self} onClick={() => removeUserRow(user)}><Trash2 size={14} /></button>
               </div></td></tr>
@@ -88,6 +88,9 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
     </div>
     {roleModal && <RoleModal roles={roles} editing={roleModal.editing} onClose={() => setRoleModal(null)} onSave={role => { onChange(data => saveRole(data, role)); setRoleModal(null) }} />}
     {offboarding && <OffboardModal user={offboarding} users={users} onClose={() => setOffboarding(null)} onDone={message => { setOffboarding(null); setNotice(message) }} />}
+    {passwordFor && <PasswordDialog user={passwordFor} onClose={() => setPasswordFor(null)} onSave={tempPassword => { const user = passwordFor; setPasswordFor(null); void run([() => resetStaffPassword(user.email, tempPassword)], () => setNotice(`Temporary password set for ${user.name}. They must change it at next sign-in.`)) }} />}
+    {deleting && <ConfirmDialog title={deleting.kind === 'role' ? 'Delete role?' : 'Delete user?'} destructive confirmLabel={deleting.kind === 'role' ? 'Delete role' : 'Delete user'} onConfirm={confirmDelete} onCancel={() => setDeleting(null)}
+      body={deleting.kind === 'role' ? <p>Delete the role "{deleting.role.label}"? Nobody has it now; its permission settings are lost.</p> : <p>Delete {deleting.user.name} ({deleting.user.email})? Their sign-in is removed and they lose access immediately.</p>} />}
     {userModal && <UserModal roles={roles} users={users} onClose={() => setUserModal(false)} onSave={({ username, tempPassword, ...user }) => { setUserModal(false); void run([() => createStaffUser({ name: user.name, email: user.email, username, role: user.roleId, tempPassword })], () => onChange(data => addUser(data, user))) }} />}
   </>)
 }
@@ -108,26 +111,26 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
   const overdueCount = overdueTasks.length + overdueLeads.length
   return (<>
     <TopBar title="My Day" icon={<Sun size={16} />}><span className="muted">{fmtDate(TODAY)}</span></TopBar>
-    <div className="pad myday">
+    <div className={'pad myday' + (overdueCount ? ' late' : '')}>
       <div className="kpis">
         <a className="kpi" href="#md-visits" onClick={jump}><small>Visits today</small><b>{visits.length}</b><span>scheduled</span></a>
         <a className="kpi" href="#md-tasks" onClick={jump}><small>Tasks today</small><b>{tasks.length}</b><span>open</span></a>
         <a className="kpi" href="#md-new" onClick={jump}><small>New leads</small><b>{newLeads.length}</b><span>assigned today</span></a>
-        <a className="kpi" href="#md-overdue" onClick={jump}><small>Overdue</small><b>{overdueCount}</b><span>callbacks and follow-ups</span></a>
+        <a className={'kpi' + (overdueCount ? ' kpi-late' : '')} href="#md-overdue" onClick={jump}><small>{overdueCount > 0 && <Clock size={12} aria-hidden="true" />} Overdue</small><b>{overdueCount}</b><span>callbacks and follow-ups</span></a>
       </div>
       <div className="grid2">
         <div className="panel" id="md-visits"><h3>Today's site visits</h3>
-          {visits.length ? visits.map(v => leadRow(v.leadId, v.id, <><div><b>{v.lead}</b><small>{v.project}</small></div><span className="muted">{fmtDT(v.when)}</span><Chip v={v.status} /></>)) : <div className="muted">No visits scheduled today.</div>}</div>
+          {visits.length ? visits.map(v => leadRow(v.leadId, v.id, <><span className="muted">{fmtDT(v.when)}</span><div><b>{v.lead}</b><small>{v.project}</small></div><Chip v={v.status} /></>)) : <div className="muted">No visits scheduled today. <a href="#/leads">See all leads</a></div>}</div>
         <div className="panel" id="md-tasks"><h3>Today's tasks</h3>
-          {tasks.length ? tasks.map(t => leadRow(t.leadId, t.id, <><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></>)) : <div className="muted">No tasks today.</div>}</div>
+          {tasks.length ? tasks.map(t => leadRow(t.leadId, t.id, <><span className="muted">{fmtDT(t.start)}</span><div><b>{t.title}</b><small>{t.lead}</small></div></>)) : <div className="muted">No tasks today. <a href="#/tasks">See all tasks</a></div>}</div>
       </div>
       <div className="grid2">
         <div className="panel" id="md-new"><h3>New leads</h3>
-          {newLeads.length ? newLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>{l.source}</small></div></a>) : <div className="muted">No new leads today.</div>}</div>
+          {newLeads.length ? newLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>{l.source}</small></div></a>) : <div className="muted">No new leads today. <a href="#/leads">See all leads</a></div>}</div>
         <div className="panel" id="md-overdue"><h3>Overdue callbacks and follow-ups</h3>
           {overdueCount ? <>
-            {overdueTasks.map(t => leadRow(t.leadId, t.id, <><div><b>{t.title}</b><small>{t.lead}</small></div><span className="muted">{fmtDT(t.start)}</span></>))}
-            {overdueLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><div><b>{l.name}</b><small>Follow-up due</small></div><span className="muted">{fmtDate(l.followUpDate)}</span></a>)}
+            {overdueTasks.map(t => leadRow(t.leadId, t.id, <><span className="muted">{fmtDT(t.start)}</span><div><b>{t.title}</b><small>{t.lead}</small></div></>))}
+            {overdueLeads.map(l => <a className="mem" key={l.id} href={'#/leads/' + encodeURIComponent(l.id)}><span className="muted">{fmtDate(l.followUpDate)}</span><div><b>{l.name}</b><small>Follow-up due</small></div></a>)}
           </> : <div className="muted">All caught up.</div>}</div>
       </div>
       <div className="grid2">
@@ -141,17 +144,41 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
 export function CollectionsOverview({ store, onOpenCollections }: { store: Store; onOpenCollections: () => void }) {
   const sum = (status: string, key: 'amount' | 'paid') => store.payments.filter(p => p.status === status).reduce((s, p) => s + p[key], 0)
   const overdue = store.payments.filter(p => p.status === 'Overdue').sort((a, b) => a.due.localeCompare(b.due))
-  const cards = [['Collected', inr(sum('Paid', 'paid')), 'received to date'], ['Due', inr(sum('Due', 'amount')), `${store.payments.filter(p => p.status === 'Due').length} upcoming milestones`], ['Overdue', inr(sum('Overdue', 'amount')), `${overdue.length} milestones past due`]]
+  const today = istToday()
+  const daysLate = (due: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000)) || 0
+  const overdueTotal = sum('Overdue', 'amount')
+  const cards = [['Collected', inr(sum('Paid', 'paid')), 'received to date'], ['Due', inr(sum('Due', 'amount')), `${store.payments.filter(p => p.status === 'Due').length} upcoming milestones`], ['Overdue', inr(overdueTotal), `${overdue.length} milestones past due`]]
   return (<>
     <TopBar title="Collections Overview" icon={<Wallet size={16} />}><button className="btn" onClick={onOpenCollections}>All collections</button></TopBar>
     <div className="pad">
       <div className="kpis">{cards.map(c => <div className="kpi" key={c[0]}><small>{c[0]}</small><b>{c[1]}</b><span>{c[2]}</span></div>)}</div>
       <div className="panel"><h3>Overdue payments</h3>
-        <div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
-          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table></div>
+        <div className="co-table"><div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
+          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table></div></div>
+        {overdue.length > 0 && <div className="co-cards">
+          {overdue.map(p => <button type="button" className="mem co-card" key={p.id} onClick={onOpenCollections}><div><b>{p.customer}</b><small>{p.milestone} · {p.booking}</small></div><span className="co-amt"><b>{inr(p.amount)}</b><small>{daysLate(p.due)} {daysLate(p.due) === 1 ? 'day' : 'days'} overdue</small></span></button>)}
+          <div className="mem co-total"><div><b>Total overdue</b></div><span className="co-amt"><b>{inr(overdueTotal)}</b></span></div>
+        </div>}
         {!overdue.length && <div className="empty">Nothing overdue.</div>}</div>
     </div>
   </>)
+}
+
+function PasswordDialog({ user, onClose, onSave }: { user: User; onClose: () => void; onSave: (password: string) => void }) {
+  const [value, setValue] = useState('')
+  const [shown, setShown] = useState(false)
+  const [tried, setTried] = useState(false)
+  const blank = value.length > 0 && !value.trim()
+  const short = value.length < MIN_PASSWORD || blank
+  const save = () => { setTried(true); if (!short) onSave(value) }
+  return (
+    <Dialog title={`Temporary password for ${user.name}`} onClose={onClose} footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button><button type="button" className="btn pri" onClick={save}>Set password</button></>}>
+      <label className="in"><span>Temporary password</span><input type={shown ? 'text' : 'password'} autoComplete="new-password" value={value} aria-invalid={tried && short} onChange={event => setValue(event.target.value)} /></label>
+      <label><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)} /> Show password</label>
+      {tried && blank && <small className="err" role="alert">Password can't be blank</small>}
+      <small className={tried && short ? 'err' : 'muted'}>At least {MIN_PASSWORD} characters. They must change it at next sign-in.</small>
+    </Dialog>
+  )
 }
 
 export function AccessDenied({ homeLabel, onHome }: { homeLabel: string; onHome: () => void }) {

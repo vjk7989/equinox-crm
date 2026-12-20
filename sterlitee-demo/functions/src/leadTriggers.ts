@@ -2,6 +2,7 @@ import './options'
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { sanitizeLists } from './crm/listsLib'
+import { sanitizeScheduling } from './crm/schedulingLib'
 import { sanitizeFieldDefs } from './crm/customFieldsLib'
 import { isArchivedLead } from './archived'
 import { isOwnerEmail, normaliseEmail } from './lib'
@@ -14,6 +15,10 @@ const ALREADY_EXISTS = 6
 
 async function loadRules(db: Firestore) {
   return parseStatusRules((await db.doc('shared_documents/lead_settings').get()).data())
+}
+
+async function loadScheduling(db: Firestore) {
+  return sanitizeScheduling(((await db.doc('shared_documents/crm_settings').get()).data() as { doc?: { scheduling?: unknown } } | undefined)?.doc?.scheduling)
 }
 
 async function loadVisitStates(db: Firestore): Promise<VisitStates> {
@@ -68,7 +73,7 @@ export const leadStatusTriggers = onDocumentWritten('crm_leads/{leadId}', async 
   if (after && event.data) await revertForbiddenCustom(db, event.params.leadId, before, after, new Date(event.time), event.data.after.ref)
   if (after && event.data) await recordHistory(db, event.params.leadId, before, after, new Date(event.time), event.data.after.ref)
   const rules = await loadRules(db)
-  const plan = planLeadChange(before, after, event.params.leadId, rules, new Date(event.time))
+  const plan = planLeadChange(before, after, event.params.leadId, rules, new Date(event.time), (await loadScheduling(db)).followUpWindow)
   // Archived leads get no new follow-up tasks.
   if (plan.task && !isArchivedLead(after)) {
     try {

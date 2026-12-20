@@ -1,18 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { collection, doc, limit, onSnapshot, orderBy, query, where, type Query } from 'firebase/firestore'
 import { db } from '../firebase'
 import { activeItems } from '../../functions/src/crm/listsLib'
 import { useCrmSettings } from '../crm/crmSettings'
 import type { Template } from '../crm/templates'
 import { EMPTY_FILTER, friendlyBulkError, previewBulk, retryFailed, sendBulk, type BulkFilter, type BulkPreview } from '../crm/waBulkClient'
-import { countBy, groupConversations, istDay, statusCountsToday, type WaMessage } from '../crm/waInbox'
+import { countBy, groupConversations, leadDisplay, istDay, statusCountsToday, type WaMessage } from '../crm/waInbox'
 import { fmtStamp } from '../data/util'
 import { Empty, Pill, Tabs, type Tone } from '../hr/hrUi'
+import { SkeletonRows, TopBar } from '../ui'
+import '../styles/pages.css'
+import { ConfirmDialog } from '../ui/Dialog'
 
 type WhatsAppProps = {
   notify: (message: string) => void
   templates: Template[] // CRM templates (the `templates` document)
   statuses: { id: string; label: string }[] // lead statuses from lead_settings
+  leadNames?: Record<string, string> // lead id -> name, from App
   canBulk: boolean // canOpenMarketing(role, permissions): shows the Bulk send tab
 }
 type TabId = 'conversations' | 'failed' | 'usage' | 'optouts' | 'bulk'
@@ -20,6 +24,7 @@ type Row = Record<string, unknown> & { id: string }
 
 const BASE_TABS: { id: TabId; label: string }[] = [{ id: 'conversations', label: 'Conversations' }, { id: 'failed', label: 'Failed sends' }, { id: 'usage', label: 'Usage' }, { id: 'optouts', label: 'Opt-outs' }]
 const TEMPLATE_TONE: Record<string, Tone> = { APPROVED: 'good', PENDING: 'warn', REJECTED: 'bad', PAUSED: 'warn', DISABLED: 'bad' }
+const plural = (count: number) => `${count} ${count === 1 ? 'message' : 'messages'}`
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 function useRows(source: () => Query) {
@@ -29,7 +34,7 @@ function useRows(source: () => Query) {
 }
 
 function Feedback({ loading, failed, empty, text: emptyText, what }: { loading: boolean; failed: boolean; empty: boolean; text: string; what: string }) {
-  if (loading) return <Empty>Loading…</Empty>
+  if (loading) return <SkeletonRows label={`Loading ${what}`} rows={4} />
   if (failed) return <div className="note">Could not load {what}. Check the connection and your access, then try again.</div>
   return empty ? <Empty>{emptyText}</Empty> : null
 }
@@ -43,30 +48,43 @@ function useDocRecipients(day: string): number {
 
 const useMessages = () => useRows(() => query(collection(db, 'wa_messages'), orderBy('at', 'desc'), limit(500)))
 
-function ConversationsTab() {
+function LeadCell({ leadId, names }: { leadId: string; names: Record<string, string> }) {
+  if (!leadId) return <>—</>
+  const lead = leadDisplay(leadId, names)
+  return <a href={`#/leads/${encodeURIComponent(leadId)}`}>{lead.name}<small className="hr-muted" style={{ display: 'block' }}>{lead.id}</small></a>
+}
+
+// On phones the table is replaced by cards (see mobile-admin.css .wa-table/.wa-cards).
+const Cards = ({ children }: { children: ReactNode }) => <ul className="rc-list wa-cards">{children}</ul>
+
+function ConversationsTab({ names }: { names: Record<string, string> }) {
   const { rows, loading, failed } = useMessages()
   const conversations = useMemo(() => groupConversations(rows as WaMessage[], Date.now()), [rows])
   return (
     <div className="panel"><div className="ph"><h3>Conversations</h3></div>
       <Feedback loading={loading} failed={failed} empty={!conversations.length} text="No WhatsApp messages yet." what="messages" />
       {conversations.length > 0 && (
-        <table className="tbl">
+        <><div className="wa-table"><table className="tbl">
           <thead><tr><th>Lead</th><th>Last inbound</th><th>Window</th><th>Last message</th></tr></thead>
           <tbody>{conversations.map(item => (
             <tr key={item.leadId}>
-              <td><a href={`#/leads/${encodeURIComponent(item.leadId)}`}>{item.leadId}</a></td>
+              <td><LeadCell leadId={item.leadId} names={names} /></td>
               <td>{item.lastInboundAt ? fmtStamp(item.lastInboundAt) : '—'}</td>
               <td>{item.windowOpen ? <Pill tone="good">Reply window open</Pill> : <Pill>Closed</Pill>}</td>
               <td>{item.preview.slice(0, 120) || '—'}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
+        <Cards>{conversations.map(item => (
+          <li key={item.leadId} className="rc"><div className="rc-h"><b><LeadCell leadId={item.leadId} names={names} /></b>{item.windowOpen ? <Pill tone="good">Reply window open</Pill> : <Pill>Closed</Pill>}</div>
+            <div className="rc-m"><span>{item.lastInboundAt ? fmtStamp(item.lastInboundAt) : '—'}</span></div><div>{item.preview.slice(0, 120) || '—'}</div></li>
+        ))}</Cards></>
       )}
     </div>
   )
 }
 
-function FailedTab({ notify, canRetry }: { notify: (message: string) => void; canRetry: boolean }) {
+function FailedTab({ notify, canRetry, names }: { notify: (message: string) => void; canRetry: boolean; names: Record<string, string> }) {
   const { rows, loading, failed } = useRows(() => query(collection(db, 'wa_outbox'), where('status', 'in', ['failed', 'held']), limit(100)))
   const [confirmId, setConfirmId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -75,26 +93,31 @@ function FailedTab({ notify, canRetry }: { notify: (message: string) => void; ca
     retryFailed(id).then(() => notify('Re-queued: it will be sent shortly')).catch(failure => notify(friendlyBulkError(failure))).finally(() => { setBusy(false); setConfirmId('') })
   }
   // Held items (opt-out, consent, caps) are intentional, so only failed ones can be retried.
+  const retryControl = (row: Row) => canRetry && row.status === 'failed' && (text(row.retriedAs)
+                ? <small className="hr-muted">Retried</small>
+                : confirmId === row.id
+                  ? <><button className="btn pri" disabled={busy} onClick={() => retry(row.id)}>Confirm retry</button>{' '}<button className="btn" disabled={busy} onClick={() => setConfirmId('')}>Cancel</button></>
+                  : <button className="btn" disabled={busy} onClick={() => setConfirmId(row.id)}>Retry</button>)
   return (
     <div className="panel"><div className="ph"><h3>Failed and held sends</h3></div>
       <Feedback loading={loading} failed={failed} empty={!rows.length} text="Nothing failed or held." what="the send queue" />
       {rows.length > 0 && (
-        <table className="tbl">
+        <><div className="wa-table"><table className="tbl">
           <thead><tr><th>Lead</th><th>Status</th><th>Reason</th><th>Detail</th><th /></tr></thead>
           <tbody>{rows.map(row => (
             <tr key={row.id}>
-              <td>{text(row.leadId) ? <a href={`#/leads/${encodeURIComponent(text(row.leadId))}`}>{text(row.leadId)}</a> : '—'}</td>
+              <td><LeadCell leadId={text(row.leadId)} names={names} /></td>
               <td><Pill tone={row.status === 'failed' ? 'bad' : 'warn'}>{text(row.status)}</Pill></td>
               <td>{text(row.reason) || '—'}</td>
               <td>{text(row.error) || '—'}</td>
-              <td>{canRetry && row.status === 'failed' && (text(row.retriedAs)
-                ? <small className="hr-muted">Retried</small>
-                : confirmId === row.id
-                  ? <><button className="btn pri" disabled={busy} onClick={() => retry(row.id)}>Confirm retry</button>{' '}<button className="btn" disabled={busy} onClick={() => setConfirmId('')}>Cancel</button></>
-                  : <button className="btn" disabled={busy} onClick={() => setConfirmId(row.id)}>Retry</button>)}</td>
+              <td>{retryControl(row)}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
+        <Cards>{rows.map(row => (
+          <li key={row.id} className="rc"><div className="rc-h"><b><LeadCell leadId={text(row.leadId)} names={names} /></b><Pill tone={row.status === 'failed' ? 'bad' : 'warn'}>{text(row.status)}</Pill></div>
+            <div>{text(row.reason) || '—'}</div>{text(row.error) && <small className="hr-muted">{text(row.error)}</small>}<div>{retryControl(row)}</div></li>
+        ))}</Cards></>
       )}
     </div>
   )
@@ -123,24 +146,28 @@ function UsageTab() {
   )
 }
 
-function OptOutsTab() {
+function OptOutsTab({ names }: { names: Record<string, string> }) {
   const { rows, loading, failed } = useRows(() => query(collection(db, 'wa_optouts'), limit(500)))
   return (
     <div className="panel"><div className="ph"><h3>Opted out</h3></div>
       <p className="hr-muted">Customer can send START to opt back in.</p>
       <Feedback loading={loading} failed={failed} empty={!rows.length} text="Nobody has opted out." what="the opt-out list" />
       {rows.length > 0 && (
-        <table className="tbl">
+        <><div className="wa-table"><table className="tbl">
           <thead><tr><th>Phone</th><th>Lead</th><th>Since</th><th>Source</th></tr></thead>
           <tbody>{rows.map(row => (
             <tr key={row.id}>
               <td>{text(row.phoneKey) || row.id}</td>
-              <td>{text(row.leadId) ? <a href={`#/leads/${encodeURIComponent(text(row.leadId))}`}>{text(row.leadId)}</a> : '—'}</td>
+              <td><LeadCell leadId={text(row.leadId)} names={names} /></td>
               <td>{text(row.at) ? fmtStamp(text(row.at)) : '—'}</td>
               <td>{text(row.source) || '—'}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </table></div>
+        <Cards>{rows.map(row => (
+          <li key={row.id} className="rc"><div className="rc-h"><b>{text(row.phoneKey) || row.id}</b></div>
+            <div><LeadCell leadId={text(row.leadId)} names={names} /></div><div className="rc-m"><span>{text(row.at) ? fmtStamp(text(row.at)) : '—'}</span><span>{text(row.source) || '—'}</span></div></li>
+        ))}</Cards></>
       )}
     </div>
   )
@@ -172,7 +199,7 @@ function BulkTab({ notify, templates, statuses }: Pick<WhatsAppProps, 'notify' |
   const change = (patch: Partial<BulkFilter>) => { setFilter(current => ({ ...current, ...patch })); setPreview(null); setError('') }
   const run = (action: () => Promise<void>) => { setBusy(true); setError(''); action().catch(failure => setError(friendlyBulkError(failure))).finally(() => setBusy(false)) }
   const doPreview = () => run(async () => { setPreview(await previewBulk(filter, templateId)) })
-  const doSend = () => { setConfirming(false); run(async () => { const sent = await sendBulk(filter, templateId); setPreview(null); notify(`Campaign queued: ${sent.enqueued} messages enqueued, ${sent.skipped} skipped (job ${sent.jobId})`) }) }
+  const doSend = () => { setConfirming(false); run(async () => { const sent = await sendBulk(filter, templateId); setPreview(null); notify(`${plural(sent.enqueued)} queued, ${sent.skipped} skipped (job ${sent.jobId})`) }) }
   const items = (list: Parameters<typeof activeItems>[0]) => activeItems(list).map(item => ({ id: item.id, label: item.label }))
   return (
     <div className="panel"><div className="ph"><h3>Bulk send</h3></div>
@@ -204,28 +231,34 @@ function BulkTab({ notify, templates, statuses }: Pick<WhatsAppProps, 'notify' |
         </div>
       )}
       {confirming && preview && (
-        <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-label="Confirm bulk send">
-          <h3>Send to {preview.eligible} leads?</h3>
-          <p>Meta charges for every message sent. Messages go out over time within your daily cap and quiet hours.</p>
-          <button className="btn" onClick={() => setConfirming(false)}>Cancel</button>{' '}
-          <button className="btn pri" onClick={doSend}>Send {preview.eligible} messages</button>
-        </div></div>
+        <ConfirmDialog
+          title={`Send ${plural(preview.eligible)}?`}
+          body={<>
+            <p>Template: <b>{choices.find(item => item.id === templateId)?.name ?? templateId}</b></p>
+            <p><b>{preview.eligible}</b> recipients. Daily cap remaining: <b>{preview.capRemaining}</b>.</p>
+            <p>Meta charges for every message sent. Messages go out over time within your daily cap and quiet hours.</p>
+          </>}
+          confirmLabel={`Send ${plural(preview.eligible)}`}
+          onConfirm={doSend}
+          onCancel={() => setConfirming(false)}
+        />
       )}
     </div>
   )
 }
 
-export function WhatsApp({ notify, templates, statuses, canBulk }: WhatsAppProps) {
+export function WhatsApp({ notify, templates, statuses, canBulk, leadNames = {} }: WhatsAppProps) {
   const tabs = canBulk ? [...BASE_TABS, { id: 'bulk' as TabId, label: 'Bulk send' }] : BASE_TABS
   const [tab, setTab] = useState<TabId>('conversations')
-  return (
+  return (<>
+    <TopBar title="WhatsApp" />
     <div className="pad">
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === 'conversations' && <ConversationsTab />}
-      {tab === 'failed' && <FailedTab notify={notify} canRetry={canBulk} />}
+      {tab === 'conversations' && <ConversationsTab names={leadNames} />}
+      {tab === 'failed' && <FailedTab notify={notify} canRetry={canBulk} names={leadNames} />}
       {tab === 'usage' && <UsageTab />}
-      {tab === 'optouts' && <OptOutsTab />}
+      {tab === 'optouts' && <OptOutsTab names={leadNames} />}
       {tab === 'bulk' && canBulk && <BulkTab notify={notify} templates={templates} statuses={statuses} />}
     </div>
-  )
+  </>)
 }

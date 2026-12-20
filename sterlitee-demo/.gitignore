@@ -6,3 +6,4 @@ regal-park-*.json
 .firebase/
 *.log
 scripts/migrate/reports/
+scripts/migrate/input/*.suggested.csv

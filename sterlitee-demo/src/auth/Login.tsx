@@ -30,7 +30,7 @@ function useSupportContact() {
 function Footer() {
   const contact = useSupportContact()
   return (
-    <p className="muted" style={{ textAlign: 'center', fontSize: 12, margin: '16px 0 0' }}>
+    <p className="muted login-help" style={{ textAlign: 'center', fontSize: 12, margin: '16px 0 0' }}>
       Need help? <a href={`mailto:${contact.email}`}>{contact.email}</a> · {contact.phone}<br />© Sterlitee
     </p>
   )
@@ -81,7 +81,7 @@ export function Login({ error, onSignIn, onSignInWithLogin }: { error: string; o
         <form onSubmit={e => { e.preventDefault(); void submit() }}>
           <label className="in"><span>Username or email</span><input value={login} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" enterKeyHint="next" onChange={e => setLogin(e.target.value)} /></label>
           <label className="in"><span>Password</span><PasswordInput value={password} onChange={setPassword} /></label>
-          {(error || failure) && <p className="login-err">{error || failure}</p>}
+          {(error || failure) && <p className="login-err" role="alert">{error || failure}</p>}
           <button className="btn pri wide" type="submit" disabled={busy}>Sign in</button>
         </form>
         <p className="login-reset"><button type="button" onClick={() => void forgot()}>Forgot password?</button></p>
@@ -116,7 +116,7 @@ export function ChangePassword({ error, onChange, onSignOut }: { error: string; 
         <form onSubmit={e => { e.preventDefault(); void submit() }}>
           <label className="in"><span>New password</span><input type="password" value={password} autoFocus autoComplete="new-password" onChange={e => setPassword(e.target.value)} /></label>
           <label className="in"><span>Confirm password</span><input type="password" value={confirm} autoComplete="new-password" onChange={e => setConfirm(e.target.value)} /></label>
-          {(problem || error) && <p className="login-err">{problem || error}</p>}
+          {(problem || error) && <p className="login-err" role="alert">{problem || error}</p>}
           <button className="btn pri wide" type="submit" disabled={busy}>Save password</button>
         </form>
         <button className="btn wide" style={{ marginTop: 8 }} onClick={onSignOut}>Sign out</button>

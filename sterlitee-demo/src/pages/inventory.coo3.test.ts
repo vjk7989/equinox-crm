@@ -19,8 +19,8 @@ const unit = (unitNo: string, extra: Partial<Unit> = {}): Unit => ({
   id: `U-RP-${unitNo}`, project: 'Sterlitee Regal Park', tower: '', floor: 0, unitNo, config: 'Villa', carpet: 0, sba: 0,
   facing: 'East', price: 0, rate: 0, status: 'Available', rera: '', plotArea: 1500, buaOverride: 0, ...extra,
 })
-const render = (units: Unit[], rates: Rates | null, siteMapPath?: string) =>
-  renderToStaticMarkup(createElement(Inventory, { units, rates, onOpen: () => undefined, ...(siteMapPath === undefined ? {} : { siteMapPath }) }))
+const render = (units: Unit[], rates: Rates | null, siteMapPath?: string, role?: string) =>
+  renderToStaticMarkup(createElement(Inventory, { units, rates, onOpen: () => undefined, ...(siteMapPath === undefined ? {} : { siteMapPath }), ...(role ? { actions: { role } } : {}) }))
 const tiles = (markup: string) => [...markup.matchAll(/<button class="inv-tile[^"]*">([\s\S]*?)<\/button>/g)].map(match => match[1].replace(/<[^>]*>/g, '|'))
 
 describe('A10 villa cards', () => {
@@ -129,7 +129,7 @@ describe('A10 placeholder layout (siteMapSvg)', () => {
   })
 })
 
-describe('A10 "Placeholder — verify" badge', () => {
+describe('A10 "Price not confirmed" badge', () => {
   it.each([[1, true], [true, true], ['1', false], ['true', false], [0, false], [false, false], [null, false], [undefined, false]])('placeholder %j -> %s', (placeholder, expected) => {
     expect(isPlaceholder({ placeholder })).toBe(expected)
   })
@@ -137,8 +137,13 @@ describe('A10 "Placeholder — verify" badge', () => {
   it.each([null, undefined, 'x', 5])('non-object record %j -> false', record => expect(isPlaceholder(record)).toBe(false))
 
   it('badge shows on the villa card only for placeholder 1/true', () => {
-    const markup = render([unit('7', { placeholder: 1 } as Partial<Unit>), unit('8', { placeholder: true } as Partial<Unit>), unit('9', { placeholder: 'true' } as unknown as Partial<Unit>), unit('10')], RATES)
+    const markup = render([unit('7', { placeholder: 1 } as Partial<Unit>), unit('8', { placeholder: true } as Partial<Unit>), unit('9', { placeholder: 'true' } as unknown as Partial<Unit>), unit('10')], RATES, undefined, 'admin')
     const cards = tiles(markup)
-    expect(cards.map(card => card.includes('Placeholder — verify'))).toEqual([true, true, false, false])
+    expect(cards.map(card => card.includes('Price not confirmed'))).toEqual([true, true, false, false])
+  })
+
+  it('badge is hidden from roles that cannot edit pricing', () => {
+    const cards = tiles(render([unit('7', { placeholder: 1 } as Partial<Unit>)], RATES, undefined, 'executive'))
+    expect(cards.map(card => card.includes('Price not confirmed'))).toEqual([false])
   })
 })

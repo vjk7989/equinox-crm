@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useCrm } from './context'
 import { useCrmSettings } from './crmSettings'
 import { bandScoreFactor, buildForecast } from './forecast'
-import { buildLossReport, type LossDimension, type LossPeriod } from './lossReport'
+import { buildLossReport, withoutReasonCount, type LossDimension, type LossPeriod } from './lossReport'
 
 type Row = Record<string, any>
 
@@ -11,13 +11,13 @@ const DIMENSIONS: { id: LossDimension; label: string }[] = [{ id: 'source', labe
 
 export function DashboardReports({ leads }: { leads: Row[] }) {
   const { statuses } = useCrm()
-  const { lists, scoring } = useCrmSettings()
+  const { lists, scoring, leadViews } = useCrmSettings()
   const [period, setPeriod] = useState<LossPeriod>(90)
   const [dimension, setDimension] = useState<LossDimension>('source')
   const [open, setOpen] = useState('')
   const now = useMemo(() => Date.now(), [])
   const report = useMemo(() => buildLossReport({ leads, statuses, lists, period, now }), [leads, statuses, lists, period, now])
-  const forecast = useMemo(() => buildForecast({ leads, statuses, now, scoreFactor: scoring.enabled ? bandScoreFactor(scoring.forecastFactor) : undefined }), [leads, statuses, now, scoring])
+  const forecast = useMemo(() => buildForecast({ leads, statuses, now, neglectedDays: leadViews.neglected.days, scoreFactor: scoring.enabled ? bandScoreFactor(scoring.forecastFactor) : undefined }), [leads, statuses, now, scoring, leadViews.neglected.days])
   const groups = report.groups[dimension]
   const opened = groups.find(group => group.key === open)
   const names = new Map(leads.map(lead => [String(lead.id), String(lead.name)]))
@@ -28,9 +28,9 @@ export function DashboardReports({ leads }: { leads: Row[] }) {
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
           <select aria-label="Loss period" value={String(period)} onChange={event => setPeriod(event.target.value === 'all' ? 'all' : (Number(event.target.value) as LossPeriod))}>{PERIODS.map(item => <option key={item.id} value={String(item.id)}>{item.label}</option>)}</select>
           <select aria-label="Group losses by" value={dimension} onChange={event => { setDimension(event.target.value as LossDimension); setOpen('') }}>{DIMENSIONS.map(item => <option key={item.id} value={item.id}>By {item.label.toLowerCase()}</option>)}</select>
-          <b>{report.total} lost</b>
+          <b>{report.total} lost</b>{report.total > 0 && <span className="muted">with reason {report.total - withoutReasonCount(report)} / without {withoutReasonCount(report)}</span>}
         </div>
-        {report.total === 0 ? <p className="muted">No lost leads with a recorded reason in this period.</p> : <>
+        {report.total === 0 ? <p className="muted">No lost leads in this period.</p> : <>
           <table className="tbl small"><thead><tr><th>{DIMENSIONS.find(item => item.id === dimension)!.label}</th><th>Lost</th><th>Top reason</th></tr></thead>
             <tbody>{groups.map(group => <tr key={group.key} onClick={() => setOpen(open === group.key ? '' : group.key)} style={{ cursor: 'pointer' }} aria-selected={open === group.key}><td>{group.label}</td><td className="num">{group.count}</td><td>{group.reasons[0]?.label} ({group.reasons[0]?.count})</td></tr>)}</tbody></table>
           {opened && <div className="note" role="region" aria-label={`Leads lost: ${opened.label}`}>
@@ -42,7 +42,7 @@ export function DashboardReports({ leads }: { leads: Row[] }) {
       </div>
       <div className="panel"><h3>Sales forecast</h3>
         {!forecast.configured ? <p className="muted">Set a booking chance per status in Settings, Lead statuses, to see the forecast.</p> : <>
-          <p className="muted">{forecast.openLeads} open leads · about {forecast.total} expected bookings in 3 months</p>
+          <p className="muted">{forecast.openLeads} open leads{forecast.staleLeads > 0 ? ` · ${forecast.staleLeads} not contacted in ${leadViews.neglected.days} days left out` : ''} · about {forecast.total} expected bookings in 3 months</p>
           {forecast.months.map(month => <div className="fun" key={month.key}><span>{month.label}</span><div><i style={{ width: month.expected / peak * 100 + '%' }} /></div><b>{month.expected}</b></div>)}
         </>}
       </div>

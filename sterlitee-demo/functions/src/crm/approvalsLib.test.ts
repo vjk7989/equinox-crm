@@ -81,6 +81,7 @@ describe('decide', () => {
     expect(rejected.ok && rejected.approval.status).toBe('rejected')
     const bad = decide(approval(), manager, 'reduce', '', 200000)
     expect(bad.ok).toBe(false)
+    expect(decide(approval(), manager, 'reduce', '', 0).ok).toBe(false)
     const reduced = decide(approval(buildSteps('discount', 1, DEFAULT_APPROVALS, { email: 'exec@x.com' })), manager, 'reduce', '', 60000, false, 5)
     if (!reduced.ok) throw new Error()
     expect(reduced.approval).toMatchObject({ amount: 60000, requestedAmount: 200000, status: 'approved' })

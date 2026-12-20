@@ -4,9 +4,11 @@ import { DEFAULT_SCHEDULING } from '../../functions/src/crm/schedulingLib'
 import { DEFAULT_GOOGLE_ADS } from '../../functions/src/googleAdsLib'
 import { DEFAULT_WEBSITE } from '../../functions/src/websiteLib'
 import { DEFAULT_PERMISSIONS } from '../auth/roles'
-import { CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TELEPHONY, sanitizeCrmSettings, sanitizeTelephony, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
+import { DEFAULT_CALL_OUTCOMES, DEFAULT_FOLLOW_UP_SHORTCUTS, CRM_SETTINGS_SPEC, DEFAULT_CRM_SETTINGS, DEFAULT_LEAD_VIEWS, DEFAULT_TELEPHONY, sanitizeCrmSettings, sanitizeTelephony, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeSupport, sanitizeValidation } from './crmSettings'
 import { DEFAULT_META } from '../../functions/src/metaLib'
 import { DEFAULT_WHATSAPP } from '../../functions/src/waSettings'
+import { DEFAULT_MAIL } from '../../functions/src/mailSettings'
+import { DEFAULT_WA_BOT } from '../../functions/src/waBotLib'
 import { DEFAULT_META_MANAGE } from '../../functions/src/metaManageDefaults'
 import { DEFAULT_DASHBOARD } from './dashboardSettings'
 import { DEFAULT_FIELD_DEFS } from '../../functions/src/crm/customFieldsLib'
@@ -26,11 +28,12 @@ const tagFields = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.fi
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
-      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, whatsapp: DEFAULT_WHATSAPP, metaManage: DEFAULT_META_MANAGE, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
+      lists: DEFAULT_LISTS, scheduling: DEFAULT_SCHEDULING, googleAds: DEFAULT_GOOGLE_ADS, website: DEFAULT_WEBSITE, meta: DEFAULT_META, whatsapp: DEFAULT_WHATSAPP, waBot: DEFAULT_WA_BOT, mail: DEFAULT_MAIL, metaManage: DEFAULT_META_MANAGE, permissions: DEFAULT_PERMISSIONS, gre: DEFAULT_GRE,
       forms: DEFAULT_FORMS, fields: [...DEFAULT_FIELD_DEFS, ...tagFields(DEFAULT_CRM_SETTINGS.fields)], history: DEFAULT_HISTORY, dashboard: DEFAULT_DASHBOARD, system: { crmBaseUrl: 'https://regal-park-crm.web.app' },
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,
       approvals: DEFAULT_APPROVALS, inventoryControls: DEFAULT_INVENTORY_CONTROLS, villaTypes: DEFAULT_VILLA_TYPES,
+      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS,
     })
   })
 

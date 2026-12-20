@@ -61,3 +61,34 @@ describe('friendlySendError', () => {
     expect(friendlySendError({ code: 'functions/internal', message: 'internal' })).toBe('Something went wrong. Try again.')
   })
 })
+
+describe('B9 bot state', () => {
+  const NOW = 1_000_000
+  const bot = { enabled: true, testNumbers: [] as string[] }
+  it('is off when the bot is off or the lead is not a test number', async () => {
+    const { botState } = await import('./waClient')
+    expect(botState({ ...bot, enabled: false }, { phone: '+91 98765 43210' }, NOW)).toEqual({ kind: 'off' })
+    expect(botState({ enabled: true, testNumbers: ['9000000000'] }, { phone: '+91 98765 43210' }, NOW)).toEqual({ kind: 'off' })
+    expect(botState({ enabled: true, testNumbers: ['+91 98765 43210'] }, { phone: '9876543210' }, NOW)).toEqual({ kind: 'active' })
+  })
+  it('is paused only while the pause lasts', async () => {
+    const { botState } = await import('./waClient')
+    expect(botState(bot, { phone: '9876543210', waBotPausedUntil: NOW + 5 }, NOW)).toEqual({ kind: 'paused', until: NOW + 5 })
+    expect(botState(bot, { phone: '9876543210', waBotPausedUntil: NOW }, NOW)).toEqual({ kind: 'active' })
+    expect(botState(bot, { phone: '9876543210', waBotPausedUntil: 'x' }, NOW)).toEqual({ kind: 'active' })
+  })
+  it('limits Resume to the owner, admin and marketing', async () => {
+    const { canResumeBot } = await import('./waClient')
+    expect(canResumeBot(true, 'x@y.com', 'a@b.com')).toBe(true)
+    expect(canResumeBot(false, 'Own@Sterlitee.com', 'own@sterlitee.com')).toBe(true)
+    expect(canResumeBot(false, 'x@y.com', 'a@b.com')).toBe(false)
+    expect(canResumeBot(false, '', '')).toBe(false)
+  })
+  it('turns a missing callable into a disabled state', async () => {
+    const { friendlyResumeError, parseMessage } = await import('./waClient')
+    expect(friendlyResumeError({ code: 'functions/not-found' }).unavailable).toBe(true)
+    expect(friendlyResumeError({ code: 'functions/permission-denied' }).unavailable).toBe(false)
+    expect(parseMessage('m', { direction: 'out', bot: true, body: 'hi' }).bot).toBe(true)
+    expect(parseMessage('m', { direction: 'out', body: 'hi' }).bot).toBe(false)
+  })
+})

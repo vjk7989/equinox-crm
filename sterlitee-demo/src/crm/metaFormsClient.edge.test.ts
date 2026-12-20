@@ -327,11 +327,11 @@ describe('Meta.tsx / MetaFormBuilder.tsx by reading', () => {
     expect(meta).not.toContain('dangerouslySetInnerHTML')
     expect(builder).not.toContain('dangerouslySetInnerHTML')
   })
-  it('archive asks window.confirm and returns before calling archiveForm', () => {
-    const body = meta.slice(meta.indexOf('const archive = '), meta.indexOf('const openBuilder'))
-    expect(body.indexOf('window.confirm')).toBeGreaterThan(-1)
-    expect(body.indexOf('window.confirm')).toBeLessThan(body.indexOf('archiveForm('))
-    expect(body).toMatch(/if \(!window\.confirm\([^)]*\)\) return/)
+  it('archive is reached only through the ConfirmDialog, never straight from the row button', () => {
+    expect(meta).not.toContain('window.confirm')
+    expect(meta).toMatch(/onClick=\{\(\) => setAsk\(\{ kind: 'archive', form \}\)\}/)
+    expect(meta).toMatch(/if \(kind === 'test'\) testLead\(form\); else archive\(form\)/)
+    expect(meta.match(/archive\(form\)/g)?.length).toBe(1)
   })
   it('form row buttons are disabled while busy', () => {
     for (const label of ['Duplicate ${form.name}', 'Edit ${form.name}', 'Archive ${form.name}']) {
@@ -342,7 +342,7 @@ describe('Meta.tsx / MetaFormBuilder.tsx by reading', () => {
   it('the builder disables Close, Cancel and submit while busy and wraps the fields in a disabled fieldset', () => {
     const html = renderToStaticMarkup(createElement(MetaFormBuilder, { title: 'T', initial: valid(), defaults, editing: false, busy: true, error: '', onSubmit: () => {}, onClose: () => {} }))
     expect(html).toMatch(/<fieldset disabled=""/)
-    expect(html).toMatch(/<button class="ico" aria-label="Close" disabled=""/)
+    expect(html).toMatch(/<button type="button" class="ico dlg-x" aria-label="Close" disabled=""/)
     expect(html).toMatch(/<button class="btn" disabled="">Cancel<\/button>/)
     expect(html).toMatch(/<button class="btn pri" disabled="">Working…<\/button>/)
   })

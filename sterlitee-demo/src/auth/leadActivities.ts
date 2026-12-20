@@ -80,10 +80,10 @@ export async function removeActivity(id: string): Promise<ActivityResult<true>> 
   }
 }
 
+// Built-in defaults only; the live list is the admin's `callOutcomes` setting.
 export const QUICK_CALL_OUTCOMES = ['Connected', 'No answer', 'Busy', 'Wrong number'] as const
-export type QuickCallOutcome = (typeof QUICK_CALL_OUTCOMES)[number]
 
-export function quickCallEntry(outcome: QuickCallOutcome, note: string): { body: string; meta: ActivityMeta } {
+export function quickCallEntry(outcome: string, note: string): { body: string; meta: ActivityMeta } {
   const clean = note.trim().slice(0, 1000)
   const summary = `Call: ${outcome}`
   return { body: clean ? `${summary}\n${clean}` : summary, meta: { outcome, notes: clean } }

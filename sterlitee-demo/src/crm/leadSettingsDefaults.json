@@ -64,7 +64,8 @@
       "group": "Pre-sales",
       "color": "gray",
       "order": 5,
-      "isFinal": true
+      "isFinal": true,
+      "needsLossReason": true
     },
     {
       "id": "pre-not-interested",

@@ -51,7 +51,7 @@ describe('QA-04 lead list is role-scoped and non-archived', () => {
 })
 
 describe('QA-04 save rules', () => {
-  it('visit validation requires a picked lead id', () => expect(app).toMatch(/if \(cfg\.id === 'visits'\) \{\n\s*if \(!String\(v\.leadId \?\? ''\)\.trim\(\)\) return 'Pick a lead'/))
+  it('visit validation requires a picked lead id', () => expect(app).toMatch(/if \(cfg\.id === 'visits'\) \{\n\s*if \(!String\(v\.leadId \?\? ''\)\.trim\(\)\) bad\('lead', 'Lead is required'\)/))
   it('typing in the search clears the picked id (so stale picks cannot save)', () => expect(app).toMatch(/onSearch=\{text => setV\(\{ \.\.\.v, lead: text, leadId: '' \}\)\}/))
   it('picking stores leadId and the lead name', () => expect(app).toMatch(/setV\(\{ \.\.\.v, leadId: lead\.id, lead: lead\.name/))
   it('saved visit row carries leadId', () => expect(app).toMatch(/cfg\.id === 'visits' \? \{ leadId: String\(v\.leadId\) \}/))

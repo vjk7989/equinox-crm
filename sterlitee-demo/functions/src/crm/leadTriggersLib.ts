@@ -1,4 +1,5 @@
 import { editableDefs, type FieldDef } from './customFieldsLib'
+import { DEFAULT_FOLLOW_UP_WINDOW, type FollowUpWindow } from './schedulingLib'
 
 // Pure rules for the lead and visit triggers; no Firestore here so replay behaviour is easy to test.
 export type FollowUp = { kind: 'call' | 'task'; dueInHours: number }
@@ -34,17 +35,50 @@ export function parseStatusRules(stored: unknown): StatusRule[] {
 
 export const hourStamp = (date: Date): string => date.toISOString().slice(0, 13).replace(/\D/g, '')
 
+const IST_MINUTES = 330
+const DAY_MS = 86_400_000
+
+const hashOf = (text: string): number => {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619)
+  return hash >>> 0
+}
+
+// Shifts `due` by a lead-id based number of slots inside the IST window; before the window goes to its start, after it to the next day's.
+// Deterministic, so a trigger replay gives the same time.
+export function staggerDue(due: Date, leadId: string, window: FollowUpWindow = DEFAULT_FOLLOW_UP_WINDOW): Date {
+  const startMs = window.startHour * 60 * 60_000
+  const endMs = window.endHour * 60 * 60_000
+  const slots = Math.max(1, Math.floor((endMs - startMs) / (window.slotMinutes * 60_000)))
+  const offset = (hashOf(leadId) % slots) * window.slotMinutes * 60_000
+  const local = due.getTime() + IST_MINUTES * 60_000
+  const dayStart = Math.floor(local / DAY_MS) * DAY_MS
+  const clock = local - dayStart
+  let target: number
+  if (clock < startMs) target = dayStart + startMs + offset
+  else if (clock >= endMs) target = dayStart + DAY_MS + startMs + offset
+  else {
+    target = local + offset
+    // Past the window's end: continue from the next day's start by the overflow.
+    if (target - dayStart >= endMs) target = dayStart + DAY_MS + startMs + (target - dayStart - endMs)
+  }
+  // Sunday is not a working day (m13 uses Mon-Sat): move to Monday's window start plus the slot offset.
+  const targetDay = Math.floor(target / DAY_MS) * DAY_MS
+  if (new Date(targetDay).getUTCDay() === 0) target = targetDay + DAY_MS + startMs + offset
+  return new Date(target - IST_MINUTES * 60_000)
+}
+
 export type LeadPlan = { task: { id: string; data: Row } | null; cancelOpenWork: boolean }
 
 // before/after are the lead document data (null when absent); `at` is the change time so a replay gives identical ids.
-export function planLeadChange(before: Row | null, after: Row | null, leadId: string, rules: StatusRule[], at: Date): LeadPlan {
+export function planLeadChange(before: Row | null, after: Row | null, leadId: string, rules: StatusRule[], at: Date, window: FollowUpWindow = DEFAULT_FOLLOW_UP_WINDOW): LeadPlan {
   const none: LeadPlan = { task: null, cancelOpenWork: false }
   if (!after || typeof after.status !== 'string' || before?.status === after.status) return none
   const rule = rules.find(item => item.id === after.status)
   if (!rule) return none
   if (rule.isFinal) return { task: null, cancelOpenWork: true }
   if (!rule.followUp) return none
-  const due = new Date(at.getTime() + rule.followUp.dueInHours * 3_600_000)
+  const due = staggerDue(new Date(at.getTime() + rule.followUp.dueInHours * 3_600_000), leadId, window)
   const name = typeof after.name === 'string' ? after.name : ''
   return {
     cancelOpenWork: false,

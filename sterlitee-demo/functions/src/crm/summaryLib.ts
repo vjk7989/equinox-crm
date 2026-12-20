@@ -1,5 +1,6 @@
 // Dashboard settings and KPI maths, shared by the app (src/crm/dashboardSettings.ts and dashboardKpis.ts re-export this) and the summary function.
 import { idsWhere, labelOf, type Lists } from './listsLib'
+import { isArchivedLead } from '../archived'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -71,12 +72,18 @@ const withTarget = (note: string, actual: number, goal: number, show: (value: nu
   goal > 0 ? `${note} · ${Math.round((actual / goal) * 100)}% of ${show(goal)} target` : note
 
 // Bookings are deals in a stage flagged as counting; "available" units are the statuses flagged available. Defaults match the old dashboard.
-export function computeKpis(store: Record<string, Row[]>, lists: Lists, dashboard: DashboardSettings, now = new Date(), zone?: 'Asia/Kolkata'): KpiResult {
+export function computeKpis(store: Record<string, Row[]>, lists: Lists, dashboard: DashboardSettings, now = new Date(), zone?: 'Asia/Kolkata', isFinalLead?: (lead: Row) => boolean): KpiResult {
   const leads = store.leads ?? []
-  const deals = store.deals ?? []
+  const allDeals = store.deals ?? []
   const units = store.inventory ?? []
   const countingStages = idsWhere(lists.dealStages, stage => stage.countsAsBooking)
+  // Placeholder, unverified and archived deals never count as bookings or revenue; the tile notes say how many were left out.
+  const unverifiedDeal = (deal: Row) => deal.needsVerification === true || deal.placeholder === true || deal.archived === true
+  const unverified = allDeals.filter(deal => countingStages.includes(deal.stage) && unverifiedDeal(deal)).length
+  // The funnel leaves them out as well, so a placeholder or archived deal never shows in any row.
+  const deals = allDeals.filter(deal => !unverifiedDeal(deal))
   const bookings = deals.filter(deal => countingStages.includes(deal.stage))
+  const leftOut = (note: string) => (unverified > 0 ? `${note} · ${unverified} unverified not counted` : note)
   const revenue = bookings.reduce((sum, deal) => sum + valueOf(deal), 0)
   const thisMonth = monthKeyOf(now, 0, zone)
   const istNow = istMonth(now.toISOString())
@@ -90,8 +97,8 @@ export function computeKpis(store: Record<string, Row[]>, lists: Lists, dashboar
   const tiles: Record<KpiTile, { value: string | number; note: string }> = {
     totalLeads: { value: leads.length, note: 'in the CRM' },
     visitsMonth: { value: visitsMonth, note: withTarget('this month', visitsMonth, dashboard.targets.visits, String) },
-    bookings: { value: bookings.length, note: withTarget('token paid and beyond', bookedThisMonth.length, dashboard.targets.bookings, String) },
-    revenue: { value: crore(revenue), note: withTarget('across all projects', revenueThisMonth, dashboard.targets.revenue, crore) },
+    bookings: { value: bookings.length, note: leftOut(withTarget('token paid and beyond', bookedThisMonth.length, dashboard.targets.bookings, String)) },
+    revenue: { value: crore(revenue), note: leftOut(withTarget('across all projects', revenueThisMonth, dashboard.targets.revenue, crore)) },
     inventoryAvailable: { value: available, note: `of ${units.length} units` },
   }
   // The Site Visit row counts leads with a completed visit (archived leads are not in the store), plus the leads of deals sitting at that stage, each lead once.
@@ -99,7 +106,13 @@ export function computeKpis(store: Record<string, Row[]>, lists: Lists, dashboar
   const liveLeadIds = new Set(leads.map(lead => lead.id))
   const siteVisitLeads = (store.visits ?? []).flatMap((visit, index) => (doneStates.includes(visit.status) && (!visit.leadId || liveLeadIds.has(visit.leadId)) ? [visit.leadId || `visit#${visit.id ?? index}`] : []))
   const atSiteVisit = new Set([...siteVisitLeads, ...deals.filter(deal => deal.stage === 'Site Visit').map(deal => deal.leadId || `deal#${deal.id}`)])
-  const stageCount = (id: string) => (id === 'Site Visit' ? atSiteVisit.size : deals.filter(deal => deal.stage === id).length)
+  // With isFinalLead, the Enquiry row is every open lead with no completed visit and no deal, plus the leads of deals at Enquiry, each lead once.
+  const dealLeadIds = new Set(deals.map(deal => deal.leadId).filter(Boolean))
+  const atEnquiry = new Set([
+    ...deals.filter(deal => deal.stage === 'Enquiry' && !siteVisitLeads.includes(deal.leadId)).map(deal => deal.leadId || `deal#${deal.id}`),
+    ...(isFinalLead ? leads.filter(lead => !isFinalLead(lead) && !isArchivedLead(lead) && !siteVisitLeads.includes(lead.id) && !dealLeadIds.has(lead.id)).map(lead => lead.id) : []),
+  ])
+  const stageCount = (id: string) => (id === 'Site Visit' ? atSiteVisit.size : id === 'Enquiry' && isFinalLead ? atEnquiry.size : deals.filter(deal => deal.stage === id).length)
   const monthKeys = [5, 4, 3, 2, 1, 0].map(offset => monthKeyOf(now, offset, zone))
   const stages = lists.dealStages.filter(stage => stage.active || deals.some(deal => deal.stage === stage.id))
   return {

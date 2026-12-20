@@ -301,3 +301,16 @@ describe('changeOwnPassword', () => {
     expect(fake.auth.setCustomUserClaims).toHaveBeenCalledWith('u1', { team: 'north', mustChangePassword: false })
   })
 })
+
+describe('whatsapp bot and email exports', () => {
+  it.each(['waBotOnInbound', 'waBotResume', 'mailOutbox', 'mailFlush', 'mailUnsubscribe', 'mailTest'])('exports %s', name => {
+    expect(callable(name)).toBeDefined()
+  })
+  // ci/callables.mjs derives the open-callables list from index.ts, so these must be picked up without a hand-kept list.
+  it('ci derives the new public functions from index.ts', async () => {
+    const { publicFunctionNames } = await import('../../../ci/callables.mjs')
+    const names = publicFunctionNames(new URL('.', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'))
+    for (const name of ['wabotresume', 'mailunsubscribe', 'mailtest']) expect(names).toContain(name)
+    for (const name of ['mailoutbox', 'mailflush', 'wabotoninbound']) expect(names).not.toContain(name)
+  })
+})

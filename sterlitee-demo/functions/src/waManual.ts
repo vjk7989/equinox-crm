@@ -4,6 +4,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
 import { requireActor } from './hr/auth'
 import { normaliseEmail } from './lib'
+import { extendPause } from './waBotHandover'
 import { loadConfig } from './waTriggers'
 import { buildOutbox, categoryOf, leadContext, outboxId, templateById, type Row } from './waTriggerLib'
 
@@ -73,6 +74,8 @@ export async function sendManual(db: Firestore, request: CallableRequest<unknown
     const code = (error as { code?: unknown }).code
     if (code !== ALREADY_EXISTS && !/ALREADY_EXISTS/.test(String((error as Error).message))) throw error
   }
+  // A person has taken over the chat, so the bot stays quiet for a while. A failure here must not lose the message.
+  await extendPause(db, { ...lead, id: leadId }, now).catch(error => console.warn('waManual: could not extend the bot pause', error))
   return { outboxId: id }
 }
 

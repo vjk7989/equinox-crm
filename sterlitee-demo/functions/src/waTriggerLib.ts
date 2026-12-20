@@ -12,6 +12,7 @@ export type TemplateLite = {
   name: string
   channel: string
   body: string
+  subject?: string // email only
   api?: { enabled?: boolean; name?: string; language?: string; category?: string }
   triggers?: Trigger[]
 }
@@ -35,10 +36,17 @@ export const outboxId = (dedupeKey: string) => createHash('sha1').update(dedupeK
 
 const text = (value: unknown) => (value == null || value === 'undefined' || value === 'null' ? '' : String(value))
 
-export const isLive = (template: TemplateLite | undefined): template is TemplateLite => !!template && template.channel === 'whatsapp' && template.api?.enabled === true && !!template.api.name
+export type Channel = 'whatsapp' | 'email'
 
-export function matchTemplates(templates: TemplateLite[], event: 'new_lead' | 'site_visit_scheduled' | 'cp_registration', source = ''): TemplateLite[] {
-  return templates.filter(template => isLive(template) && triggersOf(template).some(trigger => {
+// WhatsApp needs the approved API template switched on; an email template just needs a subject and a body (its triggers are the on switch).
+export const isLive = (template: TemplateLite | undefined, channel: Channel = 'whatsapp'): template is TemplateLite => {
+  if (!template || template.channel !== channel) return false
+  if (channel === 'email') return typeof template.subject === 'string' && template.subject.trim() !== '' && typeof template.body === 'string' && template.body.trim() !== ''
+  return template.api?.enabled === true && !!template.api.name
+}
+
+export function matchTemplates(templates: TemplateLite[], event: 'new_lead' | 'site_visit_scheduled' | 'cp_registration', source = '', channel: Channel = 'whatsapp'): TemplateLite[] {
+  return templates.filter(template => isLive(template, channel) && triggersOf(template).some(trigger => {
     if (event === 'new_lead') return trigger.kind === 'new_lead' && (!trigger.source || trigger.source === source)
     if (event === 'site_visit_scheduled') return trigger.kind === 'site_visit' && trigger.onScheduled === true
     return trigger.kind === 'cp_registration'
@@ -48,9 +56,9 @@ export function matchTemplates(templates: TemplateLite[], event: 'new_lead' | 's
 // Admin-edited config can hold nulls or a non-array, so only well-formed triggers are used.
 const triggersOf = (template: TemplateLite): Trigger[] => (Array.isArray(template.triggers) ? template.triggers.filter(trigger => typeof trigger === 'object' && trigger !== null) : [])
 
-export const templateById = (templates: TemplateLite[], id: unknown): TemplateLite | undefined => {
+export const templateById = (templates: TemplateLite[], id: unknown, channel: Channel = 'whatsapp'): TemplateLite | undefined => {
   const found = templates.find(template => template?.id === id)
-  return isLive(found) ? found : undefined
+  return isLive(found, channel) ? found : undefined
 }
 
 // The admin's explicit category wins; otherwise reminders, payments and status/stage/visit messages are utility and the new-lead follow-up is marketing.
@@ -130,6 +138,14 @@ export function buildOutbox(candidate: Candidate, now: number): OutboxItem {
   }
 }
 
+// Email ids carry a 'mail:' prefix so the same trigger can queue one item per channel. Subject and body are merged at send time, with the unsubscribe link.
+export const mailOutboxId = (dedupeKey: string) => createHash('sha1').update(`mail:${dedupeKey}`).digest('hex')
+
+export function buildMailOutbox(candidate: Candidate, now: number): OutboxItem {
+  const { template, event, leadId, context, dedupeKey } = candidate
+  return { id: mailOutboxId(dedupeKey), data: { leadId, category: categoryOf(template, event), subject: template.subject ?? '', body: template.body, context, dedupeKey, status: 'queued', sendAfter: 0, createdAt: now } }
+}
+
 export type VisitInput = { visit: Row; lead: Row | null }
 export type PaymentInput = { payment: Row; payer: { leadId: string; context: Context } | null }
 export type ReminderInput = { templates: TemplateLite[]; visits: VisitInput[]; payments: PaymentInput[]; now: number }
@@ -139,7 +155,7 @@ const istDay = (ms: number) => Math.floor((ms + IST_OFFSET_MS) / DAY_MS)
 export function reminderCandidates(input: ReminderInput): Candidate[] {
   const { visits, payments, now } = input
   const candidates: Candidate[] = []
-  for (const template of input.templates.filter(isLive)) {
+  for (const template of input.templates.filter(candidate => isLive(candidate, 'whatsapp') || isLive(candidate, 'email'))) {
     for (const trigger of triggersOf(template)) {
       if (trigger.kind === 'site_visit' && typeof trigger.reminderHours === 'number') {
         const window = trigger.reminderHours * HOUR_MS

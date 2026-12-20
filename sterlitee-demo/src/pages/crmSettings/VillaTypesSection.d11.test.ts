@@ -26,14 +26,14 @@ const { VillaTypesSection, newTypeId } = await import('./VillaTypesSection')
 const { sanitizeVillaTypes, typesFromFar, MAX_VILLA_TYPES } = await import('../../../functions/src/crm/villaTypesLib')
 
 // useState order inside VillaTypesSection: useDraft(draft, revision), error, busy, open.
-const DRAFT = 0, OPEN = 4
+const DRAFT = 0, OPEN = 4, REMOVING = 5
 const STORAGE_RULE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/
 
 const many = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `t${i}`, label: `Type ${i}` }))
 const render = (villaTypes: unknown[], rates: unknown = null) => renderToStaticMarkup(createElement(VillaTypesSection, { settings: { villaTypes } as never, save: () => {}, notify: () => {}, roles: [], rates: rates as never }))
 
-function call(villaTypes: unknown[], rates: unknown = null, open = '') {
-  hooks = { calls: 0, overrides: { [OPEN]: open }, setters: {} }
+function call(villaTypes: unknown[], rates: unknown = null, open = '', removing = '') {
+  hooks = { calls: 0, overrides: { [OPEN]: open, [REMOVING]: removing }, setters: {} }
   const save = vi.fn(), notify = vi.fn()
   try {
     const tree = (VillaTypesSection as (props: unknown) => ReactElement)({ settings: { villaTypes }, save, notify, roles: [], rates })
@@ -202,10 +202,26 @@ describe('D1.1 "Start from rate card"', () => {
   })
 })
 
-describe('D1.1 delete a type that villas use (current behaviour)', () => {
-  it('"Delete villa type" removes the type from the draft with no check on villas that use it', () => {
-    const { tree, setDraft } = call(sanitizeVillaTypes([{ id: 'v3', label: 'Used' }, { id: 'v4', label: 'Other' }]), null, 'v3')
+const findProps = (node: ReactNode, title: string): { onConfirm: () => void; onCancel: () => void } | null => {
+  if (Array.isArray(node)) { for (const child of node) { const hit = findProps(child, title); if (hit) return hit } return null }
+  if (!isValidElement(node)) return null
+  const props = node.props as { children?: ReactNode; title?: string; onConfirm?: () => void; onCancel?: () => void }
+  if (props.title === title && props.onConfirm) return props as never
+  return findProps(props.children, title)
+}
+
+describe('D1.1 delete a type that villas use', () => {
+  const types = () => sanitizeVillaTypes([{ id: 'v3', label: 'Used' }, { id: 'v4', label: 'Other' }])
+  it('"Delete villa type" asks first and does not touch the draft', () => {
+    const { tree, setDraft } = call(types(), null, 'v3')
     click(tree, 'Delete villa type')
+    expect(setDraft).not.toHaveBeenCalled()
+  })
+  it('confirming removes the type from the draft; cancelling keeps it', () => {
+    const { tree, setDraft } = call(types(), null, 'v3', 'v3')
+    findProps(tree, 'Delete this villa type?')!.onCancel()
+    expect(setDraft).not.toHaveBeenCalled()
+    findProps(tree, 'Delete this villa type?')!.onConfirm()
     expect(setDraft).toHaveBeenCalledWith([expect.objectContaining({ id: 'v4' })])
   })
 })

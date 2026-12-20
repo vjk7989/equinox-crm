@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Plus, Tags, Trash2, X } from 'lucide-react'
 import * as D from '../data'
 import { TopBar, Chip } from '../ui'
+import { ConfirmDialog } from '../ui/Dialog'
 import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { activeItems } from '../../functions/src/crm/listsLib'
@@ -148,6 +149,7 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
   const [newGroup, setNewGroup] = useState('')
   const [groupError, setGroupError] = useState('')
   const [deleting, setDeleting] = useState<LeadStatus | null>(null)
+  const [removing, setRemoving] = useState<LeadStatus | null>(null)
   const counts = useMemo(() => {
     const result = new Map<string, number>()
     for (const lead of leads) {
@@ -159,7 +161,7 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
   const names = groups.map(group => group.name)
   const requestDelete = (status: LeadStatus) => {
     if ((counts.get(status.id) ?? 0) > 0) return setDeleting(status)
-    if (confirm(`Delete status "${status.label}"?`)) onChange(doc => removeStatus(doc, status.id))
+    setRemoving(status)
   }
   const createGroup = () => {
     const problem = validateGroupName(newGroup, names)
@@ -194,6 +196,7 @@ export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps)
           {stages.map(stage => <StageRow key={stage.id} stage={stage.id} label={stage.label} color={stage.color} canEdit={canEdit} onChange={onChange} />)}
         </div>
       </div>
+      {removing && <ConfirmDialog title={`Delete status "${removing.label}"?`} body="No leads use it." confirmLabel="Delete status" destructive onCancel={() => setRemoving(null)} onConfirm={() => { const id = removing.id; setRemoving(null); onChange(doc => removeStatus(doc, id)) }} />}
       {deleting && <DeleteModal status={deleting} count={counts.get(deleting.id) ?? 0} onClose={() => setDeleting(null)} onConfirm={targetId => { onReassign(deleting.id, targetId); onChange(doc => removeStatus(doc, deleting.id)); setDeleting(null) }} />}
     </>
   )

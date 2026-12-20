@@ -62,3 +62,45 @@ describe('{{budget}} placeholder (#47)', async () => {
     expect(render({ budgetRange: 'c-abc123' })).toBe('Budget ok')
   })
 })
+
+describe('E5b email triggers and merge fields', () => {
+  it('flags unknown merge fields but not numbered variables', async () => {
+    const { unknownPlaceholders } = await import('./templates')
+    expect(unknownPlaceholders('Hi {{name}} {{ nme }} {{1}}', '{{foo}} {{nme}}')).toEqual(['nme', 'foo'])
+  })
+  it('keeps triggers on an email template and allows a 200 character subject', async () => {
+    const { upsertTemplate, validateTemplate, BLANK_API, MAX_TEMPLATE_SUBJECT } = await import('./templates')
+    const input = { name: 'Visit mail', channel: 'email' as const, subject: 's'.repeat(200), body: 'Hello {{name}}', api: BLANK_API, triggers: [{ id: 't1', kind: 'new_lead' as const, source: '' }] }
+    expect(MAX_TEMPLATE_SUBJECT).toBe(200)
+    expect(validateTemplate(input, [])).toEqual({})
+    expect(validateTemplate({ ...input, subject: 's'.repeat(201) }, []).subject).toMatch(/200/)
+    const doc = upsertTemplate({ templates: [], whatsapp: { provider: 'meta', senderPhone: '' } }, 'e1', input, 'Admin')
+    expect(doc.templates[0].triggers).toHaveLength(1)
+  })
+})
+
+describe('header, footer and buttons', () => {
+  it('validates the new fields', async () => {
+    const { validateExtras } = await import('./templates')
+    expect(validateExtras({})).toEqual({})
+    expect(validateExtras({ header: { type: 'text', text: 'h'.repeat(61) } }).header).toMatch(/60/)
+    expect(validateExtras({ header: { type: 'image', mediaUrl: 'http://x' } }).header).toMatch(/https/)
+    expect(validateExtras({ footer: 'f'.repeat(61) }).footer).toMatch(/60/)
+    const q = (label: string) => ({ type: 'quick_reply' as const, label, value: '' })
+    expect(validateExtras({ buttons: [q('a'), q('b'), q('c'), q('d')] }).buttons).toMatch(/3/)
+    expect(validateExtras({ buttons: [q('x'.repeat(26))] }).buttons).toMatch(/25/)
+    expect(validateExtras({ buttons: [q('a'), { type: 'url', label: 'b', value: 'https://x.com' }] }).buttons).toMatch(/mix/)
+    const u = (n: number) => ({ type: 'url' as const, label: `u${n}`, value: 'https://x.com' })
+    expect(validateExtras({ buttons: [u(1), u(2), u(3)] }).buttons).toMatch(/2/)
+    expect(validateExtras({ buttons: [u(1), u(2)] })).toEqual({})
+  })
+  it('keeps the fields through the remote round trip and drops bad ones', async () => {
+    const { TEMPLATES_SPEC } = await import('./templates')
+    const raw = { templates: [{ id: 't1', name: 'W', channel: 'whatsapp', body: 'Hi {{name}} there', header: { type: 'text', text: 'Hello' }, footer: 'Foot', buttons: [{ type: 'quick_reply', label: 'Yes' }, { type: 'bogus', label: 'x' }], samples: ['A'] }] }
+    const t = TEMPLATES_SPEC.fromRemote(raw).templates[0]
+    expect(t.header).toEqual({ type: 'text', text: 'Hello' })
+    expect(t.footer).toBe('Foot')
+    expect(t.buttons).toEqual([{ type: 'quick_reply', label: 'Yes', value: '' }])
+    expect(t.samples).toEqual(['A'])
+  })
+})

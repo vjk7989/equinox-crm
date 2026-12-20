@@ -15,7 +15,9 @@ export type SyncStatus = { offline: boolean; lastSynced: number | null }
 
 const POLL_MS = 15000
 const MAX_CONFLICT_RETRIES = 4
-const TOAST_MS = 5000
+const TOAST_MS = 4000
+const TOAST_ACTION_MS = 8000
+export type ToastAction = { label: string; run: () => void }
 const SAVE_FAILED = "Couldn't sync, saved on this device"
 const UNAVAILABLE: RemoteDocument = { ok: false }
 
@@ -33,6 +35,8 @@ export function useSharedDocuments() {
   const [offline, setOffline] = useState(false)
   const [lastSynced, setLastSynced] = useState<number | null>(null)
   const [toast, setToast] = useState('')
+  const [toastAction, setToastAction] = useState<ToastAction | null>(null)
+  const [toastKind, setToastKind] = useState<'error' | 'success' | null>(null)
   const pending = useRef<Pending>(emptyPending())
   const queue = useRef<Promise<void>>(Promise.resolve())
   const alive = useRef(true)
@@ -53,10 +57,12 @@ export function useSharedDocuments() {
     setData(previous => ({ ...previous, [id]: next }))
   }, [])
 
-  const notify = useCallback((message: string) => {
+  const notify = useCallback((message: string, action?: ToastAction, kind?: 'error' | 'success') => {
     setToast(message)
+    setToastAction(action ?? null)
+    setToastKind(kind ?? null)
     clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(''), TOAST_MS)
+    toastTimer.current = setTimeout(() => { setToast(''); setToastAction(null) }, action ? TOAST_ACTION_MS : TOAST_MS)
   }, [])
 
   // The chain survives failures; the returned promise carries this job's own result.
@@ -124,7 +130,7 @@ export function useSharedDocuments() {
       } catch (error) {
         const server = lastServer.current[id]
         if (alive.current && server) showRecords(id, server)
-        notify(error instanceof StaleRecordError ? 'This villa was just booked by someone else' : SAVE_FAILED)
+        notify(error instanceof StaleRecordError ? 'This villa was just booked by someone else' : SAVE_FAILED, undefined, 'error')
         throw error
       }
     })
@@ -195,5 +201,5 @@ export function useSharedDocuments() {
   // True until every subscribed collection has delivered its first snapshot (never in 'shared' mode).
   const recordsLoading = COLLECTIONS && (!access || subscriptions.some(subscription => !firstSnapshot.has(subscription.id)))
   const status: SyncStatus = { offline, lastSynced }
-  return { data, update, status, toast, notify, recordsLoading }
+  return { data, update, status, toast, toastAction, toastKind, notify, recordsLoading }
 }

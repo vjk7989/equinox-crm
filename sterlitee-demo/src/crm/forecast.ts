@@ -1,10 +1,10 @@
 import { FORECAST_MONTHS, resolveStatus, type LeadStatus } from './leadStatuses'
-import { isArchived } from './leadViews'
+import { isArchived, isNeglected } from './leadViews'
 
 type Row = Record<string, any>
 
 export type ForecastMonth = { key: string; label: string; expected: number; leads: number }
-export type Forecast = { months: ForecastMonth[]; total: number; openLeads: number; configured: boolean }
+export type Forecast = { months: ForecastMonth[]; total: number; openLeads: number; staleLeads: number; configured: boolean }
 
 const MAX_SCORE_FACTOR = 3
 const IST_OFFSET_MS = 330 * 60_000
@@ -26,15 +26,18 @@ export const bandScoreFactor = (factors: Record<string, number>) => (lead: Row):
   return typeof value === 'number' ? value : 1
 }
 
-export function buildForecast(input: { leads: Row[]; statuses: LeadStatus[]; now: number; scoreFactor?: (lead: Row) => number }): Forecast {
-  const { leads, statuses, now, scoreFactor = () => 1 } = input
+export function buildForecast(input: { leads: Row[]; statuses: LeadStatus[]; now: number; scoreFactor?: (lead: Row) => number; neglectedDays?: number }): Forecast {
+  const { leads, statuses, now, scoreFactor = () => 1, neglectedDays } = input
   const keys = forecastMonthKeys(now)
   const months: ForecastMonth[] = keys.map(key => ({ key, label: new Date(key + '-01T00:00:00Z').toLocaleString('en', { month: 'short', year: 'numeric', timeZone: 'UTC' }), expected: 0, leads: 0 }))
   let openLeads = 0
+  let staleLeads = 0
   for (const lead of leads) {
     if (isArchived(lead)) continue
     const status = resolveStatus(lead.status, statuses).status
     if (!status || status.isFinal) continue
+    // Open leads nobody has contacted for the admin's neglected days are not expected to book, so they add nothing.
+    if (neglectedDays !== undefined && isNeglected(lead, neglectedDays, now)) { staleLeads++; continue }
     openLeads++
     const raw = Number(status.probability)
     const chance = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) / 100 : 0
@@ -47,5 +50,5 @@ export function buildForecast(input: { leads: Row[]; statuses: LeadStatus[]; now
   }
   for (const month of months) month.expected = Math.round(month.expected * 10) / 10
   const total = Math.round(months.reduce((sum, month) => sum + month.expected, 0) * 10) / 10
-  return { months, total, openLeads, configured: statuses.some(status => !status.isFinal && (status.probability ?? 0) > 0) }
+  return { months, total, openLeads, staleLeads, configured: statuses.some(status => !status.isFinal && (status.probability ?? 0) > 0) }
 }

@@ -73,13 +73,12 @@ function WebhookKey({ notify }: { notify: (message: string) => void }) {
     <div>
       <h3>Webhook</h3>
       <p className="hr-muted">Set this as the On Call and On Hangup event URL in the MCube portal. Save the key first.</p>
-      <input readOnly aria-label="MCube webhook URL" value={webhookUrl(saved)} onFocus={event => event.target.select()} style={{ width: '100%', maxWidth: 560 }} />
+      <div className="cset-url"><input readOnly aria-label="MCube webhook URL" value={webhookUrl(saved)} onFocus={event => event.target.select()} /><button className="btn" type="button" onClick={copy} disabled={!saved}>Copy</button></div>
       <div className="cset-grid">
         <input aria-label="Webhook key" type={shown ? 'text' : 'password'} autoComplete="off" value={value} onChange={event => setValue(event.target.value)} />
         <label className="hr-check"><input type="checkbox" checked={shown} onChange={event => setShown(event.target.checked)} />Show</label>
         <button className="btn" type="button" onClick={() => setValue(generateKey())}>Generate random</button>
         <button className="btn" type="button" onClick={save} disabled={!value.trim() || value.trim() === saved}>Save key</button>
-        <button className="btn" type="button" onClick={copy} disabled={!saved}>Copy URL</button>
       </div>
       <p className="hr-muted">The MCube token is stored in Google Cloud Secret Manager as MCUBE_TOKEN.</p>
     </div>

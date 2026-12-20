@@ -186,7 +186,7 @@ describe('A4 RecordPage convert / delete wiring', () => {
 
   it('the Archive button opens a confirm modal; it does not archive directly', () => {
     const button = page.split('\n').find(line => line.includes('>Archive lead</button>')) ?? ''
-    expect(button).toMatch(/onClick=\{\(\) => setDeleting\(true\)\}/)
+    expect(button).toMatch(/onClick=\{\(\) => \{ setMore\(false\); setDeleting\(true\) \}\}/)
     expect(button).not.toMatch(/onArchive\(/)
   })
 

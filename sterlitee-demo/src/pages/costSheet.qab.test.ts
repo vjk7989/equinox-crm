@@ -29,7 +29,7 @@ const sheetMarkup = (target: Unit, rates: Rates | null = RATES, canEditPricing =
     onStatus: noop, onPricing: noop, onBook: noop, onClub: noop, onBack: noop,
   }))
 const text = (markup: string) => markup.replace(/<[^>]*>/g, '|').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
-const inventory = (units: Unit[], rates: Rates | null = RATES) => renderToStaticMarkup(createElement(Inventory, { units, rates, onOpen: noop }))
+const inventory = (units: Unit[], rates: Rates | null = RATES, canEditPricing = true) => renderToStaticMarkup(createElement(Inventory, { units, rates, onOpen: noop, actions: { canEditPricing } }))
 const tiles = (markup: string) => [...markup.matchAll(/<button class="inv-tile[^"]*">([\s\S]*?)<\/button>/g)].map(match => text(match[1]))
 const rupees = (value: number) => `₹${value.toLocaleString('en-IN')}`
 const plcSelect = (markup: string) => /<select[^>]*>([\s\S]*?)<\/select>/.exec(markup.slice(markup.indexOf('PLC type')))?.[1] ?? ''
@@ -100,6 +100,11 @@ describe('QA-08 BUA estimated on cost sheet and inventory card', () => {
     const [far, est] = tiles(inventory([unit('7'), estimated]))
     expect(far).not.toContain('BUA estimated')
     expect(est).toContain('BUA estimated — verify')
+  })
+
+  it('inventory card hides the flag from users who cannot edit pricing', () => {
+    const [, est] = tiles(inventory([unit('7'), estimated], RATES, false))
+    expect(est).not.toContain('BUA estimated')
   })
 })
 

@@ -25,6 +25,11 @@ export function TopBar({ title, icon, children }: { title: string; icon?: ReactN
   return <div className="top"><div className="crumb">{icon}<b>{title}</b></div><div className="top-r">{children}</div></div>
 }
 
+// A list or page with nothing to show: say why, and offer the way forward.
+export function EmptyState({ message, action }: { message: string; action?: { label: string; onClick: () => void } }) {
+  return <div className="empty" role="status"><p>{message}</p>{action && <button type="button" className="btn pri" onClick={action.onClick}>{action.label}</button>}</div>
+}
+
 const SHIMMER = '@keyframes sk-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}'
 const bar = (width: string): CSSProperties => ({ height: 12, width, borderRadius: 4, background: 'linear-gradient(90deg,var(--line) 25%,var(--canvas) 50%,var(--line) 75%)', backgroundSize: '200% 100%', animation: 'sk-shimmer 1.4s linear infinite' })
 

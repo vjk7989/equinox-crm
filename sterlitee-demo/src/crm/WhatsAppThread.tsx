@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCrm } from './context'
 import { useCrmSettings } from './crmSettings'
-import { TICK_MARKS, countdownText, friendlySendError, isWindowOpen, newNonce, pickableTemplates, sendWhatsApp, tickState, useApprovalStatuses, useWaMessages, windowRemainingMs } from './waClient'
+import { canOpenMarketing } from '../auth/roles'
+import { TICK_MARKS, botState, canResumeBot, countdownText, friendlyResumeError, resumeBot, friendlySendError, isWindowOpen, newNonce, pickableTemplates, sendWhatsApp, tickState, useApprovalStatuses, useWaMessages, windowRemainingMs } from './waClient'
 
 const MAX_TEXT = 4096
 const when = (at: number) => (at ? new Date(at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) : '')
@@ -10,7 +11,7 @@ const when = (at: number) => (at ? new Date(at).toLocaleString('en-IN', { day: '
 export type WhatsAppThreadProps = { lead: Record<string, unknown>; canSend: boolean }
 
 export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
-  const { templates } = useCrm()
+  const { templates, role, user } = useCrm()
   const settings = useCrmSettings()
   const leadId = String(lead.id ?? '')
   const messages = useWaMessages(leadId, settings.whatsapp.enabled)
@@ -20,6 +21,9 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
   const [templateId, setTemplateId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [resuming, setResuming] = useState(false)
+  const [resumeError, setResumeError] = useState('')
+  const [resumeUnavailable, setResumeUnavailable] = useState(false)
   const inFlight = useRef(false)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
@@ -31,6 +35,17 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
   const open = isWindowOpen(lead.waLastInboundAt, now)
   const optedOut = lead.waOptOut === true || lead.waOptOut === 'true'
   const options = pickableTemplates(templates, statuses)
+  const bot = botState(settings.waBot, lead, now)
+  const mayResume = canResumeBot(canOpenMarketing(role, settings.permissions), lead.execEmail, user.email)
+  const resume = async () => {
+    setResuming(true)
+    setResumeError('')
+    try { await resumeBot(leadId) } catch (failure) {
+      const { message, unavailable } = friendlyResumeError(failure)
+      setResumeError(message)
+      setResumeUnavailable(unavailable)
+    } finally { setResuming(false) }
+  }
   const submit = async () => {
     if (inFlight.current) return
     inFlight.current = true
@@ -51,6 +66,13 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
   return (
     <div className="panel">
       <h3>WhatsApp</h3>
+      <p className="muted" aria-label="Bot status">
+        {bot.kind === 'active' && 'Bot active'}
+        {bot.kind === 'off' && 'Bot off'}
+        {bot.kind === 'paused' && `Bot paused until ${when(bot.until)}`}
+        {bot.kind === 'paused' && mayResume && <button type="button" className="btn" style={{ marginLeft: 8 }} disabled={resuming || resumeUnavailable} onClick={() => void resume()}>{resuming ? 'Resuming…' : 'Resume bot'}</button>}
+      </p>
+      {resumeError && <em className="err" role="alert">{resumeError}</em>}
       {optedOut && <p className="err" role="alert">This lead has opted out of WhatsApp messages.</p>}
       <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
         {messages.length === 0 && <p className="muted">No WhatsApp messages yet.</p>}
@@ -58,6 +80,7 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
           const tick = tickState(message.direction, message.status)
           return (
             <div key={message.id} style={{ alignSelf: message.direction === 'out' ? 'flex-end' : 'flex-start', maxWidth: '80%', border: '1px solid var(--line)', borderRadius: 8, padding: '6px 10px' }}>
+              {message.bot && <span className="chip c-gray" style={{ marginBottom: 2 }}>Bot</span>}
               <div style={{ whiteSpace: 'pre-wrap' }}>{message.text}</div>
               <small className="muted" aria-label={message.direction === 'in' ? 'Received' : `Status: ${tick}`}>
                 {message.direction === 'in' ? 'Received' : 'Sent'} {when(message.at)}

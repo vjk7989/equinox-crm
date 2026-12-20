@@ -303,8 +303,11 @@ describe('page wiring (source checks)', () => {
     expect(campaignsPage).not.toMatch(/duplicateCampaign\([^)]*,\s*true\)/)
   })
 
-  it('Send test lead: window.confirm(TEST_LEAD_CONFIRM) returns before busy/sendTestLead, and it is the only call site', () => {
-    expect(metaPage).toMatch(/const testLead = \(form: MetaForm\) => \{\s*\n\s*if \(!window\.confirm\(TEST_LEAD_CONFIRM\)\) return\s*\n\s*setBusy\(true\)\s*\n\s*sendTestLead\(form\.id\)/)
+  it('Send test lead: TEST_LEAD_CONFIRM is shown in a ConfirmDialog before sendTestLead, and it is the only call site', () => {
+    expect(metaPage).toMatch(/const testLead = \(form: MetaForm\) => \{\s*\n\s*setBusy\(true\)\s*\n\s*sendTestLead\(form\.id\)/)
+    expect(metaPage).toMatch(/onClick=\{\(\) => setAsk\(\{ kind: 'test', form \}\)\}/)
+    expect(metaPage).toMatch(/\{ask\.kind === 'test' \? TEST_LEAD_CONFIRM/)
+    expect(metaPage).not.toContain('window.confirm')
     expect(metaPage.match(/sendTestLead\(/g)?.length).toBe(1)
     expect(metaPage).toMatch(/\.then\(result => notify\(testLeadOutcome\(result\)\)\)/)
     expect(metaPage).toMatch(/\.finally\(\(\) => setBusy\(false\)\)/)

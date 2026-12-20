@@ -15,10 +15,31 @@ export function makeDb(docs: Map<string, Data>) {
       if (docs.has(path)) throw Object.assign(new Error('ALREADY_EXISTS'), { code: 6 })
       docs.set(path, structuredClone(data))
     },
+    delete: async () => void docs.delete(path),
   })
+  // Transactions run one at a time and apply their buffered writes on success, like Firestore retrying on contention.
+  let chain: Promise<unknown> = Promise.resolve()
+  const runTransaction = (work: (tx: unknown) => Promise<unknown>) => {
+    const run = chain.then(async () => {
+      const pending: Array<() => void> = []
+      const tx = {
+        get: async (target: { get: () => Promise<unknown> }) => target.get(),
+        set: (r: { path: string }, data: Data, options?: { merge?: boolean }) => pending.push(() => void docs.set(r.path, options?.merge ? { ...(docs.get(r.path) ?? {}), ...structuredClone(data) } : structuredClone(data))),
+        update: (r: { path: string }, data: Data) => pending.push(() => void docs.set(r.path, { ...(docs.get(r.path) ?? {}), ...structuredClone(data) })),
+        create: (r: { path: string }, data: Data) => pending.push(() => { if (docs.has(r.path)) throw Object.assign(new Error('ALREADY_EXISTS'), { code: 6 }); docs.set(r.path, structuredClone(data)) }),
+        delete: (r: { path: string }) => pending.push(() => void docs.delete(r.path)),
+      }
+      const out = await work(tx)
+      pending.forEach(apply => apply())
+      return out
+    })
+    chain = run.catch(() => undefined)
+    return run
+  }
   const batches: number[] = []
   const db = {
     doc: ref,
+    runTransaction,
     collection: (name: string) => ({
       doc: (id?: string) => ref(`${name}/${id ?? `auto-${++auto}`}`),
       limit: (max: number) => ({ get: async () => ({ docs: [...docs.keys()].filter(path => path.startsWith(`${name}/`)).slice(0, max).map(snap) }) }),

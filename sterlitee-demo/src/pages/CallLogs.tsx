@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, Mic, PhoneIncoming, PhoneOutgoing, Search } from 'lucide-react'
 import type { Role } from '../auth/roles'
 import { useCrmSettings } from '../crm/crmSettings'
 import { callColumns, callDuration, customerLabel, DEFAULT_FILTERS, fetchCalls, filterCalls, fmtCallTime, agentOptions, isMissedInbound, seesAllCalls, STATUS_COLOR, STATUS_FILTERS, type CallFilters, type CallLog, type RangeKey } from '../crm/callLogs'
 import { csvFilename, toCsv } from '../crm/csvExport'
-import { canHearRecordings } from '../crm/mcube'
+import { canHearRecordings, canUseMcube, startMcubeCall } from '../crm/mcube'
+import { CrmContext } from '../crm/context'
 import { Chip, SkeletonRows, TopBar } from '../ui'
+import { LoadError } from '../ui/LoadError'
 import '../styles/call-logs.css'
 
 const RANGES: { id: RangeKey; label: string }[] = [{ id: 'today', label: 'Today' }, { id: '7d', label: '7 days' }, { id: '30d', label: '30 days' }, { id: 'custom', label: 'Custom' }]
@@ -35,6 +37,23 @@ const Direction = ({ call }: { call: CallLog }) => call.direction === 'inbound'
 
 const LeadLink = ({ call }: { call: CallLog }) => call.leadId ? <a className="btn" href={'#/leads/' + encodeURIComponent(call.leadId)} aria-label={`Open lead ${customerLabel(call)}`}><ExternalLink size={14} />Lead</a> : null
 
+// Same call path as the lead page: MCube rings the agent's phone when it is set up, otherwise the device dialer opens.
+function CallBack({ call }: { call: CallLog }) {
+  const { telephony } = useCrmSettings()
+  const crm = useContext(CrmContext)
+  const [calling, setCalling] = useState(false)
+  if (!isMissedInbound(call)) return null
+  if (crm && call.leadId && canUseMcube(telephony, crm.user.email)) {
+    const start = () => {
+      setCalling(true)
+      void startMcubeCall(call.leadId).then(result => crm.notify(result.ok ? `MCube is calling your phone \u2014 pick up to connect to ${customerLabel(call)}` : result.error)).finally(() => setTimeout(() => setCalling(false), 3000))
+    }
+    return <button type="button" className="btn pri" disabled={calling} onClick={start}>Call back</button>
+  }
+  const number = call.customerNumber.replace(/[^\d+]/g, '')
+  return number ? <a className="btn pri" href={`tel:${number}`}>Call back</a> : null
+}
+
 export function CallLogs({ role, email }: { role: Role; email: string }) {
   const { telephony } = useCrmSettings()
   const phone = usePhone()
@@ -47,6 +66,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
   const [more, setMore] = useState(false)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [playing, setPlaying] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const set = (changes: Partial<CallFilters>) => { setFilters(current => ({ ...current, ...changes })); setVisible(50) }
   // Only the date range reaches the server for admins; everything else filters what is already loaded.
   const serverKey = all ? `${filters.range}|${filters.from}|${filters.to}` : 'own'
@@ -57,7 +77,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
     fetchCalls({ role, email, filters, pages }).then(result => { if (alive) { setCalls(result.calls); setMore(result.more); setState('ready') } }).catch(() => { if (alive) setState('error') })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverKey, pages, email, role.id])
+  }, [serverKey, pages, email, role.id, attempt])
   const list = useMemo(() => filterCalls(calls, filters), [calls, filters])
   const shown = list.slice(0, visible)
   const agents = useMemo(() => agentOptions(calls), [calls])
@@ -88,7 +108,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
         {all && <label className="in"><span>Agent</span><select value={filters.agent} onChange={event => set({ agent: event.target.value })}><option value="">All</option>{agents.map(item => <option key={item.email} value={item.email}>{item.name}</option>)}</select></label>}
       </div>
       {state === 'loading' && <SkeletonRows label="Loading calls" />}
-      {state === 'error' && <p className="login-err">Couldn't load the call logs. Try again in a moment.</p>}
+      {state === 'error' && <LoadError message="Couldn't load the call logs." onRetry={() => { setState('loading'); setAttempt(attempt + 1) }} />}
       {state === 'ready' && !list.length && <div className="empty">{calls.length ? 'No calls match these filters.' : 'No calls yet. Calls made or received through MCube appear here.'}</div>}
       {state === 'ready' && list.length > 0 && (phone ? (
         <ul className="rc-list cl-cards">
@@ -96,7 +116,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
             <li key={call.id} className={'rc' + (isMissedInbound(call) ? ' cl-missed' : '')}>
               <div className="rc-h"><b>{customerLabel(call)}</b><Chip v={call.status} color={STATUS_COLOR[call.status]} /></div>
               <div className="rc-m"><Direction call={call} /><span>{fmtCallTime(call.at)}</span><span>{callDuration(call)}</span>{call.agent && <span>{call.agent}</span>}</div>
-              <div className="cl-actions"><Recording call={call} playing={playing} onPlay={setPlaying} canHear={canHear} /><LeadLink call={call} /></div>
+              <div className="cl-actions"><Recording call={call} playing={playing} onPlay={setPlaying} canHear={canHear} /><CallBack call={call} /><LeadLink call={call} /></div>
             </li>
           ))}
         </ul>
@@ -113,7 +133,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
                 <td><Chip v={call.status} color={STATUS_COLOR[call.status]} /></td>
                 <td>{callDuration(call)}</td>
                 <td><Recording call={call} playing={playing} onPlay={setPlaying} canHear={canHear} /></td>
-                <td><LeadLink call={call} /></td>
+                <td><CallBack call={call} /> <LeadLink call={call} /></td>
               </tr>
             ))}</tbody>
           </table>

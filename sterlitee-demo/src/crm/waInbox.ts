@@ -51,3 +51,9 @@ export function statusCountsToday(messages: WaMessage[], now: number): StatusCou
 
 export const countBy = <T,>(items: T[], key: (item: T) => string | undefined): Record<string, number> =>
   items.reduce<Record<string, number>>((acc, item) => { const name = key(item) || 'UNKNOWN'; acc[name] = (acc[name] ?? 0) + 1; return acc }, {})
+
+// Lead name for display; ids the user may not see (or that no longer exist) read "Unknown lead" with the id kept as secondary text.
+export const leadDisplay = (leadId: string, names: Record<string, string> = {}): { name: string; id: string } => ({
+  name: Object.prototype.hasOwnProperty.call(names, leadId) && names[leadId].trim() ? names[leadId] : 'Unknown lead',
+  id: leadId,
+})

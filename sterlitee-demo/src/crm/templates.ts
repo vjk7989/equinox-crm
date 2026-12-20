@@ -14,16 +14,25 @@ export type TemplateTrigger =
   | { id: string; kind: 'site_visit'; onScheduled: boolean; reminderHours: number | null }
   | { id: string; kind: 'payment_due'; daysBefore: number | null; onOverdue: boolean }
   | { id: string; kind: 'cp_registration' }
-export type Template = { id: string; name: string; channel: TemplateChannel; subject?: string; body: string; updatedBy: string; updatedAt: number; api?: TemplateApi; triggers?: TemplateTrigger[] }
+export type TemplateHeader = { type: 'text' | 'image' | 'document' | 'video'; text?: string; mediaUrl?: string }
+export type TemplateButton = { type: 'quick_reply' | 'url' | 'phone'; label: string; value: string }
+export type TemplateExtras = { header?: TemplateHeader; footer?: string; buttons?: TemplateButton[]; samples?: string[] }
+export type Template = TemplateExtras & { id: string; name: string; channel: TemplateChannel; subject?: string; body: string; updatedBy: string; updatedAt: number; api?: TemplateApi; triggers?: TemplateTrigger[] }
 export type WhatsAppProvider = 'meta' | 'gupshup' | 'interakt' | 'wati'
 export type WhatsAppConfig = { provider: WhatsAppProvider; senderPhone: string }
 export type TemplatesDoc = { templates: Template[]; whatsapp: WhatsAppConfig }
-export type TemplateInput = { name: string; channel: TemplateChannel; subject: string; body: string; api: TemplateApi; triggers: TemplateTrigger[] }
+export type TemplateInput = TemplateExtras & { name: string; channel: TemplateChannel; subject: string; body: string; api: TemplateApi; triggers: TemplateTrigger[] }
 
 export const CHANNEL_LABELS: Record<TemplateChannel, string> = { whatsapp: 'WhatsApp', email: 'Email' }
 export const MAX_TEMPLATE_NAME = 60
 export const MAX_TEMPLATE_BODY = 1500
-export const MAX_TEMPLATE_SUBJECT = 150
+export const MAX_TEMPLATE_SUBJECT = 200
+export const MAX_HEADER_TEXT = 60
+export const MAX_FOOTER = 60
+export const MAX_BUTTON_LABEL = 25
+export const MAX_QUICK_REPLIES = 3
+export const MAX_LINK_BUTTONS = 2
+export const MAX_SAMPLE = 100
 export const MAX_API_NAME = 512
 export const MAX_TRIGGERS_PER_TEMPLATE = 20
 export const MIN_REMINDER_HOURS = 1
@@ -37,6 +46,14 @@ export const DEFAULT_WHATSAPP_CONFIG: WhatsAppConfig = { provider: 'meta', sende
 export const BLANK_API: TemplateApi = { enabled: false, name: '', language: 'en', category: 'Utility' }
 const API_NAME_PATTERN = /^[a-z][a-z0-9_]*$/
 export const PLACEHOLDERS = ['name', 'first_name', 'project', 'config', 'budget', 'executive', 'phone', 'city', 'site_visit_date', 'unit', 'value', 'villa_area', 'facing', 'built_up', 'total_villa_cost', 'per_sqft', 'gst_legal', 'grand_total'] as const
+
+// Merge fields in the text that no template knows; numbered {{1}} variables belong to the provider and are not flagged.
+export function unknownPlaceholders(...texts: string[]): string[] {
+  const known: readonly string[] = PLACEHOLDERS
+  const found = new Set<string>()
+  for (const text of texts) for (const match of text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)) if (!/^\d+$/.test(match[1]) && !known.includes(match[1])) found.add(match[1])
+  return [...found]
+}
 
 const MAX_TEMPLATES = 200
 
@@ -100,6 +117,53 @@ function cleanApi(raw: unknown, id: string, name: string): TemplateApi {
   }
 }
 
+const MEDIA_HEADERS = ['image', 'document', 'video']
+const clipLine = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/[\r\n]+/g, ' ').trim().slice(0, max) : '')
+
+// Header, footer, buttons and samples only exist on WhatsApp templates; bad entries are dropped, not repaired.
+export function cleanExtras(raw: Record<string, unknown>): TemplateExtras {
+  const out: TemplateExtras = {}
+  if (isRecord(raw.header) && (raw.header.type === 'text' || MEDIA_HEADERS.includes(raw.header.type as string))) {
+    const type = raw.header.type as TemplateHeader['type']
+    const header: TemplateHeader = { type }
+    if (type === 'text') header.text = clipLine(raw.header.text, MAX_HEADER_TEXT)
+    else header.mediaUrl = clipLine(raw.header.mediaUrl, 500)
+    if (header.text || header.mediaUrl) out.header = header
+  }
+  const footer = clipLine(raw.footer, MAX_FOOTER)
+  if (footer) out.footer = footer
+  if (Array.isArray(raw.buttons)) {
+    const buttons = raw.buttons.filter(isRecord).flatMap((button): TemplateButton[] => {
+      const type = button.type
+      const label = clipLine(button.label, MAX_BUTTON_LABEL)
+      if (!label || (type !== 'quick_reply' && type !== 'url' && type !== 'phone')) return []
+      return [{ type, label, value: type === 'quick_reply' ? '' : clipLine(button.value, 500) }]
+    }).slice(0, MAX_QUICK_REPLIES)
+    if (buttons.length) out.buttons = buttons
+  }
+  if (Array.isArray(raw.samples)) {
+    const samples = raw.samples.map(sample => clipLine(sample, MAX_SAMPLE)).slice(0, 20)
+    if (samples.some(Boolean)) out.samples = samples
+  }
+  return out
+}
+
+export function validateExtras(input: TemplateExtras): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const { header, footer, buttons = [] } = input
+  if (header?.type === 'text' && (header.text ?? '').length > MAX_HEADER_TEXT) errors.header = `Header must be at most ${MAX_HEADER_TEXT} characters`
+  else if (header && header.type !== 'text' && !/^https:\/\//i.test(header.mediaUrl ?? '')) errors.header = 'A media header needs an https:// link'
+  if ((footer ?? '').length > MAX_FOOTER) errors.footer = `Footer must be at most ${MAX_FOOTER} characters`
+  const quick = buttons.filter(button => button.type === 'quick_reply').length
+  if (buttons.some(button => !button.label.trim() || button.label.length > MAX_BUTTON_LABEL)) errors.buttons = `Button labels must be 1 to ${MAX_BUTTON_LABEL} characters`
+  else if (quick && quick !== buttons.length) errors.buttons = 'Do not mix quick replies with URL or phone buttons'
+  else if (quick > MAX_QUICK_REPLIES) errors.buttons = `At most ${MAX_QUICK_REPLIES} quick-reply buttons`
+  else if (!quick && buttons.length > MAX_LINK_BUTTONS) errors.buttons = `At most ${MAX_LINK_BUTTONS} URL or phone buttons`
+  else if (buttons.some(button => button.type === 'url' && !/^https?:\/\//i.test(button.value))) errors.buttons = 'A URL button needs an http(s) link'
+  else if (buttons.some(button => button.type === 'phone' && !/^\+?[0-9 ()-]{7,20}$/.test(button.value))) errors.buttons = 'A phone button needs a phone number'
+  return errors
+}
+
 function cleanTrigger(raw: unknown): TemplateTrigger | null {
   if (!isRecord(raw)) return null
   const id = clipText(raw.id, 60)
@@ -160,7 +224,7 @@ function fromRemote(raw: unknown): TemplatesDoc {
     if (!id || !name || !body || seen.has(id) || (item.channel !== 'whatsapp' && item.channel !== 'email')) continue
     seen.add(id)
     const subject = typeof item.subject === 'string' ? item.subject.trim().slice(0, MAX_TEMPLATE_SUBJECT) : ''
-    const whatsappFields = item.channel === 'whatsapp' ? { api: cleanApi(item.api, id, name), triggers: cleanTriggers(item.triggers, id) } : {}
+    const whatsappFields = item.channel === 'whatsapp' ? { api: cleanApi(item.api, id, name), triggers: cleanTriggers(item.triggers, id), ...cleanExtras(item) } : { triggers: cleanTriggers(item.triggers, id) }
     templates.push({ id, name, channel: item.channel, body, ...(item.channel === 'email' && subject ? { subject } : {}), updatedBy: typeof item.updatedBy === 'string' ? item.updatedBy.slice(0, 100) : '', updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : 0, ...whatsappFields })
   }
   return { templates, whatsapp: cleanWhatsAppConfig(raw.whatsapp) }
@@ -185,7 +249,11 @@ export function validateTemplate(input: TemplateInput, templates: Template[], ig
     if (!input.subject.trim()) errors.subject = 'Subject is required for email templates'
     else if (input.subject.trim().length > MAX_TEMPLATE_SUBJECT) errors.subject = `Subject must be at most ${MAX_TEMPLATE_SUBJECT} characters`
   }
-  if (input.channel === 'whatsapp') Object.assign(errors, validateApi(input, templates, ignoreId))
+  if (input.channel === 'whatsapp') Object.assign(errors, validateApi(input, templates, ignoreId), validateExtras(input))
+  else {
+    const problem = input.triggers.map(triggerProblem).find(Boolean)
+    if (problem) errors.triggers = problem
+  }
   return errors
 }
 
@@ -216,7 +284,7 @@ export const newTemplateId = () => 'tpl-' + Date.now().toString(36) + Math.rando
 
 export function upsertTemplate(doc: TemplatesDoc, id: string, input: TemplateInput, updatedBy: string): TemplatesDoc {
   if (Object.keys(validateTemplate(input, doc.templates, id)).length) return doc
-  const channelFields = input.channel === 'email' ? { subject: input.subject.trim() } : { api: { ...input.api, name: input.api.name.trim() }, triggers: input.triggers.slice(0, MAX_TRIGGERS_PER_TEMPLATE) }
+  const channelFields = input.channel === 'email' ? { subject: input.subject.trim(), triggers: input.triggers.slice(0, MAX_TRIGGERS_PER_TEMPLATE) } : { api: { ...input.api, name: input.api.name.trim() }, triggers: input.triggers.slice(0, MAX_TRIGGERS_PER_TEMPLATE), ...cleanExtras({ header: input.header, footer: input.footer, buttons: input.buttons, samples: input.samples }) }
   const entry: Template = { id, name: input.name.trim(), channel: input.channel, body: input.body, ...channelFields, updatedBy: updatedBy.slice(0, 100), updatedAt: Date.now() }
   if (doc.templates.some(item => item.id === id)) return { ...doc, templates: doc.templates.map(item => (item.id === id ? entry : item)) }
   return doc.templates.length >= MAX_TEMPLATES ? doc : { ...doc, templates: [...doc.templates, entry] }

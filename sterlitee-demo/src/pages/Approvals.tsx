@@ -1,51 +1,83 @@
 import { useState } from 'react'
-import { approvalLabel, approverText, decideApproval, myRequests, payloadText, reduceError, useApprovals, waitingForMe, type ApprovalRow } from '../crm/approvalsClient'
+import { ageText, approvalLabel, approverText, decideApproval, myRequests, payloadText, reduceError, useApprovals, waitingForMe, type ApprovalRow } from '../crm/approvalsClient'
 import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { useSubmit } from '../crm/useSubmit'
 import { fmtDT, inr } from '../data/util'
+import { Tabs } from '../hr/hrUi'
+import { SkeletonRows, TopBar } from '../ui'
+import { ConfirmDialog } from '../ui/Dialog'
+import '../styles/pages.css'
 
 const ACTIONS: Record<string, string> = { submit: 'Requested', 'auto-approve': 'Approved automatically', approve: 'Approved', reduce: 'Approved at a lower amount', reject: 'Rejected' }
-const money = (row: ApprovalRow, value: number) => (row.type === 'discount' ? inr(value) : String(value))
+const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : String(value))
 
 function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) => void }) {
   const [note, setNote] = useState('')
   const [reduced, setReduced] = useState('')
+  const [lowerOpen, setLowerOpen] = useState(false)
+  const [asking, setAsking] = useState<'approve' | 'reduce' | 'reject' | null>(null)
   const [error, setError] = useState('')
   const save = useSubmit()
-  const act = (decision: 'approve' | 'reduce' | 'reject') => {
-    if (decision === 'reduce') {
-      const problem = reduceError(reduced, row.amount)
-      if (problem) { setError(problem); return }
-    }
+  const close = () => { setAsking(null); setError('') }
+  const askReduce = () => {
+    const problem = reduceError(reduced, row.amount)
+    if (problem) { setError(problem); return }
+    setError('')
+    setAsking('reduce')
+  }
+  const confirm = (decision: 'approve' | 'reduce' | 'reject') => {
+    if (decision === 'reject' && !note.trim()) { setError('Add a reason for rejecting'); return }
     setError('')
     void save.submit(async () => {
       const result = await decideApproval(row.id, decision, note, decision === 'reduce' ? Number(reduced) : undefined)
       if (!result.ok) { setError(result.error); return }
+      setAsking(null)
       notify(decision === 'reject' ? 'Rejected' : 'Approved')
     })
   }
+  const what = asking === 'reduce' ? `${approvalLabel(row.type)} ${row.subjectId} at ${money(row, Number(reduced))} instead of ${money(row, row.amount)}` : `${approvalLabel(row.type)} ${row.subjectId}${row.amount > 0 ? ` for ${money(row, row.amount)}` : ''}`
   return (
-    <div className="neg-form">
-      <label className="in"><span>Note (optional)</span><textarea rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>
-      {row.amount > 0 && <label className="in"><span>Approve a lower amount instead (₹)</span><input inputMode="numeric" value={reduced} onChange={event => setReduced(event.target.value)} /></label>}
-      {(error || save.error) && <em className="err">{error || save.error}</em>}
-      <div className="row">
-        <button type="button" className="btn pri" disabled={save.busy} onClick={() => act('approve')}>Approve</button>
-        {row.amount > 0 && <button type="button" className="btn" disabled={save.busy} onClick={() => act('reduce')}>Approve lower amount</button>}
-        <button type="button" className="btn" disabled={save.busy} onClick={() => act('reject')}>Reject</button>
+    <>
+      <div className="ap-acts">
+        <button type="button" className="btn pri" disabled={save.busy} onClick={() => setAsking('approve')}>Approve</button>
+        {row.amount > 0 && <button type="button" className="btn" aria-expanded={lowerOpen} onClick={() => setLowerOpen(!lowerOpen)}>Approve a lower amount</button>}
+        <button type="button" className="btn" disabled={save.busy} onClick={() => setAsking('reject')}>Reject</button>
       </div>
-    </div>
+      {lowerOpen && row.amount > 0 && (
+        <div className="ap-lower">
+          <label className="in"><span>Lower amount (₹)</span><input inputMode="numeric" value={reduced} onChange={event => setReduced(event.target.value)} /></label>
+          <button type="button" className="btn pri" onClick={askReduce}>Approve lower amount</button>
+        </div>
+      )}
+      {!asking && error && <em className="err">{error}</em>}
+      {asking && (
+        <ConfirmDialog
+          title={asking === 'reject' ? 'Reject this request?' : 'Approve this request?'}
+          body={<>
+            <p>{asking === 'reject' ? 'Reject' : 'Approve'} {what}.</p>
+            <label className="in"><span>{asking === 'reject' ? 'Reason (required)' : 'Note (optional)'}</span><textarea rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>
+            {(error || save.error) && <em className="err" role="alert">{error || save.error}</em>}
+          </>}
+          confirmLabel={asking === 'reject' ? 'Reject request' : 'Approve'}
+          destructive={asking === 'reject'}
+          busy={save.busy}
+          onConfirm={() => confirm(asking)}
+          onCancel={close}
+        />
+      )}
+    </>
   )
 }
 
 function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: ApprovalRow; roleLabels: Record<string, string>; partyLabels: Record<string, string>; notify: (message: string) => void; canDecide: boolean }) {
   return (
-    <li className="card">
-      <b>{approvalLabel(row.type)}</b> · {row.subjectId} · {money(row, row.amount)}{row.amount !== row.requestedAmount && <span className="muted"> (asked {money(row, row.requestedAmount)})</span>}
+    <li className="ap-card">
+      <div className="ap-top"><span className="chip c-blue"><i />{approvalLabel(row.type)}</span><b>{row.subjectId}</b></div>
+      {row.amount > 0 && <div className="ap-amt">{money(row, row.amount)}{row.amount !== row.requestedAmount && <small>Requested {money(row, row.requestedAmount)}</small>}</div>}
       {row.payload && <div>{payloadText(row.payload, partyLabels)}</div>}
-      <div className="muted">Requested by {row.requestedBy} · {row.status}</div>
-      {row.steps.length > 0 && <div className="muted">Chain: {row.steps.map(step => `${approverText(step.approver, roleLabels)} (${step.status})`).join(' → ')}</div>}
+      <div className="muted">Requested by {row.requestedBy}{row.log[0]?.at ? ` · ${ageText(row.log[0].at, Date.now())}` : ''} · {row.status}</div>
+      {row.steps.length > 0 && <ol className="ap-steps" aria-label="Approval chain">{row.steps.map((step, index) => <li key={index}>{approverText(step.approver, roleLabels)}: {step.status}</li>)}</ol>}
       <details>
         <summary>Log ({row.log.length})</summary>
         <ol>{row.log.map((entry, index) => <li key={index}>{ACTIONS[entry.action]} by {entry.by}{entry.override ? ' (admin override)' : ''}{entry.from !== undefined && entry.to !== undefined ? `, ${money(row, entry.from)} to ${money(row, entry.to)}` : ''} · {entry.at ? fmtDT(new Date(entry.at).toISOString()) : ''}{entry.note ? `: ${entry.note}` : ''}</li>)}</ol>
@@ -57,22 +89,20 @@ function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: Approv
 
 export function ApprovalsPage() {
   const { user, role, notify } = useCrm()
-  const { rows, failed } = useApprovals(user.email, role.id)
+  const { rows, failed, loading } = useApprovals(user.email, role.id)
   const partyLabels = Object.fromEntries(((useCrmSettings().lists as unknown as { ownerParties?: { id: string; label: string }[] }).ownerParties ?? []).map(party => [party.id, party.label]))
   const [tab, setTab] = useState<'waiting' | 'mine'>('waiting')
   const waiting = waitingForMe(rows, user.email, role.id)
   const mine = myRequests(rows, user.email)
   const shown = tab === 'waiting' ? waiting : mine
-  return (
-    <div className="page">
-      <h1>Approvals</h1>
-      <div className="row">
-        <button type="button" className={'btn' + (tab === 'waiting' ? ' pri' : '')} onClick={() => setTab('waiting')}>Waiting for me ({waiting.length})</button>
-        <button type="button" className={'btn' + (tab === 'mine' ? ' pri' : '')} onClick={() => setTab('mine')}>My requests ({mine.length})</button>
-      </div>
+  return (<>
+    <TopBar title="Approvals" />
+    <div className="pad">
+      <Tabs tabs={[{ id: 'waiting', label: `Waiting for me (${waiting.length})` }, { id: 'mine', label: `My requests (${mine.length})` }]} active={tab} onChange={setTab} />
       {failed && <p className="err">Couldn't load approvals.</p>}
-      {!shown.length && !failed && <p className="muted">{tab === 'waiting' ? 'Nothing is waiting for you.' : 'You have not asked for any approvals.'}</p>}
-      <ul className="list">{shown.map(row => <Card key={row.id} row={row} roleLabels={{ [role.id]: role.label }} partyLabels={partyLabels} notify={notify} canDecide={tab === 'waiting'} />)}</ul>
+      {loading && <SkeletonRows label="Loading approvals" rows={3} />}
+      {!loading && !shown.length && !failed && <p className="muted">{tab === 'waiting' ? 'Nothing is waiting for you.' : 'You have not asked for any approvals.'}</p>}
+      <ul className="ap-list">{shown.map(row => <Card key={row.id} row={row} roleLabels={{ [role.id]: role.label }} partyLabels={partyLabels} notify={notify} canDecide={tab === 'waiting'} />)}</ul>
     </div>
-  )
+  </>)
 }

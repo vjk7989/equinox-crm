@@ -19,7 +19,7 @@ export type CrmValue = {
   canWriteDeals: boolean
   isAdmin: boolean
   roleOf: (email: string, name: string) => string
-  notify: (message: string) => void
+  notify: (message: string, action?: { label: string; run: () => void }, kind?: 'error' | 'success') => void
   patchLead: (id: string, changes: Row) => void
   changeLeadStatus: (lead: Row, statusId: string) => Promise<void>
   patchDeal: (id: string, changes: Row) => void

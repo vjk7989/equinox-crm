@@ -264,7 +264,7 @@ describe('greConfig', () => {
   it('carries only desk configuration, no lead or user data', async () => {
     set('crm_leads/L1', { name: 'Secret Lead', phone: PHONE })
     const out = await run(greConfig, DESK) as Data
-    expect(Object.keys(out).sort()).toEqual(['categories', 'fields', 'hosts', 'options', 'permissions', 'phoneLength', 'texts', 'waOptIn'])
+    expect(Object.keys(out).sort()).toEqual(['categories', 'fields', 'hosts', 'idleSeconds', 'options', 'permissions', 'phoneLength', 'texts', 'waOptIn'])
     expect(JSON.stringify(out)).not.toMatch(/Secret Lead|9876543210|desk@x\.com/)
   })
 })

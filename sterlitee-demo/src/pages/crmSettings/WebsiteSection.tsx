@@ -47,7 +47,7 @@ export function WebsiteSection({ settings, save, notify, leadStatuses }: Section
       <div>
         <h3>Endpoint</h3>
         <p className="hr-muted">The website posts each enquiry to this address with the key in the x-webhook-key header.</p>
-        <input readOnly aria-label="Website endpoint" value={ENDPOINT} onFocus={event => event.target.select()} style={{ width: '100%', maxWidth: 560 }} />
+        <div className="cset-url"><input readOnly aria-label="Website endpoint" value={ENDPOINT} onFocus={event => event.target.select()} /><button className="btn" type="button" onClick={() => { void navigator.clipboard.writeText(ENDPOINT).then(() => notify('Endpoint copied'), () => notify('Could not copy. Select the address and copy it.')) }}>Copy</button></div>
       </div>
       <div className="cset-grid">
         <label className="hr-check"><input type="checkbox" checked={draft.enabled} onChange={event => set({ enabled: event.target.checked })} />Accept website enquiries</label>

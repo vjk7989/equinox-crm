@@ -22,7 +22,6 @@ export type RecordActivityController = ReturnType<typeof useRecordActivity>
 const POLL_MS = 10000
 // The server refuses a second call within 30 s, so the button stays off at least that long after a click.
 const CALL_COOLDOWN_MS = 30000
-const CALL_OUTCOMES = ['Connected', 'RNR', 'Busy', 'Switched off', 'Wrong number']
 const MEETING_TYPES = ['Google Meet', 'On-site meeting', 'Site visit', 'Office meeting', 'Other']
 const TABS: { id: Tab; label: string }[] = [{ id: 'note', label: 'Note' }, { id: 'call', label: 'Call log' }, { id: 'meeting', label: 'Meeting' }, { id: 'recording', label: 'Recording' }]
 const KIND_ICONS: Record<ActivityKind, typeof Info> = { note: StickyNote, call: Phone, whatsapp: MessageCircle, email: Mail, status: RefreshCw, recording: Mic, meeting: Video, system: Info }
@@ -252,7 +251,9 @@ function NoteForm({ ctl }: { ctl: RecordActivityController }) {
 }
 
 function CallForm({ ctl }: { ctl: RecordActivityController }) {
-  const [outcome, setOutcome] = useState(CALL_OUTCOMES[0])
+  const outcomes = useCrmSettings().callOutcomes.filter(item => item.active)
+  const [picked, setOutcome] = useState('')
+  const outcome = picked || outcomes[0]?.label || ''
   const [minutes, setMinutes] = useState('')
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
@@ -269,7 +270,7 @@ function CallForm({ ctl }: { ctl: RecordActivityController }) {
   return (
     <>
       <div className="two">
-        <label className="in"><span>Outcome</span><select value={outcome} onChange={event => setOutcome(event.target.value)}>{CALL_OUTCOMES.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label className="in"><span>Outcome</span><select value={outcome} onChange={event => setOutcome(event.target.value)}>{outcomes.map(item => <option key={item.id}>{item.label}</option>)}</select></label>
         <label className="in"><span>Duration (minutes)</span><input type="number" inputMode="numeric" min={0} max={600} value={minutes} onChange={event => setMinutes(event.target.value)} /></label>
       </div>
       <label className="in"><span>Notes</span><textarea rows={3} maxLength={3000} value={notes} onChange={event => setNotes(event.target.value)} /></label>

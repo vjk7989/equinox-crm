@@ -9,6 +9,8 @@ export const LOOKUP_DEBOUNCE_MS = 450
 type Props = {
   config: GreConfig
   step: 1 | 2 | 3 | 4
+  // Step 4 only: false shows the host's fields, true the guest's consent; unset shows both.
+  guest?: boolean
   category: GreCategoryId | ''
   values: GreValues
   bad: string[]
@@ -38,7 +40,7 @@ const Card = ({ title, sub, children }: { title: string; sub?: string; children:
 )
 
 export function GreSteps(props: Props) {
-  const { config, step, category, values, bad, photo, note, cpMatched, onCategory, onValue, onPhoto, onLookup, onSwitchCp } = props
+  const { config, step, guest, category, values, bad, photo, note, cpMatched, onCategory, onValue, onPhoto, onLookup, onSwitchCp } = props
   const isCp = category === 'cp'
   const mobile = values.mobile ?? ''
   const lookupRef = useRef(onLookup)
@@ -178,22 +180,14 @@ export function GreSteps(props: Props) {
         <div className="gd-card">
           <h3>Visitor category</h3>
           <p className="gd-sub">Choose how this visitor has arrived. Each category is logged to its own register.</p>
-          <select
-            id="gd-category"
-            className={`gd-in gd-cat-select${isBad('category') ? ' gd-bad' : ''}`}
-            aria-label="Visitor category"
-            value={category}
-            onChange={e => onCategory(e.target.value as GreCategoryId | '')}
-          >
-            <option value="" disabled>
-              Select visitor category
-            </option>
+          <div className={`gd-tiles${isBad('category') ? ' gd-bad' : ''}`} role="group" aria-label="Select visitor category">
             {categories.map(id => (
-              <option key={id} value={id}>
+              <button key={id} type="button" className={`gd-tile${category === id ? ' gd-on' : ''}`} aria-pressed={category === id} onClick={() => onCategory(id)}>
                 {config.categories[id]?.label}
-              </option>
+              </button>
             ))}
-          </select>
+          </div>
+          {categories.length === 0 && <p className="gd-cat-hint" role="alert">No visitor categories are set up. Ask an admin to add them in Settings → GRE desk.</p>}
           <p className="gd-cat-hint">{chosen ? chosen.hint : 'Select a category to begin the check-in.'}</p>
         </div>
         {category && (
@@ -254,14 +248,18 @@ export function GreSteps(props: Props) {
   }
 
   const host = render(null)
+  const showHost = guest !== true
+  const showConsent = guest !== false
   return (
     <section className="gd-step gd-on">
-      {nonEmpty(host) && (
+      {showHost && nonEmpty(host) && (
         <Card title="Host desk" sub="For the Sterlitee team.">
           {host}
         </Card>
       )}
-      {category && (
+      {guest === false && category && <p className="gd-handover">When you are done, please hand the tablet to our guest.</p>}
+      {guest === true && <p className="gd-handover">Please hand the tablet to our guest. Read and tick below, then press Complete check-in.</p>}
+      {showConsent && category && (
         <div className="gd-card">
           <label className={`gd-consent${isBad('consent') ? ' gd-bad' : ''}`}>
             <input type="checkbox" checked={values.consent === '1'} onChange={e => onValue('consent', e.target.checked ? '1' : '')} />

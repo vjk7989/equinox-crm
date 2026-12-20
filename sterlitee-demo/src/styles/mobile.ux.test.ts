@@ -149,6 +149,8 @@ describe('desktop-safe: every new/changed rule sits in a phone media query', () 
   const CHANGED = ['src/inventory.css', 'src/styles/mobile-shell.css', 'src/styles/mobile-record.css', 'src/styles/mobile-admin.css']
   // .rc-* cards only render in the phone card list, so a global rule there cannot reach desktop.
   const PHONE_ONLY_SELECTOR = /^\.rc(-|$)/
+  // Reviewed every-width rules: the status tiles are buttons now (reset keeps the desktop look, .on marks the active filter), the phone-only Filters toggle is hidden by default, and the price badge exists at every width.
+  const REVIEWED_ALL_WIDTHS = new Set(['.inv-kpi', '.inv-kpi.on', '.inv-filter-toggle', '.inv-badge'])
   const key = (rule: Rule) => `${rule.media}|${rule.selectors.join(',')}|${JSON.stringify(rule.decl)}`
   let head: Record<string, string> = {}
   try {
@@ -161,6 +163,7 @@ describe('desktop-safe: every new/changed rule sits in a phone media query', () 
     const offenders = after.filter(rule => !before.has(key(rule)))
       .filter(rule => !(rule.media && [...rule.media.matchAll(/max-width:(\d+)px/g)].some(m => Number(m[1]) <= 600) && !/min-width|pointer/.test(rule.media)))
       .filter(rule => !rule.selectors.every(sel => PHONE_ONLY_SELECTOR.test(sel)))
+      .filter(rule => !(file === 'src/inventory.css' && !rule.media && rule.selectors.every(sel => REVIEWED_ALL_WIDTHS.has(sel))))
     expect(offenders.map(rule => `${rule.media ?? '(no media)'} ${rule.selectors.join(',')}`)).toEqual([])
   })
 })

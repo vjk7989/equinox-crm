@@ -4,6 +4,7 @@ import { isArchivedLead } from './archived'
 import { GraphError, graph } from './graphClient'
 import { istDate } from './googleAdsLib'
 import { scrubToken } from './metaLib'
+import { BOT_LIMITS } from './waBotLib'
 import { sanitizeWhatsApp, type WhatsAppSettings } from './waSettings'
 
 // wa_outbox/{id}: written by triggers and callables, owned by this module after creation.
@@ -13,7 +14,12 @@ export type Outbox = {
   category?: 'marketing' | 'utility' | 'service' // defaults to 'service'
   ignoreOptOut?: boolean // the STOP confirmation reply: skips the opt-out hold
   template?: { name: string; language: string; params: string[] }
+  seq?: number // position inside one multi-part reply
+  after?: string // outbox id that must settle before this item is sent
+  source?: 'bot' // written by the WhatsApp bot: its messages carry bot: true on the timeline
   text?: string
+  interactive?: { type: 'list' | 'button'; header?: string; body: string; footer?: string; button?: string; rows?: { id: string; title: string; description?: string }[]; buttons?: { id: string; title: string }[] }
+  media?: { type: 'document' | 'image' | 'video'; link: string; filename?: string; caption?: string }
   body?: string // rendered text for the lead timeline
   to?: string // defaults to the lead phone
   dedupeKey?: string
@@ -82,6 +88,11 @@ async function claim(db: Firestore, id: string, now: number): Promise<Outbox | n
     const snap = await tx.get(ref)
     const item = snap.data() as Outbox | undefined
     if (!item || item.status !== 'queued' || (item.sendAfter ?? 0) > now) return null
+    if (item.after) {
+      const previous = (await tx.get(db.doc(`wa_outbox/${item.after}`))).data() as Outbox | undefined
+      // Still queued (maybe in retry backoff) or sending: wait; its own settle hands over to this item.
+      if (previous && (previous.status === 'queued' || previous.status === 'sending')) return null
+    }
     if (item.dedupeKey) {
       const dedupe = db.doc(dedupePath(item.dedupeKey))
       const seen = await tx.get(dedupe)
@@ -125,6 +136,19 @@ const retry = (previous: number | undefined, now: number, error: string): [Outbo
     : ['queued', 'retry', { attempts, error, sendAfter: now + BACKOFF_SECONDS[attempts - 1] * 1000 }]
 }
 
+// Meta rejects malformed interactive and media payloads, and an http link would go out unencrypted: refuse them locally.
+function validPayload(item: Outbox): boolean {
+  const ui = item.interactive
+  if (ui) {
+    const options = ui.type === 'list' ? ui.rows : ui.buttons
+    const max = ui.type === 'list' ? BOT_LIMITS.children : BOT_LIMITS.buttons
+    const titleMax = ui.type === 'list' ? BOT_LIMITS.rowTitle : BOT_LIMITS.buttonTitle
+    if (!ui.body || ui.body.length > BOT_LIMITS.interactiveText || (ui.header?.length ?? 0) > BOT_LIMITS.header) return false
+    if (!options?.length || options.length > max || options.some(option => !option.id || !option.title || option.title.length > titleMax)) return false
+  }
+  return !item.media || /^https:\/\//i.test(item.media.link)
+}
+
 function payload(item: Outbox, to: string): Record<string, unknown> {
   if (item.template) {
     const { name, language, params } = item.template
@@ -133,15 +157,52 @@ function payload(item: Outbox, to: string): Record<string, unknown> {
       template: { name, language: { code: language }, ...(params?.length ? { components: [{ type: 'body', parameters: (params ?? []).map(text => ({ type: 'text', text: text == null ? '' : String(text) })) }] } : {}) },
     }
   }
-  return { messaging_product: 'whatsapp', to, type: 'text', text: { body: item.text ?? '', preview_url: false } }
+  const ui = item.interactive
+  if (ui) {
+    const action = ui.type === 'list'
+      ? { button: ui.button ?? 'Choose', sections: [{ title: 'Options', rows: (ui.rows ?? []).map(({ id, title, description }) => ({ id, title, ...(description ? { description } : {}) })) }] }
+      : { buttons: (ui.buttons ?? []).map(({ id, title }) => ({ type: 'reply', reply: { id, title } })) }
+    return {
+      messaging_product: 'whatsapp', to, type: 'interactive',
+      interactive: { type: ui.type, ...(ui.header ? { header: { type: 'text', text: ui.header } } : {}), body: { text: ui.body }, ...(ui.footer ? { footer: { text: ui.footer } } : {}), action },
+    }
+  }
+  const media = item.media
+  if (media) {
+    const { type, link, filename, caption } = media
+    return { messaging_product: 'whatsapp', to, type, [type]: { link, ...(caption ? { caption } : {}), ...(type === 'document' && filename ? { filename } : {}) } }
+  }
+  const text = item.text ?? ''
+  return { messaging_product: 'whatsapp', to, type: 'text', text: { body: text, preview_url: /https?:\/\//i.test(text) } }
+}
+
+const timelineBody = (item: Outbox): string => {
+  if (item.body ?? item.text) return item.body ?? item.text ?? ''
+  const ui = item.interactive
+  if (ui) return [ui.body, ...(ui.rows ?? ui.buttons ?? []).map(row => `• ${row.title}`)].join('\n')
+  return item.media?.caption || item.media?.filename || (item.media ? `[${item.media.type}]` : '')
 }
 
 // Sends one outbox item through the claim, consent, template/window, quiet hours, caps and Graph steps. Returns the final status.
 export async function processOutbox(db: Firestore, id: string, env: WaEnv): Promise<OutboxStatus | null> {
+  const status = await processOne(db, id, env)
+  // Sent, failed for good or held: the next part of the same reply may go now.
+  if (status === 'sent' || status === 'failed' || status === 'held') {
+    try {
+      const next = await db.collection('wa_outbox').where('after', '==', id).limit(1).get()
+      for (const doc of next.docs) await processOutbox(db, doc.id, env)
+    } catch (error) {
+      console.warn('waSend: could not release the next part of a reply', error)
+    }
+  }
+  return status
+}
+
+async function processOne(db: Firestore, id: string, env: WaEnv): Promise<OutboxStatus | null> {
   const now = env.now ?? Date.now()
   const claimed = await claim(db, id, now)
   if (!claimed) return null
-  const item: Outbox = { ...claimed, category: claimed.category ?? 'service', human: claimed.human || claimed.ignoreOptOut || (claimed.category === 'service' && !!claimed.text) }
+  const item: Outbox = { ...claimed, category: claimed.category ?? 'service', human: claimed.human || claimed.ignoreOptOut || (claimed.category === 'service' && !!(claimed.text || claimed.interactive || claimed.media)) }
   const ref = db.doc(`wa_outbox/${id}`)
   const settle = async (status: OutboxStatus, reason: string, extra: Record<string, unknown> = {}): Promise<OutboxStatus> => {
     await ref.update({ status, reason, ...extra })
@@ -174,7 +235,8 @@ export async function processOutbox(db: Firestore, id: string, env: WaEnv): Prom
   const until = quiet ? quietUntil(now, settings.quietHours) : null
   if (until) return settle('queued', 'quiet_hours', { sendAfter: until })
 
-  if (!item.template && !item.text) return settle('failed', 'empty_message')
+  if (!item.template && !item.text && !item.interactive && !item.media) return settle('failed', 'empty_message')
+  if (!validPayload(item)) return settle('failed', 'invalid_payload')
 
   if (!item.reserved) {
     const outcome = await reserve(db, id, item, to, settings, now)
@@ -203,8 +265,8 @@ export async function processOutbox(db: Firestore, id: string, env: WaEnv): Prom
     const messageRef = db.doc(`wa_messages/${wamid}`)
     const existing = (await tx.get(messageRef)).data()?.status
     const status = ['delivered', 'read', 'failed'].includes(String(existing)) ? String(existing) : 'sent'
-    const body = item.body ?? item.text ?? ''
-    tx.set(messageRef, { leadId: item.leadId, to, direction: 'out', status, template: item.template?.name ?? null, category: item.category, outboxId: id, body, at }, { merge: true })
+    const body = timelineBody(item)
+    tx.set(messageRef, { leadId: item.leadId, to, direction: 'out', status, template: item.template?.name ?? null, category: item.category, outboxId: id, body, at, ...(item.source === 'bot' ? { bot: true } : {}) }, { merge: true })
     tx.set(db.collection('lead_activities').doc(), { lead_id: item.leadId, at, kind: 'whatsapp', author_email: 'whatsapp@sterlitee.com', author_name: 'WhatsApp', body: body || item.template?.name || '', meta: { direction: 'out', wamid, via: 'WhatsApp Cloud', status, template: item.template?.name ?? '', category: item.category, outboxId: id }, edited_at: null })
     tx.update(ref, { status: 'sent', wamid, reason: '' })
   })

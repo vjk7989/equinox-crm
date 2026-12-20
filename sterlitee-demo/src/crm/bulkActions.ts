@@ -72,7 +72,8 @@ export const auditDetail = (kind: BulkKind, count: number): { event: 'bulk_updat
   kind === 'export' ? { event: 'export', detail: `leads ${count} rows` } : { event: 'bulk_update', detail: `${kind} ${count}` }
 
 // Deal-driven statuses (Negotiation, Sold) come from deals, never from a bulk pick.
-export const bulkStatusOptions = (statuses: LeadStatus[]): LeadStatus[] => handSelectableStatuses(statuses)
+// Statuses that ask for a loss reason go through the single-lead modal, so a bulk change cannot skip the reason.
+export const bulkStatusOptions = (statuses: LeadStatus[]): LeadStatus[] => handSelectableStatuses(statuses).filter(status => !status.needsLossReason)
 
 // Reassigning is for people who see everyone's leads; an own-records role has no one to hand leads to.
 export const canBulkAssign = (role: Role): boolean => seesAllRecords(role, 'leads')

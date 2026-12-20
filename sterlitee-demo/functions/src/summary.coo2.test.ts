@@ -44,7 +44,7 @@ describe('recomputeSummary', () => {
     await recomputeSummary(db)
     const rows = (list: Array<{ id: string; data: Data }>) => list.map(row => ({ ...Object.fromEntries(Object.entries(row.data).map(([k, v]) => [k, v && typeof v === 'object' && 'toDate' in v ? (v as { toDate: () => Date }).toDate().toISOString() : v])), id: row.id }))
     const b = base()
-    const expected = appKpis({ leads: rows(b.crm_leads), deals: rows(b.crm_deals), inventory: rows(b.crm_units), visits: rows(b.crm_visits) }, DEFAULT_LISTS, sanitizeDashboard(undefined), new Date(), 'Asia/Kolkata')
+    const expected = appKpis({ leads: rows(b.crm_leads), deals: rows(b.crm_deals), inventory: rows(b.crm_units), visits: rows(b.crm_visits) }, DEFAULT_LISTS, sanitizeDashboard(undefined), new Date(), 'Asia/Kolkata', () => false)
     const doc = (docs['shared_documents/dashboard_summary'] as { doc: { kpis: unknown; stageCounts: unknown } }).doc
     expect(doc.kpis).toEqual(expected.kpis)
     expect(doc.stageCounts).toEqual(expected.stageCounts)

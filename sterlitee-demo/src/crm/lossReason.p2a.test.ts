@@ -48,7 +48,7 @@ describe('OA2.1 asksLossReason', () => {
   })
   it('undefined status never asks', () => expect(asksLossReason(undefined, LISTS)).toBe(false))
   it('a truthy non-boolean flag does not count', () => expect(asksLossReason({ ...LOSS, needsLossReason: 'yes' as never }, LISTS)).toBe(false))
-  it('default statuses flag the two lost statuses', () => expect(DEFAULT_STATUSES.filter(status => status.needsLossReason).map(status => status.id).sort()).toEqual(['pre-not-interested', 'sm-lost']))
+  it('default statuses flag the lost statuses and False enquiry', () => expect(DEFAULT_STATUSES.filter(status => status.needsLossReason).map(status => status.id).sort()).toEqual(['pre-false-enquiry', 'pre-not-interested', 'sm-lost']))
   it('default lists seed loss reasons so the prompt is on out of the box', () => expect(lossReasonOptions(DEFAULT_LISTS).length).toBeGreaterThan(0))
 })
 

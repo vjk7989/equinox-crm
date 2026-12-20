@@ -1,0 +1,10 @@
+.ov.top{z-index:60}
+.modal:focus{outline:none}
+.mo-h .dlg-x{min-width:44px;min-height:44px;align-items:center;justify-content:center}
+.dlg-body{grid-column:1/-1;line-height:1.5;color:var(--tx-2)}
+.modal .mo-b .dlg-body{margin:0}
+.btn.pri.danger{background:#b32d2d;border-color:#8f2323;color:#fff}
+.btn.pri.danger:hover{background:#9a2626}
+@media(min-width:601px){.ov > .modal:has(> .mo-b > .dlg-body){width:420px}}
+.modal button:focus-visible,.modal .btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.pay-review{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0;grid-column:1/-1}.pay-review dt{color:var(--mut)}.pay-review dd{margin:0;overflow-wrap:anywhere}

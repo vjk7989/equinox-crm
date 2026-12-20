@@ -9,3 +9,4 @@
 .pf-form{display:flex;flex-direction:column;gap:4px;max-width:560px;flex:1 1 100%}
 .pf-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 @media(max-width:600px){.pf-row input[type=number]{width:100%}.pf-score{margin-left:0}}
+.pf-review{display:flex;flex-direction:column;gap:8px}.pf-review>div{display:flex;justify-content:space-between;gap:12px}

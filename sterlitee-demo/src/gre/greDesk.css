@@ -73,7 +73,7 @@
 .gre-desk .gd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 20px}
 .gre-desk .gd-full{grid-column:1/-1}
 .gre-desk .gd-f > label,
-.gre-desk .gd-lbl{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:800;color:var(--muted);margin-bottom:9px}
+.gre-desk .gd-lbl{display:block;font-size:13px;letter-spacing:.01em;text-transform:none;font-weight:700;color:var(--muted);margin-bottom:9px}
 .gre-desk .gd-req::after{content:' •';color:var(--gold)}
 .gre-desk .gd-in{width:100%;height:56px;border:1px solid var(--line);border-radius:13px;background:var(--field);padding:0 16px;
   font-size:16.5px;font-weight:500;color:var(--ink);outline:none;-webkit-appearance:none;appearance:none;transition:border-color .2s,box-shadow .2s,background .2s}
@@ -217,3 +217,10 @@
 @keyframes gd-drain{from{width:100%}to{width:0}}
 .gre-desk .gd-timer i{animation:gd-drain 15s linear forwards}
 .gre-desk .gd-stage-pad{padding:0 48px}
+
+.gre-desk .gd-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;border-radius:16px}
+.gre-desk .gd-tile{min-height:84px;padding:12px 18px;border:1px solid var(--line);border-radius:16px;background:var(--field);color:var(--navy);font-family:var(--serif);font-size:21px;text-align:left;cursor:pointer}
+.gre-desk .gd-tile:active{transform:scale(.98)}
+.gre-desk .gd-tile.gd-on{background:var(--navy);border-color:var(--navy);color:var(--ivory);box-shadow:inset 0 0 0 1px rgba(226,201,136,.55)}
+.gre-desk .gd-handover{margin:20px 0 0;padding:16px 20px;border:1px dashed var(--gold-dk);border-radius:14px;background:var(--field);color:var(--navy);font-size:15px;font-weight:600;text-align:center}
+.gre-desk .gd-idle{position:relative;z-index:1;color:var(--ivory)}.gre-desk .gd-idle h2{font-family:var(--serif);font-size:34px;margin-bottom:10px}.gre-desk .gd-idle p{margin-bottom:22px;font-size:17px}

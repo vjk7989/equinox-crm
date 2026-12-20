@@ -22,7 +22,7 @@ describe('villa cards and site map (#46)', () => {
 describe('placeholder badges (#46)', () => {
   const read = (file: string) => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
   it('villa card, cost sheet and deal page flag placeholder records', () => {
-    expect(source).toContain('Placeholder — verify')
+    expect(source).toContain('Price not confirmed')
     expect(read('./UnitCostSheet.tsx')).toContain('isPlaceholder(unit)')
     expect(read('./RecordPage.tsx')).toContain('isPlaceholder(record)')
   })

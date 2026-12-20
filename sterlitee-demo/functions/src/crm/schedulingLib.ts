@@ -3,11 +3,15 @@ export const SCHEDULE_KINDS = ['call', 'site_visit', 'meeting', 'task'] as const
 export type ScheduleKindId = (typeof SCHEDULE_KINDS)[number]
 
 export type SchedulingKind = { label: string; defaultMinutes: number; fallbackMinutes: number; reminders: number[] }
-export type SchedulingSettings = { kinds: Record<ScheduleKindId, SchedulingKind>; minMinutes: number; maxMinutes: number; crmBaseUrl: string }
+// Generated follow-up tasks land inside this window (IST hours), spread over slots so a bulk change does not stack one time.
+export type FollowUpWindow = { startHour: number; endHour: number; slotMinutes: number }
+export type SchedulingSettings = { kinds: Record<ScheduleKindId, SchedulingKind>; minMinutes: number; maxMinutes: number; crmBaseUrl: string; followUpWindow: FollowUpWindow }
 
 // Timezone and the owner address are security/infra roots and stay in code.
 export const TIME_ZONE = 'Asia/Kolkata'
 export const DEFAULT_CRM_BASE_URL = 'https://regal-park-crm.web.app'
+
+export const DEFAULT_FOLLOW_UP_WINDOW: FollowUpWindow = { startHour: 10, endHour: 18, slotMinutes: 20 }
 
 export const DEFAULT_SCHEDULING: SchedulingSettings = {
   kinds: {
@@ -19,6 +23,7 @@ export const DEFAULT_SCHEDULING: SchedulingSettings = {
   minMinutes: 5,
   maxMinutes: 480,
   crmBaseUrl: DEFAULT_CRM_BASE_URL,
+  followUpWindow: DEFAULT_FOLLOW_UP_WINDOW,
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -34,6 +39,15 @@ function cleanBaseUrl(raw: unknown): string {
   if (typeof raw !== 'string') return DEFAULT_CRM_BASE_URL
   const trimmed = raw.trim().replace(/\/+$/, '')
   return /^https:\/\/[^\s/]+(\/[^\s]*)?$/.test(trimmed) && trimmed.length <= 120 ? trimmed : DEFAULT_CRM_BASE_URL
+}
+
+// A bad or partial window falls back to the defaults as a whole, so the window is never half-valid.
+export function sanitizeFollowUpWindow(raw: unknown): FollowUpWindow {
+  const item = isRecord(raw) ? raw : {}
+  const startHour = whole(item.startHour, -1, 0, 23)
+  const endHour = whole(item.endHour, -1, 1, 24)
+  const slotMinutes = whole(item.slotMinutes, -1, 5, 240)
+  return startHour >= 0 && endHour > startHour && slotMinutes > 0 && slotMinutes <= (endHour - startHour) * 60 ? { startHour, endHour, slotMinutes } : DEFAULT_FOLLOW_UP_WINDOW
 }
 
 export function sanitizeScheduling(raw: unknown): SchedulingSettings {
@@ -58,5 +72,5 @@ export function sanitizeScheduling(raw: unknown): SchedulingSettings {
       reminders: reminders(item.reminders, base.reminders),
     }
   }
-  return { kinds, minMinutes, maxMinutes, crmBaseUrl: cleanBaseUrl(source.crmBaseUrl) }
+  return { kinds, minMinutes, maxMinutes, crmBaseUrl: cleanBaseUrl(source.crmBaseUrl), followUpWindow: sanitizeFollowUpWindow(source.followUpWindow) }
 }

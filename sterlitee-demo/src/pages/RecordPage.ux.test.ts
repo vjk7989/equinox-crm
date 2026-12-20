@@ -164,13 +164,14 @@ describe('A: phone (<=600px) lead record', () => {
   })
 })
 
-describe('A: desktop (>600px or no matchMedia) renders as before', () => {
-  it.each([[false], [null]])('matchMedia=%s: status select and all actions inline, no More, no header tel link', phone => {
+describe('A6: desktop (>600px or no matchMedia) header keeps one primary action', () => {
+  it.each([[false], [null]])('matchMedia=%s: Log call, Schedule visit, Call, WhatsApp, More; status select once; the rest sit in More', phone => {
     const html = renderPage({ phone, onDelete: () => undefined, convert: { units: [], onBook: () => undefined } })
     const items = labels(bar(html))
-    for (const label of ['Log call', 'Convert to deal', 'Schedule visit', 'Add task', 'Send template', 'Edit', 'Archive lead', 'Call', 'WhatsApp', 'Email']) expect(items).toContain(label)
-    expect(items).not.toContain('More')
+    for (const label of ['Log call', 'Schedule visit', 'Call', 'WhatsApp', 'More']) expect(items).toContain(label)
+    for (const label of ['Convert to deal', 'Add task', 'Send template', 'Edit', 'Archive lead']) expect(items).not.toContain(label)
     expect(bar(html)).toContain('class="inline-sel"')
+    expect((bar(html).match(/class="btn pri/g) ?? []).length).toBe(1)
     expect(html).not.toContain('lead-tel')
     expect(html).not.toContain('lead-status')
   })
@@ -188,7 +189,7 @@ describe('A: More menu contents and gating (source contract)', () => {
   })
   it('gates match desktop: schedule by canSchedule, template/edit by lead && edit, convert by convert, archive by onArchive', () => {
     const gate = Object.fromEntries(items.map(item => [item.label, item.gate]))
-    expect(gate['Schedule visit']).toBe('canSchedule')
+    expect(gate['Schedule visit']).toBe('phoneView && canSchedule') // desktop has it as a visible button
     expect(gate['Add task']).toBe('canSchedule')
     expect(gate['Send template']).toBe('lead && edit')
     expect(gate['Convert to deal']).toBe('convert')
@@ -208,10 +209,10 @@ describe('A: More menu contents and gating (source contract)', () => {
 })
 
 describe('A: Log call outcomes are toggle buttons', () => {
-  it('one button per QUICK_CALL_OUTCOMES value with aria-pressed, no <select>', () => {
-    const block = pageSource.slice(pageSource.indexOf('aria-label="Log call"'), pageSource.indexOf('Note (optional)'))
-    expect(block).toContain('QUICK_CALL_OUTCOMES.map(item => <button type="button"')
-    expect(block).toContain('aria-pressed={outcome === item}')
+  it('one button per active admin call outcome with aria-pressed, no <select>', () => {
+    const block = pageSource.slice(pageSource.indexOf('title="Log call"'), pageSource.indexOf('Note (optional)'))
+    expect(block).toContain('outcomes.map(item => <button type="button"')
+    expect(block).toContain('aria-pressed={outcome === item.label}')
     expect(block).not.toContain('<select')
     expect(QUICK_CALL_OUTCOMES.length).toBeGreaterThan(1)
   })

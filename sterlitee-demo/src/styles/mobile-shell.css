@@ -62,3 +62,4 @@ body{font-size:14px}
 .kpi:last-child:nth-child(odd){grid-column:span 2}
 .panel{padding:12px;overflow-x:auto}
 }
+@media(max-width:600px){.stage-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px}.stage-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;cursor:pointer}.stage-chip small{color:var(--mut)}.stage-chip[aria-pressed=true]{background:var(--primary);color:var(--on-primary)}.stage-chip[aria-pressed=true] small{color:inherit}}

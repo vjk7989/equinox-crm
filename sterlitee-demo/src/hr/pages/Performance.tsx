@@ -4,6 +4,8 @@ import { doc, getDoc, limit, setDoc, updateDoc, where } from 'firebase/firestore
 import { db } from '../../firebase'
 import { canCreate, type Role } from '../../auth/roles'
 import { Chip, TopBar } from '../../ui'
+import { Dialog } from '../../ui/Dialog'
+import { extendDays, isIsoDay, revisionPreview } from '../revision'
 import { fmtDate, inr } from '../../data/util'
 import { behindPlan, computeMetrics, kpiLabel, periodRange, effectiveRule, rollDown, suggestIncentive, weightedScore, type IncentiveRule, type KpiDef, type KpiPeriodKind } from '../kpi'
 import { useCrmSettings } from '../../crm/crmSettings'
@@ -181,19 +183,58 @@ function Appraisals({ me, employees, isHr, user, settings, notify }: { me: Emplo
     await guard(async () => { for (const person of people) await setDoc(doc(db, 'hr_appraisals', `${cycleId}_${person.id}`), { cycleId, empId: person.id, email: person.email!.toLowerCase(), managerEmail: (person.managerEmail ?? '').toLowerCase(), status: 'self' }) })
     notify(`Started for ${people.length} people`)
   }
+  type Salary = { basic: number; hra: number; allowances?: { name: string; amount: number }[] }
+  const [revising, setRevising] = useState<{ row: WithId<Appraisal>; salary: Salary } | null>(null)
+  const [newBasic, setNewBasic] = useState('')
+  const [effectiveDate, setEffectiveDate] = useState(today())
+  const [review, setReview] = useState(false)
+  const [sending, setSending] = useState(false)
   const propose = async (row: WithId<Appraisal>) => {
-    const effectiveDate = prompt('Effective date (YYYY-MM-DD)', today())
-    const basic = Number(prompt('New monthly basic'))
-    if (!effectiveDate || !(basic > 0)) return
     const snapshot = await getDoc(doc(db, 'hr_private', row.empId))
-    const salary = snapshot.data()?.salary as { basic: number; hra: number; allowances?: { name: string; amount: number }[] } | undefined
+    const salary = snapshot.data()?.salary as Salary | undefined
     if (!salary?.basic) return notify('No salary structure on file')
+    setNewBasic('')
+    setEffectiveDate(today())
+    setReview(false)
+    setRevising({ row, salary })
+  }
+  const sendRevision = async () => {
+    if (!revising) return
+    const { row, salary } = revising
+    const basic = Number(newBasic)
     const ratio = basic / salary.basic
     const structure = { ...salary, basic, hra: Math.round(salary.hra * ratio), allowances: (salary.allowances ?? []).map(item => ({ ...item, amount: Math.round(item.amount * ratio) })) }
+    setSending(true)
     const result = await hrSubmit({ type: 'revision', payload: { empId: row.empId, effectiveDate, structure, reason: `Appraisal ${cycleId}: ${row.recommendation ?? ''}` } })
+    setSending(false)
+    if (result.ok) setRevising(null)
     notify(result.ok ? 'Revision proposed' : result.error)
   }
+  const preview = revising ? revisionPreview(revising.salary.basic, Number(newBasic)) : null
+  const canReview = !!preview?.valid && isIsoDay(effectiveDate)
   return (<>
+    {revising && preview && (
+      <Dialog title={`Salary revision: ${nameOf(revising.row.empId)}`} busy={sending} onClose={() => setRevising(null)}
+        footer={review
+          ? <><button className="btn" disabled={sending} onClick={() => setReview(false)}>Back</button><button className="btn pri" disabled={sending} onClick={() => void sendRevision()}>Propose revision</button></>
+          : <><button className="btn" onClick={() => setRevising(null)}>Cancel</button><button className="btn pri" disabled={!canReview} onClick={() => setReview(true)}>Review</button></>}>
+        {review ? (
+          <div className="pf-review">
+            <div><span className="muted">Current monthly basic</span> <b>{inr(revising.salary.basic)}</b></div>
+            <div><span className="muted">New monthly basic</span> <b>{inr(Number(newBasic))}</b></div>
+            <div><span className="muted">Change</span> <b>{preview.diff >= 0 ? '+' : '-'}{inr(Math.abs(preview.diff))} ({preview.percent}%)</b></div>
+            <div><span className="muted">Effective from</span> <b>{fmtDate(effectiveDate)}</b></div>
+            <p className="muted">HRA and allowances scale by the same ratio. This goes to admin for approval.</p>
+          </div>
+        ) : (<>
+          <div className="pf-review"><span className="muted">Current monthly basic</span> <b>{inr(revising.salary.basic)}</b></div>
+          <label className="in"><span>New monthly basic (Rs.)</span><input type="number" inputMode="numeric" min={1} value={newBasic} onChange={event => setNewBasic(event.target.value)} /></label>
+          {preview.valid && <div className="muted" aria-live="polite">{inr(Number(newBasic))} ({preview.diff >= 0 ? '+' : '-'}{inr(Math.abs(preview.diff))}, {preview.percent}%)</div>}
+          <label className="in"><span>Effective date</span><input type="date" value={effectiveDate} onChange={event => setEffectiveDate(event.target.value)} /></label>
+          {!isIsoDay(effectiveDate) && <div className="muted">Pick a valid date.</div>}
+        </>)}
+      </Dialog>
+    )}
     <div className="pf-bar">
       <label className="sel"><select aria-label="Cycle" value={cycleId} onChange={event => setCycleId(event.target.value)}>{cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.name}</option>)}</select></label>
       {isHr && cycleId && <button className="btn" onClick={() => void start()}>Start cycle</button>}
@@ -224,14 +265,18 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
   const approvals = useApprovalsForMe(user.email.toLowerCase())
   const list = employees.filter(item => item.status === 'probation' && (isHr || (item.managerEmail ?? '').toLowerCase() === user.email.toLowerCase()))
     .sort((a, b) => (a.probationEnd ?? '9999').localeCompare(b.probationEnd ?? '9999'))
+  const [asking, setAsking] = useState<{ employee: Employee; outcome: 'extend' | 'terminate' } | null>(null)
+  const [days, setDays] = useState('30')
+  const [lastDay, setLastDay] = useState(today())
   const submit = async (employee: Employee, outcome: 'confirm' | 'extend' | 'terminate') => {
     const payload: Row = { empId: employee.id, outcome }
-    if (outcome === 'extend') payload.extendDays = Number(prompt('Extend by how many days?', '30')) || 0
-    if (outcome === 'terminate') payload.lastWorkingDay = prompt('Last working day (YYYY-MM-DD)', today()) ?? ''
-    if ((outcome === 'extend' && !payload.extendDays) || (outcome === 'terminate' && !payload.lastWorkingDay)) return
+    if (outcome === 'extend') payload.extendDays = extendDays(days)
+    if (outcome === 'terminate') payload.lastWorkingDay = lastDay
     const result = await hrSubmit({ type: 'probation', payload })
+    if (result.ok) setAsking(null)
     notify(result.ok ? 'Probation review submitted' : result.error)
   }
+  const ask = (employee: Employee, outcome: 'extend' | 'terminate') => { setDays('30'); setLastDay(today()); setAsking({ employee, outcome }) }
   const letter = async (employee: Employee) => {
     if (!templateId) return notify('Choose a letter template first')
     const result = await hrIssueLetter({ empId: employee.id, templateId })
@@ -239,6 +284,16 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
   }
   const waiting = approvals.rows.filter(row => row.type === 'probation').length
   return (<>
+    {asking && (
+      <Dialog title={asking.outcome === 'extend' ? `Extend probation: ${asking.employee.name}` : `Terminate: ${asking.employee.name}`} onClose={() => setAsking(null)}
+        footer={<><button className="btn" onClick={() => setAsking(null)}>Cancel</button>
+          <button className={`btn pri${asking.outcome === 'terminate' ? ' danger' : ''}`} disabled={asking.outcome === 'extend' ? !extendDays(days) : !isIsoDay(lastDay)} onClick={() => void submit(asking.employee, asking.outcome)}>{asking.outcome === 'extend' ? 'Submit extension' : 'Submit termination'}</button></>}>
+        {asking.outcome === 'extend'
+          ? <label className="in"><span>Extend by (days, 1 to 365)</span><input type="number" inputMode="numeric" min={1} max={365} step={1} value={days} onChange={event => setDays(event.target.value)} /></label>
+          : <label className="in"><span>Last working day</span><input type="date" value={lastDay} onChange={event => setLastDay(event.target.value)} /></label>}
+        <div className="muted">This goes to admin for approval.</div>
+      </Dialog>
+    )}
     {waiting > 0 && <div className="note">{waiting} probation review{waiting === 1 ? '' : 's'} waiting for your approval in My HR.</div>}
     {isHr && <label className="in"><span>Letter template</span><select value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Choose…</option>{settings.letterTemplates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
     <ul className="pf-list">
@@ -249,8 +304,8 @@ function Probation({ employees, isHr, settings, user, notify }: { employees: Emp
             <b>{employee.name}</b><span className="muted">{employee.designation ?? ''} · ends {employee.probationEnd ? fmtDate(employee.probationEnd) : 'not set'}{days !== null ? ` (${days < 0 ? `${-days} days over` : `${days} days left`})` : ''}</span>
             <div className="pf-actions">
               <button className="btn" onClick={() => void submit(employee, 'confirm')}>Confirm</button>
-              <button className="btn" onClick={() => void submit(employee, 'extend')}>Extend</button>
-              <button className="btn" onClick={() => void submit(employee, 'terminate')}>Terminate</button>
+              <button className="btn" onClick={() => ask(employee, 'extend')}>Extend</button>
+              <button className="btn" onClick={() => ask(employee, 'terminate')}>Terminate</button>
               {isHr && <button className="btn" onClick={() => void letter(employee)}>Issue letter</button>}
             </div>
           </li>

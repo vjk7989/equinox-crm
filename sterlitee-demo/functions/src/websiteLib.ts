@@ -179,4 +179,11 @@ export function enquiryNote(heading: string, enquiry: WebsiteEnquiry): string {
   ].join('\n')
 }
 
+export const VISIT_SCHEDULED_STATUS = 'sm-sv-scheduled'
+
+// The crm_visits document, shared by the website form and the WhatsApp bot.
+export const visitDoc = (visit: { id: string; leadId: string; lead: string; project: string; when: Date; exec: string; execEmail: string }) => (
+  { id: visit.id, leadId: visit.leadId, lead: visit.lead, project: visit.project, when: visit.when.toISOString(), status: 'Scheduled', feedback: '', exec: visit.exec, execEmail: visit.execEmail }
+)
+
 export const visitNote = (date: string, time: string): string => `Site visit booked from the website: ${date} ${time} IST`

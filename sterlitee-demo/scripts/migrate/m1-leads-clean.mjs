@@ -53,8 +53,12 @@ export function suggestCities(values) {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([raw, count]) => ({ raw, count, suggested: suggestCity(raw, groups.get(cityKey(raw))) }))
 }
 
-export const parseCityMap = content => Object.fromEntries(parseCsv(content).filter(row => row.raw && row.canonical).map(row => [row.raw, row.canonical]))
-export const cityMapCsv = suggestions => ['raw,canonical', ...suggestions.map(item => `"${item.raw.replace(/"/g, '""')}","${item.suggested.replace(/"/g, '""')}"`)].join('\n') + '\n'
+// A cell that starts with = + - @ (or tab / CR) would run as a spreadsheet formula, so it is written with a leading apostrophe and read back without it.
+const FORMULA_START = /^[=+\-@\t\r]/
+const safeCell = value => (FORMULA_START.test(value) ? `'${value}` : value)
+const unsafeCell = value => (/^'[=+\-@\t\r]/.test(value) ? value.slice(1) : value)
+export const parseCityMap = content => Object.fromEntries(parseCsv(content).filter(row => row.raw && row.canonical).map(row => [unsafeCell(row.raw), unsafeCell(row.canonical)]))
+export const cityMapCsv = suggestions => ['raw,canonical', ...suggestions.map(item => `"${safeCell(item.raw).replace(/"/g, '""')}","${safeCell(item.suggested).replace(/"/g, '""')}"`)].join('\n') + '\n'
 
 const validDate = value => { const time = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isNaN(time) ? null : new Date(time) }
 

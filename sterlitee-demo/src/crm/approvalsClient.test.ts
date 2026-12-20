@@ -83,7 +83,7 @@ describe('helpers', () => {
     expect(client.reduceError('abc', 500)).not.toBe('')
     expect(client.reduceError('-1', 500)).not.toBe('')
     expect(client.reduceError('500', 500)).not.toBe('')
-    expect(client.reduceError('0', 500)).toBe('')
+    expect(client.reduceError('0', 500)).not.toBe('')
     expect(client.reduceError('499', 500)).toBe('')
   })
   it('names approval types and approvers', () => {

@@ -96,6 +96,8 @@ export type GreSettings = {
   hostRoles: string[]
   texts: { consent: string; doneMessage: string }
   waOptIn: { show: boolean; label: string }
+  // Seconds without a touch before the desk offers to clear an abandoned form; 0 turns it off.
+  idleSeconds: number
 }
 
 export type GreSeedList = { label: string; items: string[] }
@@ -130,6 +132,7 @@ export const DEFAULT_GRE: GreSettings = {
   lists: Object.fromEntries(FIELD_DEFS.filter(entry => entry.list).map(entry => [entry.key, entry.list])) as Record<GreListedField, string>,
   hostRoles: ['manager', 'executive'],
   waOptIn: { show: true, label: 'I agree to receive updates about Regal Park on WhatsApp' },
+  idleSeconds: 120,
   texts: {
     consent: 'I agree that the sales team may record my details and photograph for this visit, and contact me about the project by call, SMS, WhatsApp or email. My information will be used only for this purpose, and I may ask for it to be deleted at any time.',
     doneMessage: '{host} will be with you shortly.',
@@ -137,6 +140,7 @@ export const DEFAULT_GRE: GreSettings = {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+export const MAX_IDLE_SECONDS = 3600
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
 const oneLine = (value: unknown, max: number, fallback: string) => {
   const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : ''
@@ -183,6 +187,7 @@ export function sanitizeGre(raw: unknown): GreSettings {
     lists: Object.fromEntries(LISTED_FIELDS.map(key => [key, isListRef(lists[key]) ? lists[key] : DEFAULT_GRE.lists[key]])) as Record<GreListedField, string>,
     hostRoles: roles.length ? roles : [...DEFAULT_GRE.hostRoles],
     waOptIn: { show: flag(waOptIn.show, DEFAULT_GRE.waOptIn.show), label: oneLine(waOptIn.label, MAX_WA_OPT_IN_LABEL, DEFAULT_GRE.waOptIn.label) },
+    idleSeconds: Number.isInteger(stored.idleSeconds) ? Math.min(MAX_IDLE_SECONDS, Math.max(0, stored.idleSeconds as number)) : DEFAULT_GRE.idleSeconds,
     texts: { consent: block(texts.consent, 2000, DEFAULT_GRE.texts.consent), doneMessage: block(texts.doneMessage, 300, DEFAULT_GRE.texts.doneMessage) },
   }
 }

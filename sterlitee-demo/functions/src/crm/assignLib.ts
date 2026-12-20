@@ -5,11 +5,12 @@ export type AssignSettings = {
   weights: { availability: number; openLeads: number; conversion: number }
   eligibleRoles: string[]
   requireReason: boolean
+  reclaimOrphans: boolean
 }
 export type Candidate = { name: string; index: number; role: string; away: boolean; openLeads: number; won90: number; total90: number }
 type Row = Record<string, unknown>
 
-export const DEFAULT_ASSIGN: AssignSettings = { enabled: true, weights: { availability: 40, openLeads: 30, conversion: 30 }, eligibleRoles: ['executive', 'manager'], requireReason: true }
+export const DEFAULT_ASSIGN: AssignSettings = { enabled: true, weights: { availability: 40, openLeads: 30, conversion: 30 }, eligibleRoles: ['executive', 'manager'], requireReason: true, reclaimOrphans: true }
 export const CONVERSION_DAYS = 90
 // A lead that reached this status counts as converted (the app's Booked / Sold status id).
 export const WON_STATUS = 'sm-sold'
@@ -30,6 +31,7 @@ export function sanitizeAssign(raw: unknown): AssignSettings {
     weights: { availability: weight(weights.availability, DEFAULT_ASSIGN.weights.availability), openLeads: weight(weights.openLeads, DEFAULT_ASSIGN.weights.openLeads), conversion: weight(weights.conversion, DEFAULT_ASSIGN.weights.conversion) },
     eligibleRoles: [...roles],
     requireReason: typeof stored.requireReason === 'boolean' ? stored.requireReason : DEFAULT_ASSIGN.requireReason,
+    reclaimOrphans: typeof stored.reclaimOrphans === 'boolean' ? stored.reclaimOrphans : DEFAULT_ASSIGN.reclaimOrphans,
   }
 }
 

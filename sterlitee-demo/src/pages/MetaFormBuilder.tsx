@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
+import { ConfirmDialog, Dialog } from '../ui/Dialog'
 import {
   LOCALES, MAX_LINK_TEXT, moveQuestion, newQuestion, setQuestionLabel, validateDraft, type FormDefaults, type FormDraft, type QuestionDraft,
 } from '../crm/metaFormsClient'
@@ -17,16 +18,19 @@ export type MetaFormBuilderProps = {
 
 export function MetaFormBuilder({ title, initial, defaults, editing, busy, error, onSubmit, onClose }: MetaFormBuilderProps) {
   const [draft, setDraft] = useState(initial)
+  const [asking, setAsking] = useState(false)
   const allowedPrefill = [...new Set([...defaults.allowedPrefill, 'PHONE'])]
   const problems = validateDraft(draft, defaults.waOptIn.key, allowedPrefill)
   const set = (changes: Partial<FormDraft>) => setDraft({ ...draft, ...changes })
   const setQuestion = (id: number, next: QuestionDraft) => set({ questions: draft.questions.map(question => (question.id === id ? next : question)) })
   const unused = allowedPrefill.filter(type => !draft.questions.some(question => question.type === type))
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal wide" role="dialog" aria-label={title} onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">{title}<button className="ico" aria-label="Close" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b">
+    <>
+    <Dialog title={title} size="wide" bodyClass="" busy={busy} dirty={draft !== initial} onClose={onClose} footer={<>
+      <button className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+      <button className="btn pri" disabled={busy || problems.length > 0} onClick={() => { if (editing) setAsking(true); else onSubmit(draft) }}>{busy ? 'Working…' : editing ? 'Save as new form and archive old' : 'Create form'}</button>
+    </>}>
+
           <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
             <label className="in"><span>Form name</span><input autoFocus maxLength={200} value={draft.name} onChange={event => set({ name: event.target.value })} /></label>
             <label className="in"><span>Language</span>
@@ -73,12 +77,9 @@ export function MetaFormBuilder({ title, initial, defaults, editing, busy, error
           </fieldset>
           {problems.map(problem => <em key={problem} className="err" role="alert">{problem}</em>)}
           {error && <em className="err" role="alert">{error}</em>}
-        </div>
-        <div className="mo-f">
-          <button className="btn" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="btn pri" disabled={busy || problems.length > 0} onClick={() => { if (editing && !window.confirm('Save as a new form and archive the old one? Ads using the old form stop collecting leads.')) return; onSubmit(draft) }}>{busy ? 'Working…' : editing ? 'Save as new form and archive old' : 'Create form'}</button>
-        </div>
-      </div>
-    </div>
+        
+    </Dialog>
+    {asking && <ConfirmDialog top title="Save as a new form?" body={<p>Save as a new form and archive the old one? Ads using the old form stop collecting leads.</p>} confirmLabel="Save and archive old" destructive busy={busy} onConfirm={() => { setAsking(false); onSubmit(draft) }} onCancel={() => setAsking(false)} />}
+    </>
   )
 }

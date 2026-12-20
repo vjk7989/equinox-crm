@@ -5,11 +5,10 @@ import { onRequest } from 'firebase-functions/v2/https'
 import { chooseAssignee } from './assignStore'
 import { istDate, sanitizeGoogleAds } from './googleAdsLib'
 import { awayNames, emailKey, execEmailFor, phoneKey, registrationEntry, sameKey } from './leadIntake'
-import { DEFAULT_WEBSITE, enquiryNote, isSlotOpen, originFields, parseEnquiry, sanitizeWebsite, slotInstant, visitNote, type WebsiteSettings } from './websiteLib'
+import { DEFAULT_WEBSITE, enquiryNote, isSlotOpen, originFields, parseEnquiry, sanitizeWebsite, slotInstant, visitDoc, visitNote, VISIT_SCHEDULED_STATUS, type WebsiteSettings } from './websiteLib'
 
 const AUTHOR = 'website@sterlitee.com'
 const SOURCE = 'Website'
-const VISIT_SCHEDULED_STATUS = 'sm-sv-scheduled'
 
 async function loadSettings(db: Firestore): Promise<{ website: WebsiteSettings; googleAdsAssignees?: string[] }> {
   try {
@@ -57,7 +56,7 @@ export const websiteLead = onRequest(async (req, res) => {
       const open = !!enquiry.visit && !!wanted && isSlotOpen(website.visitSlots, enquiry.visit.date, enquiry.visit.time, new Date())
       const book = (leadId: string, lead: { name: string; exec: string; execEmail: string }) => {
         const visitId = 'V-WS-' + randomUUID().replace(/-/g, '').slice(0, 10)
-        tx.create(visitsCol.doc(visitId), { id: visitId, leadId, lead: lead.name, project: website.defaultProject, when: wanted!.toISOString(), status: 'Scheduled', feedback: '', exec: lead.exec, execEmail: lead.execEmail })
+        tx.create(visitsCol.doc(visitId), visitDoc({ id: visitId, leadId, lead: lead.name, project: website.defaultProject, when: wanted!, exec: lead.exec, execEmail: lead.execEmail }))
         tx.create(db.collection('lead_activities').doc(), activity(leadId, visitNote(enquiry.visit!.date, enquiry.visit!.time)))
         return visitId
       }

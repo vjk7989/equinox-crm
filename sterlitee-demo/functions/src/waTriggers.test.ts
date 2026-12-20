@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Firestore } from 'firebase-admin/firestore'
-import { buildOutbox, categoryOf, dedupeKeyOf, outboxId, reminderCandidates, templateParams, type TemplateLite } from './waTriggerLib'
+import { blankContext, buildOutbox, categoryOf, dedupeKeyOf, isLive, mailOutboxId, matchTemplates, outboxId, reminderCandidates, templateParams, type TemplateLite } from './waTriggerLib'
 import { enqueueReminders } from './waReminders'
 import { onDealStageChanged, onLeadCreated, onLeadStatusChanged, onVisitCreated } from './waTriggers'
 
@@ -128,5 +128,80 @@ describe('reminders', () => {
     setup([reminderTemplate], { enabled: false })
     docs.set('crm_visits/V1', { leadId: 'L1', when: '2026-12-20T20:00:00.000Z', status: 'Scheduled' })
     expect(await enqueueReminders(db, NOW)).toBe(0)
+  })
+})
+
+describe('email channel', () => {
+  const email = (id: string, extra: Partial<TemplateLite> = {}): TemplateLite => ({ id, name: id, channel: 'email', subject: 'Hello {{first_name}}', body: 'Dear {{name}}, welcome to {{project}}', ...extra })
+  const setupBoth = (templates: TemplateLite[], whatsapp: unknown, mail: unknown, leadSettings: Data = {}) => {
+    docs.set('shared_documents/crm_settings', { doc: { whatsapp, mail } })
+    docs.set('shared_documents/templates', { doc: { templates } })
+    docs.set('shared_documents/lead_settings', { doc: leadSettings })
+  }
+  const mails = () => [...docs.entries()].filter(([path]) => path.startsWith('mail_outbox/'))
+  const newLead = { id: 'g', kind: 'new_lead' as const, source: '' }
+
+  it('queues one mail_outbox doc per email template with a mail: prefixed id and the merged fields kept for send time', async () => {
+    setupBoth([email('e1', { triggers: [newLead] })], { enabled: false }, { enabled: true })
+    expect(await onLeadCreated(db, 'L1', lead, 7)).toBe(1)
+    expect(await onLeadCreated(db, 'L1', lead, 8)).toBe(0)
+    expect(outbox()).toHaveLength(0)
+    const [[path, data]] = mails()
+    expect(path).toBe(`mail_outbox/${mailOutboxId('new_lead:L1:e1:created')}`)
+    expect(mailOutboxId('k')).not.toBe(outboxId('k'))
+    expect(data).toMatchObject({ leadId: 'L1', status: 'queued', sendAfter: 0, subject: 'Hello {{first_name}}', body: 'Dear {{name}}, welcome to {{project}}', category: 'marketing', context: { name: 'Asha Rao', project: 'Regal Park' } })
+  })
+  it('whatsapp on and email off queues only whatsapp, and the reverse', async () => {
+    const templates = [tpl('w', { triggers: [newLead] }), email('e', { triggers: [newLead] })]
+    setupBoth(templates, { enabled: true }, { enabled: false })
+    await onLeadCreated(db, 'L1', lead, 1)
+    expect([outbox().length, mails().length]).toEqual([1, 0])
+    docs.clear()
+    setupBoth(templates, { enabled: false }, { enabled: true })
+    await onLeadCreated(db, 'L1', lead, 1)
+    expect([outbox().length, mails().length]).toEqual([0, 1])
+    docs.clear()
+    setupBoth(templates, { enabled: true }, { enabled: true })
+    expect(await onLeadCreated(db, 'L1', lead, 1)).toBe(2)
+  })
+  it('does nothing when both channels are off', async () => {
+    setupBoth([email('e', { triggers: [newLead] })], { enabled: false }, { enabled: false })
+    expect(await onLeadCreated(db, 'L1', lead)).toBe(0)
+  })
+  it('an email template without subject or body is not live, and a whatsapp template is not matched for email', () => {
+    expect(isLive(email('a', { subject: ' ' }), 'email')).toBe(false)
+    expect(isLive(email('a', { body: '' }), 'email')).toBe(false)
+    expect(isLive(email('a'), 'email')).toBe(true)
+    expect(isLive(email('a'))).toBe(false)
+    expect(isLive(tpl('w'), 'email')).toBe(false)
+    expect(matchTemplates([tpl('w', { triggers: [newLead] }), email('e', { triggers: [newLead] })], 'new_lead', '', 'email').map(t => t.id)).toEqual(['e'])
+  })
+  it('status and stage rules queue email through autoEmailTemplateId, alongside whatsapp', async () => {
+    setupBoth([tpl('w'), email('e')], { enabled: true }, { enabled: true }, { statuses: [{ id: 'won', autoTemplateId: 'w', autoEmailTemplateId: 'e' }], dealStageRules: { Booked: { autoTemplateId: 'w', autoEmailTemplateId: 'e' } } })
+    expect(await onLeadStatusChanged(db, 'L1', { status: 'new' }, { ...lead, status: 'won' }, 1)).toBe(2)
+    expect([outbox().length, mails().length]).toEqual([1, 1])
+    docs.set('crm_leads/L9', lead)
+    expect(await onDealStageChanged(db, 'D1', { stage: 'Lead' }, { stage: 'Booked', leadId: 'L9', customer: 'Asha Rao' }, 1)).toBe(2)
+    expect(mails()).toHaveLength(2)
+  })
+  it('an email template cannot be picked as the whatsapp auto template', async () => {
+    setupBoth([email('e')], { enabled: true }, { enabled: true }, { statuses: [{ id: 'won', autoTemplateId: 'e' }] })
+    expect(await onLeadStatusChanged(db, 'L1', { status: 'new' }, { ...lead, status: 'won' }, 1)).toBe(0)
+  })
+  it('visit scheduled and reminders reach email', async () => {
+    setupBoth([email('e', { triggers: [{ id: 'v', kind: 'site_visit', onScheduled: true, reminderHours: 24 }] })], { enabled: false }, { enabled: true })
+    docs.set('crm_leads/L1', lead)
+    expect(await onVisitCreated(db, 'V1', { leadId: 'L1', status: 'Scheduled', when: '2026-12-20T20:00:00.000Z' }, NOW)).toBe(1)
+    docs.set('crm_visits/V1', { leadId: 'L1', when: '2026-12-20T20:00:00.000Z', status: 'Scheduled' })
+    expect(await enqueueReminders(db, NOW)).toBe(1)
+    expect(mails()).toHaveLength(2)
+    expect(mails().map(([, data]) => data.dedupeKey).sort()).toEqual(['site_visit_reminder:V1:e:2026-12-20T20:00:00.000Z:v', 'site_visit_scheduled:V1:e:2026-12-20T20:00:00.000Z'])
+  })
+  it('payment reminders are channel-aware', () => {
+    const candidates = reminderCandidates({
+      templates: [email('e', { triggers: [{ id: 'p', kind: 'payment_due', daysBefore: 3 }] })], visits: [], now: NOW,
+      payments: [{ payment: { id: 'P1', status: 'Due', due: '2026-12-21' }, payer: { leadId: 'L1', context: blankContext({ name: 'A' }) } }],
+    })
+    expect(candidates.map(c => [c.event, c.template.channel])).toEqual([['payment_due', 'email']])
   })
 })

@@ -108,7 +108,7 @@ describe('C: tab bar highlights only More while the menu is open', () => {
 })
 
 describe('C: new-record inputs get mobile keyboards', () => {
-  const input = between(app, ': <input type={f.key === \'phone\'', ' />}')
+  const input = between(app, ': <input {...control(f.key)} type={f.key === \'phone\'', ' />}')
   const attr = (name: string) => {
     const from = input.indexOf(` ${name}={`) + name.length + 3
     let depth = 1, index = from

@@ -8,12 +8,14 @@ type ListEditorProps<TItem extends ConfigItem> = {
   // Builds the blank item for an id; the flags of a list live on its own item type.
   blank: (id: string) => TItem
   noun: string
+  // Most items the list may hold; defaults to the lists limit.
+  max?: number
   withColor?: boolean
   extra?: (item: TItem, update: (patch: Partial<TItem>) => void) => ReactNode
 }
 
 // Built-in items keep their ids and cannot be deleted; items the admin added can be. Anything can be hidden, because records may still use it.
-export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, noun, withColor, extra }: ListEditorProps<TItem>) {
+export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, noun, withColor, extra, max = MAX_ITEMS }: ListEditorProps<TItem>) {
   const set = (index: number, patch: Partial<TItem>) => onChange(items.map((item, at) => (at === index ? { ...item, ...patch } : item)))
   const move = (index: number, delta: number) => {
     const next = [...items]
@@ -39,7 +41,7 @@ export function ListEditor<TItem extends ConfigItem>({ items, onChange, blank, n
           {item.system ? <span className="hr-muted cset-tag">Built in</span> : <button className="ico" aria-label={`Delete ${item.label || noun.toLowerCase()}`} onClick={() => onChange(items.filter((_, at) => at !== index))}><Trash2 size={14} /></button>}
         </div>
       ))}
-      <div className="hr-actions"><button className="btn" disabled={items.length >= MAX_ITEMS} onClick={() => onChange([...items, blank(newCustomId(items.map(item => item.id)))])}><Plus size={14} />Add {noun.toLowerCase()}</button></div>
+      <div className="hr-actions"><button className="btn" disabled={items.length >= max} onClick={() => onChange([...items, blank(newCustomId(items.map(item => item.id)))])}><Plus size={14} />Add {noun.toLowerCase()}</button>{items.length >= max && <span className="hr-muted">At most {max} items</span>}</div>
     </div>
   )
 }

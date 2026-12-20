@@ -4,7 +4,7 @@ import {
   greConfig, greLookup, greRecordsLeads, greRecordsVisits, greSubmit, greToday,
   type GreConfig, type GreLeadRow, type GreLookupReply, type GreSubmitResult, type GreTodayRow, type GreVisitRow,
 } from './greApi'
-import { FRESH_VISIT, applyLookup, collect, emptyValues, validateStep, type GreValues, type LookupNote } from './greForm'
+import { FRESH_VISIT, applyLookup, collect, emptyValues, idlePhase, validateStep, type GreValues, type LookupNote } from './greForm'
 import { EMPTY_PORTRAIT, type PortraitValue } from './GrePortrait'
 import { GreSteps } from './GreSteps'
 import './greDesk.css'
@@ -15,7 +15,7 @@ type Step = 1 | 2 | 3 | 4
 
 const AUTO_RESET_MS = 15000
 const TOAST_MS = 3200
-const STEP_LABELS: [string, string][] = [['Welcome', 'Category & portrait'], ['Details', 'Contact information'], ['Preferences', 'Requirement profile'], ['Host desk', 'Attendance & consent']]
+const STEP_LABELS: [string, string][] = [['Welcome', 'Category & portrait'], ['Details', 'Contact information'], ['Preferences', 'Requirement profile'], ['Host desk', 'Host notes & guest consent']]
 
 const Crest = ({ className }: { className: string }) => (
   <svg className={className} viewBox="0 0 64 64" aria-hidden="true">
@@ -90,6 +90,7 @@ export function GreDeskApp({ onSignOut }: Props) {
 
   const goStep = (n: Step) => {
     setStep(n)
+    setGuest(false)
     scrollRef.current?.scrollTo?.({ top: 0 })
   }
 
@@ -107,6 +108,7 @@ export function GreDeskApp({ onSignOut }: Props) {
     lastLook.current = ''
     lastReply.current = null
     setStep(1)
+    setGuest(false)
   }, [])
 
   const lock = () => {
@@ -182,22 +184,46 @@ export function GreDeskApp({ onSignOut }: Props) {
       .finally(() => setSaving(false))
   }
 
+  const pickCategory = (next: GreCategoryId | '') => {
+    changeCategory(next)
+    if (next && config && !config.permissions.photos) goStep(2)
+  }
+
   const next = () => {
     if (!config) return
-    const check = validateStep(config, category, step, values, photo, { cpMatched })
+    const check = validateStep(config, category, step, handOver ? { ...values, consent: '1' } : values, photo, { cpMatched })
     if (!check.ok) {
       setBad(check.bad)
       say(check.message)
       return
     }
     setBad([])
-    if (step < 4) goStep((step + 1) as Step)
+    if (handOver) setGuest(true)
+    else if (step < 4) goStep((step + 1) as Step)
     else submit()
   }
 
   // Staff views load when opened; each exists only while its toggle is on.
   const [rows, setRows] = useState<{ today: GreTodayRow[]; mine: GreTodayRow[]; leads: GreLeadRow[]; visits: GreVisitRow[] }>({ today: [], mine: [], leads: [], visits: [] })
   const [rowsError, setRowsError] = useState('')
+  const [guest, setGuest] = useState(false)
+  // The consent screen is the guest's; the host's step is checked as if consent were already given.
+  const handOver = step === 4 && !guest && values.consent !== '1'
+  const [countdown, setCountdown] = useState<number | null>(null)
+  const touched = useRef(Date.now())
+  const idleWatch = useRef({ seconds: 0, active: false })
+  idleWatch.current = { seconds: config?.idleSeconds ?? 0, active: view === 'checkin' && !done && (category !== '' || step > 1) }
+  useEffect(() => {
+    const touch = () => { touched.current = Date.now(); setCountdown(null) }
+    const tick = setInterval(() => {
+      const { seconds, active } = idleWatch.current
+      const idle = active ? idlePhase((Date.now() - touched.current) / 1000, seconds) : { phase: 'active' as const, remaining: 0 }
+      if (idle.phase === 'clear') { resetAll(); touched.current = Date.now(); setCountdown(null) } else setCountdown(idle.phase === 'warn' ? idle.remaining : null)
+    }, 1000)
+    window.addEventListener('pointerdown', touch)
+    window.addEventListener('keydown', touch)
+    return () => { clearInterval(tick); window.removeEventListener('pointerdown', touch); window.removeEventListener('keydown', touch) }
+  }, [resetAll])
   const openView = (v: View) => {
     setView(v)
     setRowsError('')
@@ -233,7 +259,7 @@ export function GreDeskApp({ onSignOut }: Props) {
     ...(p.readVisits ? [{ id: 'visits' as View, label: 'Visits' }] : []),
   ]
   const isCp = category === 'cp'
-  const titles = ['Welcome to Regal Park', isCp ? 'Partner details' : 'Guest details', isCp ? 'Partner profile' : 'Requirement profile', 'Host desk & consent']
+  const titles = ['Welcome to Regal Park', isCp ? 'Partner details' : 'Guest details', isCp ? 'Partner profile' : 'Requirement profile', guest ? 'Guest consent' : 'Host desk']
   const categoryLabel = category ? config.categories[category]?.label ?? '' : ''
   // With check-in off the Check-in view stays as the notice; other tabs still open from the bar.
   const activeView: View = view === 'checkin' || tabs.some(t => t.id === view) ? view : tabs[0]?.id ?? 'checkin'
@@ -310,8 +336,8 @@ export function GreDeskApp({ onSignOut }: Props) {
                 <div className="gd-disabled" role="status">Check-in disabled by admin</div>
               ) : activeView === 'checkin' ? (
                 <GreSteps
-                  config={config} step={step} category={category} values={values} bad={bad} photo={photo} note={note} cpMatched={cpMatched}
-                  onCategory={changeCategory} onValue={setValue} onPhoto={onPhoto} onLookup={lookup} onSwitchCp={switchToCpCustomer}
+                  config={config} step={step} guest={step === 4 ? guest : undefined} category={category} values={values} bad={bad} photo={photo} note={note} cpMatched={cpMatched}
+                  onCategory={pickCategory} onValue={setValue} onPhoto={onPhoto} onLookup={lookup} onSwitchCp={switchToCpCustomer}
                 />
               ) : (
                 <div className="gd-card">{staffView()}</div>
@@ -321,16 +347,25 @@ export function GreDeskApp({ onSignOut }: Props) {
 
           {activeView === 'checkin' && p.checkIn && (
             <footer className="gd-nav">
-              <button className="gd-btn gd-ghost" type="button" style={{ visibility: step === 1 ? 'hidden' : 'visible' }} onClick={() => goStep(Math.max(1, step - 1) as Step)}>Back</button>
-              <span className="gd-mid">{categoryLabel}</span>
-              <button className="gd-btn gd-gold" type="button" disabled={saving} onClick={next}>
-                {saving ? 'Saving…' : step === 4 ? 'Complete check-in' : 'Continue'}
+              <button className="gd-btn gd-ghost" type="button" style={{ visibility: step === 1 ? 'hidden' : 'visible' }} onClick={() => (step === 4 && guest ? setGuest(false) : goStep(Math.max(1, step - 1) as Step))}>Back</button>
+              <span className="gd-mid">{step === 1 && !category ? 'Choose a visitor category to continue' : categoryLabel}</span>
+              <button className="gd-btn gd-gold" type="button" disabled={saving || (step === 1 && !category)} onClick={next}>
+                {saving ? 'Saving…' : handOver ? 'Hand to guest' : step === 4 ? 'Complete check-in' : 'Continue'}
               </button>
             </footer>
           )}
         </main>
       </div>
 
+      {countdown !== null && (
+        <div className="gd-overlay" role="alertdialog" aria-label="Still there?">
+          <div className="gd-idle">
+            <h2>Still there?</h2>
+            <p>This form clears in {countdown} seconds.</p>
+            <button className="gd-btn gd-gold" type="button">I'm still here</button>
+          </div>
+        </div>
+      )}
       {done && (
         <div className="gd-overlay" role="dialog" aria-label="Check-in complete">
           <Arches className="gd-arches" />

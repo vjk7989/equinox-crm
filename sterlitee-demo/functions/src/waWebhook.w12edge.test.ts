@@ -416,10 +416,19 @@ describe('opt-out (AC: STOP → waOptOut + wa_optouts + exactly one reply; START
   })
 
   it('STOP inside a sentence does not opt out', async () => {
-    for (const [id, words] of [['s2', 'please stop calling me'], ['s3', 'STOP!'], ['s4', 'don\'t stop']]) await post(text(id, words))
+    for (const [id, words] of [['s2', 'please stop calling me'], ['s4', 'don\'t stop']]) await post(text(id, words))
     expect(get('crm_leads/L1')?.waOptOut).toBeUndefined()
     expect(get(`wa_optouts/${KEY}`)).toBeUndefined()
     expect(list('wa_outbox/')).toHaveLength(0)
+  })
+
+  it('punctuated STOP and START still count, the whole message rule stays', async () => {
+    await post(text('p1', 'Stop.'))
+    expect(get('crm_leads/L1')?.waOptOut).toBe(true)
+    await post(text('p2', 'START!'))
+    expect(get('crm_leads/L1')?.waOptOut).toBe(false)
+    await post(text('p3', 'STOP!'))
+    expect(get(`wa_optouts/${KEY}`)).toBeDefined()
   })
 
   it('a STOP button reply opts out too', async () => {

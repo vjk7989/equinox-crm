@@ -200,3 +200,13 @@ export function refreshText(status: string): string {
   if (status === 'pending-approval') return 'Still waiting for admin approval.'
   return 'Nothing to check for this build.'
 }
+
+// Review-step wording: "₹5,000 per day" or "₹1,50,000 in total", plus the most a dated daily campaign can spend.
+export function budgetSummary(state: Pick<WizardState, 'budgetKind' | 'budget' | 'startTime' | 'endTime'>): { amount: string; maxSpend: string } {
+  const amount = Number(state.budget)
+  if (!state.budget.trim() || !Number.isFinite(amount) || amount < 0) return { amount: '—', maxSpend: '' }
+  const money = (value: number) => '₹' + (Math.round(value) || 0).toLocaleString('en-IN')
+  if (state.budgetKind === 'lifetime') return { amount: `${money(amount)} in total`, maxSpend: `Most it can spend: ${money(amount)}` }
+  const days = state.endTime && state.startTime ? Math.ceil((Date.parse(state.endTime) - Date.parse(state.startTime)) / 86_400_000) : 0
+  return { amount: `${money(amount)} per day`, maxSpend: days > 0 ? `Most it can spend: ${money(amount * days)} over ${days} ${days === 1 ? 'day' : 'days'}` : '' }
+}

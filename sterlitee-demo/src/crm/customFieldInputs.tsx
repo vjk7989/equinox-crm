@@ -60,14 +60,15 @@ export function CustomFieldInputs({ entity, recordId, values, errors = {}, readO
   const input = (def: FieldDef) => {
     const value = values[def.id]
     const disabled = readOnly || !editable.has(def.id)
-    const label = def.label + (def.required ? ' *' : '')
+    const label = def.label + (def.required ? ' (required)' : '')
+    const described = { 'aria-required': def.required || undefined, 'aria-invalid': errors[def.id] ? true : undefined, 'aria-describedby': errors[def.id] ? `cf-err-${def.id}` : undefined }
     const items = itemsOfList(lists, def.listId)
     const shown = (id: string) => labelOf(items, id)
     switch (def.type) {
       case 'checkbox':
-        return <label className="hr-check"><input type="checkbox" checked={value === true} disabled={disabled} onChange={event => onChange(def.id, event.target.checked)} />{label}</label>
+        return <label className="hr-check"><input type="checkbox" {...described} checked={value === true} disabled={disabled} onChange={event => onChange(def.id, event.target.checked)} />{label}</label>
       case 'select':
-        return <label className="in"><span>{label}</span><select value={typeof value === 'string' ? value : ''} disabled={disabled} onChange={event => onChange(def.id, event.target.value || null)}>
+        return <label className="in"><span>{label}</span><select {...described} value={typeof value === 'string' ? value : ''} disabled={disabled} onChange={event => onChange(def.id, event.target.value || null)}>
           <option value="">–</option>{typeof value === 'string' && value && !items.some(item => item.id === value && item.active) && <option value={value}>{shown(value)}</option>}{items.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>
       case 'multiselect': {
@@ -82,7 +83,7 @@ export function CustomFieldInputs({ entity, recordId, values, errors = {}, readO
           {recordId ? !disabled && <input type="file" disabled={busy === def.id} onChange={event => { void upload(def, event.target.files?.[0]); event.target.value = '' }} /> : <span className="muted">Attach after the record is saved</span>}
         </div>
       default:
-        return <CommitInput key={def.id + String(value ?? '')} label={label} type={def.type === 'date' ? 'date' : 'text'} inputMode={def.type === 'number' ? 'numeric' : undefined} disabled={disabled} placeholder="–" value={value == null ? '' : String(value)} onCommit={next => onChange(def.id, next.trim() === '' ? null : next)} />
+        return <CommitInput key={def.id + String(value ?? '')} label={label} type={def.type === 'date' ? 'date' : 'text'} inputMode={def.type === 'number' ? 'numeric' : undefined} disabled={disabled} required={def.required} error={errors[def.id]} placeholder="–" value={value == null ? '' : String(value)} onCommit={next => onChange(def.id, next.trim() === '' ? null : next)} />
     }
   }
   const defs = visibleDefs(fields, entity, role.id).filter(def => !only || only(def))
@@ -90,7 +91,7 @@ export function CustomFieldInputs({ entity, recordId, values, errors = {}, readO
   return <>{groupBySection(defs).map(group => (
     <div key={group.section} className="cf-section">
       {group.section && <h4>{group.section}</h4>}
-      {group.defs.map(def => <div key={def.id}>{input(def)}{(errors[def.id] || (busy === '' && uploadError && def.type === 'file')) && <em className="err">{errors[def.id] || uploadError}</em>}</div>)}
+      {group.defs.map(def => <div key={def.id}>{input(def)}{(errors[def.id] || (busy === '' && uploadError && def.type === 'file')) && !(errors[def.id] && !['checkbox', 'select', 'multiselect', 'file'].includes(def.type)) && <em className="err" id={`cf-err-${def.id}`}>{errors[def.id] || uploadError}</em>}</div>)}
     </div>
   ))}</>
 }

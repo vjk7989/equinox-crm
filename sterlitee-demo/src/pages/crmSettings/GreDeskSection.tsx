@@ -1,4 +1,4 @@
-import { DEFAULT_GRE, FIELD_DEFS, GRE_CATEGORY_IDS, GRE_PERMISSION_KEYS, DESK_ROLE_ID, MAX_GRE_LABEL, MAX_WA_OPT_IN_LABEL, sanitizeGre, type GreCategoryId, type GreFieldKey, type GrePermissionKey, type GreSettings } from '../../../functions/src/crm/greLib'
+import { DEFAULT_GRE, FIELD_DEFS, GRE_CATEGORY_IDS, GRE_PERMISSION_KEYS, DESK_ROLE_ID, MAX_GRE_LABEL, MAX_IDLE_SECONDS, MAX_WA_OPT_IN_LABEL, sanitizeGre, type GreCategoryId, type GreFieldKey, type GrePermissionKey, type GreSettings } from '../../../functions/src/crm/greLib'
 import { MAX_CUSTOM_LISTS, sanitizeLists } from '../../../functions/src/crm/listsLib'
 import type { CrmSettings } from '../../crm/crmSettings'
 import { GreListsPanel, greCustomDraft, greListErrors } from './GreListsPanel'
@@ -95,13 +95,14 @@ export function GreDeskSection(props: SectionProps) {
       <h3>Who can be the host</h3>
       <p className="hr-muted">People with these roles appear in the host, appointment and group pickers. Desk logins are never listed.</p>
       {roles.map(role => (
-        <label key={role.id} style={{ marginRight: 16 }}><input type="checkbox" checked={draft.hostRoles.includes(role.id)} onChange={() => toggleRole(role.id)} /> {role.label}</label>
+        <label key={role.id} className="hr-check"><input type="checkbox" checked={draft.hostRoles.includes(role.id)} onChange={() => toggleRole(role.id)} /> {role.label}</label>
       ))}
 
       <h3>Texts</h3>
       <label><span>Consent</span><textarea rows={4} maxLength={2000} value={draft.texts.consent} onChange={event => setDraft({ ...draft, texts: { ...draft.texts, consent: event.target.value } })} /></label>
       <label className="hr-check"><input type="checkbox" checked={draft.waOptIn.show} onChange={event => setDraft({ ...draft, waOptIn: { ...draft.waOptIn, show: event.target.checked } })} /> Show a WhatsApp opt-in tick box on the last step</label>
       <label><span>WhatsApp opt-in text</span><input maxLength={MAX_WA_OPT_IN_LABEL} value={draft.waOptIn.label} onChange={event => setDraft({ ...draft, waOptIn: { ...draft.waOptIn, label: event.target.value } })} /></label>
+      <label><span>Clear an abandoned form after (seconds, 0 = never)</span><input type="number" inputMode="numeric" min={0} max={MAX_IDLE_SECONDS} step={1} value={draft.idleSeconds} onChange={event => setDraft({ ...draft, idleSeconds: Math.min(MAX_IDLE_SECONDS, Math.max(0, Math.round(Number(event.target.value)) || 0)) })} /></label>
       <label><span>Done message (use {'{host}'} for the host's name)</span><input maxLength={300} value={draft.texts.doneMessage} onChange={event => setDraft({ ...draft, texts: { ...draft.texts, doneMessage: event.target.value } })} /></label>
     </SectionFrame>
   )

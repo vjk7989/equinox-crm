@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
-import { X } from 'lucide-react'
+import { ConfirmDialog, Dialog } from '../ui/Dialog'
+import '../styles/pages.css'
 import { MetaConfirm } from '../components/MetaConfirm'
 import { auth, db } from '../firebase'
 import { useCrmSettings } from '../crm/crmSettings'
 import { friendlyMetaError, listForms, type MetaForm } from '../crm/metaClient'
 import { moneyText, verdictKind, type VerdictKind } from '../crm/metaCampaignsClient'
 import {
-  HOUSING_NOTICE, STEPS, allStepErrors, buildCampaign, buildPayload, discardBuild, estimateText, imageProblem, initialWizard, isPublishPreview, isAwaitingApproval, isProcessing, isStuck, isUnfinished, loadEstimate, refreshBuild, refreshText,
+  HOUSING_NOTICE, STEPS, budgetSummary, allStepErrors, buildCampaign, buildPayload, discardBuild, estimateText, imageProblem, initialWizard, isPublishPreview, isAwaitingApproval, isProcessing, isStuck, isUnfinished, loadEstimate, refreshBuild, refreshText,
   publishBuild, publishOutcome, resumeBuild, toBuildDoc, uploadImage, validateStep, type BuildDoc, type Estimate, type WizardState, type WizardStep,
 } from '../crm/metaCreateClient'
 
@@ -39,6 +40,7 @@ export function MetaWizard({ notify, isAdmin, onClose, onDone }: { notify: (mess
   const [pending, setPending] = useState<Pending | null>(null)
   const [unfinished, setUnfinished] = useState<BuildDoc[]>([])
   const working = useRef(false)
+  const [discarding, setDiscarding] = useState<BuildDoc | null>(null)
   const [checked, setChecked] = useState<Record<string, string>>({})
   const set = (changes: Partial<WizardState>) => setState(current => ({ ...current, ...changes }))
 
@@ -115,7 +117,7 @@ export function MetaWizard({ notify, isAdmin, onClose, onDone }: { notify: (mess
     }
   }
   const discard = async (item: BuildDoc) => {
-    if (busy || !window.confirm(`Discard "${item.campaignName}"? What was created on Meta is deleted.`)) return
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -179,12 +181,20 @@ export function MetaWizard({ notify, isAdmin, onClose, onDone }: { notify: (mess
     }
   }
 
+  const summary = budgetSummary(state)
+  const footer = (<>
+    {phase === 'publish'
+      ? <button type="button" className="btn" disabled={busy} onClick={onClose}>Leave paused</button>
+      : <button type="button" className="btn" disabled={busy} onClick={() => (index === 0 ? onClose() : go(-1))}>{index === 0 ? 'Cancel' : 'Back'}</button>}
+    {(phase === 'campaign' || phase === 'audience' || phase === 'ad') && <button type="button" className="btn pri" disabled={busy || stepErrors.length > 0} onClick={() => go(1)}>Next</button>}
+    {phase === 'review' && <button type="button" className="btn pri" disabled={busy || stepErrors.length > 0} onClick={() => void build()}>{busy ? 'Creating…' : 'Create on Meta (paused)'}</button>}
+    {phase === 'publish' && <button type="button" className="btn pri" disabled={busy} onClick={() => void reviewPublish()}>{isAdmin ? 'Publish' : 'Send for approval'}</button>}
+  </>)
   return (
-    <div className="ov" onMouseDown={busy ? undefined : onClose}>
-      <div className="modal wide" role="dialog" aria-label="New lead campaign" onMouseDown={event => event.stopPropagation()}>
-        <div className="mo-h">New lead campaign<button className="ico" aria-label="Close" disabled={busy} onClick={onClose}><X size={16} /></button></div>
-        <div className="mo-b">
-          <div className="seg" role="group" aria-label="Steps">{STEPS.map((step, position) => <button key={step.id} type="button" className={phase === step.id ? 'on' : ''} disabled aria-current={phase === step.id ? 'step' : undefined}>{position + 1}. {step.label}</button>)}</div>
+    <>
+    <Dialog title="New lead campaign" size="wide" bodyClass="" busy={busy} dirty={phase !== 'publish' && JSON.stringify(state) !== JSON.stringify(initialWizard(defaults))} onClose={onClose} footer={footer}>
+
+          <ol className="steps" aria-label="Steps">{STEPS.map((step, position) => <li key={step.id} aria-current={phase === step.id ? 'step' : undefined}>{position + 1}. {step.label}</li>)}</ol>
           {phase === 'campaign' && unfinished.length > 0 && (
             <div className="note" role="status">
               <b>Unfinished campaigns</b>
@@ -196,7 +206,7 @@ export function MetaWizard({ notify, isAdmin, onClose, onDone }: { notify: (mess
                     : item.status === 'pending-approval'
                     ? <button className="btn" disabled={busy} onClick={() => void checkStatus(item)}>Check status</button>
                     : <><button className="btn" disabled={busy} onClick={() => void resume(item)}>{item.status === 'built' || item.status === 'publishing' ? 'Continue to publish' : 'Resume'}</button>
-                      <button className="btn" disabled={busy} onClick={() => void discard(item)}>Discard</button></>}
+                      <button className="btn" disabled={busy} onClick={() => setDiscarding(item)}>Discard</button></>}
                   {checked[item.id] && <span role="status">{checked[item.id]}</span>}
                 </div>
               ))}
@@ -248,7 +258,7 @@ export function MetaWizard({ notify, isAdmin, onClose, onDone }: { notify: (mess
               <>
                 <dl className="cset-grid">
                   <div><dt>Campaign</dt><dd>{state.campaignName}</dd></div>
-                  <div><dt>{state.budgetKind === 'daily' ? 'Daily budget' : 'Lifetime budget'}</dt><dd>₹{state.budget}</dd></div>
+                  <div><dt>{state.budgetKind === 'daily' ? 'Daily budget' : 'Lifetime budget'}</dt><dd>{summary.amount}{summary.maxSpend && <small className="muted" style={{ display: 'block' }}>{summary.maxSpend}</small>}</dd></div>
                   <div><dt>Start</dt><dd>{state.startTime}</dd></div>
                   <div><dt>End</dt><dd>{state.endTime || 'No end date'}</dd></div>
                   <div><dt>Lead form</dt><dd>{forms.find(form => form.id === state.formId)?.name ?? state.formId}</dd></div>
@@ -271,17 +281,9 @@ export function MetaWizard({ notify, isAdmin, onClose, onDone }: { notify: (mess
           </fieldset>
           {stepErrors.map(item => <em key={item} className="err" role="alert">{item}</em>)}
           {error && <em className="err" role="alert">{error}</em>}
-        </div>
-        <div className="mo-f">
-          {phase === 'publish'
-            ? <button className="btn" disabled={busy} onClick={onClose}>Leave paused</button>
-            : <button className="btn" disabled={busy} onClick={() => (index === 0 ? onClose() : go(-1))}>{index === 0 ? 'Cancel' : 'Back'}</button>}
-          {(phase === 'campaign' || phase === 'audience' || phase === 'ad') && <button className="btn pri" disabled={busy || stepErrors.length > 0} onClick={() => go(1)}>Next</button>}
-          {phase === 'review' && <button className="btn pri" disabled={busy || stepErrors.length > 0} onClick={() => void build()}>{busy ? 'Creating…' : 'Create on Meta (paused)'}</button>}
-          {phase === 'publish' && <button className="btn pri" disabled={busy} onClick={() => void reviewPublish()}>{isAdmin ? 'Publish' : 'Send for approval'}</button>}
-        </div>
-      </div>
+    </Dialog>
       {pending && <MetaConfirm title="Publish campaign" what={`Publish "${state.campaignName || 'this campaign'}"`} before="Paused" after="Live" moneyText={pending.money} verdict={pending.verdict} busy={busy} confirmLabel="Publish now" onConfirm={() => void confirmPublish()} onCancel={() => setPending(null)} />}
-    </div>
+      {discarding && <ConfirmDialog top title="Discard this campaign?" body={<p>Discard "{discarding.campaignName}"? What was created on Meta is deleted.</p>} confirmLabel="Discard campaign" destructive busy={busy} onConfirm={() => { const item = discarding; setDiscarding(null); void discard(item) }} onCancel={() => setDiscarding(null)} />}
+    </>
   )
 }

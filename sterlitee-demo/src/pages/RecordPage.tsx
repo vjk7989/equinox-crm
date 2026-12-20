@@ -6,7 +6,9 @@ import type { ScheduleKind } from '../crm/schedule'
 import { useSubmit } from '../crm/useSubmit'
 import { isPlaceholder } from './siteMapSvg'
 import { AssigneeOptions, assigneePatch, assigneeValue, type Staff } from '../crm/staff'
-import { QUICK_CALL_OUTCOMES, quickCallEntry, type QuickCallOutcome } from '../auth/leadActivities'
+import { quickCallEntry } from '../auth/leadActivities'
+import { followUpDay } from '../crm/followUp'
+import { Dialog } from '../ui/Dialog'
 import { fmtDate, inr } from '../data/util'
 import { initials } from '../ui'
 import { CommitInput } from '../crm/fields'
@@ -51,7 +53,9 @@ function usePhone() {
 export function RecordPage({ record, config, canAssign, staff, onBack, convert, onArchive, onRestore, leads = [] }: RecordPageProps) {
   const archived = record.archived === 1
   const { notify, role, user, staffNames, schedule } = useCrm()
-  const { lists, forms, validation, fields: customDefs, assignment } = useCrmSettings()
+  const { lists, forms, validation, fields: customDefs, assignment, callOutcomes, followUpShortcuts } = useCrmSettings()
+  const outcomes = callOutcomes.filter(item => item.active)
+  const shortcuts = followUpShortcuts.filter(item => item.active)
   const [reassign, setReassign] = useState<{ email: string; reason: string; error: string } | null>(null)
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -69,7 +73,9 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
     return () => document.removeEventListener('keydown', close)
   }, [more])
   const [logging, setLogging] = useState(false)
-  const [outcome, setOutcome] = useState<QuickCallOutcome>(QUICK_CALL_OUTCOMES[0])
+  const [outcome, setOutcome] = useState('')
+  const [nextDay, setNextDay] = useState('')
+  const loggedRef = useRef(false) // the call is already logged: a Retry after a failed follow-up write must not log it again
   const [callNote, setCallNote] = useState('')
   const convertSave = useSubmit()
   const deleteSave = useSubmit()
@@ -131,7 +137,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         <button className="btn" onClick={onBack}><ArrowLeft size={14} /><span className="back-l">Back to {config.plural.toLowerCase()}</span></button>
         <span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span>
         <div className="lead-id"><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small>{isPlaceholder(record) && <small className="muted">Placeholder — verify</small>}</div>
-        {!(phoneView && edit) && <RecordStatusChip config={config} value={record[config.statusKey]} />}
+        {!edit && <RecordStatusChip config={config} value={record[config.statusKey]} />}
         {deal && canAssign && edit
           ? <label className="inline-sel"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>
           : <span className="muted">Assigned to <b>{String(record.exec)}</b></span>}
@@ -142,21 +148,14 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         {phoneView && edit && <label className="inline-sel lead-status"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
         <div className="lead-actions">
           {edit && !phoneView && <label className="inline-sel"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
-          {lead && <button className="btn log-call" disabled={!edit} onClick={() => { setOutcome(QUICK_CALL_OUTCOMES[0]); setCallNote(''); setLogging(true) }}>Log call</button>}
+          {lead && <button className={phoneView ? 'btn log-call' : 'btn pri log-call'} disabled={!edit} onClick={() => { loggedRef.current = false; setOutcome(outcomes[0]?.label ?? ''); setNextDay(''); setCallNote(''); setLogging(true) }}>Log call</button>}
           {archived && onRestore && <button className="btn" onClick={() => void onRestore()}>Restore</button>}
-          {!phoneView && <>
-          {convert && <button className="btn" onClick={() => { setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
-          {canSchedule && <button className="btn" onClick={() => setScheduling('site_visit')}>Schedule visit</button>}
-          {canSchedule && <button className="btn" onClick={() => setScheduling('task')}>Add task</button>}
-          {lead && <button className="btn" disabled={!edit} onClick={() => ctl.setCompose('whatsapp')}>Send template</button>}
-          {lead && <button className="btn" disabled={!edit} onClick={() => { setDetailsOpen(true); detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }}>Edit</button>}
-          {onArchive && <button className="btn" onClick={() => setDeleting(true)}>Archive lead</button>}
-          </>}
-          {phoneView && <div className="more-wrap">
+          {!phoneView && canSchedule && <button className="btn" onClick={() => setScheduling('site_visit')}>Schedule visit</button>}
+          <div className="more-wrap">
             <button className="btn" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(open => !open)}><MoreHorizontal size={14} />More</button>
             {more && <div className="more-bd" onClick={() => setMore(false)} />}
             {more && <div className="menu" role="menu">
-              {canSchedule && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setScheduling('site_visit') }}>Schedule visit</button>}
+              {phoneView && canSchedule && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setScheduling('site_visit') }}>Schedule visit</button>}
               {canSchedule && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setScheduling('task') }}>Add task</button>}
               {lead && edit && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); ctl.setCompose('whatsapp') }}>Send template</button>}
               {convert && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setUnitId(convert.units[0]?.id ?? ''); setConverting(true) }}>Convert to deal</button>}
@@ -164,7 +163,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
               {edit && String(record.email ?? '').trim() && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); ctl.setCompose('email') }}>Email</button>}
               {onArchive && <button type="button" role="menuitem" className="menu-i" onClick={() => { setMore(false); setDeleting(true) }}>Archive lead</button>}
             </div>}
-          </div>}
+          </div>
           <CommButtons record={record} ctl={ctl} onCall={startCall} />
         </div>
       </div>
@@ -199,17 +198,14 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
           <div className="mo-f"><button className="btn" disabled={convertSave.busy} onClick={() => setConverting(false)}>Cancel</button><button className="btn pri" disabled={!unitId || convertSave.busy} onClick={() => { void convertSave.submit(() => convert.onBook(unitId)).then(ok => { if (ok) setConverting(false) }) }}>{convertSave.busy ? 'Saving…' : convertSave.error ? 'Retry' : 'Convert'}</button></div>
         </div>
       </div>}
-      {logging && <div className="ov" onMouseDown={() => setLogging(false)}>
-        <div className="modal" role="dialog" aria-label="Log call" onMouseDown={event => event.stopPropagation()}>
-          <div className="mo-h">Log call<button className="ico" onClick={() => setLogging(false)}><X size={16} /></button></div>
-          <div className="mo-b one">
-            <div className="in"><span>Outcome</span><div className="seg out-seg" role="group" aria-label="Outcome">{QUICK_CALL_OUTCOMES.map(item => <button type="button" key={item} aria-pressed={outcome === item} className={outcome === item ? 'on' : ''} onClick={() => setOutcome(item)}>{item}</button>)}</div></div>
-            <label className="in"><span>Note (optional)</span><textarea rows={3} maxLength={1000} value={callNote} onChange={event => setCallNote(event.target.value)} /></label>
-            {callSave.error && <em className="err">{callSave.error}</em>}
-          </div>
-          <div className="mo-f"><button className="btn" disabled={callSave.busy} onClick={() => setLogging(false)}>Cancel</button><button className="btn pri" disabled={callSave.busy} onClick={() => { const entry = quickCallEntry(outcome, callNote); void callSave.submit(async () => { if (!(await ctl.log('call', entry.body, entry.meta))) throw new Error('log failed') }).then(ok => { if (ok) setLogging(false) }) }}>{callSave.busy ? 'Saving…' : callSave.error ? 'Retry' : 'Save call'}</button></div>
-        </div>
-      </div>}
+      {logging && <Dialog title="Log call" onClose={() => setLogging(false)} busy={callSave.busy}
+        footer={requestClose => <><button className="btn" disabled={callSave.busy} onClick={requestClose}>Cancel</button><button className="btn pri" disabled={callSave.busy || !outcome} onClick={() => { const entry = quickCallEntry(outcome, callNote); void callSave.submit(async () => { if (!loggedRef.current) { if (!(await ctl.log('call', entry.body, entry.meta))) throw new Error('log failed'); loggedRef.current = true } if (nextDay) await patch({ followUpDate: nextDay }) }).then(ok => { if (ok) { loggedRef.current = false; setLogging(false) } }) }}>{callSave.busy ? 'Saving…' : callSave.error ? 'Retry' : 'Save call'}</button></>}>
+        <div className="in"><span>Outcome</span><div className="seg out-seg" role="group" aria-label="Outcome">{outcomes.map(item => <button type="button" key={item.id} aria-pressed={outcome === item.label} className={outcome === item.label ? 'on' : ''} onClick={() => setOutcome(item.label)}>{item.label}</button>)}</div></div>
+        <label className="in"><span>Note (optional)</span><textarea rows={3} maxLength={1000} value={callNote} onChange={event => setCallNote(event.target.value)} /></label>
+        <div className="in"><span>Next follow-up (optional)</span><div className="seg out-seg" role="group" aria-label="Next follow-up">{shortcuts.map(item => { const day = followUpDay(item.days); return <button type="button" key={item.id} aria-pressed={nextDay === day} className={nextDay === day ? 'on' : ''} onClick={() => setNextDay(nextDay === day ? '' : day)}>{item.label}</button> })}</div>
+          <input type="date" aria-label="Follow-up date" min={dateWindow().min} max={dateWindow().max} value={nextDay} onChange={event => setNextDay(event.target.value)} /></div>
+        {callSave.error && <em className="err">{callSave.error}</em>}
+      </Dialog>}
       {deleting && onArchive && <div className="ov" onMouseDown={() => setDeleting(false)}>
         <div className="modal" role="dialog" aria-label="Archive lead" onMouseDown={event => event.stopPropagation()}>
           <div className="mo-h">Archive lead<button className="ico" onClick={() => setDeleting(false)}><X size={16} /></button></div>

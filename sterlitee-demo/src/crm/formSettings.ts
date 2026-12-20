@@ -4,7 +4,8 @@ import { isRecord } from './spec'
 export const FORM_MODULES = ['leads', 'deals', 'visits', 'payments'] as const
 export type FormModule = (typeof FORM_MODULES)[number]
 export type FieldRule = { visible?: boolean; required?: boolean; label?: string; section?: string; order?: number }
-export type FormSettings = Record<FormModule, Record<string, FieldRule>>
+// visitDoneRequires: lead fields that must be filled before a visit can be marked Completed (an empty list means no requirement).
+export type FormSettings = Record<FormModule, Record<string, FieldRule>> & { visitDoneRequires: string[] }
 
 // Fields the CRM cannot work without: never hidden or made optional (the label may still change).
 export const LOCKED_FIELDS: Record<FormModule, string[]> = {
@@ -15,14 +16,16 @@ export const LOCKED_FIELDS: Record<FormModule, string[]> = {
 }
 
 // Configuration is required on a new lead unless the admin relaxes it (Assigned to is a locked field, required by the form itself).
-export const DEFAULT_FORMS: FormSettings = { leads: { config: { required: true } }, deals: {}, visits: {}, payments: {} }
+export const DEFAULT_VISIT_DONE_REQUIRES = ['config', 'budgetRange']
+export const DEFAULT_FORMS: FormSettings = { leads: { config: { required: true } }, deals: {}, visits: {}, payments: {}, visitDoneRequires: DEFAULT_VISIT_DONE_REQUIRES }
 
 const MAX_FIELDS = 60
 const MAX_LABEL = 40
 
 export function sanitizeForms(raw: unknown): FormSettings {
-  const forms: FormSettings = { leads: { ...DEFAULT_FORMS.leads }, deals: {}, visits: {}, payments: {} }
+  const forms: FormSettings = { leads: { ...DEFAULT_FORMS.leads }, deals: {}, visits: {}, payments: {}, visitDoneRequires: [...DEFAULT_VISIT_DONE_REQUIRES] }
   if (!isRecord(raw)) return forms
+  if (Array.isArray(raw.visitDoneRequires)) forms.visitDoneRequires = [...new Set(raw.visitDoneRequires.filter((key): key is string => typeof key === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)))].slice(0, MAX_FIELDS)
   for (const module of FORM_MODULES) {
     const source = raw[module]
     if (!isRecord(source)) continue
@@ -73,3 +76,11 @@ export function formLayout(fields: LayoutField[]): { section: string; fields: La
   }
   return sections
 }
+
+// The required lead fields still blank on this lead, in the admin's order.
+export const missingVisitFields = (required: string[], lead: Record<string, unknown> | undefined): string[] =>
+  required.filter(key => {
+    const value = lead?.[key]
+    if (key === 'budgetRange' && Number(lead?.budget) > 0) return false
+    return value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
+  })

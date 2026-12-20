@@ -39,22 +39,32 @@ export function parseWhatsApp(body: unknown): { values: WaValue[]; templates: Te
 }
 
 // Text, button and interactive replies carry the user's words; media becomes a placeholder plus any caption.
+const fieldOf = (message: Record<string, unknown>, key: string) => (isRecord(message[key]) ? (message[key] as Record<string, unknown>) : {})
+
+function pickedReply(message: Record<string, unknown>): Record<string, unknown> {
+  const reply = fieldOf(message, 'interactive')
+  return isRecord(reply.button_reply) ? reply.button_reply : isRecord(reply.list_reply) ? reply.list_reply : {}
+}
+
 export function messageText(message: Record<string, unknown>): string {
   const type = str(message.type) || 'unknown'
-  const field = (key: string) => (isRecord(message[key]) ? (message[key] as Record<string, unknown>) : {})
+  const field = (key: string) => fieldOf(message, key)
   if (type === 'text') return str(field('text').body)
   if (type === 'button') return str(field('button').text)
-  if (type === 'interactive') {
-    const reply = field('interactive')
-    const picked = isRecord(reply.button_reply) ? reply.button_reply : isRecord(reply.list_reply) ? reply.list_reply : {}
-    return str(picked.title)
-  }
+  if (type === 'interactive') return str(pickedReply(message).title)
   const caption = str(field(type).caption)
   return `[${type}]${caption ? ' ' + caption : ''}`
 }
 
 // A wamid becomes a doc id: a slash or an overlong id would make Firestore throw and Meta retry forever.
 const badId = (id: string) => id.includes('/') || id.length > 200
+
+function replyFields(message: Record<string, unknown>): { replyId?: string; replyTitle?: string } {
+  if (str(message.type) !== 'interactive') return {}
+  const picked = pickedReply(message)
+  const replyId = str(picked.id)
+  return { ...(replyId && !badId(replyId) ? { replyId } : {}), replyTitle: str(picked.title) }
+}
 
 const rank = (status: string) => RANK[status] ?? 0
 
@@ -94,7 +104,7 @@ export async function ingestInbound(db: Firestore, message: Record<string, unkno
   const key = phoneKey(from)
   const at = iso(message.timestamp)
   const text = messageText(message)
-  const word = text.toUpperCase()
+  const word = text.toUpperCase().replace(/[^\p{L}\p{N} ]/gu, '').trim()
   const config = sanitizeWhatsApp(((await db.doc('shared_documents/crm_settings').get()).data() as { doc?: { whatsapp?: unknown } } | undefined)?.doc?.whatsapp)
   const optOut = config.optOutKeywords.includes(word)
   const optIn = !optOut && config.optInKeywords.includes(word)
@@ -126,7 +136,7 @@ export async function ingestInbound(db: Firestore, message: Record<string, unkno
       const previous = str(existing?.data().waLastInboundAt)
       tx.update(leadsCol.doc(leadId), { ...(previous > at ? {} : { waLastInboundAt: at }), ...(optOut ? { waOptOut: true } : {}), ...(optIn ? { waOptOut: false } : {}) })
     }
-    tx.create(msgRef, { direction: 'in', leadId, phoneKey: key, type: str(message.type), text, at, status: 'received' })
+    tx.create(msgRef, { direction: 'in', leadId, phoneKey: key, type: str(message.type), text, at, status: 'received', ...replyFields(message) })
     if (leadId) {
       tx.create(db.collection('lead_activities').doc(), {
         lead_id: leadId, at: now, kind: 'whatsapp', body: text, author_email: AUTHOR, author_name: 'WhatsApp', edited_at: null,

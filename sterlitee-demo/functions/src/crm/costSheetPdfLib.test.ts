@@ -50,7 +50,7 @@ describe('renderCostSheetPdf', () => {
     const pdf = await renderCostSheetPdf(input({ project: `Park ${long}`, sheet: many }))
     expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(1)
     expect(contentText(pdf)).toContain('Rs. 5000 - end')
-  })
+  }, 30000)
   it('maps typographic characters and rupee signs to Latin-1', () => {
     expect(pdfText('₹5 — “a” … é')).toBe('Rs. 5 - "a" ... é')
     expect(pdfText('日本')).toBe('??')

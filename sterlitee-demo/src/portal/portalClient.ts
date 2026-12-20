@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useState } from 'react'
+import { isSignInWithEmailLink, onAuthStateChanged, sendSignInLinkToEmail, signInWithEmailAndPassword, signInWithEmailLink, signOut as firebaseSignOut, type User } from 'firebase/auth'
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
+import { httpsCallable } from 'firebase/functions'
+import { DEFAULT_LISTS } from '../../functions/src/crm/listsLib'
+import { app, auth, db, functions } from '../firebase'
+
+type Row = Record<string, any> & { id: string }
+export type PortalData = { bookings: Row[]; receipts: Row[]; demands: Row[]; documents: Row[]; services: Row[]; designChanges: Row[] }
+export type PortalAuth =
+  | { status: 'loading' }
+  | { status: 'signedOut' }
+  | { status: 'notPortal'; email: string }
+  | { status: 'signedIn'; email: string; customerId: string }
+
+const EMAIL_KEY = 'portalSignInEmail'
+
+export const isPortalHash = (hash: string) => /^#\/portal(\/|$)/.test(hash)
+
+// A failed token lookup fails closed: the portal (sign-in) is shown, never the staff app.
+// The claim is set by the portalInvite function; staff tokens never carry it.
+export async function portalClaim(user: User | null): Promise<string> {
+  if (!user) return ''
+  const claim = (await user.getIdTokenResult()).claims.portalCustomerId
+  return typeof claim === 'string' ? claim : ''
+}
+
+export function usePortalClaim(): boolean | null {
+  const [portal, setPortal] = useState<boolean | null>(null)
+  useEffect(() => onAuthStateChanged(auth, user => { void portalClaim(user).then(claim => setPortal(!!claim), () => setPortal(true)) }), [])
+  return portal
+}
+
+export function usePortalAuth() {
+  const [state, setState] = useState<PortalAuth>({ status: 'loading' })
+  const [error, setError] = useState('')
+  const [linkSent, setLinkSent] = useState(false)
+  const linkPending = isSignInWithEmailLink(auth, window.location.href)
+  useEffect(() => onAuthStateChanged(auth, user => {
+    if (!user) return setState({ status: 'signedOut' })
+    const email = user.email ?? ''
+    void portalClaim(user).then(customerId => setState(customerId ? { status: 'signedIn', email, customerId } : { status: 'notPortal', email }), () => setState({ status: 'signedOut' }))
+  }), [])
+
+  const attempt = async (work: () => Promise<unknown>) => {
+    setError('')
+    try { await work(); return true } catch { setError('Could not sign in. Check your details and try again.'); return false }
+  }
+  const signIn = (email: string, password: string) => attempt(() => signInWithEmailAndPassword(auth, email.trim(), password))
+  const sendLink = async (email: string) => {
+    const ok = await attempt(() => sendSignInLinkToEmail(auth, email.trim(), { url: `${window.location.origin}${window.location.pathname}#/portal`, handleCodeInApp: true }))
+    if (ok) { window.localStorage.setItem(EMAIL_KEY, email.trim()); setLinkSent(true) }
+  }
+  const finishLink = (email: string) => attempt(async () => { await signInWithEmailLink(auth, email.trim(), window.location.href); window.localStorage.removeItem(EMAIL_KEY) })
+  const signOut = () => firebaseSignOut(auth)
+  return { state, error, linkSent, linkPending, storedEmail: window.localStorage.getItem(EMAIL_KEY) ?? '', signIn, sendLink, finishLink, signOut }
+}
+
+const rowsOf = async (name: string, ...filters: ReturnType<typeof where>[]): Promise<Row[]> =>
+  (await getDocs(query(collection(db, name), ...filters))).docs.map(snapshot => ({ ...snapshot.data(), id: snapshot.id }) as Row).filter(row => row.archived !== true)
+
+// Every query carries the customerId filter (and documents the visible/active filters) so the security rules can prove it.
+export async function loadPortalData(customerId: string): Promise<PortalData> {
+  const own = where('customerId', '==', customerId)
+  const [bookings, receipts, demands, documents, services, designChanges] = await Promise.all([
+    rowsOf('crm_bookings', own), rowsOf('crm_receipts', own), rowsOf('crm_demands', own),
+    rowsOf('crm_documents', own, where('portalVisible', '==', true), where('archived', '==', false)),
+    rowsOf('crm_service_requests', own), rowsOf('crm_design_changes', own),
+  ])
+  return { bookings, receipts, demands, documents, services, designChanges }
+}
+
+export type ScheduleSummary = { agreedPaise: number; receivedPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number } | null }
+// Opening-balance receipts count as money received but are never listed or sent to the buyer.
+export function scheduleSummary(data: PortalData, bookingId: string): ScheduleSummary {
+  const agreedPaise = Number(data.bookings.find(booking => booking.id === bookingId)?.agreedValuePaise) || 0
+  const receivedPaise = data.receipts.filter(receipt => receipt.bookingId === bookingId && receipt.status === 'active').reduce((sum, receipt) => sum + (Number(receipt.amountPaise) || 0), 0)
+  const open = data.demands.filter(demand => demand.bookingId === bookingId && demand.status === 'open' && demand.dueOn).sort((a, b) => String(a.dueOn).localeCompare(String(b.dueOn)))
+  return { agreedPaise, receivedPaise, balancePaise: Math.max(0, agreedPaise - receivedPaise), nextDue: open[0] ? { dueOn: String(open[0].dueOn), amountPaise: Number(open[0].amountPaise) || 0 } : null }
+}
+
+export const visibleReceipts = (data: PortalData) => data.receipts.filter(receipt => receipt.opening !== true)
+
+export const documentUrl = (row: Row) =>
+  `https://firebasestorage.googleapis.com/v0/b/${app.options.storageBucket}/o/${encodeURIComponent(String(row.pdfPath))}?alt=media&token=${encodeURIComponent(String(row.pdfToken))}`
+
+const call = async (name: string, data: Record<string, unknown>) => (await httpsCallable(functions, name)(data)).data
+export async function raiseServiceRequest(bookingId: string, category: string, description: string) {
+  if (!description.trim()) throw new Error('Describe the problem')
+  if (!(await loadServiceCategories()).some(item => item.value === category)) throw new Error('Choose a valid category')
+  return call('serviceCreate', { bookingId, category, description })
+}
+export const respondToQuote = (id: string, decision: 'approve' | 'reject') => call('designChangeRespond', { id, decision })
+
+export type ServiceCategory = { value: string; label: string }
+// Admin-edited categories are published to portal_config/public; the defaults apply only while that document is missing.
+export async function loadServiceCategories(): Promise<ServiceCategory[]> {
+  const fallback = DEFAULT_LISTS.serviceCategories.map(item => ({ value: item.id, label: item.label }))
+  try {
+    const snapshot = await getDoc(doc(db, 'portal_config', 'public'))
+    if (!snapshot.exists()) return fallback
+    const list = snapshot.data().serviceCategories
+    return Array.isArray(list) ? list.filter(item => item && typeof item.id === 'string').map(item => ({ value: item.id, label: String(item.label ?? item.id) })) : fallback
+  } catch {
+    return fallback
+  }
+}

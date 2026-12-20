@@ -5,12 +5,13 @@ import { getStorage } from 'firebase-admin/storage'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { sanitizeBookings, type BookingSettings, type RoleKey } from './crm/bookingSettingsLib'
 import { buildValues, fillDocument, formatDateIst, type DocumentContext, type DocumentKind } from './crm/documentLib'
-import { entityOfProject, sanitizeEntities, sanitizeProjectMeta, type Entity, type ProjectMeta } from './crm/entityLib'
+import { entityOfProject, sanitizeEntities, sanitizeProjectMeta, seriesKey, type Entity, type ProjectMeta } from './crm/entityLib'
 import { kycWarning } from './crm/kycLib'
 import { labelOf, sanitizeLists, type Lists } from './crm/listsLib'
 import { paragraphsOf } from './hr/lettersLib'
 import { requireActor, type Actor } from './hr/auth'
 import { renderLetter } from './hr/pdf'
+import { normaliseEmail } from './lib'
 import { nextNumber } from './numbering'
 import { sanitizeWhatsApp, type WhatsAppSettings } from './waSettings'
 
@@ -34,6 +35,9 @@ export async function loadPhase4Settings(db: Firestore): Promise<Phase4Settings>
 
 export const mayDo = (actor: Actor, settings: Phase4Settings, key: RoleKey): boolean => actor.isAdmin || settings.bookings.roles[key].includes(actor.role)
 
+// Executives list their own rows by execEmail, which rules cannot derive per row in a query, so every row carries it.
+export const execEmailOf = (booking: Record<string, unknown>, customer?: Record<string, unknown>): string => normaliseEmail(booking.execEmail) || normaliseEmail(customer?.execEmail)
+
 const KIND_BY_SERIES: Record<string, DocumentKind> = { bkg: 'booking-confirmation', alt: 'allotment', dmd: 'demand', rct: 'receipt', pos: 'possession', dcq: 'design-change-quote' }
 const KINDS = new Set<string>(Object.values(KIND_BY_SERIES))
 
@@ -51,7 +55,7 @@ export function renderBody(kind: DocumentKind, body: string, context: DocumentCo
   values['booking.bookedOn'] = booking['booking.date']
   if (!('dueOn' in values)) values.dueOn = formatDateIst(new Date((context.now ?? new Date()).getTime() + QUOTE_VALID_DAYS * 86_400_000))
   // documentLib leaves a placeholder with no value as {{...}}; a letter must never carry one.
-  return fillDocument(body, values).replace(/\{\{[^{}]*\}\}/g, '—')
+  return fillDocument(body, values).replace(/\{\{[^{}]*\}\}/g, 'â€”')
 }
 
 export type IssueInput = {
@@ -88,7 +92,7 @@ export async function issueDocumentInternal(db: Firestore, input: IssueInput): P
   const entity = entityOfProject({ entities: settings.entities, projectMeta: settings.projectMeta }, projectId)
   const kyc = kycWarning(customer, { kycDocs: settings.lists.kycDocs })
 
-  const series = template.series.toLowerCase()
+  const series = seriesKey(template.series)
   const bookingId = input.bookingId
   const issued = await db.runTransaction(async tx => {
     const previous = await tx.get(db.collection('crm_documents').where('bookingId', '==', bookingId).where('templateId', '==', template.id))
@@ -108,7 +112,7 @@ export async function issueDocumentInternal(db: Firestore, input: IssueInput): P
       kind, templateId: template.id, bookingId, customerId, number, version, pdfPath: path, pdfToken: token,
       issuedAt: now.getTime(), issuedBy: input.issuedBy, portalVisible: template.portalVisible,
       kycWarning: kyc.missing.length > 0, kycMissing: kyc.missing.map(item => `${item.name}: ${item.label}`),
-      entityId: entity.id, projectId, archived: false, archivedAt: null, archivedBy: null,
+      entityId: entity.id, projectId, execEmail: execEmailOf(booking, customer), archived: false, archivedAt: null, archivedBy: null,
     })
     return { id, version, number, path, token }
   })

@@ -82,3 +82,31 @@ export const handoverPossess = onCall({ timeoutSeconds: 120 }, async request => 
   }
   return { possessionOn, dlpEndsOn: dlpEnds, warrantyEnds: warranties, documentId: letter.id, url: letter.url, kycWarning: letter.kycWarning }
 })
+
+const TRACK_LISTS = { loan: 'loanSteps', registration: 'registrationSteps' } as const
+
+// Tick or untick one loan or registration step. Steps come from the admin list of the track; each change is logged on the booking.
+export const bookingChecklistStep = onCall({ timeoutSeconds: 60 }, async request => {
+  const db = getFirestore()
+  const actor = await requireActor(db, request)
+  const settings = await loadPhase4Settings(db)
+  if (!mayDo(actor, settings, 'handover')) throw new HttpsError('permission-denied', 'Not permitted')
+  const data = (request.data ?? {}) as Row
+  const bookingId = requireId(data.bookingId, 'Booking')
+  const track = data.track
+  if (track !== 'loan' && track !== 'registration') throw new HttpsError('invalid-argument', 'Track must be loan or registration')
+  const stepId = text(data.stepId, 80)
+  if (typeof data.done !== 'boolean') throw new HttpsError('invalid-argument', 'done must be true or false')
+  if (!settings.lists[TRACK_LISTS[track]].some(item => item.id === stepId && item.active)) throw new HttpsError('invalid-argument', 'Unknown step')
+  const { ref } = await loadBooking(db, bookingId)
+  const at = new Date().toISOString()
+  return db.runTransaction(async tx => {
+    const booking = (await tx.get(ref)).data()
+    if (!booking || booking.archived === true || booking.status === 'cancelled') throw new HttpsError('not-found', 'Unknown booking')
+    const current = (booking[track] ?? {}) as { items?: Record<string, Item> } & Row
+    const items = { ...(current.items ?? {}), [stepId]: { done: data.done as boolean, by: actor.email, at } }
+    tx.update(ref, { [track]: { ...current, items } })
+    tx.create(db.collection(`crm_bookings/${bookingId}/log`).doc(), { at, by: actor.email, action: 'checklist-step', track, stepId, done: data.done })
+    return { track, stepId, done: data.done as boolean }
+  })
+})

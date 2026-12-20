@@ -11,7 +11,7 @@ import { DEFAULT_SCHEDULING } from '../functions/src/crm/schedulingLib'
 import { isErrorToast } from './auth/SyncNotice'
 import { DEFAULT_FOLLOW_UP_SHORTCUTS, sanitizeFollowUpShortcuts, sanitizeQuickItems, DEFAULT_CALL_OUTCOMES } from './crm/crmSettings'
 import { followUpDay } from './crm/followUp'
-import { balanceOf, MAX_REFERENCE, paymentChanges, paymentProblem, paymentUndo, type PaymentInput } from './crm/paymentRecord'
+import { balanceOf, MAX_REFERENCE, paymentProblem, type PaymentInput } from './crm/paymentRecord'
 import { dateWindow } from './crm/recordConfig'
 import { RecordPaymentDialog } from './crm/RecordPaymentDialog'
 import { buildScheduledRow, type ScheduleInput } from './crm/schedule'
@@ -43,7 +43,7 @@ const IST = (local: string) => new Date(`${local}+05:30`)
 const NOW = IST('2026-12-20T10:00:00')
 const MODES = DEFAULT_LISTS.paymentModes
 const MODE = MODES[0].id
-const base: Row = { id: 'P-1', booking: 'B-7', customer: 'Asha Rao', milestone: D.MILESTONES[0], amount: 1000, paid: 0, status: 'Due', due: '2099-01-10T00:00:00.000Z', mode: MODE, paidOn: '', reference: '' }
+const base: Row = { id: 'P-1', booking: 'B-7', customer: 'Asha Rao', milestone: D.MILESTONES[0], amount: 1000, paid: 0, status: 'Due', due: '2099-01-10T00:00:00.000Z', mode: MODE, paidOn: '', reference: '', bookingId: 'BK-1' }
 const pay = (amount: number, extra: Partial<PaymentInput> = {}): PaymentInput => ({ amount, mode: MODE, reference: '', date: '2026-12-19', ...extra })
 
 // ---------------------------------------------------------------- A4 money
@@ -68,7 +68,7 @@ describe('A4 paymentProblem: amounts', () => {
     expect(balanceOf({})).toBe(0)
   })
   it('a second part payment is checked against the remaining balance', () => {
-    const after = { ...base, ...paymentChanges(base, pay(400), NOW) }
+    const after = { ...base, paid: 400 }
     expect(paymentProblem(after, pay(600), NOW)).toBe('')
     expect(paymentProblem(after, pay(601), NOW)).toMatch(/balance/)
   })
@@ -79,16 +79,16 @@ describe('A4 paise', () => {
   it('a milestone of ₹1,500.14 can be paid in full in two parts and ends Paid', () => {
     const row = { ...base, amount: 1500.14 }
     expect(paymentProblem(row, pay(1000.01), NOW)).toBe('')
-    const after = { ...row, ...paymentChanges(row, pay(1000.01), NOW) }
+    const after = { ...row, paid: 1000.01 }
     expect(paymentProblem(after, pay(500.13), NOW)).toBe('')
-    expect(paymentChanges(after, pay(500.13), NOW).status).toBe('Paid')
+    expect(balanceOf({ ...after, paid: 1500.14 })).toBe(0)
   })
   it('a balance of ₹1,000.40 accepts ₹1,000.40', () => expect(paymentProblem({ ...base, amount: 1000.4 }, pay(1000.4), NOW)).toBe(''))
   it('a balance of ₹1,000.50 rejects ₹1,001 (more than due)', () => expect(paymentProblem({ ...base, amount: 1000.5 }, pay(1001), NOW)).not.toBe(''))
   it('an amount below one paisa or with more than two decimals is refused', () => expect(paymentProblem(base, pay(0.001), NOW)).not.toBe(''))
   it('a milestone left with less than one rupee unpaid is not stuck at balance 0 while still Due', () => {
     const row = { ...base, amount: 1000.4, paid: 1000, status: 'Due' }
-    expect(balanceOf(row) > 0 || paymentChanges(row, pay(0.4), NOW).status === 'Paid').toBe(true)
+    expect(balanceOf(row)).toBeGreaterThan(0)
     expect(paymentProblem(row, pay(0.4), NOW)).toBe('')
   })
   // Bug: inr() rounds to rupees, so the review and the "Record ₹X received" button misstate a paise amount.
@@ -116,31 +116,11 @@ describe('A4 paymentProblem: mode, date, reference', () => {
   })
 })
 
-describe('A4 paymentChanges', () => {
-  it('received date is noon IST of that day, whatever the clock', () => expect(paymentChanges(base, pay(10, { date: '2026-12-20' }), IST('2026-12-20T23:59:00')).paidOn).toBe('2026-12-20T06:30:00.000Z'))
-  it('blank or invalid due date keeps a part payment Due', () => {
-    expect(paymentChanges({ ...base, due: '' }, pay(10), NOW).status).toBe('Due')
-    expect(paymentChanges({ ...base, due: 'x' }, pay(10), NOW).status).toBe('Due')
-  })
-  it('due an hour ago makes a part payment Overdue; full payment is Paid regardless', () => {
-    const due = new Date(NOW.getTime() - 3600000).toISOString()
-    expect(paymentChanges({ ...base, due }, pay(10), NOW).status).toBe('Overdue')
-    expect(paymentChanges({ ...base, due }, pay(1000), NOW).status).toBe('Paid')
-  })
-  it('reference is trimmed; empty reference stays empty', () => {
-    expect(paymentChanges(base, pay(10, { reference: '  CHQ 0042 ' }), NOW).reference).toBe('CHQ 0042')
-    expect(paymentChanges(base, pay(10), NOW).reference).toBe('')
-  })
-  it('paymentUndo fills missing reference/paidOn with blanks and keeps Overdue', () => {
-    expect(paymentUndo({ paid: '300', status: 'Overdue', mode: MODE })).toEqual({ paid: 300, status: 'Overdue', mode: MODE, reference: '', paidOn: '' })
-  })
-})
-
 describe('A4 PAYMENT_SCHEMA keeps what a payment writes', () => {
   const start = () => PAYMENTS_STORE.add(PAYMENTS_STORE.empty, base)
   const get = (doc: ReturnType<typeof start>) => PAYMENTS_STORE.merge(doc).find(row => row.id === 'P-1') as Row
   it('reference, paidOn, mode, paid and status survive the store', () => {
-    const changes = paymentChanges(base, pay(400, { reference: 'UTR123456789', mode: MODES[1].id }), NOW)
+    const changes = { paid: 400, status: 'Due', reference: 'UTR123456789', mode: MODES[1].id, paidOn: '2026-12-19T06:30:00.000Z' }
     const row = get(PAYMENTS_STORE.patch(start(), 'P-1', changes))
     expect(row).toMatchObject({ paid: 400, status: 'Due', reference: 'UTR123456789', mode: MODES[1].id, paidOn: changes.paidOn })
   })
@@ -156,8 +136,8 @@ describe('A4 PAYMENT_SCHEMA keeps what a payment writes', () => {
 
 // Drawer logic from App.tsx, run against the real records store.
 const drawerSrc = app.slice(app.indexOf('function Drawer('))
-const confirmPaymentBody = js(between(drawerSrc, 'const confirmPayment = (input: PaymentInput) => {', '\n  }\n'))
-const changeStatusBody = js(between(drawerSrc, 'const changeStatus = (status: string) => {', '\n  }\n'))
+const onRecordedBody = js(between(drawerSrc, 'const onRecorded = (input: PaymentInput, receiptNumber: string) => {', '\n  }\n'))
+const changeStatusBody = js(between(drawerSrc, 'const changeStatus = (status: string) => {', ' }\n'))
 const amountCommitBody = between(drawerSrc, 'onCommit={value => { const amount = Number(value);', ' }} />')
 const amountTitleAt = drawerSrc.indexOf('title="Change the amount of a paid milestone?"')
 const amountBodyTpl = between(drawerSrc, 'body={`', '`}', amountTitleAt)
@@ -171,78 +151,39 @@ function harness(row0: Row) {
   const actions = { patch: (id: string, changes: Row) => { writes.push(changes); doc = PAYMENTS_STORE.patch(doc, id, changes) } }
   const patch = (changes: Row) => actions.patch(row0.id, changes)
   const notify = (message: string, action?: { label: string; run: () => void }) => { toasts.push({ message, action }) }
-  const ui = { paying: false, undoing: null as Row | null, amountChange: null as number | null }
+  const ui = { paying: false, amountChange: null as number | null }
   const cfg = { id: 'payments', statusKey: 'status' }
-  const confirmPayment = (input: PaymentInput) => fn(['row', 'paymentUndo', 'paymentChanges', 'patch', 'setPaying', 'notify', 'inrExact', 'actions', 'input'], confirmPaymentBody)(current(), paymentUndo, paymentChanges, patch, (v: boolean) => { ui.paying = v }, notify, inrExact, actions, input)
-  const changeStatus = (status: string) => fn(['cfg', 'row', 'patch', 'setPaying', 'setUndoing', 'status'], changeStatusBody)(cfg, current(), patch, (v: boolean) => { ui.paying = v }, (v: Row | null) => { ui.undoing = v }, status)
+  const onRecorded = (input: PaymentInput, receiptNumber: string) => fn(['row', 'setPaying', 'notify', 'inrExact', 'input', 'receiptNumber'], onRecordedBody)(current(), (v: boolean) => { ui.paying = v }, notify, inrExact, input, receiptNumber)
+  const changeStatus = (status: string) => fn(['cfg', 'patch', 'status'], changeStatusBody)(cfg, patch, status)
   const commitAmount = (value: string) => fn(['row', 'patch', 'setAmountChange', 'value'], `const amount = Number(value);${amountCommitBody}`)(current(), patch, (v: number) => { ui.amountChange = v }, value)
   const amountBody = (amountChange: number) => fn(['row', 'inrExact', 'amountChange'], `return \`${amountBodyTpl}\``)(current(), inrExact, amountChange) as string
   const confirmAmount = (amountChange: number) => fn(['row', 'patch', 'amountChange', 'setAmountChange'], amountConfirmBody)(current(), patch, amountChange, () => { ui.amountChange = null })
-  return { current, writes, toasts, ui, patch, confirmPayment, changeStatus, commitAmount, amountBody, confirmAmount }
+  return { current, writes, toasts, ui, patch, onRecorded, changeStatus, commitAmount, amountBody, confirmAmount }
 }
-const money = (row: Row) => ({ paid: row.paid, status: row.status, paidOn: row.paidOn ?? '', reference: row.reference ?? '', mode: row.mode })
 
-describe('A4 drawer: record and undo', () => {
-  it('the toast states the amount in Indian grouping and offers Undo', () => {
+describe('A4 drawer: receipts come from the server', () => {
+  it('the toast states the amount in Indian grouping and the receipt number; nothing is written', () => {
     const h = harness({ ...base, amount: 42932480 })
-    h.confirmPayment(pay(42932480))
-    expect(h.toasts[0].message).toBe('Recorded ₹4,29,32,480 for Asha Rao')
-    expect(h.toasts[0].action?.label).toBe('Undo')
-    expect(h.current().status).toBe('Paid')
+    h.onRecorded(pay(42932480), 'RCT/26/0001')
+    expect(h.toasts[0].message).toBe('Recorded ₹4,29,32,480 for Asha Rao (receipt RCT/26/0001)')
+    expect(h.toasts[0].action).toBeUndefined()
+    expect(h.writes).toEqual([])
+    expect(h.ui.paying).toBe(false)
   })
-  it('Undo restores the exact previous status, paid amount, date, reference and mode', () => {
-    const h = harness(base)
-    const before = money(h.current())
-    h.confirmPayment(pay(1000, { reference: 'UTR9', mode: MODES[2].id }))
-    expect(h.current()).toMatchObject({ paid: 1000, status: 'Paid', reference: 'UTR9' })
-    h.toasts[0].action!.run()
-    expect(money(h.current())).toEqual(before)
-    expect(h.toasts[1].message).toBe('Payment undone')
+  it('the status select never writes paid, status, paidOn, mode or reference', () => {
+    const h = harness({ ...base, paid: 400 })
+    for (const status of ['Paid', 'Due', 'Overdue']) h.changeStatus(status)
+    expect(h.writes).toEqual([])
   })
-  it('after a second payment, its Undo returns to the state after the first payment, not to zero', () => {
-    const h = harness(base)
-    h.confirmPayment(pay(400, { reference: 'UTR-A' }))
-    const afterFirst = money(h.current())
-    h.confirmPayment(pay(600, { reference: 'UTR-B', date: '2026-12-20' }))
-    expect(h.current()).toMatchObject({ paid: 1000, status: 'Paid', reference: 'UTR-B' })
-    h.toasts[1].action!.run()
-    expect(money(h.current())).toEqual(afterFirst)
-    expect(afterFirst).toMatchObject({ paid: 400, status: 'Due', reference: 'UTR-A' })
+  it('the app has no client write of the received fields', () => {
+    expect(drawerSrc).not.toMatch(/paymentChanges|paymentUndo|setUndoing/)
+    expect(drawerSrc).toContain('disabled={cfg.id === \'payments\'}')
   })
   it('the toast with an action stays 8 s, a plain one 4 s', () => {
     const hook = read('./auth/useSharedDocuments.ts')
     expect(hook).toMatch(/TOAST_ACTION_MS = 8000/)
     expect(hook).toMatch(/TOAST_MS = 4000/)
     expect(hook).toMatch(/action \? \(action\.ms \?\? TOAST_ACTION_MS\) : TOAST_MS/)
-  })
-})
-
-describe('A4 drawer: status select routes', () => {
-  it('choosing Paid never writes; it opens the record-payment form', () => {
-    const h = harness({ ...base, paid: 400 })
-    h.changeStatus('Paid')
-    expect(h.writes).toEqual([])
-    expect(h.ui.paying).toBe(true)
-  })
-  it('moving Paid back to Due asks first, then clears paid, date and reference', () => {
-    const h = harness({ ...base, paid: 1000, status: 'Paid', paidOn: '2026-12-19T06:30:00.000Z', reference: 'UTR1' })
-    h.changeStatus('Due')
-    expect(h.writes).toEqual([])
-    expect(h.ui.undoing).toEqual({ status: 'Due', paid: 0, paidOn: '', reference: '' })
-    h.patch(h.ui.undoing!)
-    expect(money(h.current())).toMatchObject({ paid: 0, status: 'Due', paidOn: '', reference: '' })
-  })
-  it('moving Paid to Overdue also asks first', () => {
-    const h = harness({ ...base, paid: 1000, status: 'Paid' })
-    h.changeStatus('Overdue')
-    expect(h.writes).toEqual([])
-    expect(h.ui.undoing?.status).toBe('Overdue')
-  })
-  // Bug (App.tsx:625): Due -> Overdue on a part-paid milestone silently wipes the ₹400 already received.
-  it('Due -> Overdue on a part-paid milestone keeps the money already received', () => {
-    const h = harness({ ...base, paid: 400, paidOn: '2026-12-01T06:30:00.000Z', reference: 'UTR1' })
-    h.changeStatus('Overdue')
-    expect(h.current()).toMatchObject({ paid: 400, paidOn: '2026-12-01T06:30:00.000Z' })
   })
 })
 
@@ -267,7 +208,8 @@ describe('A4 drawer: amount changes', () => {
     expect(h.ui.amountChange).toBe(1200)
     expect(h.amountBody(1200)).toBe('Amount changes from ₹1,000 to ₹1,200. The ₹1,000 already received stays as recorded and the difference becomes due again.')
     h.confirmAmount(1200)
-    expect(h.current()).toMatchObject({ amount: 1200, paid: 1000, status: 'Due' })
+    expect(h.current()).toMatchObject({ amount: 1200, paid: 1000, status: 'Paid' })
+    expect(h.writes).toEqual([{ amount: 1200 }])
   })
   // Bug (App.tsx:652): lowering a Paid milestone's amount rewrites `paid` while the dialog says it "stays as recorded".
   it('lowering a Paid amount below what was received does not silently rewrite the received amount', () => {
@@ -289,7 +231,7 @@ describe('A4 drawer: amount changes', () => {
 
 describe('A4 RecordPaymentDialog (first step, SSR)', () => {
   const modes: ConfigItem[] = [{ ...MODES[0], active: false }, ...MODES.slice(1)]
-  const html = (row: Row, list = modes) => renderToStaticMarkup(createElement(RecordPaymentDialog, { row, modes: list, onConfirm: () => {}, onClose: () => {} }))
+  const html = (row: Row, list = modes) => renderToStaticMarkup(createElement(RecordPaymentDialog, { row, modes: list, onRecorded: () => {}, onClose: () => {} }))
   it('modes come from lists.paymentModes, active only, in the admin order', () => {
     const out = html(base)
     const shown = [...out.matchAll(/<option value="([^"]*)"/g)].map(match => match[1])
@@ -310,10 +252,11 @@ describe('A4 RecordPaymentDialog (first step, SSR)', () => {
     expect(out).toContain(`max="${dateWindow().min}"`)
     expect(out).toContain(`maxLength="${MAX_REFERENCE}"`)
   })
-  it('no write path other than the review confirm button', () => {
+  it('the only write is the recordReceipt call behind the review confirm button', () => {
     const src = read('./crm/RecordPaymentDialog.tsx')
-    expect(src.match(/onConfirm\(/g)).toHaveLength(1)
-    expect(src).toMatch(/review\s*\n?\s*\? <><button[^]*onConfirm\(/)
+    expect(src.match(/submitReceipt\(/g)).toHaveLength(1)
+    expect(src).not.toMatch(/patch\(|setDoc|updateDoc/)
+    expect(src).toMatch(/review\s*\n?\s*\? <>[^]*submit\(\)/)
   })
 })
 

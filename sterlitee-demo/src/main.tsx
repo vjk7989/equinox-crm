@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ChangePassword, Login } from './auth/Login'
@@ -14,6 +14,8 @@ import './styles/dialog.css'
 import './styles/crm-core.css'
 import { applyStoredTheme } from './theme'
 import { ErrorBoundary, startMonitoring } from './monitoring'
+import { isPortalHash, usePortalClaim } from './portal/portalClient'
+const PortalApp = lazy(() => import('./portal/PortalApp').then(module => ({ default: module.PortalApp })))
 const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))
 applyStoredTheme()
 startMonitoring()
@@ -46,4 +48,14 @@ function Root() {
   return <Signed auth={auth} onRefused={setRefusal} />
 }
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><ErrorBoundary><Root /></ErrorBoundary></React.StrictMode>)
+// A portal token (portalCustomerId claim) never reaches the staff app, whatever the address says.
+function PortalGate({ children }: { children: ReactNode }) {
+  const [hash, setHash] = useState(window.location.hash)
+  useEffect(() => { const onHash = () => setHash(window.location.hash); window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash) }, [])
+  const portalToken = usePortalClaim()
+  if (portalToken === null) return null
+  if (portalToken || isPortalHash(hash)) return <Suspense fallback={null}><PortalApp /></Suspense>
+  return <>{children}</>
+}
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><ErrorBoundary><PortalGate><Root /></PortalGate></ErrorBoundary></React.StrictMode>)

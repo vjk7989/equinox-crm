@@ -167,11 +167,13 @@ service cloud.firestore {
       allow delete: if crmWriter() && ownsTarget(resource.data);
     }
 
-    // Payments: admin, accounts and manager only (read and write).
+    // Payments: admin, accounts and manager only (read and write). What was received (paid, status, paidOn, mode, reference) is written only by the recordReceipt and approval functions.
+    function payNew(data) { return data.get('paid', 0) == 0 && data.get('status', 'Due') in ['Due', 'Overdue'] && !data.keys().hasAny(['paidOn', 'reference']); }
     match /crm_payments/{id} {
-      allow read: if roleIn(['admin', 'accounts', 'manager']);
-      allow create: if roleIn(['admin', 'accounts', 'manager']) && createOk(request.resource.data);
-      allow update: if roleIn(['admin', 'accounts', 'manager']) && updateOk(resource.data, request.resource.data);
+      allow read: if roleIn(['admin', 'accounts', 'manager']) || (staffP4() && resource.data.get('execEmail', '') == email());
+      allow create: if roleIn(['admin', 'accounts', 'manager']) && createOk(request.resource.data) && payNew(request.resource.data);
+      allow update: if roleIn(['admin', 'accounts', 'manager']) && updateOk(resource.data, request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['paid', 'status', 'paidOn', 'mode', 'reference']);
       allow delete: if false;
     }
 
@@ -237,11 +239,12 @@ service cloud.firestore {
     function portalId() { return request.auth != null && request.auth.token.email_verified == true ? request.auth.token.get('portalCustomerId', '') : ''; }
     function portalOwns(data) { return portalId() is string && portalId() != '' && data.get('customerId', null) == portalId(); }
     function bookingExec(bookingId) { return get(/databases/$(database)/documents/crm_bookings/$(bookingId)).data.get('execEmail', ''); }
+    // Server-stamped execEmail lets an executive's list query be proven; older rows without it fall back to the booking's executive.
     // Like readsRow, but accounts always reads the phase 4 records even when crmReadRoles leaves it out.
     function staffP4() { return listed() && (owner() || myRole() in crmReadRoles() || myRole() == 'accounts'); }
     function readsP4(data) { return staffP4() && (!ownOnly() || data.get('execEmail', '') == email()); }
     function readsBooked(data) {
-      return staffP4() && (!ownOnly() || (data.get('bookingId', '') is string && data.get('bookingId', '') != '' && bookingExec(data.bookingId) == email()));
+      return staffP4() && (!ownOnly() || data.get('execEmail', '') == email() || (data.get('bookingId', '') is string && data.get('bookingId', '') != '' && bookingExec(data.bookingId) == email()));
     }
     match /crm_customers/{id} {
       allow read: if readsP4(resource.data) || (portalId() != '' && id == portalId());
@@ -260,13 +263,15 @@ service cloud.firestore {
     match /crm_design_changes/{id} { allow read: if readsBooked(resource.data) || portalOwns(resource.data); allow write: if false; }
     // Rows hold pdfToken: other buyers, unreleased and archived (superseded) rows stay unreadable to buyers.
     match /crm_documents/{id} {
-      allow read: if readsBooked(resource.data) || (portalOwns(resource.data) && resource.data.get('portalVisible', false) == true && resource.data.get('archived', false) != true);
+      allow read: if readsBooked(resource.data) || (portalOwns(resource.data) && resource.data.get('portalVisible', false) == true && resource.data.get('archived', true) == false);
       allow write: if false;
     }
     match /crm_service_requests/{id} {
       allow read: if (staffP4() && (!ownOnly() || resource.data.get('ownerEmail', '') == email())) || portalOwns(resource.data);
       allow write: if false;
     }
+    // Public portal settings (service categories) are written by the portalConfigSync trigger and portalConfigRefresh only.
+    match /portal_config/{id} { allow read: if listed() || portalId() != ''; allow write: if false; }
     match /milestone_certs/{id} { allow read: if staffP4(); allow write: if false; }
     match /number_counters/{id} { allow read, write: if false; }
 

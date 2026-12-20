@@ -53,4 +53,9 @@ export const db: any = {
 }
 export const firestoreMock = { getFirestore: () => db, FieldValue: { serverTimestamp: () => '__ts', arrayUnion: (...items: unknown[]) => ({ __union: items }), delete: () => '__delete' } }
 export const storageMock = { getStorage: () => ({ bucket: () => ({ name: 'b', file: (path: string) => ({ save: async (buffer: Buffer) => void saved.push({ path, size: buffer.length }), download: async () => [Buffer.from('pdf')] }) }) }) }
-export const reset = () => { docs.clear(); saved.length = 0; auto = 0 }
+export const reset = () => { docs.clear(); saved.length = 0; auto = 0; batchSizes.length = 0 }
+export const batchSizes: number[] = []
+db.batch = () => {
+  const ops: [string, Data][] = []
+  return { update: (r: any, patch: Data) => void ops.push([r.path, patch]), commit: async () => { batchSizes.push(ops.length); ops.forEach(([path, patch]) => apply(path, patch)) } }
+}

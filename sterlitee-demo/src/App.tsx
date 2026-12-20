@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal } from 'lucide-react'
+import { MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
 import * as D from './data'
 import { inr, inrExact, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, EmptyState, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -24,7 +24,7 @@ import { Button } from './ui/Button'
 import { leaveGuardAllows } from './leaveGuard'
 import { whenLabel } from './crm/whenLabel'
 import { RecordPaymentDialog } from './crm/RecordPaymentDialog'
-import { paymentChanges, paymentUndo, type PaymentInput } from './crm/paymentRecord'
+import type { PaymentInput } from './crm/paymentRecord'
 import { RECORD_IDS, RECORD_STORES, isRecordId } from './data/records'
 import { SyncNotice } from './auth/SyncNotice'
 import { CrmContext, useCrm, type CrmValue } from './crm/context'
@@ -72,6 +72,9 @@ import { buildScheduledRow, hasOpenVisit, scheduleNote, type ScheduleInput } fro
 import { createActivity } from './auth/leadActivities'
 import { LeadStatuses } from './pages/LeadStatuses'
 import { Templates } from './pages/Templates'
+import { Bookings } from './pages/Bookings'
+import { Receivables } from './pages/Receivables'
+import { ServiceRequests } from './pages/ServiceRequests'
 import { AppearanceSettings, ModeSwitch, WorkspaceSettings } from './pages/Appearance'
 import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } from './theme'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay } from './pages/Homes'
@@ -164,6 +167,9 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'visits', label: 'Site Visits', icon: CalendarCheck },
   { id: 'payments', label: 'Collections', icon: Wallet },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+  { id: 'bookings', label: 'Bookings', icon: BookMarked },
+  { id: 'receivables', label: 'Receivables', icon: Receipt },
+  { id: 'service', label: 'Service requests', icon: LifeBuoy },
   { id: 'call-logs', label: 'Call logs', icon: PhoneCall },
   { id: 'meta', label: 'Meta Ads', icon: Target },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
@@ -268,7 +274,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : ['meta', 'whatsapp'].includes(page.split('/')[0]) ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
+  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
   const admin = role.home !== 'settings' && settingsTabs.length ? NAV.filter(n => n.id === 'settings') : []
   const homeNav = NAV.find(n => n.id === role.home)!
@@ -395,6 +401,9 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && page === 'approvals' && <ApprovalsPage />}
         {allowed && page === 'tasks' && <Tasks leads={store.leads} loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchLead: (id, changes) => patchLead(id, changes), patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={pageParam ?? ''} env={hrEnv} />}
+        {allowed && pageBase === 'bookings' && <Bookings />}
+        {allowed && pageBase === 'receivables' && <Receivables />}
+        {allowed && pageBase === 'service' && <ServiceRequests />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
         {allowed && pageBase === 'meta' && <MetaHub key={pageParam ?? ''} initialTab={pageParam} isAdmin={role.id === 'admin'} save={change => updateDocument('crm_settings', change)} notify={notify} />}
         {allowed && page === 'whatsapp' && <WhatsApp notify={notify} leadNames={Object.fromEntries(scopeRows(role, 'leads', store.leads).map(lead => [String(lead.id), String(lead.name ?? '')]))} templates={documents.templates.templates} statuses={orderedStatuses.map(status => ({ id: status.id, label: status.label }))} canBulk={canOpenMarketing(role, crmSettings.permissions)} />}
@@ -623,20 +632,13 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
   const patch = (changes: Row) => actions.patch(row.id, changes)
   // Payments are never marked paid silently: both routes open the same form, which ends in a review.
   const [paying, setPaying] = useState(false)
-  const [undoing, setUndoing] = useState<Row | null>(null)
   const [amountChange, setAmountChange] = useState<number | null>(null)
-  const confirmPayment = (input: PaymentInput) => {
-    const before = paymentUndo(row)
-    patch(paymentChanges(row, input))
+  // Receipts are issued by the server (recordReceipt); it updates the milestone rows, so the app never writes paid, status, paidOn, mode or reference.
+  const onRecorded = (input: PaymentInput, receiptNumber: string) => {
     setPaying(false)
-    notify(`Recorded ${inrExact(input.amount)} for ${row.customer}`, { label: 'Undo', run: () => { actions.patch(row.id, before); notify('Payment undone') } })
+    notify(`Recorded ${inrExact(input.amount)} for ${row.customer}${receiptNumber ? ` (receipt ${receiptNumber})` : ''}`)
   }
-  const changeStatus = (status: string) => {
-    if (cfg.id !== 'payments') return patch({ [cfg.statusKey!]: status })
-    if (status === 'Paid') setPaying(true)
-    else if (row.status === 'Paid') setUndoing({ status, paid: 0, paidOn: '', reference: '' })
-    else patch({ status })
-  }
+  const changeStatus = (status: string) => { if (cfg.id !== 'payments') patch({ [cfg.statusKey!]: status }) }
   const [deleting, setDeleting] = useState(false)
   const remove = () => setDeleting(true)
   const extras: ReactNode = cfg.id === 'visits' ? <>
@@ -646,7 +648,7 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
     {row.status !== 'Paid' && <>
       <button className="btn pri" onClick={() => setPaying(true)}><Wallet size={14} />Record payment</button>
     </>}
-    <CommitInput key={'d' + row.due} label={named('due', 'Due date')} type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso, ...(row.status !== 'Paid' ? { status: new Date(iso) < new Date() ? 'Overdue' : 'Due' } : {}) }) }} />
+    <CommitInput key={'d' + row.due} label={named('due', 'Due date')} type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso }) }} />
     <CommitInput key={'a' + row.amount} label={named('amount', 'Amount (₹)')} type="number" value={String(row.amount)} onCommit={value => { const amount = Number(value); if (amount > 0 && amount !== row.amount) { if (row.status === 'Paid' || amount <= Number(row.paid)) setAmountChange(amount); else patch({ amount }) } }} />
   </> : null
   return (
@@ -655,12 +657,11 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
       <div className="dr-b">
         {manage && <>
           <div className="sec">Manage</div>
-          <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} onChange={e => changeStatus(e.target.value)}>{(cfg.statusOpts!.includes(row[cfg.statusKey!]) ? cfg.statusOpts! : [row[cfg.statusKey!], ...cfg.statusOpts!]).map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>
+          <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} disabled={cfg.id === 'payments'} onChange={e => changeStatus(e.target.value)}>{(cfg.statusOpts!.includes(row[cfg.statusKey!]) ? cfg.statusOpts! : [row[cfg.statusKey!], ...cfg.statusOpts!]).map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>
           {extras}
           {deleting && <ConfirmDialog title={`Delete ${cfg.singular.toLowerCase()}?`} body={`"${row[cfg.titleKey]}" will be deleted. This cannot be undone.`} confirmLabel={`Delete ${cfg.singular.toLowerCase()}`} destructive onConfirm={() => { actions.remove(row.id); onClose() }} onCancel={() => setDeleting(false)} />}
-          {paying && <RecordPaymentDialog row={row} modes={lists.paymentModes} onConfirm={confirmPayment} onClose={() => setPaying(false)} />}
-          {undoing && <ConfirmDialog title="Mark as not paid?" body={`${row.customer} · ${row.milestone}: the ${inrExact(Number(row.paid) || 0)} recorded as received will be cleared and the milestone goes back to ${undoing.status}.`} confirmLabel={`Mark as ${undoing.status}`} destructive onConfirm={() => { patch(undoing); setUndoing(null) }} onCancel={() => setUndoing(null)} />}
-          {amountChange !== null && <ConfirmDialog title="Change the amount of a paid milestone?" body={`Amount changes from ${inrExact(Number(row.amount))} to ${inrExact(amountChange)}. The ${inrExact(Number(row.paid) || 0)} already received stays as recorded${amountChange > Number(row.paid) ? ' and the difference becomes due again' : amountChange < Number(row.paid) ? ', which is more than the new amount' : ''}.`} confirmLabel={`Change to ${inrExact(amountChange)}`} destructive onConfirm={() => { patch({ amount: amountChange, ...(amountChange > Number(row.paid) ? { status: row.due && new Date(row.due) < new Date() ? 'Overdue' : 'Due' } : { status: 'Paid' }) }); setAmountChange(null) }} onCancel={() => setAmountChange(null)} />}
+          {paying && <RecordPaymentDialog row={row} modes={lists.paymentModes} onRecorded={onRecorded} onClose={() => setPaying(false)} />}
+          {amountChange !== null && <ConfirmDialog title="Change the amount of a paid milestone?" body={`Amount changes from ${inrExact(Number(row.amount))} to ${inrExact(amountChange)}. The ${inrExact(Number(row.paid) || 0)} already received stays as recorded${amountChange > Number(row.paid) ? ' and the difference becomes due again' : amountChange < Number(row.paid) ? ', which is more than the new amount' : ''}.`} confirmLabel={`Change to ${inrExact(amountChange)}`} destructive onConfirm={() => { patch({ amount: amountChange }); setAmountChange(null) }} onCancel={() => setAmountChange(null)} />}
           {canAssign && <label className="in"><span>Assigned to</span><select value={assigneeValue(row, staff)} onChange={e => patch(assigneePatch(staff, e.target.value))}><AssigneeOptions record={row} staff={staff} /></select></label>}
           <button className="btn" onClick={remove}><Trash2 size={14} />Delete {cfg.singular.toLowerCase()}</button>
         </>}

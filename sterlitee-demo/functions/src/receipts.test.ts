@@ -26,7 +26,7 @@ beforeEach(() => {
   fake.docs.set('allowlist/acc@x.com', { role: 'accounts' })
   fake.docs.set('allowlist/adm@x.com', { role: 'admin' })
   fake.docs.set('allowlist/exe@x.com', { role: 'executive' })
-  fake.docs.set('crm_bookings/B1', { number: 'B-1', customerId: 'C1', unitId: 'U1', status: 'confirmed', bookedOn: '2026-11-01', agreedValuePaise: 15000000 })
+  fake.docs.set('crm_bookings/B1', { execEmail: 'exe@x.com', number: 'B-1', customerId: 'C1', unitId: 'U1', status: 'confirmed', bookedOn: '2026-11-01', agreedValuePaise: 15000000 })
   fake.docs.set('crm_customers/C1', { applicants: [{ name: 'Ravi', email: 'r@x.com' }] })
   fake.docs.set('crm_units/U1', { project: 'Regal Park', unitNo: '12' })
   fake.docs.set('crm_payments/P1', { bookingId: 'B1', customerId: 'C1', projectId: 'regal', milestone: 'Booking', due: '2026-12-01', amount: 100000, paid: 0, status: 'Overdue' })
@@ -39,6 +39,10 @@ describe('parseReceiptInput', () => {
     expect(() => parseReceiptInput({ ...ok, amount: 0 }, TODAY)).toThrow('more than 0')
     expect(() => parseReceiptInput({ ...ok, amount: '10.005' }, TODAY)).toThrow('2 decimals')
     expect(() => parseReceiptInput({ ...ok, receivedOn: '2026-02-30' }, TODAY)).toThrow('Date')
+  })
+  it('refuses a mode that is not on the admin list', () => {
+    expect(() => parseReceiptInput({ ...ok, mode: 'Barter' }, TODAY, ['NEFT'])).toThrow('Choose a payment mode from the list')
+    expect(parseReceiptInput(ok, TODAY, ['NEFT']).mode).toBe('NEFT')
   })
   it('needs a challan number for TDS (26QB)', () => {
     expect(() => parseReceiptInput({ ...ok, mode: 'TDS (26QB)', reference: '' }, TODAY)).toThrow('challan')
@@ -61,6 +65,14 @@ describe('recordReceipt', () => {
     expect(fake.saved).toHaveLength(2)
     expect(row(`crm_documents/${first.documentId}`)).toMatchObject({ kind: 'receipt', bookingId: 'B1', version: 1 })
   })
+  it('stamps the booking executive on receipts, opening receipts and reversals', async () => {
+    const normal = await record('acc@x.com', ok)
+    const opening = await record('acc@x.com', { ...ok, amount: '1', opening: true })
+    expect([normal.id, opening.id].map(id => row(`crm_receipts/${id}`).execEmail)).toEqual(['exe@x.com', 'exe@x.com'])
+    const made = await (cancelReceipt as unknown as Fn)(as('acc@x.com', { receiptId: normal.id, reason: 'x' }))
+    await (crmApprovalDecide as unknown as Fn)(as('adm@x.com', { id: made.id, decision: 'approve' }))
+    expect(row(`crm_receipts/${row(`crm_receipts/${normal.id}`).reversalId}`).execEmail).toBe('exe@x.com')
+  })
   it('keeps an overpayment as advance', async () => {
     const result = await record('acc@x.com', { ...ok, amount: '200000' })
     expect(result.advancePaise).toBe(5000000)
@@ -70,6 +82,13 @@ describe('recordReceipt', () => {
     await expect(record('adm@x.com', ok)).resolves.toBeTruthy()
     fake.docs.set('shared_documents/crm_settings', { doc: { bookings: { roles: { recordReceipt: ['executive'] } } } })
     await expect(record('exe@x.com', ok)).resolves.toBeTruthy()
+  })
+  it('the callable checks the mode against the admin list, active ids only', async () => {
+    await expect(record('acc@x.com', { ...ok, mode: 'Barter' })).rejects.toThrow('Choose a payment mode')
+    await expect(record('acc@x.com', { ...ok, mode: 'TDS (26QB)', reference: '' })).rejects.toThrow('challan')
+    fake.docs.set('shared_documents/crm_settings', { doc: { lists: { paymentModes: [{ id: 'NEFT', label: 'NEFT', active: false }, { id: 'RTGS', label: 'RTGS', active: true }] } } })
+    await expect(record('acc@x.com', ok)).rejects.toThrow('Choose a payment mode')
+    await expect(record('acc@x.com', { ...ok, mode: 'RTGS', opening: true })).resolves.toBeTruthy()
   })
   it('opening-balance receipts use the OPEN series and get no PDF', async () => {
     const result = await record('acc@x.com', { ...ok, opening: true })

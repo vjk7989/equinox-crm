@@ -43,11 +43,12 @@ async function openDemand(db: Firestore, group: { bookingId: string; dueOn: stri
   const projectId = text(rows[0].row.projectId, 200)
   const entity = entityOfProject(settings, projectId)
   const amountPaise = rows.reduce((sum, item) => sum + item.balancePaise, 0)
+  const execEmail = (await db.doc(`crm_bookings/${bookingId}`).get()).data()?.execEmail ?? null
   const ref = db.collection('crm_demands').doc()
   const number = await db.runTransaction(async tx => {
     const made = await nextNumber(tx, entity, 'demand', istToday(now), projectId || undefined)
     tx.set(ref, {
-      number: made, bookingId, customerId: rows[0].row.customerId ?? null, entityId: entity.id, projectId, paymentIds: rows.map(item => item.id), amountPaise, dueOn,
+      number: made, bookingId, customerId: rows[0].row.customerId ?? null, execEmail, entityId: entity.id, projectId, paymentIds: rows.map(item => item.id), amountPaise, dueOn,
       documentId: null, pdfPath: null, reminders: [], status: 'open', createdAt: now, archived: false,
     })
     return made

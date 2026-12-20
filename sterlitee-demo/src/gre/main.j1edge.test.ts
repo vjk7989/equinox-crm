@@ -41,8 +41,8 @@ const { GreDeskApp } = await import('./GreDeskApp')
 
 type El = ReactElement<Record<string, unknown>>
 const child = (element: El): El => element.props.children as El
-// StrictMode > ErrorBoundary > Root
-const RootElement = () => child(child(state.rendered as El))
+// StrictMode > ErrorBoundary > PortalGate > Root
+const RootElement = () => child(child(child(state.rendered as El)))
 const callComponent = (element: El): El | null => (element.type as (props: unknown) => El | null)(element.props)
 
 const makeAuth = (over: Record<string, unknown> = {}) => ({

@@ -66,7 +66,7 @@ export const unitControl = onCall(async request => {
     let patch: Row
     let entry: Entry
     if (action === 'block') {
-      if (!rules.holdStatus) throw new HttpsError('failed-precondition', 'No Hold status is set up — ask admin')
+      if (!rules.holdStatus) throw new HttpsError('failed-precondition', 'No Hold status is set up â€” ask admin')
       if (!rules.availableStatus) throw new HttpsError('failed-precondition', 'Set an available status in the unit status list')
       ;({ patch, entry } = ofPlan(planBlock(unit, actor, now, controls, rules, text(data.leadId, 200) || undefined)))
       result.until = (patch.block as { until: number }).until

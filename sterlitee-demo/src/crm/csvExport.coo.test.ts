@@ -63,9 +63,16 @@ describe('B11 formula guard', () => {
     expect(csvCell('x@y.com')).toBe('x@y.com')
   })
 
-  it('numbers stringify; a negative number is guarded like any "-" start', () => {
+  it('numbers stringify; a plain negative number stays a number', () => {
     expect(csvCell(42)).toBe('42')
-    expect(csvCell(-5)).toBe("'-5")
+    expect(csvCell(-5)).toBe('-5')
+    expect(csvCell('-500.00')).toBe('-500.00')
+  })
+
+  it('non-numeric text starting with "-" is still guarded', () => {
+    expect(csvCell('-cmd')).toBe("'-cmd")
+    expect(csvCell('-5+1')).toBe("'-5+1")
+    expect(csvCell('-2+3+cmd|x')).toBe("'-2+3+cmd|x")
   })
 
   it('a value made only of the guard char is still guarded', () => {

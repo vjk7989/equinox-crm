@@ -192,7 +192,7 @@ const rowOf = (u: ReportUnit, grandTotal: (u: ReportUnit) => number | null = () 
 const csvOf = (u: ReportUnit[], grandTotal: (u: ReportUnit) => number | null = () => 100) => toCsv(unitColumns({ lists, types, grandTotal }), u)
 
 describe('D3.1 unit CSV edge cases', () => {
-  it.each([['=SUM(A1)'], ['+1'], ['-1'], ['@cmd'], ['\tx'], ['\rx']])('guards a villa id starting with %j', id => {
+  it.each([['=SUM(A1)'], ['+1'], ['-1+2'], ['@cmd'], ['\tx'], ['\rx']])('guards a villa id starting with %j', id => {
     const cell = rowOf(unit(id))
     expect(cell.startsWith(`'${id[0]}`) || cell.startsWith(`"'${id[0]}`)).toBe(true)
   })

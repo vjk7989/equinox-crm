@@ -79,3 +79,20 @@ describe('design change flow', () => {
     await expect(run(mod.designChangeRespond, { id, decision: 'maybe' }, portal('c1'))).rejects.toMatchObject({ code: 'invalid-argument' })
   })
 })
+
+describe('execEmail stamping', () => {
+  it('stamps the booking exec email on the design change and the payment row, and keeps it through every update', async () => {
+    fake.current!.docs.set('crm_bookings/B-D1', { ...get('crm_bookings/B-D1'), execEmail: 'Exec@X.com' })
+    const id = await requested()
+    expect(get(`crm_design_changes/${id}`)).toMatchObject({ execEmail: 'exec@x.com' })
+    await run(mod.designChangeQuote, { id, quoteRupees: 1000 })
+    expect(get(`crm_design_changes/${id}`)).toMatchObject({ execEmail: 'exec@x.com' })
+    await run(mod.designChangeRespond, { id, decision: 'approve' }, portal('c1'))
+    expect(get(`crm_design_changes/${id}`)).toMatchObject({ execEmail: 'exec@x.com', status: 'demanded' })
+    expect(get(`crm_payments/DC-${id}`)).toMatchObject({ execEmail: 'exec@x.com' })
+  })
+  it('falls back to the customer exec email', async () => {
+    const id = await requested()
+    expect(get(`crm_design_changes/${id}`)).toMatchObject({ execEmail: 'owner@x.com' })
+  })
+})

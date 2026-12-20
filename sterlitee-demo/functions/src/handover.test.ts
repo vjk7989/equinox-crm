@@ -110,3 +110,46 @@ describe('handover admin settings', () => {
     await expect(run(mod.handoverSetItem, { bookingId: 'B-D1', itemId: ITEMS[0], done: true })).resolves.toBeDefined()
   })
 })
+
+describe('bookingChecklistStep', () => {
+  const step = (data: unknown, email = 'acc@x.com') => run(mod.bookingChecklistStep, data, email)
+  const logs = () => [...fake.current!.docs.entries()].filter(([path]) => path.startsWith('crm_bookings/B-D1/log/')).map(([, row]) => row)
+  const LOAN = DEFAULT_LISTS.loanSteps[0].id
+  const REG = DEFAULT_LISTS.registrationSteps[0].id
+
+  it('stores {done, by, at} under the track, keeps other fields, and logs the change', async () => {
+    fake.current!.docs.set('crm_bookings/B-D1', { ...fake.current!.docs.get('crm_bookings/B-D1'), loan: { bank: 'HDFC' } })
+    expect(await step({ bookingId: 'B-D1', track: 'loan', stepId: LOAN, done: true })).toMatchObject({ track: 'loan', stepId: LOAN, done: true })
+    const loan = (fake.current!.docs.get('crm_bookings/B-D1') as { loan: { bank: string; items: Record<string, unknown> } }).loan
+    expect(loan.bank).toBe('HDFC')
+    expect(loan.items[LOAN]).toMatchObject({ done: true, by: 'acc@x.com' })
+    await step({ bookingId: 'B-D1', track: 'registration', stepId: REG, done: true })
+    await step({ bookingId: 'B-D1', track: 'loan', stepId: LOAN, done: false })
+    expect(logs()).toHaveLength(3)
+    expect(logs()[0]).toMatchObject({ action: 'checklist-step', track: 'loan', stepId: LOAN, done: true, by: 'acc@x.com' })
+    expect((fake.current!.docs.get('crm_bookings/B-D1') as { loan: { items: Record<string, { done: boolean }> } }).loan.items[LOAN].done).toBe(false)
+  })
+
+  it('takes steps from the list of the matching track only', async () => {
+    await expect(step({ bookingId: 'B-D1', track: 'loan', stepId: REG, done: true })).rejects.toMatchObject({ code: 'invalid-argument' })
+    await expect(step({ bookingId: 'B-D1', track: 'other', stepId: LOAN, done: true })).rejects.toMatchObject({ code: 'invalid-argument' })
+    await expect(step({ bookingId: 'B-D1', track: 'loan', stepId: LOAN })).rejects.toMatchObject({ code: 'invalid-argument' })
+    expect(logs()).toHaveLength(0)
+  })
+
+  it('needs the handover role, which the admin can change', async () => {
+    await expect(step({ bookingId: 'B-D1', track: 'loan', stepId: LOAN, done: true }, 'exe@x.com')).rejects.toMatchObject({ code: 'permission-denied' })
+    fake.current!.docs.set('shared_documents/crm_settings', { doc: { bookings: { roles: { handover: ['executive'] } } } })
+    await expect(step({ bookingId: 'B-D1', track: 'loan', stepId: LOAN, done: true }, 'exe@x.com')).resolves.toBeDefined()
+  })
+
+  it('refuses archived, cancelled and unknown bookings', async () => {
+    const base = fake.current!.docs.get('crm_bookings/B-D1')
+    for (const patch of [{ archived: true }, { status: 'cancelled' }]) {
+      fake.current!.docs.set('crm_bookings/B-D1', { ...base, ...patch })
+      await expect(step({ bookingId: 'B-D1', track: 'loan', stepId: LOAN, done: true })).rejects.toMatchObject({ code: 'not-found' })
+    }
+    await expect(step({ bookingId: 'zzz', track: 'loan', stepId: LOAN, done: true })).rejects.toMatchObject({ code: 'not-found' })
+    expect(logs()).toHaveLength(0)
+  })
+})

@@ -80,6 +80,7 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
     const snap = await tx.get(ref)
     if (!snap.exists) throw new HttpsError('not-found', 'Receipt not found')
     const receipt = snap.data() as Row
+    const booking = (await tx.get(db.doc(`crm_bookings/${String(receipt.bookingId)}`))).data()
     if (receipt.status !== 'active' || receipt.reversalOf) throw new HttpsError('failed-precondition', 'The receipt was already cancelled')
     const allocations = Array.isArray(receipt.allocations) ? (receipt.allocations as Allocation[]) : []
     const back = reverse(allocations)
@@ -93,7 +94,7 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
     })
     for (const demand of new Map(closed.map(found => [found.id, found])).values()) tx.update(db.doc(`crm_demands/${demand.id}`), { status: 'open', paidAt: FieldValue.delete(), reopenedAt: Date.now() })
     const reversalRef = db.collection('crm_receipts').doc()
-    tx.set(reversalRef, { ...receipt, number: `${String(receipt.number)}-R`, amountPaise: -Number(receipt.amountPaise), advancePaise: -(Number(receipt.advancePaise) || 0), allocations: back, status: 'cancelled', reversalOf: ref.id, approvalId: id, createdBy: by, created: FieldValue.serverTimestamp() })
+    tx.set(reversalRef, { ...receipt, number: `${String(receipt.number)}-R`, execEmail: receipt.execEmail ?? booking?.execEmail ?? null, amountPaise: -Number(receipt.amountPaise), advancePaise: -(Number(receipt.advancePaise) || 0), allocations: back, status: 'cancelled', reversalOf: ref.id, approvalId: id, createdBy: by, created: FieldValue.serverTimestamp() })
     tx.update(ref, { status: 'cancelled', cancelledBy: by, cancelledAt: FieldValue.serverTimestamp(), reversalId: reversalRef.id, approvalId: id })
   },
 }

@@ -93,7 +93,10 @@ describe('reads', () => {
   })
   it('payments: admin, accounts, manager only', async () => {
     for (const who of [ADMIN, OWNER, ACC, MGR]) await assertSucceeds(getDoc(doc(as(who), 'crm_payments/p1')))
-    for (const who of [EXEC, HR]) await assertFails(getDoc(doc(as(who), 'crm_payments/p1')))
+    await assertFails(getDoc(doc(as(HR), 'crm_payments/p1')))
+    // the executive named on the row reads it (booking file and Receivables); other executives do not
+    await assertFails(getDoc(doc(as(EXEC2), 'crm_payments/p1')))
+    await assertSucceeds(getDoc(doc(as(EXEC), 'crm_payments/p1')))
   })
 })
 
@@ -183,7 +186,8 @@ describe('payments writes', () => {
     for (const who of [ADMIN, ACC, MGR]) await assertSucceeds(setDoc(doc(as(who), `crm_payments/${who}`), pay()))
     for (const who of [EXEC, HR]) await assertFails(setDoc(doc(as(who), 'crm_payments/zz'), pay()))
     await assertFails(updateDoc(doc(as(ACC), 'crm_payments/p1'), { created: new Date('2031-01-01') }))
-    await assertSucceeds(updateDoc(doc(as(ACC), 'crm_payments/p1'), { paid: true }))
+    await assertFails(updateDoc(doc(as(ACC), 'crm_payments/p1'), { paid: true }))
+    await assertSucceeds(updateDoc(doc(as(ACC), 'crm_payments/p1'), { amount: 1 }))
   })
 })
 

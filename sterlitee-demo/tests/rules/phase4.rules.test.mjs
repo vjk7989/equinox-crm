@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing'
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 
 // Phase 4 rules: customers, bookings and collections are server-written; staff and portal buyers read by scope.
@@ -35,7 +35,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'crm_receipts/R1'), { bookingId: 'B1', customerId: 'C1' })
     await setDoc(doc(db, 'crm_receipts/R2'), { bookingId: 'B2', customerId: 'C2' })
     await setDoc(doc(db, 'crm_demands/D1'), { bookingId: 'B1', customerId: 'C1' })
-    await setDoc(doc(db, 'crm_documents/DOC1'), { bookingId: 'B1', customerId: 'C1', portalVisible: true, pdfToken: 't1' })
+    await setDoc(doc(db, 'crm_documents/DOC1'), { bookingId: 'B1', customerId: 'C1', portalVisible: true, archived: false, pdfToken: 't1' })
     await setDoc(doc(db, 'crm_documents/DOC2'), { bookingId: 'B1', customerId: 'C1', portalVisible: false, pdfToken: 't2' })
     await setDoc(doc(db, 'crm_documents/DOC3'), { bookingId: 'B2', customerId: 'C2', portalVisible: true, pdfToken: 't3' })
     await setDoc(doc(db, 'crm_documents/DOC4'), { bookingId: 'B1', customerId: 'C1', portalVisible: true, archived: true, pdfToken: 't4' })
@@ -117,5 +117,82 @@ describe('portal reads', () => {
     await assertFails(getDoc(doc(db, 'crm_bookings/B2')))
     await assertFails(getDoc(doc(db, 'crm_payments/P1')))
     await assertFails(setDoc(doc(db, 'crm_units/v-1'), { unitNo: 'V-1', status: 'Available', created: new Date() }))
+  })
+})
+
+describe('crm_payments: what was received is server-only (P4-13c)', () => {
+  const LOCKED = { paid: 500, status: 'Paid', paidOn: '2026-12-01T06:30:00.000Z', mode: 'UPI', reference: 'UTR1' }
+  const fresh = extra => ({ execEmail: EXEC, created: serverTimestamp(), ...extra })
+  for (const [field, value] of Object.entries(LOCKED)) {
+    it(`staff cannot update ${field}`, async () => {
+      for (const who of [ADMIN, ACC]) await assertFails(updateDoc(doc(as(who), 'crm_payments/P1'), { [field]: value }))
+    })
+  }
+  it('staff still edit the schedule fields', async () => {
+    await assertSucceeds(updateDoc(doc(as(ACC), 'crm_payments/P1'), { due: '2027-01-10T00:00:00.000Z', amount: 1200 }))
+  })
+  it('a new milestone starts unpaid; paid, Paid, paidOn and reference cannot be set on create', async () => {
+    await assertSucceeds(setDoc(doc(as(ACC), 'crm_payments/N1'), fresh({ paid: 0, status: 'Due', mode: 'UPI' })))
+    await assertSucceeds(setDoc(doc(as(ACC), 'crm_payments/N2'), fresh({ paid: 0, status: 'Overdue' })))
+    for (const [index, extra] of [{ paid: 500 }, { status: 'Paid' }, { paidOn: '2026-12-01T06:30:00.000Z' }, { reference: 'UTR1' }].entries()) {
+      await assertFails(setDoc(doc(as(ACC), `crm_payments/Z${index}`), fresh(extra)))
+    }
+  })
+})
+
+describe('executive list queries on server-stamped execEmail', () => {
+  const COLLECTIONS = ['crm_receipts', 'crm_demands', 'crm_documents', 'crm_design_changes']
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      for (const name of COLLECTIONS) {
+        await setDoc(doc(ctx.firestore(), `${name}/E1`), { bookingId: 'B1', customerId: 'C1', execEmail: EXEC, portalVisible: true })
+        await setDoc(doc(ctx.firestore(), `${name}/E2`), { bookingId: 'B2', customerId: 'C2', execEmail: EXEC2, portalVisible: true })
+      }
+    })
+  })
+  const list = (db, name, who) => getDocs(query(collection(db, name), where('execEmail', '==', who)))
+  for (const name of COLLECTIONS) {
+    it(`${name}: an executive lists their own rows by execEmail and not another executive's`, async () => {
+      await assertSucceeds(list(as(EXEC), name, EXEC))
+      await assertFails(list(as(EXEC), name, EXEC2))
+      await assertFails(getDocs(collection(as(EXEC), name)))
+      await assertSucceeds(list(as(ACC), name, EXEC2))
+    })
+  }
+  it('older rows without execEmail are still read singly through the booking', async () => {
+    await assertSucceeds(getDoc(doc(as(EXEC), 'crm_receipts/R1')))
+    await assertFails(getDoc(doc(as(EXEC2), 'crm_receipts/R1')))
+  })
+})
+
+describe('crm_payments: an executive reads the schedule of their own bookings', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), 'crm_payments/P2'), { execEmail: EXEC2, created: new Date('2026-01-01') })
+    })
+  })
+  it('lists and reads own rows by execEmail; other executives rows and unfiltered lists are denied; still no writes', async () => {
+    await assertSucceeds(getDocs(query(collection(as(EXEC), 'crm_payments'), where('execEmail', '==', EXEC))))
+    await assertSucceeds(getDoc(doc(as(EXEC), 'crm_payments/P1')))
+    await assertFails(getDoc(doc(as(EXEC), 'crm_payments/P2')))
+    await assertFails(getDocs(query(collection(as(EXEC), 'crm_payments'), where('execEmail', '==', EXEC2))))
+    await assertFails(getDocs(collection(as(EXEC), 'crm_payments')))
+    await assertFails(updateDoc(doc(as(EXEC), 'crm_payments/P1'), { amount: 1 }))
+  })
+})
+
+describe('portal_config/public', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'portal_config/public'), { serviceCategories: [{ id: 'Plumbing', label: 'Plumbing' }] }) })
+  })
+  it('portal buyers and staff read it; signed-out users do not; nobody writes it', async () => {
+    await assertSucceeds(getDoc(doc(portal('C1'), 'portal_config/public')))
+    await assertSucceeds(getDoc(doc(as(EXEC), 'portal_config/public')))
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'portal_config/public')))
+    for (const db of [as(ADMIN), portal('C1')]) {
+      await assertFails(setDoc(doc(db, 'portal_config/public'), { serviceCategories: [] }))
+      await assertFails(updateDoc(doc(db, 'portal_config/public'), { updatedAt: 1 }))
+      await assertFails(deleteDoc(doc(db, 'portal_config/public')))
+    }
   })
 })

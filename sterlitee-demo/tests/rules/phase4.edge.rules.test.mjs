@@ -195,9 +195,10 @@ describe('firestore.rules Phase 4 edges', () => {
   })
 
   describe('archived and portalVisible matrix', () => {
-    it('buyer: visible with archived missing or false; hidden when archived, portalVisible missing or the string "true"', async () => {
+    // The server always stores archived:false, so a row with no archived flag is treated as hidden (fail closed).
+    it('buyer: visible only with archived false; hidden when archived is missing or true, portalVisible missing or the string "true"', async () => {
       const db = portal('C1')
-      await assertSucceeds(read(db, 'crm_documents/DOC-vis'))
+      await assertFails(read(db, 'crm_documents/DOC-vis'))
       await assertSucceeds(read(db, 'crm_documents/DOC-false'))
       for (const path of ['crm_documents/DOC-arch', 'crm_documents/DOC-novis', 'crm_documents/DOC-strvis']) await assertFails(read(db, path))
     })

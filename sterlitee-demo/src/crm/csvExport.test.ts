@@ -14,8 +14,12 @@ describe('csvCell', () => {
     expect(csvCell('plain')).toBe('plain')
   })
 
-  it.each(['=1+1', '+91', '-5', '@SUM(A1)', '\tx', '\rx'])('guards formula start %j', value => {
+  it.each(['=1+1', '+91', '-cmd', '-5+1', '@SUM(A1)', '\tx', '\rx'])('guards formula start %j', value => {
     expect(csvCell(value).replace(/^"|"$/g, '').startsWith("'")).toBe(true)
+  })
+
+  it.each([['-5', '-5'], ['-500.00', '-500.00'], [-5, '-5']])('leaves the plain number %j unprefixed', (value, out) => {
+    expect(csvCell(value)).toBe(out)
   })
 
   it('renders null and undefined as empty, never "undefined"', () => {

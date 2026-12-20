@@ -22,6 +22,7 @@ import { SchedulingSection } from './crmSettings/SchedulingSection'
 import { QuestionnaireSection } from './crmSettings/QuestionnaireSection'
 import { SystemSection } from './crmSettings/SystemSection'
 import { approvalSections } from './crmSettings/approvalSections'
+import { bookingSections } from './crmSettings/bookingSections'
 import { greSections } from './crmSettings/greSections'
 import { inventorySections } from './crmSettings/inventorySections'
 import { villaTypeSections } from './crmSettings/villaTypeSections'
@@ -61,6 +62,7 @@ export const SECTIONS: CrmSection[] = [
   ...inventorySections,
   ...villaTypeSections,
   ...approvalSections,
+  ...bookingSections,
   ...greSections,
 ]
 

@@ -7,6 +7,7 @@ import { ledgerRowOf, paymentPatch } from './crm/approvalsLib'
 import { BUILTIN_TEMPLATES, sanitizeBookings, type BookingSettings, type RoleKey } from './crm/bookingSettingsLib'
 import { renderDocument, type DocumentContext } from './crm/documentLib'
 import { entityOfProject, sanitizeEntities, sanitizeProjectMeta, type Entity, type ProjectMeta } from './crm/entityLib'
+import { sanitizeLists } from './crm/listsLib'
 import { toPaise } from './crm/moneyLib'
 import { allocate, istToday } from './crm/receiptLib'
 import { submitServerApproval } from './crmApprovals'
@@ -15,7 +16,7 @@ import { requireActor } from './hr/auth'
 import { nextNumber } from './numbering'
 
 type Row = Record<string, unknown>
-export type CollectionSettings = { bookings: BookingSettings; entities: Entity[]; projectMeta: Record<string, ProjectMeta> }
+export type CollectionSettings = { bookings: BookingSettings; entities: Entity[]; projectMeta: Record<string, ProjectMeta>; paymentModes: string[] }
 
 export const TDS_MODE = 'TDS (26QB)'
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -23,7 +24,7 @@ const text = (value: unknown, max: number) => (typeof value === 'string' ? value
 export async function loadCollectionSettings(db: Firestore): Promise<CollectionSettings> {
   const doc = (await db.doc('shared_documents/crm_settings').get()).data()?.doc as Row | undefined
   const entities = sanitizeEntities(doc?.entities)
-  return { bookings: sanitizeBookings(doc?.bookings), entities, projectMeta: sanitizeProjectMeta(doc?.projectMeta, entities) }
+  return { bookings: sanitizeBookings(doc?.bookings), entities, projectMeta: sanitizeProjectMeta(doc?.projectMeta, entities), paymentModes: sanitizeLists(doc?.lists).paymentModes.filter(item => item.active).map(item => item.id) }
 }
 
 // Admin is always allowed; the rest come from the admin-editable role lists.
@@ -41,7 +42,8 @@ const validDate = (value: string) => {
 }
 
 export type ReceiptInput = { bookingId: string; amountPaise: number; mode: string; reference: string; receivedOn: string; opening: boolean }
-export function parseReceiptInput(raw: unknown, today: string): ReceiptInput {
+// modes: the active ids of the admin's paymentModes list; opening receipts use the same list (there is no separate internal mode).
+export function parseReceiptInput(raw: unknown, today: string, modes?: string[]): ReceiptInput {
   const data = (raw ?? {}) as Row
   let amountPaise: number
   try {
@@ -55,6 +57,7 @@ export function parseReceiptInput(raw: unknown, today: string): ReceiptInput {
   if (receivedOn > today) throw new HttpsError('invalid-argument', 'The date cannot be in the future')
   const mode = text(data.mode, 40)
   if (!mode) throw new HttpsError('invalid-argument', 'Mode is required')
+  if (modes && !modes.includes(mode)) throw new HttpsError('invalid-argument', 'Choose a payment mode from the list')
   const reference = text(data.reference, 100)
   if (mode === TDS_MODE && !reference) throw new HttpsError('invalid-argument', 'Enter the challan number for TDS')
   return { bookingId: idOf(data.bookingId, 'Booking'), amountPaise, mode, reference, receivedOn, opening: data.opening === true }
@@ -114,7 +117,7 @@ export async function bookReceipt(db: Firestore, input: ReceiptInput, by: string
     }
     const ref = db.collection('crm_receipts').doc()
     tx.set(ref, {
-      number, series, bookingId: input.bookingId, customerId: booking.customerId ?? null, entityId: entity.id, projectId, amountPaise: input.amountPaise, mode: input.mode, reference: input.reference,
+      number, series, bookingId: input.bookingId, customerId: booking.customerId ?? null, execEmail: booking.execEmail ?? null, entityId: entity.id, projectId, amountPaise: input.amountPaise, mode: input.mode, reference: input.reference,
       receivedOn: input.receivedOn, allocations, advancePaise, status: 'active', ...(input.opening ? { opening: true } : {}), createdBy: by, created: FieldValue.serverTimestamp(), archived: false,
     })
     return { id: ref.id, number, allocations, advancePaise, projectId, booking: { ...booking, id: input.bookingId } }
@@ -127,7 +130,7 @@ export const recordReceipt = onCall({ timeoutSeconds: 120 }, async request => {
   const actor = await requireActor(db, request)
   const settings = await loadCollectionSettings(db)
   if (!mayDo(actor.role, 'recordReceipt', settings)) throw new HttpsError('permission-denied', 'Not permitted')
-  const input = parseReceiptInput(request.data, istToday())
+  const input = parseReceiptInput(request.data, istToday(), settings.paymentModes)
   const result = await bookReceipt(db, input, actor.email, settings)
   let documentId: string | null = null
   if (!input.opening) {

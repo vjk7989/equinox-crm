@@ -11,11 +11,12 @@ export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs' | 'units'
 export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string }
 
 // Spreadsheet apps run cells starting with these as formulas.
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
 const FORMULA_START = /^[=+\-@\t\r]/
 
 export function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? '' : String(value)
-  if (FORMULA_START.test(text)) text = `'${text}`
+  if (FORMULA_START.test(text) && !PLAIN_NUMBER.test(text)) text = `'${text}`
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 

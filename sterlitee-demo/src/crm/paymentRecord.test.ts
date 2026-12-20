@@ -1,9 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import { balanceOf, paymentChanges, paymentProblem, paymentUndo } from './paymentRecord'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const call = vi.fn()
+vi.mock('firebase/functions', () => ({ httpsCallable: (_functions: unknown, name: string) => (data: unknown) => call(name, data) }))
+vi.mock('../firebase', () => ({ functions: {} }))
+
+import { balanceOf, paymentProblem, receiptRequest, submitReceipt, TDS_MODE } from './paymentRecord'
 
 const now = new Date('2026-12-20T10:00:00+05:30')
-const row = { amount: 1000, paid: 0, status: 'Due', due: '2027-01-10T00:00:00.000Z', mode: 'upi', paidOn: '' }
+const row = { amount: 1000, paid: 0, status: 'Due', due: '2027-01-10T00:00:00.000Z', mode: 'upi', paidOn: '', bookingId: 'B1' }
 const input = { amount: 400, mode: 'upi', reference: ' UTR123 ', date: '2026-12-19' }
+
+beforeEach(() => call.mockReset())
 
 describe('payment recording', () => {
   it('balance is amount minus paid, never negative', () => { expect(balanceOf(row)).toBe(1000); expect(balanceOf({ ...row, paid: 1500 })).toBe(0) })
@@ -16,11 +23,20 @@ describe('payment recording', () => {
     expect(paymentProblem(row, { ...input, date: '2026-12-21' }, now)).toMatch(/future/)
   })
   it('today is allowed', () => expect(paymentProblem(row, { ...input, date: '2026-12-20' }, now)).toBe(''))
-  it('part payment adds to paid and keeps the milestone due', () => {
-    expect(paymentChanges(row, input, now)).toMatchObject({ paid: 400, status: 'Due', mode: 'upi', reference: 'UTR123' })
+  it('a milestone with no booking cannot take a receipt', () => expect(paymentProblem({ ...row, bookingId: '' }, input, now)).toMatch(/booking/))
+  it('TDS (26QB) needs the challan number as the reference', () => {
+    expect(paymentProblem(row, { ...input, mode: TDS_MODE, reference: ' ' }, now)).toMatch(/challan/)
+    expect(paymentProblem(row, { ...input, mode: TDS_MODE, reference: 'CH-1' }, now)).toBe('')
   })
-  it('a part payment on a past-due milestone stays Overdue', () => expect(paymentChanges({ ...row, due: '2026-12-01T00:00:00.000Z' }, input, now).status).toBe('Overdue'))
-  it('paying the balance marks Paid', () => expect(paymentChanges({ ...row, paid: 400 }, { ...input, amount: 600 }, now)).toMatchObject({ paid: 1000, status: 'Paid' }))
-  it('stores the received date as that day in India time', () => expect(paymentChanges(row, input, now).paidOn).toBe('2026-12-19T06:30:00.000Z'))
-  it('undo restores the earlier values', () => expect(paymentUndo({ ...row, paid: 200, paidOn: 'x' })).toEqual({ paid: 200, status: 'Due', mode: 'upi', reference: '', paidOn: 'x' }))
+})
+
+describe('receipts are issued by the server', () => {
+  it('the request names the booking, amount, mode, trimmed reference and date', () => {
+    expect(receiptRequest(row, input)).toEqual({ bookingId: 'B1', amount: 400, mode: 'upi', reference: 'UTR123', receivedOn: '2026-12-19' })
+  })
+  it('submitReceipt calls recordReceipt and returns the receipt number', async () => {
+    call.mockResolvedValue({ data: { id: 'R1', number: 'RCT/26/0001' } })
+    await expect(submitReceipt(row, input)).resolves.toEqual({ number: 'RCT/26/0001' })
+    expect(call).toHaveBeenCalledWith('recordReceipt', { bookingId: 'B1', amount: 400, mode: 'upi', reference: 'UTR123', receivedOn: '2026-12-19' })
+  })
 })

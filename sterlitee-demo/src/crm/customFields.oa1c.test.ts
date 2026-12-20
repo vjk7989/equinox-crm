@@ -26,8 +26,8 @@ describe('CSV formula injection in custom values', () => {
     expect(row).toContain(",'@SUM(1),")
     expect(row).toContain("'+x; @SUM(1)")
   })
-  it('a negative number custom value is still exported as text-safe', () => {
-    expect(csvCell(customDisplay(def({ type: 'number' }), -5, lists))).toBe("'-5")
+  it('a negative number custom value is exported as a plain number (no formula risk)', () => {
+    expect(csvCell(customDisplay(def({ type: 'number' }), -5, lists))).toBe('-5')
   })
 })
 

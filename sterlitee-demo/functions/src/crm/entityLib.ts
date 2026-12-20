@@ -18,13 +18,15 @@ const MAX_PROJECTS = 200
 
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 const slug = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+// The key a numbering series is stored under, used by the settings editor, the save sanitiser and the document issuer alike.
+export const seriesKey = (value: string): string => slug(value).replace(/-/g, '_')
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 function sanitizeNumbering(raw: unknown): Record<string, SeriesNumbering> {
   const out: Record<string, SeriesNumbering> = {}
   if (!isRecord(raw)) return out
   for (const [series, value] of Object.entries(raw).slice(0, 30)) {
-    const key = slug(series).replace(/-/g, '_')
+    const key = seriesKey(series)
     const reset: NumberReset = isRecord(value) && value.reset === 'never' ? 'never' : 'fy'
     if (!key || !isRecord(value) || !validateFormat(value.format, reset).ok) continue
     out[key] = { format: String(value.format).trim(), reset }

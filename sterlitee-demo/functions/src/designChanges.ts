@@ -4,9 +4,8 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { rupeesToPaise } from './crm/moneyLib'
 import { entityOfProject } from './crm/entityLib'
 import { canTransitionDesignChange, transitionDesignChange } from './crm/serviceLib'
-import { issueDocumentInternal, loadPhase4Settings, mayDo, requireId, text } from './crmDocuments'
+import { execEmailOf, issueDocumentInternal, loadPhase4Settings, mayDo, requireId, text } from './crmDocuments'
 import { requireActor } from './hr/auth'
-import { normaliseEmail } from './lib'
 import { callerOf } from './serviceRequests'
 
 const MAX_QUOTE_RUPEES = 1e12
@@ -34,12 +33,13 @@ export const designChangeRequest = onCall({ timeoutSeconds: 60 }, async request 
   if (caller.portalCustomerId && caller.portalCustomerId !== customerId) throw new HttpsError('permission-denied', 'Not your booking')
   const projectId = text(booking.projectId, 200)
   const settings = await loadPhase4Settings(db)
+  const customer = customerId ? (await db.doc(`crm_customers/${customerId}`).get()).data() : undefined
   const now = new Date().toISOString()
   const ref = db.collection('crm_design_changes').doc()
   await ref.create({
     bookingId, customerId, request: description, quotePaise: null, status: 'requested', requestedBy: caller.email, requestedAt: now,
     history: [{ at: now, by: caller.email, action: 'requested', status: 'requested' }],
-    entityId: entityOfProject({ entities: settings.entities, projectMeta: settings.projectMeta }, projectId).id, projectId, archived: false, archivedAt: null, archivedBy: null,
+    entityId: entityOfProject({ entities: settings.entities, projectMeta: settings.projectMeta }, projectId).id, projectId, execEmail: execEmailOf(booking, customer), archived: false, archivedAt: null, archivedBy: null,
   })
   return { id: ref.id, status: 'requested' }
 })
@@ -111,7 +111,7 @@ export const designChangeRespond = onCall({ timeoutSeconds: 60 }, async request 
       const applicants = (customer?.data()?.applicants ?? []) as { name?: string }[]
       tx.create(db.doc(`crm_payments/${paymentId}`), {
         dealId: String(booking.dealId ?? ''), booking: text(unit?.data()?.unitNo, 40) || String(booking.dealId ?? ''), customer: text(applicants[0]?.name, 120),
-        milestone: 'Design change', due: '', amount: quotePaise / 100, paid: 0, status: 'Due', mode: '', execEmail: normaliseEmail(customer?.data()?.execEmail),
+        milestone: 'Design change', due: '', amount: quotePaise / 100, paid: 0, status: 'Due', mode: '', execEmail: execEmailOf(booking, customer?.data()),
         bookingId, customerId: String(fresh.customerId ?? ''), entityId: String(fresh.entityId ?? ''), projectId: String(fresh.projectId ?? ''),
         rowKey: 'design-change', track: 'atb', needsCertification: false, designChangeId: id,
       })

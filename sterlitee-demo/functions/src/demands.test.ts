@@ -22,7 +22,7 @@ beforeEach(() => {
   fake.reset()
   fake.docs.set('allowlist/adm@x.com', { role: 'admin' })
   fake.docs.set('allowlist/acc@x.com', { role: 'accounts' })
-  fake.docs.set('crm_bookings/B1', { number: 'B-1', customerId: 'C1', unitId: 'U1', status: 'confirmed' })
+  fake.docs.set('crm_bookings/B1', { execEmail: 'exe@x.com', number: 'B-1', customerId: 'C1', unitId: 'U1', status: 'confirmed' })
   fake.docs.set('crm_customers/C1', { applicants: [{ name: 'Ravi', email: 'r@x.com' }] })
   fake.docs.set('crm_units/U1', { project: 'Regal Park', unitNo: '12' })
   const base = { bookingId: 'B1', customerId: 'C1', projectId: 'regal', amount: 100000, paid: 0, status: 'Due' }
@@ -52,6 +52,7 @@ describe('demandDaily', () => {
     const [, demand] = demands()[0]
     expect(demand).toMatchObject({ bookingId: 'B1', paymentIds: ['P1'], amountPaise: 10000000, dueOn: '2026-12-25', status: 'open' })
     expect(demand.number).toMatch(/0001$/)
+    expect(demand.execEmail).toBe('exe@x.com')
     expect(demand.pdfPath).toMatch(/^crm-documents\/B1\/demand-/)
     expect(fake.saved).toHaveLength(1)
     // Running again creates nothing new.

@@ -106,3 +106,19 @@ describe('renderBody', () => {
     expect(mod.renderBody('design-change-quote', BUILTIN_TEMPLATES[5].body, FULL)).toContain('valid until 4 Jan 2027')
   })
 })
+
+describe('execEmail stamping', () => {
+  it('copies the booking exec email (lowercased) onto the document, falling back to the customer', async () => {
+    fake.current!.docs.set('crm_bookings/B-D1', { ...BOOKING, execEmail: 'Exec@X.com' })
+    const first = await call({ bookingId: 'B-D1', templateId: 'allotment' })
+    expect(fake.current!.docs.get(`crm_documents/${first.id}`)).toMatchObject({ execEmail: 'exec@x.com' })
+    fake.current!.docs.set('crm_bookings/B-D1', { ...BOOKING })
+    fake.current!.docs.set('crm_customers/c1', { ...CUSTOMER, execEmail: 'Cust@x.com' })
+    const second = await call({ bookingId: 'B-D1', templateId: 'booking-confirmation' })
+    expect(fake.current!.docs.get(`crm_documents/${second.id}`)).toMatchObject({ execEmail: 'cust@x.com' })
+  })
+  it('is an empty string, not missing, when nobody owns the booking', async () => {
+    const result = await call({ bookingId: 'B-D1', templateId: 'allotment' })
+    expect(fake.current!.docs.get(`crm_documents/${result.id}`)).toMatchObject({ execEmail: '' })
+  })
+})

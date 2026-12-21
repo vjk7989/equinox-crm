@@ -98,3 +98,19 @@ describe('permissions.financeRoles gate', () => {
     await expect(requireFinance(fake.db, signed('acc@x.com'), 'recordBill')).resolves.toBeTruthy()
   })
 })
+
+describe('requireFinance with a custom role', () => {
+  const setup = (financeRoles: string[]) => {
+    fake.docs.set('allowlist/eng@x.com', { role: 'site-engineer' })
+    fake.docs.set('shared_documents/crm_settings', { doc: { finance: { roles: { recordBill: ['site-engineer'] } }, permissions: { financeRoles } } })
+  }
+  it('is allowed when it is in both the outer gate and the key list', async () => {
+    setup(['site-engineer'])
+    await expect(requireFinance(fake.db, signed('eng@x.com'), 'recordBill')).resolves.toMatchObject({ actor: { role: 'site-engineer' } })
+    await expect(requireFinance(fake.db, signed('eng@x.com'), 'recordPayment')).rejects.toMatchObject({ code: 'permission-denied' })
+  })
+  it('is denied when it is in the key list but not in permissions.financeRoles', async () => {
+    setup(['accounts'])
+    await expect(requireFinance(fake.db, signed('eng@x.com'), 'recordBill')).rejects.toMatchObject({ code: 'permission-denied' })
+  })
+})

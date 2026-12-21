@@ -1,4 +1,4 @@
-export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'call-logs' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'approvals' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings' | 'gre-desk' | 'meta' | 'whatsapp' | 'bookings' | 'receivables' | 'service'
+export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'call-logs' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'approvals' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings' | 'gre-desk' | 'meta' | 'whatsapp' | 'bookings' | 'receivables' | 'service' | 'payables' | 'commissions' | 'bank-cash' | 'profitability' | 'tax-registers'
 export type Role = { id: string; label: string; person: string; email: string; description: string; home: PageId; view: PageId[]; create: PageId[]; ownOnly?: boolean; builtIn?: boolean }
 type Rows = Record<string, any>[]
 
@@ -6,10 +6,13 @@ export const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard', leads: 'Leads', deals: 'Deals', inventory: 'Inventory', visits: 'Site Visits', payments: 'Collections', tasks: 'Tasks', 'call-logs': 'Call logs', team: 'Sales Team', settings: 'Settings',
   'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', rates: 'Rates', approvals: 'Approvals', 'crm-settings': 'CRM Settings', templates: 'Templates', 'lead-statuses': 'Statuses & Stages',
   meta: 'Meta Ads', whatsapp: 'WhatsApp', 'my-hr': 'My HR', 'hr-employees': 'Employees', 'hr-recruitment': 'Recruitment', 'hr-attendance': 'Attendance & Leave', 'hr-payroll': 'Payroll', 'hr-performance': 'Performance', 'hr-exits': 'Exits', 'hr-settings': 'HR Settings', 'gre-desk': 'GRE Desk', bookings: 'Bookings', receivables: 'Receivables', service: 'Service requests',
+  payables: 'Bills and vendors', commissions: 'Commissions', 'bank-cash': 'Bank and cash', profitability: 'Profitability', 'tax-registers': 'Tax registers',
 }
 
 // my-hr is self-service for every signed-in user, so it is not a grantable module.
 export const HR_PAGES: PageId[] = ['hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings']
+// Finance pages are not part of any role's fixed view list: permissions.financeRoles decides who gets them (see withPermissions).
+export const FINANCE_PAGES: PageId[] = ['payables', 'commissions', 'bank-cash', 'profitability', 'tax-registers']
 export const MODULES: PageId[] = ['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team', 'settings', 'templates', 'lead-statuses', 'bookings', 'receivables', 'service', ...HR_PAGES]
 
 const OWN_PAGES: PageId[] = ['leads', 'deals', 'visits', 'tasks']
@@ -75,10 +78,15 @@ export const permissionChecks = (permissions: RolePermissions) => ({
 export const { canEditPricing, canChangeUnitStatus, canBookUnit, canReleaseUnit } = permissionChecks(DEFAULT_PERMISSIONS)
 export const canOpenMarketing = (role: Role, permissions: RolePermissions) => role.id === 'admin' || (Array.isArray(permissions?.marketingRoles) && permissions.marketingRoles.includes(role.id))
 
-// Applies the configurable own-records rule to built-in roles.
+// The same rule as the server and the security rules: admin always, otherwise the role must be in financeRoles. The kiosk role never.
+export const canOpenFinance = (role: Pick<Role, 'id'>, permissions: Pick<RolePermissions, 'financeRoles'>) =>
+  role.id === 'admin' || (role.id !== 'gre-desk' && Array.isArray(permissions?.financeRoles) && permissions.financeRoles.includes(role.id))
+
+// Applies the configurable own-records rule to built-in roles, and gives the finance pages to the roles in financeRoles (custom roles too).
 // A landing page never grants access: it is used only when the role can already view it.
 export const withPermissions = (role: Role, permissions: RolePermissions): Role => {
-  if (!role.builtIn) return role
-  const landing = permissions.landing[role.id]
-  return { ...role, home: landing && canView(role, landing) ? landing : role.home, ownOnly: role.id !== 'admin' && permissions.ownOnlyRoles.includes(role.id) }
+  const base = canOpenFinance(role, permissions) ? { ...role, view: [...role.view, ...FINANCE_PAGES.filter(page => !role.view.includes(page))] } : role
+  if (!base.builtIn) return base
+  const landing = permissions.landing[base.id]
+  return { ...base, home: landing && canView(base, landing) ? landing : base.home, ownOnly: base.id !== 'admin' && permissions.ownOnlyRoles.includes(base.id) }
 }

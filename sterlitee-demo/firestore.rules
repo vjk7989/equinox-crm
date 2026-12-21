@@ -175,7 +175,7 @@ service cloud.firestore {
     // Payments: admin, accounts and manager only (read and write). What was received (paid, status, paidOn, mode, reference) is written only by the recordReceipt and approval functions.
     function payNew(data) { return data.get('paid', 0) == 0 && data.get('status', 'Due') in ['Due', 'Overdue'] && !data.keys().hasAny(['paidOn', 'reference']); }
     match /crm_payments/{id} {
-      allow read: if roleIn(['admin', 'accounts', 'manager']) || (staffP4() && resource.data.get('execEmail', '') == email());
+      allow read: if roleIn(['admin', 'accounts', 'manager']) || (staffP4() && resource.data.get('execEmail', '') == email()) || finance();
       allow create: if roleIn(['admin', 'accounts', 'manager']) && createOk(request.resource.data) && payNew(request.resource.data);
       allow update: if roleIn(['admin', 'accounts', 'manager']) && updateOk(resource.data, request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['paid', 'status', 'paidOn', 'mode', 'reference']);
@@ -200,7 +200,7 @@ service cloud.firestore {
             || !(before.block.get('until', 0) > request.time.toMillis() && before.block.get('by', '') != email())));
     }
     match /crm_units/{id} {
-      allow read: if listed();
+      allow read: if listed() || finance();
       allow create: if crmWriter() && createOk(request.resource.data) && unitOk(id, request.resource.data) && !request.resource.data.keys().hasAny(unitServerKeys());
       allow update: if crmWriter() && updateOk(resource.data, request.resource.data) && unitOk(id, request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(unitServerKeys()) && unitStatusOk(resource.data, request.resource.data);
@@ -256,7 +256,7 @@ service cloud.firestore {
       allow write: if false;
     }
     match /crm_bookings/{id} {
-      allow read: if readsP4(resource.data) || portalOwns(resource.data);
+      allow read: if readsP4(resource.data) || portalOwns(resource.data) || finance();
       allow write: if false;
       match /log/{entry} {
         allow read: if readsP4(get(/databases/$(database)/documents/crm_bookings/$(id)).data);
@@ -264,7 +264,7 @@ service cloud.firestore {
       }
     }
     match /crm_receipts/{id} {
-      allow read: if readsBooked(resource.data) || portalOwns(resource.data);
+      allow read: if readsBooked(resource.data) || portalOwns(resource.data) || finance();
       allow write: if false;
       // Allocation lines follow the parent receipt; finance roles read them too.
       match /applications/{app} {
@@ -311,7 +311,7 @@ service cloud.firestore {
 
     // Public portal settings (service categories) are written by the portalConfigSync trigger and portalConfigRefresh only.
     match /portal_config/{id} { allow read: if listed() || portalId() != ''; allow write: if false; }
-    match /milestone_certs/{id} { allow read: if staffP4(); allow write: if false; }
+    match /milestone_certs/{id} { allow read: if staffP4() || finance(); allow write: if false; }
     match /number_counters/{id} { allow read, write: if false; }
 
     // Notifications are written by Cloud Functions; recipients read, mark read and delete their own.

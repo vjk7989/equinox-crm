@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_FINANCE, sanitizeFinance } from './financeSettingsLib'
-import { addDays, allocatePayment, billLedgerRow, isDuplicateBill, isInterState, parseBillInput, payablesAgeing, type BillContext, type StoredBill } from './payablesLib'
+import { addDays, allocatePayment, billLedgerRow, isDuplicateBill, isOwed, isInterState, parseBillInput, payablesAgeing, type BillContext, type StoredBill } from './payablesLib'
 
 const settings = sanitizeFinance({ tax: { homeState: 'Telangana' } })
 const ctx = (over: Partial<BillContext> = {}): BillContext => ({
@@ -130,5 +130,16 @@ describe('payablesLib duplicates, ageing, allocation', () => {
     expect(() => allocatePayment(10, [B('c', 'v1', '2026-12-10', 600, { status: 'cancelled' })])).toThrow()
     expect(() => allocatePayment(10, bills, 'oldest-due', [{ rowId: 'a', amountPaise: 700 }])).toThrow()
     expect(() => allocatePayment(1.5, bills)).toThrow()
+  })
+  it('a bill is owed unless it is cancelled, rejected or waiting for approval', () => {
+    const bill = (status: string): StoredBill => ({ id: status, vendorId: 'v1', dueOn: '2026-10-01', netPayablePaise: 100_000, paidPaise: 0, status })
+    expect(['open', 'part-paid', 'paid'].every(status => isOwed({ status }))).toBe(true)
+    expect(['cancelled', 'rejected', 'pending-approval'].some(status => isOwed({ status }))).toBe(false)
+    const out = payablesAgeing(['open', 'cancelled', 'rejected', 'pending-approval'].map(bill), '2026-12-21')
+    expect(out.outstandingPaise).toBe(100_000)
+    expect(out.byVendor).toHaveLength(1)
+    expect(billLedgerRow(bill('rejected'))).toBeNull()
+    expect(billLedgerRow(bill('pending-approval'))).toBeNull()
+    expect(allocatePayment(50_000, ['open', 'pending-approval', 'rejected'].map(bill)).map(line => line.rowId)).toEqual(['open'])
   })
 })

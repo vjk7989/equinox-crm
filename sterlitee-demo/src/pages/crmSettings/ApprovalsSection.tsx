@@ -1,6 +1,7 @@
-import { APPROVAL_TYPES, DEFAULT_APPROVALS, sanitizeApprovals, type ApprovalSettings, type ApprovalType, type Approver } from '../../../functions/src/crm/approvalsLib'
+import { APPROVAL_TYPES, DEFAULT_APPROVALS, FINANCE_APPROVAL_TYPES, sanitizeApprovals, type ApprovalSettings, type ApprovalType, type Approver } from '../../../functions/src/crm/approvalsLib'
 import { APPROVAL_LABELS } from '../../crm/approvalsClient'
 import { validEmail } from '../../data/util'
+import { paiseToRupees, rupeesToPaise } from './financeSettingsForm'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 type StepDraft = { kind: 'role' | 'person'; value: string }
@@ -12,13 +13,18 @@ export type Draft = {
   adminOverride: boolean
 }
 
+// Finance bands are stored in paise but typed in rupees; discount bands are rupees both ways.
+const isMoney = (type: ApprovalType) => FINANCE_APPROVAL_TYPES.includes(type)
+const amountText = (type: ApprovalType, upTo: number | null) => (upTo === null ? '' : isMoney(type) ? paiseToRupees(upTo) : String(upTo))
+const upToValue = (type: ApprovalType, text: string): number | null => (text.trim() === '' ? null : isMoney(type) ? rupeesToPaise(text) ?? NaN : Number(text))
+
 const stepOf = (approver: Approver): StepDraft => (approver.kind === 'person' ? { kind: 'person', value: approver.email } : { kind: 'role', value: approver.role })
 
 // Every role the admin has, plus any role that already has a stored limit, so nothing is hidden.
 export function draftOf(settings: ApprovalSettings, roleIds: string[]): Draft {
   const roles = [...new Set([...roleIds, ...Object.keys(settings.discountLimits)])]
   return {
-    chains: Object.fromEntries(APPROVAL_TYPES.map(type => [type, settings.chains[type].map(band => ({ upTo: band.upTo === null ? '' : String(band.upTo), steps: band.steps.map(stepOf) }))])) as Draft['chains'],
+    chains: Object.fromEntries(APPROVAL_TYPES.map(type => [type, settings.chains[type].map(band => ({ upTo: amountText(type, band.upTo), steps: band.steps.map(stepOf) }))])) as Draft['chains'],
     limits: roles.map(role => {
       const limit = Object.prototype.hasOwnProperty.call(settings.discountLimits, role) ? settings.discountLimits[role] : 0
       return { role, amount: limit === null ? '' : String(limit), unlimited: limit === null }
@@ -28,6 +34,7 @@ export function draftOf(settings: ApprovalSettings, roleIds: string[]): Draft {
   }
 }
 
+const moneyOk = (value: string) => rupeesToPaise(value) !== null
 const amountOk = (value: string) => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0
 
 // roleIds, when given, are the roles that exist now; a role step naming any other role is an error.
@@ -39,10 +46,11 @@ export function draftErrors(draft: Draft, roleIds?: string[]): string[] {
     if (!bands.length) errors.push(`${name}: add at least one approval band`)
     const open = bands.filter(band => band.upTo.trim() === '')
     if (open.length > 1) errors.push(`${name}: only one band can have no upper amount`)
-    const limits = bands.filter(band => band.upTo.trim() !== '' && amountOk(band.upTo)).map(band => String(Number(band.upTo)))
+    const valid = (value: string) => (isMoney(type) ? moneyOk(value) : amountOk(value))
+    const limits = bands.filter(band => band.upTo.trim() !== '' && valid(band.upTo)).map(band => String(upToValue(type, band.upTo)))
     if (new Set(limits).size !== limits.length) errors.push(`${name}: two bands have the same upper amount`)
     bands.forEach((band, index) => {
-      if (band.upTo.trim() !== '' && !amountOk(band.upTo)) errors.push(`${name}, band ${index + 1}: the upper amount must be a number, zero or more`)
+      if (band.upTo.trim() !== '' && !valid(band.upTo)) errors.push(`${name}, band ${index + 1}: the upper amount must be ${isMoney(type) ? 'an amount in rupees (at most two decimals)' : 'a number'}, zero or more`)
       if (!band.steps.length) errors.push(`${name}, band ${index + 1}: add at least one approver`)
       for (const step of band.steps) {
         if (!step.value.trim()) errors.push(`${name}, band ${index + 1}: choose ${step.kind === 'role' ? 'a role' : 'an email'} for every step`)
@@ -58,7 +66,7 @@ export function draftErrors(draft: Draft, roleIds?: string[]): string[] {
 export function settingsOf(draft: Draft): ApprovalSettings {
   return sanitizeApprovals({
     chains: Object.fromEntries(APPROVAL_TYPES.map(type => [type, draft.chains[type].map(band => ({
-      upTo: band.upTo.trim() === '' ? null : Number(band.upTo),
+      upTo: upToValue(type, band.upTo),
       steps: band.steps.map(step => (step.kind === 'person' ? { kind: 'person', email: step.value.trim() } : { kind: 'role', role: step.value.trim() })),
     }))])),
     discountLimits: Object.fromEntries(draft.limits.map(limit => [limit.role, limit.unlimited ? null : Number(limit.amount)])),
@@ -87,7 +95,7 @@ export function ApprovalsSection({ settings, save, notify, roles }: SectionProps
           <h3>{APPROVAL_LABELS[type]}</h3>
           {draft.chains[type].map((band, index) => (
             <div key={index} className="cset-grid">
-              <label><span>Up to amount (₹), blank for no upper limit</span><input inputMode="numeric" value={band.upTo} onChange={event => setBand(type, index, { ...band, upTo: event.target.value })} /></label>
+              <label><span>Up to amount (₹), blank for no upper limit</span><input inputMode="decimal" value={band.upTo} onChange={event => setBand(type, index, { ...band, upTo: event.target.value })} /></label>
               <div>
                 <span>Approvers, in order</span>
                 {band.steps.map((step, stepIndex) => {

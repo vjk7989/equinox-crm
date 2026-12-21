@@ -23,6 +23,7 @@ import { QuestionnaireSection } from './crmSettings/QuestionnaireSection'
 import { SystemSection } from './crmSettings/SystemSection'
 import { approvalSections } from './crmSettings/approvalSections'
 import { bookingSections } from './crmSettings/bookingSections'
+import { financeSections } from './crmSettings/financeSections'
 import { greSections } from './crmSettings/greSections'
 import { inventorySections } from './crmSettings/inventorySections'
 import { villaTypeSections } from './crmSettings/villaTypeSections'
@@ -64,6 +65,7 @@ export const SECTIONS: CrmSection[] = [
   ...approvalSections,
   ...bookingSections,
   ...greSections,
+  ...financeSections,
 ]
 
 export const isSectionId = (value: string) => SECTIONS.some(section => section.id === value)

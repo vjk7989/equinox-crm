@@ -1,9 +1,12 @@
-import { canView, type PageId, type Role } from './auth/roles'
+import { canView, FINANCE_PAGES, type PageId, type Role } from './auth/roles'
 
 const TAB_PRIORITY: PageId[] = ['leads', 'visits', 'tasks', 'deals', 'payments', 'inventory', 'approvals', 'dashboard', 'my-hr', 'hr-attendance', 'hr-payroll', 'bookings', 'receivables', 'service']
 
 // The role's home plus its first three viewable priority pages; the tab bar adds "More" itself.
 export const tabsFor = (role: Role): PageId[] => [role.home, ...TAB_PRIORITY.filter(id => id !== role.home && canView(role, id)).slice(0, 3)]
+
+// The Finance group of the side menu: the finance pages this role may open (withPermissions has added them when the role is in financeRoles).
+export const financePagesFor = (role: Role): PageId[] => FINANCE_PAGES.filter(page => canView(role, page))
 
 // One Settings entry; each tab is gated by the page permission it always had.
 export const SETTINGS_TABS: { id: string; label: string; page: PageId }[] = [

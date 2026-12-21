@@ -29,7 +29,8 @@ export function periodKey(date: string | Date | number, period: BudgetPeriod): s
 export const budgetDocId = (k: BudgetKey, key: string): string => `${k.entityId}_${k.projectId}_${k.departmentId}_${k.headId}_${key}`
 const slot = (k: BudgetKey, key: string): string => [k.entityId, k.projectId, k.departmentId, k.headId, key].join('\u0001')
 const isPaise = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n)
-const isActive = (b: BudgetBill): boolean => b.status !== 'cancelled'
+// A cancelled or rejected bill is not spend, the same rule the bill write path uses.
+const isActive = (b: BudgetBill): boolean => b.status !== 'cancelled' && b.status !== 'rejected'
 
 export function budgetVsActual(budgets: Budget[], bills: BudgetBill[], period: BudgetPeriod): BudgetRow[] {
   const rows = new Map<string, BudgetRow>()

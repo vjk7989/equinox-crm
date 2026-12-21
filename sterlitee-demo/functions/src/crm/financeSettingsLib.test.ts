@@ -34,7 +34,7 @@ describe('financeSettingsLib', () => {
     expect(s.tax.trackDefault.atb).toEqual({ mode: 'inclusive', rateBp: 1200 })
     expect(s.tax.trackDefault.ats.mode).toBe('exempt')
     expect(s.tax.rowTax.slab).toEqual({ mode: 'exclusive', rateBp: 1800 })
-    expect(s.budget).toEqual({ period: 'quarter', overBudget: 'block', notify: ['manager'] })
+    expect(s.budget).toEqual({ period: 'quarter', overBudget: 'block', notify: ['manager'], warnBp: 8000 })
     expect(s.cash.horizonMonths).toBe(12)
     expect(s.profit).toEqual({ revenueBasis: 'receipts', costAlloc: 'saleValue' })
     expect(s.refund).toEqual({ kind: 'percent', value: 2500, refundTds: true, byStage: [{ stageKey: 'booked', chargeBp: 1000 }] })
@@ -58,7 +58,7 @@ describe('financeSettingsLib', () => {
     expect(s.refund.value).toBe(0)
     expect(s.refund.byStage).toEqual([])
     expect(s.roles.viewFinance).toEqual(['admin', 'accounts'])
-    expect(s.roles.recordBill).toEqual(['admin', 'hr'])
+    expect(s.roles.recordBill).toEqual(['admin', 'ghost', 'hr'])
   })
   it('TDS sections: invalid rows dropped, duplicates dropped, archived (inactive) kept', () => {
     const good = { id: 'X1', label: 'Other', rateBp: { individual: 100, company: 200 }, singleLimitPaise: 5, annualLimitPaise: 9, active: false }
@@ -105,5 +105,15 @@ describe('financeSettingsLib', () => {
     expect(mayFinance('accounts', 'export')).toBe(true)
     expect(mayFinance(undefined, 'export')).toBe(false)
     expect(mayFinance('executive', 'export')).toBe(false)
+  })
+  it('budget warnBp defaults to 8000 and is clamped to 1 to 10000', () => {
+    const warn = (value: unknown) => sanitizeFinance({ budget: { warnBp: value } }).budget.warnBp
+    expect(sanitizeFinance({}).budget.warnBp).toBe(8000)
+    expect(warn(9000)).toBe(9000)
+    expect(warn(0)).toBe(1)
+    expect(warn(-5)).toBe(1)
+    expect(warn(50_000)).toBe(10_000)
+    expect(warn(8000.4)).toBe(8000)
+    for (const bad of ['80', null, NaN, undefined, {}]) expect(warn(bad)).toBe(8000)
   })
 })

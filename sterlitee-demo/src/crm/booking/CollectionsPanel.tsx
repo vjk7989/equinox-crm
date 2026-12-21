@@ -9,16 +9,17 @@ import { Field } from '../../ui/Field'
 import { Panel } from '../../ui/Panel'
 import { StatTile } from '../../ui/StatTile'
 import { inr } from '../../data/util'
-import { ReceiptDialog } from './ReceiptDialog'
-import { balanceOf, cancelReceipt, isOpening, isReversal, mayDo, paymentLedger, receiptLabel, useCollection, type Row } from '../receivablesClient'
+import { ApplyAdvanceDialog, ChargeDialog, ReceiptDialog } from './ReceiptDialog'
+import { advanceLeftOf, cancelReceipt, grossRow, isOpening, isReversal, mayDo, receiptLabel, taxContextOf, useCollection, type Row, type TaxContext } from '../receivablesClient'
 import type { BookingPanelProps } from './bookingClient'
 
 export type CollectionsPanelProps = BookingPanelProps
 type ViewProps = CollectionsPanelProps & { payments: Row[]; receipts: Row[]; loading?: boolean; failed?: boolean; retry?: () => void }
 
-export const totalsOf = (payments: Row[]) => payments.filter(payment => payment.archived !== true).reduce((sum, payment) => {
-  const row = paymentLedger(payment)
-  return { billed: sum.billed + row.amountPaise, received: sum.received + (row.paidPaise ?? 0), balance: sum.balance + balanceOf(payment) }
+// With `tax`, rows stored before GST count as what the buyer owes (row plus GST).
+export const totalsOf = (payments: Row[], tax?: TaxContext) => payments.filter(payment => payment.archived !== true).reduce((sum, payment) => {
+  const row = grossRow(payment, tax)
+  return { billed: sum.billed + row.billed, received: sum.received + row.received, balance: sum.balance + row.balance }
 }, { billed: 0, received: 0, balance: 0 })
 
 export function CollectionsView({ booking, settings, role: person, payments, receipts, loading, failed, retry }: ViewProps) {
@@ -28,9 +29,13 @@ export function CollectionsView({ booking, settings, role: person, payments, rec
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [charging, setCharging] = useState(false)
+  const [applying, setApplying] = useState<Row | null>(null)
   const role = person.id
   const canRecord = mayDo(role, 'recordReceipt', settings.bookings)
-  const totals = totalsOf(payments)
+  const tax = taxContextOf(settings)
+  const totals = totalsOf(payments, tax)
+  const advanceLeft = receipts.reduce((sum, receipt) => sum + advanceLeftOf(receipt), 0)
 
   const sendCancel = async () => {
     if (!cancelling) return
@@ -50,26 +55,33 @@ export function CollectionsView({ booking, settings, role: person, payments, rec
     { key: 'amount', header: 'Amount', render: receipt => inr((Number(receipt.amountPaise) || 0) / 100) },
     { key: 'mode', header: 'Mode', render: receipt => [receipt.mode, receipt.reference].filter(Boolean).join(' · ') },
     { key: 'status', header: 'Status', render: receipt => <Badge tone={receipt.status === 'cancelled' || isReversal(receipt) ? 'mute' : 'good'}>{isReversal(receipt) ? 'Reversal' : String(receipt.status ?? 'active')}</Badge> },
-    ...(canRecord ? [{ key: 'actions', header: '', render: (receipt: Row) => (receipt.status === 'active' && !isReversal(receipt) ? <Button size="sm" variant="link" onClick={() => { setError(''); setReason(''); setCancelling(receipt) }}>Request cancellation</Button> : null) }] : []),
+    ...(canRecord ? [{ key: 'actions', header: '', render: (receipt: Row) => {
+      if (receipt.status !== 'active' || isReversal(receipt)) return null
+      const cancel = <Button size="sm" variant="link" onClick={() => { setError(''); setReason(''); setCancelling(receipt) }}>Request cancellation</Button>
+      return advanceLeftOf(receipt) > 0 ? <><Button size="sm" variant="link" onClick={() => setApplying(receipt)}>Apply advance</Button>{cancel}</> : cancel
+    } }] : []),
   ]
   const schedule: DataColumn<Row>[] = [
     { key: 'milestone', header: 'Milestone', render: payment => String(payment.milestone ?? payment.id) },
     { key: 'due', header: 'Due', render: payment => String(payment.due ?? '') },
-    { key: 'amount', header: 'Amount', render: payment => inr(paymentLedger(payment).amountPaise / 100) },
-    { key: 'balance', header: 'Balance', render: payment => inr(balanceOf(payment) / 100) },
+    { key: 'amount', header: 'Amount', render: payment => inr(grossRow(payment, tax).billed / 100) },
+    { key: 'balance', header: 'Balance', render: payment => inr(grossRow(payment, tax).balance / 100) },
   ]
 
   return (
-    <Panel title="Collections" actions={canRecord && <Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button>}>
+    <Panel title="Collections" actions={canRecord && <><Button size="sm" onClick={() => setCharging(true)}>Add charge</Button><Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button></>}>
       {notice && <Banner tone="good">{notice}</Banner>}
       <div className="stat-grid">
         <StatTile label="Billed" value={inr(totals.billed / 100)} />
         <StatTile label="Received" value={inr(totals.received / 100)} />
         <StatTile label="Balance" value={inr(totals.balance / 100)} tone={totals.balance > 0 ? 'bad' : undefined} />
+        {advanceLeft > 0 && <StatTile label="Advance left" value={inr(advanceLeft / 100)} />}
       </div>
       <DataList label="Payment schedule" rows={payments} columns={schedule} rowKey={payment => payment.id} loading={loading} error={failed ? { message: 'Could not load the schedule', onRetry: retry ?? (() => undefined) } : undefined} empty={{ message: 'No payment schedule yet.' }} />
       <DataList label="Receipts" rows={receipts} columns={columns} rowKey={receipt => receipt.id} loading={loading} empty={{ message: 'No receipts yet.' }} />
       {recording && <ReceiptDialog booking={booking} payments={payments} settings={settings} onClose={() => setRecording(false)} onDone={number => { setRecording(false); setNotice(`Receipt ${number} recorded`) }} />}
+      {charging && <ChargeDialog booking={booking} settings={settings} onClose={() => setCharging(false)} onDone={() => { setCharging(false); setNotice('Charge added') }} />}
+      {applying && <ApplyAdvanceDialog receipt={applying} payments={payments} settings={settings} onClose={() => setApplying(null)} onDone={applied => { setApplying(null); setNotice(`${inr(applied / 100)} of advance applied`) }} />}
       {cancelling && (
         <Dialog title={`Cancel ${receiptLabel(cancelling)}`} onClose={() => setCancelling(null)} busy={busy}
           footer={requestClose => <><Button onClick={requestClose}>Back</Button><Button variant="danger" busy={busy} onClick={sendCancel}>Send for approval</Button></>}>

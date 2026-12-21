@@ -92,8 +92,14 @@ describe('financeSettingsLib edge: roles', () => {
     expect(s.roles.recordBill).toEqual(['admin', 'accounts'])
     expect(s.roles.viewFinance).toEqual(['admin'])
   })
-  it('unknown roles, non-strings and duplicates are dropped', () => {
-    expect(sanitizeFinance({ roles: { export: ['hr', 'hr', 'root', 7, null, 'admin', 'ADMIN'] } }).roles.export).toEqual(['hr', 'admin'])
+  it('non-strings and duplicates are dropped, custom role ids survive', () => {
+    expect(sanitizeFinance({ roles: { export: ['hr', 'hr', 'root', 7, null, 'admin', 'ADMIN'] } }).roles.export).toEqual(['hr', 'root', 'admin', 'ADMIN'])
+    expect(sanitizeFinance({ roles: { export: ['site-engineer', 'Site_Lead2'] } }).roles.export).toEqual(['admin', 'site-engineer', 'Site_Lead2'])
+  })
+  it('prototype keys, the kiosk role and malformed ids are dropped, admin is forced in', () => {
+    const out = sanitizeFinance({ roles: { export: ['__proto__', 'constructor', 'prototype', 'gre-desk', '', ' ', 'a b', 'x'.repeat(61), 'ok'] } }).roles.export
+    expect(out).toEqual(['admin', 'ok'])
+    expect(sanitizeFinance({ roles: { export: ['gre-desk'] } }).roles.export).toEqual(['admin'])
   })
   it('a role list given as a string falls back to the default', () => {
     expect(sanitizeFinance({ roles: { loans: 'hr' } }).roles.loans).toEqual(['admin', 'accounts'])

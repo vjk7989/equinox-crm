@@ -128,17 +128,20 @@ export function isDuplicateBill(existing: { id?: string; vendorId: string; vendo
 
 export interface StoredBill { id: string; vendorId: string; dueOn: string; netPayablePaise: number; paidPaise?: number; status?: string }
 
-/** A bill as a receiptLib ledger row (net payable is what gets settled). Cancelled bills have no row. */
+/** A bill counts as owed once it is approved to stand: not cancelled, not rejected, and not an over-budget bill still waiting for approval. */
+export const isOwed = (b: { status?: string }): boolean => b.status !== 'cancelled' && b.status !== 'rejected' && b.status !== 'pending-approval'
+
+/** A bill as a receiptLib ledger row (net payable is what gets settled). Bills that are not owed have no row. */
 export function billLedgerRow(b: StoredBill): LedgerRow | null {
-  return b.status === 'cancelled' ? null : { id: b.id, dueOn: b.dueOn, amountPaise: b.netPayablePaise, paidPaise: b.paidPaise ?? 0 }
+  return !isOwed(b) ? null : { id: b.id, dueOn: b.dueOn, amountPaise: b.netPayablePaise, paidPaise: b.paidPaise ?? 0 }
 }
 const rowsOf = (bills: StoredBill[]): LedgerRow[] => bills.map(billLedgerRow).filter((r): r is LedgerRow => r !== null)
 
 export interface PayablesAgeing { buckets: AgeingBucket[]; outstandingPaise: number; byVendor: { vendorId: string; buckets: AgeingBucket[]; outstandingPaise: number }[] }
 
-/** Overdue balances only (as receiptLib.ageing); outstandingPaise counts everything unpaid, due or not. */
+/** Overdue balances only (as receiptLib.ageing); outstandingPaise counts everything owed and unpaid, due or not. Cancelled, rejected and pending-approval bills are not owed. */
 export function payablesAgeing(bills: StoredBill[], today: string, bounds?: number[]): PayablesAgeing {
-  const live = bills.filter((b) => b.status !== 'cancelled')
+  const live = bills.filter(isOwed)
   const ids = [...new Set(live.map((b) => b.vendorId))].sort()
   const out = (list: StoredBill[]) => list.reduce((n, b) => n + outstandingPaise(billLedgerRow(b)!), 0)
   return {
@@ -153,7 +156,7 @@ export function payablesAgeing(bills: StoredBill[], today: string, bounds?: numb
 
 /** Split one vendor payment across that vendor's bills. Over-payment is refused (no vendor advances here). */
 export function allocatePayment(amountPaise: number, bills: StoredBill[], order: AllocationOrder = 'oldest-due', targets?: Allocation[]): Allocation[] {
-  bills = bills.filter((b) => b.status !== 'cancelled')
+  bills = bills.filter(isOwed)
   if (new Set(bills.map((b) => b.vendorId)).size > 1) throw new Error('a payment can settle only one vendor\'s bills')
   const res = allocate(amountPaise, rowsOf(bills), order, { targets })
   if (res.advancePaise > 0) throw new Error('payment exceeds the outstanding bills')

@@ -21,8 +21,15 @@ export const billCreate = onCall(async request => {
   const { actor, finance } = await requireFinance(db, request, 'recordBill')
   const ctx = await loadFinanceContext(db)
   const data = (request.data ?? {}) as Row
-  const tagged = resolveTags(ctx, { projectId: data.projectId, entityId: data.entityId })
+  const tagged = resolveTags(ctx, { projectId: data.projectId, entityId: data.entityId, unitId: data.unitId })
   if (!tagged.ok) throw new HttpsError('invalid-argument', tagged.error)
+  // A villa is optional: set, the bill is that villa's direct cost; blank, it is shared across the project. It must be a villa of the bill's project.
+  const unitId = tagged.tags.unitId ?? ''
+  if (data.unitId !== undefined && data.unitId !== null && typeof data.unitId !== 'string') throw new HttpsError('invalid-argument', 'Villa is not valid')
+  if (unitId) {
+    const unitSnap = await db.doc(`crm_units/${unitId}`).get()
+    if (!unitSnap.exists || text(unitSnap.data()?.project, 200) !== tagged.tags.projectId) throw new HttpsError('invalid-argument', 'Choose a villa of this project')
+  }
   const vendorId = text(data.vendorId, 200)
   const vendorSnap = vendorId ? await db.doc(`crm_vendors/${vendorId}`).get() : null
   if (!vendorSnap?.exists) throw new HttpsError('not-found', 'Vendor not found')
@@ -66,7 +73,7 @@ export const billCreate = onCall(async request => {
     if (check.result === 'block') throw new HttpsError('failed-precondition', 'This bill is over budget and over-budget bills are blocked')
     const assigned = await nextNumber(tx, entity, 'bill', bill.billDate, bill.projectId)
     const overBudget = check.result === 'ok' ? null : { mode: check.result, budgetPaise: check.budgetPaise, afterPaise: check.afterPaise, periodKey: period }
-    tx.set(ref, { ...bill, number: assigned, series: 'bill', paidPaise: 0, status: check.result === 'approval' ? 'pending-approval' : 'open', overBudget, archived: false, createdBy: actor.email, created: FieldValue.serverTimestamp() })
+    tx.set(ref, { ...bill, ...(unitId ? { unitId } : {}), number: assigned, series: 'bill', paidPaise: 0, status: check.result === 'approval' ? 'pending-approval' : 'open', overBudget, archived: false, createdBy: actor.email, created: FieldValue.serverTimestamp() })
     if (numberKey) tx.set(numberRef, { billId: ref.id, vendorId, active: true })
     tx.set(slotRef, { count: (Number(slotSnap.data()?.count) || 0) + 1, lastBillId: ref.id })
     return { number: assigned, check, overBudget }

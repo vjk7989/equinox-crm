@@ -101,6 +101,13 @@ describe('budgetLib edge: overBudgetCheck', () => {
   it.each(['flag', 'approval', 'block'] as const)('1 paisa over returns the admin mode %s', (mode) => {
     expect(overBudgetCheck([bud(1000)], [bill(600)], bill(401), 'year', mode).result).toBe(mode)
   })
+  it('rejected bills do not count, in the grid or in the check', () => {
+    expect(budgetVsActual([bud(1000)], [bill(400), bill(300, '2026-12-01', { status: 'rejected' })], 'year')[0].actualPaise).toBe(400)
+    expect(overBudgetCheck([bud(1000)], [bill(600, '2026-12-01', { status: 'rejected' })], bill(1000), 'year', 'block')).toMatchObject({ result: 'ok', actualPaise: 0 })
+  })
+  it('pending-approval bills still count as spend', () => {
+    expect(budgetVsActual([bud(1000)], [bill(400, '2026-12-01', { status: 'pending-approval' })], 'year')[0].actualPaise).toBe(400)
+  })
   it('cancelled bills do not count', () => {
     expect(overBudgetCheck([bud(1000)], [bill(600, '2026-12-01', { status: 'cancelled' })], bill(1000), 'year', 'block')).toMatchObject({ result: 'ok', actualPaise: 0 })
   })

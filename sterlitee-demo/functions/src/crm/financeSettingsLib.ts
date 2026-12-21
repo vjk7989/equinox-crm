@@ -2,9 +2,12 @@
 // Money is integer paise, rates are basis points. Bad values are dropped (default used), never thrown.
 // Everything here is admin-editable; the defaults are only a starting point (confirm GST and TDS with the CA).
 
+const UNSAFE_KEY_LIST = ['__proto__', 'constructor', 'prototype']
 export type FinanceRoleKey = 'viewFinance' | 'recordBill' | 'requestPayment' | 'recordPayment' | 'setBudget' | 'requestRefund' | 'recordRefund' | 'bankImport' | 'export' | 'commission' | 'loans'
 export const FINANCE_ROLE_KEYS: FinanceRoleKey[] = ['viewFinance', 'recordBill', 'requestPayment', 'recordPayment', 'setBudget', 'requestRefund', 'recordRefund', 'bankImport', 'export', 'commission', 'loans']
-export const FINANCE_ROLE_IDS = ['admin', 'manager', 'executive', 'accounts', 'hr', 'gre-desk']
+// Any role id of the app's format may be listed, custom roles included; the kiosk role and prototype keys never.
+const ROLE_ID = /^[A-Za-z0-9_-]{1,60}$/
+const NO_ROLE = new Set(['gre-desk', ...UNSAFE_KEY_LIST])
 
 export type TaxMode = 'exempt' | 'inclusive' | 'exclusive'
 export interface TaxRule { mode: TaxMode; rateBp: number }
@@ -63,7 +66,8 @@ export interface FinanceSettings {
   bankAccounts: BankAccount[]
   bankFormats: BankFormat[]
   ledgerMap: LedgerMap
-  budget: { period: BudgetPeriod; overBudget: OverBudget; notify: string[] }
+  // warnBp: share of a budget used (basis points) from which a line shows as near its limit.
+  budget: { period: BudgetPeriod; overBudget: OverBudget; notify: string[]; warnBp: number }
   // value: percent in bp, or paise for fixed / token-forfeit. byStage[].chargeBp = share of received kept as charge at that stage.
   refund: { kind: RefundKind; value: number; byStage: { stageKey: string; chargeBp: number }[]; refundTds: boolean }
   cash: { horizonMonths: number }
@@ -110,7 +114,7 @@ export const DEFAULT_FINANCE: FinanceSettings = {
   bankAccounts: [],
   bankFormats: [],
   ledgerMap: DEFAULT_LEDGER_MAP,
-  budget: { period: 'year', overBudget: 'flag', notify: [...ADMIN_ACCOUNTS] },
+  budget: { period: 'year', overBudget: 'flag', notify: [...ADMIN_ACCOUNTS], warnBp: 8000 },
   refund: { kind: 'by-stage', value: 0, byStage: [], refundTds: false },
   cash: { horizonMonths: 6 },
   profit: { revenueBasis: 'agreement', costAlloc: 'bua' },
@@ -122,12 +126,12 @@ const str = (v: unknown, max = 120): string | undefined => (typeof v === 'string
 const intIn = (v: unknown, min: number, max: number): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined)
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined)
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const UNSAFE_KEYS = new Set(UNSAFE_KEY_LIST)
 const BIG = 1_000_000_000_000_000 // paise ceiling (10^13 rupees)
 
 function sanitizeRoles(v: unknown, fallback: string[], adminAlways = true): string[] {
   if (!Array.isArray(v)) return [...fallback]
-  const ids = [...new Set(v.filter((x): x is string => typeof x === 'string' && FINANCE_ROLE_IDS.includes(x)))]
+  const ids = [...new Set(v.filter((x): x is string => typeof x === 'string' && ROLE_ID.test(x) && !NO_ROLE.has(x)))]
   if (adminAlways && !ids.includes('admin')) ids.unshift('admin')
   return ids
 }
@@ -273,6 +277,7 @@ export function sanitizeFinance(raw: unknown): FinanceSettings {
       period: oneOf(budget.period, ['year', 'quarter', 'month'] as const) ?? d.budget.period,
       overBudget: oneOf(budget.overBudget, ['flag', 'approval', 'block'] as const) ?? d.budget.overBudget,
       notify: sanitizeRoles(budget.notify, d.budget.notify, false),
+      warnBp: typeof budget.warnBp === 'number' && Number.isFinite(budget.warnBp) ? Math.min(10_000, Math.max(1, Math.round(budget.warnBp))) : d.budget.warnBp,
     },
     refund: sanitizeRefund(o.refund),
     cash: { horizonMonths: intIn(cash.horizonMonths, 1, 36) ?? d.cash.horizonMonths },

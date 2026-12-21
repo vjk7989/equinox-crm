@@ -237,7 +237,8 @@ describe('U8 ATS vs ATB', () => {
     const out = view({ initialTab: 'atsatb', payments })
     expect(out).toContain('₹1,500')
     expect(out).toContain('₹1,100')
-    expect(out).toContain('₹200')
+    // The page is gross: ATB (5% on top by default) owes 200 + 10 GST. The pure atsVsAtb call above has no tax context.
+    expect(out).toContain('₹210')
   })
   it('empty gives ₹0 tiles', () => {
     expect(view({ initialTab: 'atsatb' }).match(/₹0/g)?.length).toBeGreaterThanOrEqual(4)

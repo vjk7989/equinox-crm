@@ -27,6 +27,27 @@ beforeEach(() => {
   settings()
 })
 
+describe('billCreate villa', () => {
+  beforeEach(() => {
+    fake.docs.set('crm_units/U1', { unitNo: '12', project: 'regal' })
+    fake.docs.set('crm_units/U2', { unitNo: '5', project: 'other' })
+  })
+  it('stores the villa on the bill when it belongs to the project', async () => {
+    const out = await call(billCreate, 'acc@x.com', { ...bill, unitId: 'U1' })
+    expect(fake.docs.get(`crm_bills/${out.id}`)).toMatchObject({ unitId: 'U1', projectId: 'regal' })
+  })
+  it('leaves the villa off a shared bill, blank or missing', async () => {
+    const a = await call(billCreate, 'acc@x.com', bill)
+    const b = await call(billCreate, 'acc@x.com', { ...bill, vendorBillNo: 'INV-2', unitId: '' })
+    expect(fake.docs.get(`crm_bills/${a.id}`)).not.toHaveProperty('unitId')
+    expect(fake.docs.get(`crm_bills/${b.id}`)).not.toHaveProperty('unitId')
+  })
+  it('refuses a villa of another project, an unknown villa and a non-string id', async () => {
+    for (const unitId of ['U2', 'GHOST', 7, { a: 1 }]) await expect(call(billCreate, 'acc@x.com', { ...bill, unitId })).rejects.toMatchObject({ code: 'invalid-argument' })
+    expect(bills()).toHaveLength(0)
+  })
+})
+
 describe('billCreate', () => {
   it('records a bill with number, tags, tax, due date and open status', async () => {
     const out = await call(billCreate, 'acc@x.com', bill)

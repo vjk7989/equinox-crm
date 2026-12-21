@@ -2,14 +2,14 @@ import '../options'
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { tdsTable } from '../crm/payablesLib'
+import { GSTIN_PATTERN, PAN_PATTERN, vendorProblems } from '../crm/vendorLib'
 import type { FinanceSettings } from '../crm/financeSettingsLib'
 import { loadFinanceContext, requireFinance } from './financeAccess'
 
 type Row = Record<string, unknown>
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
-export const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/
-export const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
+export { PAN_PATTERN, GSTIN_PATTERN }
 
 export type VendorInput = {
   name: string; kindId: string; pan: string; gstin: string; state: string; tdsSection: string; termsDays: number; payeeKind: 'individual' | 'company'
@@ -20,20 +20,11 @@ export type VendorInput = {
 export function parseVendorInput(raw: unknown, ctx: { finance: FinanceSettings; kindIds: string[] }): VendorInput {
   const data = (raw ?? {}) as Row
   const fail = (message: string): never => { throw new HttpsError('invalid-argument', message) }
-  const name = text(data.name, 120) || fail('Name is required')
-  const kindId = text(data.kindId, 80)
-  if (!ctx.kindIds.includes(kindId)) fail('Choose a vendor kind from the list')
-  const pan = text(data.pan, 100).toUpperCase()
-  if (pan && !PAN_PATTERN.test(pan)) fail('PAN is not valid')
-  const gstin = text(data.gstin, 100).toUpperCase()
-  if (gstin && !GSTIN_PATTERN.test(gstin)) fail('GSTIN is not valid')
-  if (pan && gstin && gstin.slice(2, 12) !== pan) fail('GSTIN does not match the PAN')
-  const tdsSection = text(data.tdsSection, 40)
-  if (tdsSection && !Object.prototype.hasOwnProperty.call(tdsTable(ctx.finance), tdsSection)) fail('TDS section is not active')
+  const name = text(data.name, 120), kindId = text(data.kindId, 80), pan = text(data.pan, 100).toUpperCase(), gstin = text(data.gstin, 100).toUpperCase()
+  const tdsSection = text(data.tdsSection, 40), bankLast4 = text(data.bankLast4, 20)
+  const problem = vendorProblems({ name, kindId, pan, gstin, tdsSection, termsDays: data.termsDays, bankLast4 }, { kindIds: ctx.kindIds, tdsIds: Object.keys(tdsTable(ctx.finance)) })[0]
+  if (problem) fail(problem.message)
   const termsDays = data.termsDays === undefined || data.termsDays === '' ? 30 : Number(data.termsDays)
-  if (!Number.isInteger(termsDays) || termsDays < 0 || termsDays > 3650) fail('Payment terms must be 0 to 3650 days')
-  const bankLast4 = text(data.bankLast4, 20)
-  if (bankLast4 && !/^\d{4}$/.test(bankLast4)) fail('Give only the last 4 digits of the account')
   const contact = (data.contact ?? {}) as Row
   return {
     name, kindId, pan, gstin, state: text(data.state, 60), tdsSection, termsDays, payeeKind: data.payeeKind === 'individual' ? 'individual' : 'company',

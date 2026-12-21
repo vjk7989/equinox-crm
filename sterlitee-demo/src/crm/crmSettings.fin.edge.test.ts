@@ -58,8 +58,8 @@ describe('financeRoles always keeps admin', () => {
     const roles = sanitizeCrmSettings({ finance: { roles: Object.fromEntries(FINANCE_ROLE_KEYS.map(key => [key, ['accounts']])) } }).finance.roles
     for (const key of FINANCE_ROLE_KEYS) expect(roles[key]).toEqual(['admin', 'accounts'])
   })
-  it('unknown role ids are not kept in the per-key finance roles', () => {
-    expect(sanitizeCrmSettings({ finance: { roles: { recordBill: ['accounts', 'hacker', '__proto__'] } } }).finance.roles.recordBill).toEqual(['admin', 'accounts'])
+  it('custom role ids are kept in the per-key finance roles, prototype keys and gre-desk are not', () => {
+    expect(sanitizeCrmSettings({ finance: { roles: { recordBill: ['accounts', 'site-engineer', '__proto__', 'gre-desk'] } } }).finance.roles.recordBill).toEqual(['admin', 'accounts', 'site-engineer'])
   })
 })
 
@@ -72,7 +72,7 @@ describe('old settings documents with no finance keys get the defaults', () => {
     expect(settings.permissions.financeRoles).toEqual(['admin', 'accounts'])
   })
   it('the default budget policy is yearly, flag and notify admin and accounts (Q3, Q4)', () => {
-    expect(sanitizeCrmSettings({}).finance.budget).toEqual({ period: 'year', overBudget: 'flag', notify: ['admin', 'accounts'] })
+    expect(sanitizeCrmSettings({}).finance.budget).toEqual({ period: 'year', overBudget: 'flag', notify: ['admin', 'accounts'], warnBp: 8000 })
   })
   it('the default GST follows the decision: land exempt, construction taxed on top (Q11)', () => {
     const { trackDefault } = sanitizeCrmSettings({}).finance.tax
@@ -82,7 +82,7 @@ describe('old settings documents with no finance keys get the defaults', () => {
   })
   it('a partly stored finance key keeps the rest at defaults', () => {
     const settings = sanitizeCrmSettings({ finance: { budget: { overBudget: 'approval' } } })
-    expect(settings.finance.budget).toEqual({ period: 'year', overBudget: 'approval', notify: ['admin', 'accounts'] })
+    expect(settings.finance.budget).toEqual({ period: 'year', overBudget: 'approval', notify: ['admin', 'accounts'], warnBp: 8000 })
     expect(settings.finance.roles).toEqual(DEFAULT_FINANCE.roles)
   })
   it('the sanitised finance is not the shared default object', () => {

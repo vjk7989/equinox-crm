@@ -14,7 +14,7 @@ import { useCrm } from '../crm/context'
 import { csvFilename } from '../crm/csvExport'
 import { inr } from '../data/util'
 import {
-  ageingOf, atsVsAtb, balanceOf, certifyMilestone, downloadCsv, forecastRows, isOpening, isReversal, mayDo, ownerFilter, receiptLabel, receiptsCsv, useCollection, useSettings,
+  ageingOf, atsVsAtb, balanceOf, certifyMilestone, downloadCsv, forecastRows, isOpening, isReversal, mayDo, ownerFilter, receiptLabel, receiptRegister, receiptRegisterCsv, receiptsCsv, taxContextOf, useCollection, useSettings,
   type PanelSettings, type Row,
 } from '../crm/receivablesClient'
 
@@ -45,19 +45,23 @@ export function ReceivablesView({ settings, role, payments, receipts, certs, loa
     { key: 'booking', header: 'Booking', render: receipt => String(receipt.bookingId ?? '') },
     { key: 'amount', header: 'Amount', render: receipt => rupees(Number(receipt.amountPaise) || 0) },
     { key: 'mode', header: 'Mode', render: receipt => [receipt.mode, receipt.reference].filter(Boolean).join(' · ') },
+    { key: 'ats', header: 'ATS', render: receipt => rupees(receiptRegister(receipt).ats) },
+    { key: 'atb', header: 'ATB', render: receipt => rupees(receiptRegister(receipt).atb) },
+    { key: 'taxable', header: 'Taxable', render: receipt => rupees(receiptRegister(receipt).taxable) },
+    { key: 'gst', header: 'GST', render: receipt => rupees(receiptRegister(receipt).gst) },
     { key: 'status', header: 'Status', render: receipt => (isReversal(receipt) ? 'Reversal' : String(receipt.status ?? '')) },
   ]
-  const buckets = ageingOf(payments, settings.bookings, today)
+  const buckets = ageingOf(payments, settings.bookings, today, taxContextOf(settings))
   const ageingColumns: DataColumn<(typeof buckets)[number]>[] = [
     { key: 'label', header: 'Days overdue', render: bucket => (bucket.toDays === null ? `Over ${bucket.fromDays - 1} days` : bucket.label) },
     { key: 'ats', header: 'ATS', render: bucket => rupees(bucket.ats) },
     { key: 'atb', header: 'ATB', render: bucket => rupees(bucket.atb) },
     { key: 'total', header: 'Total', render: bucket => rupees(bucket.total) },
   ]
-  const forecastInput = forecastRows(payments, certs)
+  const forecastInput = forecastRows(payments, certs, taxContextOf(settings))
   const forecast = (period === 'week' ? forecastByWeek : forecastByMonth)(forecastInput, today)
   const owners = overdueByOwner(forecastInput, today)
-  const sides = atsVsAtb(payments)
+  const sides = atsVsAtb(payments, taxContextOf(settings))
   const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
   const milestones = payments.filter(payment => payment.needsCertification === true && payment.archived !== true)
 
@@ -80,7 +84,7 @@ export function ReceivablesView({ settings, role, payments, receipts, certs, loa
       {error && <Banner tone="bad">{error}</Banner>}
       {tab === 'receipts' && (
         <>
-          <FilterBar label="Receipts"><Button size="sm" disabled={!rows.length} onClick={() => downloadCsv(receiptsCsv(rows), csvFilename('payments').replace('payments', 'receipts'))}>Export CSV</Button></FilterBar>
+          <FilterBar label="Receipts"><Button size="sm" disabled={!rows.length} onClick={() => downloadCsv(receiptRegisterCsv(rows), csvFilename('payments').replace('payments', 'receipts'))}>Export CSV</Button></FilterBar>
           <DataList label="Receipts register" rows={rows} columns={receiptColumns} rowKey={receipt => receipt.id} loading={loading} error={error$} empty={{ message: 'No receipts yet.' }} />
         </>
       )}
@@ -113,7 +117,7 @@ export function ReceivablesView({ settings, role, payments, receipts, certs, loa
           columns={[
             { key: 'milestone', header: 'Milestone', render: payment => String(payment.milestone ?? payment.rowKey) },
             { key: 'project', header: 'Project', render: payment => String(payment.projectId ?? '') },
-            { key: 'balance', header: 'Balance', render: payment => rupees(balanceOf(payment)) },
+            { key: 'balance', header: 'Balance', render: payment => rupees(balanceOf(payment, taxContextOf(settings))) },
             { key: 'state', header: 'Certified', render: payment => {
               const key = `${payment.projectId}_${payment.rowKey}`
               if (certified.has(key)) return <Badge tone="good">Certified</Badge>

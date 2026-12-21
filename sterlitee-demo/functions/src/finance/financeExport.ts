@@ -4,7 +4,8 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { formatRupees } from '../crm/moneyLib'
 import { payablesAgeing, type StoredBill } from '../crm/payablesLib'
 import { dayNumber, istToday } from '../crm/receiptLib'
-import { csvText, gstCsv, gstInput, gstOutput, inPeriod, tdsCsv, tdsPayable, tdsReceivable, type GstParts, type RegBill, type RegPayout, type RegReceipt, type TdsReceipt } from '../crm/registersLib'
+import { csvText, gstCsv, gstInput, gstOutput, inPeriod, tdsCsv, tdsPayable, tdsReceivable } from '../crm/registersLib'
+import { billDocs, buyerTdsRows, gstInputRows, gstOf, gstOutputRows, num, receiptDocs, tdsBillRows, tdsPayoutRows, text, untaxedReceiptCount } from '../crm/registersRowsLib'
 import { buildTallyXml, type ExportBill, type ExportPayment, type ExportReceipt, type ExportRefund } from '../crm/tallyExportLib'
 import { zohoBills, zohoCustomerPayments, zohoVendorPayments } from '../crm/zohoExportLib'
 import { TDS_MODE, validDate } from '../receipts'
@@ -14,19 +15,6 @@ type Row = Record<string, unknown>
 export const EXPORT_KINDS = ['tally', 'zoho-payments', 'zoho-bills', 'zoho-vendor-payments', 'gst-output', 'gst-input', 'tds-payable', 'tds-receivable', 'payables-ageing'] as const
 type ExportKind = (typeof EXPORT_KINDS)[number]
 const MAX_DAYS = 366
-const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
-const num = (value: unknown) => (Number.isFinite(value) ? Number(value) : 0)
-
-// A stored Timestamp (or millisecond number) as an IST date; anything else gives undefined.
-function istDateOf(value: unknown): string | undefined {
-  const ms = typeof value === 'number' ? value : typeof (value as { toMillis?: unknown } | null)?.toMillis === 'function' ? (value as { toMillis: () => number }).toMillis() : undefined
-  return ms === undefined ? undefined : istToday(ms)
-}
-const gstOf = (tax: unknown): number => { const t = (tax ?? {}) as Row; return num(t.cgst) + num(t.sgst) + num(t.igst) }
-const partsOf = (tax: unknown): GstParts => {
-  const t = (tax ?? {}) as Row
-  return { taxablePaise: num(t.taxable ?? t.taxablePaise), cgst: num(t.cgst), sgst: num(t.sgst), igst: num(t.igst) }
-}
 
 async function entityDocs(db: Firestore, collection: string, entityId: string): Promise<{ id: string; data: Row }[]> {
   return (await db.collection(collection).where('entityId', '==', entityId).get()).docs.map(doc => ({ id: doc.id, data: doc.data() as Row }))
@@ -62,8 +50,8 @@ export const financeExport = onCall({ timeoutSeconds: 120, memory: '512MiB' }, a
   let result: { filename: string; mime: string; content: string; count: number }
   const csv = (name: string, content: string, count: number) => ({ filename: `${name}-${tag}.csv`, mime: 'text/csv', content, count })
 
-  const receiptRows = async () => (await entityDocs(db, 'crm_receipts', entity.id)).filter(item => !item.data.reversalOf)
-  const billRows = async () => (await entityDocs(db, 'crm_bills', entity.id)).filter(item => item.data.status !== 'cancelled' && item.data.status !== 'rejected')
+  const receiptRows = async () => receiptDocs(await entityDocs(db, 'crm_receipts', entity.id))
+  const billRows = async () => billDocs(await entityDocs(db, 'crm_bills', entity.id))
   const paidPayments = async () => (await entityDocs(db, 'crm_vendor_payments', entity.id)).filter(item => item.data.status === 'paid' && !item.data.reversalOf && inPeriod(text(item.data.paidOn, 10), period))
   const vendorNames = async (ids: string[]) => namesOf(db, 'crm_vendors', ids, data => text(data.name, 120))
 
@@ -110,23 +98,23 @@ export const financeExport = onCall({ timeoutSeconds: 120, memory: '512MiB' }, a
     warnings.push(...built.missing.map(item => `Not exported, mapping missing: ${item}`))
     result = csv('zoho-vendor-payments', built.csv, built.count)
   } else if (kind === 'gst-output') {
-    const all = (await receiptRows()).filter(item => !item.data.opening && item.data.tax)
-    const rows: RegReceipt[] = all.filter(item => item.data.status === 'active' || item.data.status === 'cancelled').map(item => ({ id: text(item.data.number, 80) || item.id, date: text(item.data.receivedOn, 10), ...(item.data.status === 'cancelled' && istDateOf(item.data.cancelledAt) ? { cancelledOn: istDateOf(item.data.cancelledAt) } : {}), tax: partsOf(item.data.tax) }))
+    const all = await receiptRows()
+    const rows = gstOutputRows(all)
     const register = gstOutput(rows, period)
-    left((await receiptRows()).filter(item => !item.data.opening && !item.data.tax && inPeriod(text(item.data.receivedOn, 10), period)).length, 'receipt(s) with no GST record')
+    left(untaxedReceiptCount(await receiptRows(), period), 'receipt(s) with no GST record')
     result = csv('gst-output', gstCsv(register), register.rows.length)
   } else if (kind === 'gst-input') {
     const names = await vendorNames((await billRows()).map(item => text(item.data.vendorId, 200)))
-    const rows: RegBill[] = (await billRows()).map(item => ({ id: text(item.data.number, 80) || item.id, date: text(item.data.billDate, 10), vendor: names.get(text(item.data.vendorId, 200)) || '', gst: { ...partsOf({ ...((item.data.tax ?? {}) as Row), taxable: item.data.taxablePaise }) } }))
+    const rows = gstInputRows(await billRows(), names)
     const register = gstInput(rows, period)
     result = csv('gst-input', gstCsv(register), register.rows.length)
   } else if (kind === 'tds-payable') {
-    const bills: RegBill[] = (await billRows()).map(item => ({ id: text(item.data.number, 80) || item.id, date: text(item.data.billDate, 10), tdsSection: text(item.data.tdsSection, 40), tdsPaise: num(item.data.tdsPaise) }))
-    const payouts: RegPayout[] = (await entityDocs(db, 'crm_commission_payouts', entity.id)).filter(item => item.data.status === 'paid').map(item => ({ id: text(item.data.number, 80) || item.id, date: text(item.data.paidOn, 10), tdsSection: text(item.data.tdsSection, 40), tdsPaise: num(item.data.tdsPaise) }))
+    const bills = tdsBillRows(await billRows())
+    const payouts = tdsPayoutRows(await entityDocs(db, 'crm_commission_payouts', entity.id))
     const rows = tdsPayable(bills, payouts, period)
     result = csv('tds-payable', tdsCsv(rows), rows.length)
   } else if (kind === 'tds-receivable') {
-    const rows: TdsReceipt[] = (await receiptRows()).filter(item => item.data.status === 'active' && item.data.mode === TDS_MODE).map(item => ({ id: text(item.data.number, 80) || item.id, date: text(item.data.receivedOn, 10), tdsPaise: num(item.data.amountPaise), challan: text(item.data.reference, 100), is26QB: true }))
+    const rows = buyerTdsRows(await receiptRows(), TDS_MODE)
     const register = tdsReceivable(rows, period)
     result = csv('tds-receivable', csvText(['Date', 'Ref', 'Challan', 'TDS'], [...register.rows.map(row => [row.date, row.id, row.challan ?? '', formatRupees(row.tdsPaise)]), ['Total', '', '', formatRupees(register.totalPaise)]]), register.rows.length)
   } else {

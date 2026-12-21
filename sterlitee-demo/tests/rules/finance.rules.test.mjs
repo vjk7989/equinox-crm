@@ -124,3 +124,34 @@ describe('receipt applications', () => {
     await assertFails(setDoc(doc(as(ADMIN), 'crm_receipts/r1/applications/a2'), { a: 1 }))
   })
 })
+
+describe('finance roles read the records the finance pages build on', () => {
+  const READ = ['crm_receipts/r1', 'crm_payments/p1', 'milestone_certs/m1', 'crm_bookings/b1', 'crm_units/u1']
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'crm_payments/p1'), { bookingId: 'b1', execEmail: 'someone@example.com' })
+      await setDoc(doc(db, 'milestone_certs/m1'), { rowKey: 'k' })
+      await setDoc(doc(db, 'crm_bookings/b1'), { execEmail: 'someone@example.com', status: 'confirmed' })
+      await setDoc(doc(db, 'crm_units/u1'), { name: 'Villa 1' })
+    })
+  })
+  it('a custom role in financeRoles reads receipts, payments, certifications, bookings and units, and writes none', async () => {
+    await settings({ financeRoles: ['accounts', 'auditor'] })
+    for (const path of READ) {
+      await assertSucceeds(getDoc(doc(as(AUDITOR), path)))
+      await assertFails(updateDoc(doc(as(AUDITOR), path), { a: 1 }))
+      await assertFails(deleteDoc(doc(as(AUDITOR), path)))
+    }
+    for (const c of ['crm_receipts', 'crm_payments', 'crm_bookings']) await assertSucceeds(getDocs(collection(as(AUDITOR), c)))
+  })
+  it('the same role outside financeRoles still cannot read the booking records', async () => {
+    await settings({ financeRoles: ['accounts'] })
+    for (const path of ['crm_receipts/r1', 'crm_payments/p1', 'milestone_certs/m1', 'crm_bookings/b1']) await assertFails(getDoc(doc(as(AUDITOR), path)))
+  })
+  it('an executive reads what it could before and nothing more', async () => {
+    await settings({ financeRoles: ['accounts', 'auditor'] })
+    for (const path of ['crm_receipts/r1', 'crm_payments/p1', 'crm_bookings/b1']) await assertFails(getDoc(doc(as(EXEC), path)))
+    for (const path of ['milestone_certs/m1', 'crm_units/u1']) await assertSucceeds(getDoc(doc(as(EXEC), path)))
+  })
+})

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PERMISSIONS, ROLES, canView, sanitizePermissions, withPermissions, type Role } from './roles'
+import { DEFAULT_PERMISSIONS, FINANCE_PAGES, ROLES, canView, sanitizePermissions, withPermissions, type Role } from './roles'
 
 // A9: built-in landing pages; admin-editable landing is sanitised and never grants access.
 const role = (id: string) => ROLES.find(item => item.id === id) as Role
+
+// The finance pages come from financeRoles, not from the landing page, so they are set aside here.
+const withoutFinance = (view: readonly string[]) => view.filter(page => !(FINANCE_PAGES as readonly string[]).includes(page))
 
 describe('A9 built-in homes', () => {
   it.each([
@@ -62,7 +65,7 @@ describe('A9 landing never grants access', () => {
     const applied = withPermissions(role(id), sanitizePermissions({ landing: { [id]: page } }))
     expect(applied.home).toBe(role(id).home)
     expect(canView(applied, page as never)).toBe(false)
-    expect(applied.view).toEqual(role(id).view)
+    expect(withoutFinance(applied.view)).toEqual(role(id).view)
   })
 
   it('my-hr is viewable by everyone, so it is an allowed landing', () => {
@@ -77,7 +80,7 @@ describe('A9 landing never grants access', () => {
   it('landing does not change the role\'s view or create lists', () => {
     const applied = withPermissions(role('admin'), sanitizePermissions({ landing: { admin: 'leads' } }))
     expect(applied.home).toBe('leads')
-    expect(applied.view).toEqual(role('admin').view)
+    expect(withoutFinance(applied.view)).toEqual(role('admin').view)
     expect(applied.create).toEqual(role('admin').create)
   })
 })

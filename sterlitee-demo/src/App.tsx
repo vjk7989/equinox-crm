@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
+import { FileSpreadsheet, HandCoins, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
 import * as D from './data'
 import { inr, inrExact, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, EmptyState, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -14,7 +14,8 @@ import { buildLeadViewContext, isArchived, matchesLeadView, visibleLeadViews } f
 import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
 import { istDate, istToday } from './pages/myDay'
 import { NoAccess } from './auth/Login'
-import { PAGE_LABELS, canCreate, canOpenMarketing, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
+import { mayFinance } from '../functions/src/crm/financeSettingsLib'
+import { FINANCE_PAGES, PAGE_LABELS, canCreate, canOpenMarketing, canView, isPageId, scopeRows, seesAllRecords, withPermissions, type PageId, type Role } from './auth/roles'
 import { buildDirectory, findUser, roleForUser, type Directory } from './auth/directory'
 import { logAudit, logEvent } from './auth/activityLog'
 import { useSharedDocuments, type ToastAction } from './auth/useSharedDocuments'
@@ -74,6 +75,11 @@ import { LeadStatuses } from './pages/LeadStatuses'
 import { Templates } from './pages/Templates'
 import { Bookings } from './pages/Bookings'
 import { Receivables } from './pages/Receivables'
+import { PayablesPage } from './pages/Payables'
+import { Commissions } from './pages/Commissions'
+import { BankCash } from './pages/BankCash'
+import { Profitability } from './pages/Profitability'
+import { TaxRegisters } from './pages/TaxRegisters'
 import { ServiceRequests } from './pages/ServiceRequests'
 import { AppearanceSettings, ModeSwitch, WorkspaceSettings } from './pages/Appearance'
 import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } from './theme'
@@ -172,6 +178,11 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'bookings', label: 'Bookings', icon: BookMarked },
   { id: 'receivables', label: 'Receivables', icon: Receipt },
   { id: 'service', label: 'Service requests', icon: LifeBuoy },
+  { id: 'payables', label: 'Bills and vendors', icon: ReceiptText },
+  { id: 'commissions', label: 'Commissions', icon: HandCoins },
+  { id: 'bank-cash', label: 'Bank and cash', icon: Landmark },
+  { id: 'profitability', label: 'Profitability', icon: TrendingUp },
+  { id: 'tax-registers', label: 'Tax registers', icon: FileSpreadsheet },
   { id: 'call-logs', label: 'Call logs', icon: PhoneCall },
   { id: 'meta', label: 'Meta Ads', icon: Target },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
@@ -277,6 +288,9 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
   const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
+  const financeNav = navItems(FINANCE_PAGES)
+  // Finance settings live in CRM Settings, which only admin opens.
+  const openFinanceSettings = (section: string) => (role.id === 'admin' ? () => go('settings/crm/' + section) : undefined)
   const hrNav = navItems(['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings'])
   const admin = role.home !== 'settings' && settingsTabs.length ? NAV.filter(n => n.id === 'settings') : []
   const homeNav = NAV.find(n => n.id === role.home)!
@@ -366,6 +380,8 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
           {link(homeNav)}
           <div className="nav-h">Workspace</div>
           {workspace.map(link)}
+          {financeNav.length > 0 && <div className="nav-h">Finance</div>}
+          {financeNav.map(link)}
           {hrNav.length > 0 && <div className="nav-h">HR</div>}
           {hrNav.map(link)}
           {admin.length > 0 && <div className="nav-h">Admin</div>}
@@ -406,6 +422,11 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
         {allowed && pageBase === 'bookings' && <Bookings />}
         {allowed && pageBase === 'receivables' && <Receivables />}
         {allowed && pageBase === 'service' && <ServiceRequests />}
+        {allowed && pageBase === 'payables' && <PayablesPage />}
+        {allowed && pageBase === 'commissions' && <Commissions onOpenSettings={openFinanceSettings('commission')} canAct={mayFinance(role.id, 'commission', crmSettings.finance)} />}
+        {allowed && pageBase === 'bank-cash' && <BankCash onOpenSettings={openFinanceSettings('finance')} canAct={mayFinance(role.id, 'bankImport', crmSettings.finance)} />}
+        {allowed && pageBase === 'profitability' && <Profitability onOpenSettings={openFinanceSettings('finance')} />}
+        {allowed && pageBase === 'tax-registers' && <TaxRegisters />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
         {allowed && pageBase === 'meta' && <MetaHub key={pageParam ?? ''} initialTab={pageParam} isAdmin={role.id === 'admin'} save={change => updateDocument('crm_settings', change)} notify={notify} />}
         {allowed && page === 'whatsapp' && <WhatsApp notify={notify} leadNames={Object.fromEntries(scopeRows(role, 'leads', store.leads).map(lead => [String(lead.id), String(lead.name ?? '')]))} templates={documents.templates.templates} statuses={orderedStatuses.map(status => ({ id: status.id, label: status.label }))} canBulk={canOpenMarketing(role, crmSettings.permissions)} />}

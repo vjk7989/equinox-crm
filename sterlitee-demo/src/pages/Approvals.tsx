@@ -3,7 +3,8 @@ import { ageText, approvalLabel, approverText, decideApproval, myRequests, paylo
 import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { useSubmit } from '../crm/useSubmit'
-import { fmtDT, inr } from '../data/util'
+import { FINANCE_APPROVAL_TYPES } from '../../functions/src/crm/approvalsLib'
+import { fmtDT, inr, inrExact } from '../data/util'
 import { Tabs } from '../hr/hrUi'
 import { EmptyState, SkeletonRows, TopBar } from '../ui'
 import { Badge } from '../ui/Badge'
@@ -12,7 +13,9 @@ import { Panel } from '../ui/Panel'
 import '../styles/pages.css'
 
 const ACTIONS: Record<string, string> = { submit: 'Requested', 'auto-approve': 'Approved automatically', approve: 'Approved', reduce: 'Approved at a lower amount', reject: 'Rejected' }
-const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : row.type === 'receipt-cancel' ? inr(value / 100) : String(value))
+// Finance amounts are paise; the server never lets an approver lower them, so they only show.
+const isFinance = (row: ApprovalRow) => FINANCE_APPROVAL_TYPES.includes(row.type as never)
+const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : row.type === 'receipt-cancel' ? inr(value / 100) : isFinance(row) ? inrExact(value / 100) : String(value))
 
 function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) => void }) {
   const [note, setNote] = useState('')
@@ -43,7 +46,7 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
     <>
       <div className="ap-acts">
         <button type="button" className="btn pri" disabled={save.busy} onClick={() => setAsking('approve')}>Approve</button>
-        {row.amount > 0 && <button type="button" className="btn" aria-expanded={lowerOpen} onClick={() => setLowerOpen(!lowerOpen)}>Approve a lower amount</button>}
+        {row.amount > 0 && !isFinance(row) && <button type="button" className="btn" aria-expanded={lowerOpen} onClick={() => setLowerOpen(!lowerOpen)}>Approve a lower amount</button>}
         <button type="button" className="btn" disabled={save.busy} onClick={() => setAsking('reject')}>Reject</button>
       </div>
       {lowerOpen && row.amount > 0 && (

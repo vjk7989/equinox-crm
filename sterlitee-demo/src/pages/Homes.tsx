@@ -27,6 +27,8 @@ import { MODULES, PAGE_LABELS, canCreate, canView, scopeRows, type Role } from '
 type Row = Record<string, any>
 type Store = Record<string, Row[]>
 
+const LOCKED_ADMIN_HINT = "The main admin account can't be changed here"
+
 export function AdminConsole({ store, directory, currentEmail, onChange, sync }: { store: Store; directory: Directory; currentEmail: string; onChange: (update: (data: AccessData) => AccessData) => void; sync: SyncStatus }) {
   const [roleModal, setRoleModal] = useState<{ editing: Role | null } | null>(null)
   const [userModal, setUserModal] = useState(false)
@@ -77,9 +79,9 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
             return <tr key={user.email}><td><span className="av sm">{initials(user.name)}</span> {user.name}</td><td>{user.email}</td><td><Chip v={roleLabel(user.roleId)} /></td><td><Chip v={user.status} /></td><td>{employeeOf(user.email)?.name ?? <span className="muted">No employee record</span>}</td><td>{summary?.lastLogin[user.email] ? fmtStamp(summary.lastLogin[user.email]) : '—'}</td>
               <td className="td-acts"><div className="acts">
                 <select className="mini" aria-label={`Change role for ${user.name}`} value={user.roleId} disabled={protectedUser} onChange={e => void run(user.status === 'Deactivated' ? [] : [() => setAllowlistEntry(user.email, e.target.value)], () => onChange(data => setUserRole(data, user, e.target.value)))}>{roles.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}</select>
-                <button className="btn" disabled={protectedUser} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
-                <button className="btn" disabled={protectedUser} onClick={() => setPasswordFor(user)}>Reset password</button>
-                <button className="btn" disabled={protectedUser || self} onClick={() => setOffboarding(user)}>Offboard</button>
+                <button className="btn" disabled={protectedUser} title={protectedUser ? LOCKED_ADMIN_HINT : user.status === 'Deactivated' ? 'Let this person sign in again' : 'Stop this person signing in'} onClick={() => { const reactivate = user.status === 'Deactivated'; void run([() => setStaffDisabled(user.email, !reactivate), () => (reactivate ? setAllowlistEntry(user.email, user.roleId) : removeAllowlistEntry(user.email))], () => onChange(data => setUserStatus(data, user, reactivate ? 'Active' : 'Deactivated'))) }}>{user.status === 'Deactivated' ? 'Reactivate' : 'Deactivate'}</button>
+                <button className="btn" disabled={protectedUser} title={protectedUser ? LOCKED_ADMIN_HINT : undefined} onClick={() => setPasswordFor(user)}>Reset password</button>
+                <button className="btn" disabled={protectedUser || self} title={protectedUser ? LOCKED_ADMIN_HINT : self ? 'You cannot offboard your own account' : undefined} onClick={() => setOffboarding(user)}>Offboard</button>
                 <button className="ico" aria-label={`Delete ${user.name}`} title={protectedUser ? 'The primary admin cannot be deleted' : self ? 'You cannot delete your own account' : 'Delete user'} disabled={protectedUser || self} onClick={() => removeUserRow(user)}><Trash2 size={14} /></button>
               </div></td></tr>
           })}</tbody></table></div></div>

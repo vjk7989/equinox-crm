@@ -2,7 +2,7 @@ import { DEFAULT_SCHEDULING, type SchedulingSettings } from '../../functions/src
 import { fmtDT } from '../data/util'
 
 export type ScheduleKind = 'call' | 'site_visit' | 'meeting' | 'task'
-export type ScheduleInput = { kind: ScheduleKind; leadId: string; leadName: string; project: string; start: string; minutes: number; exec: string; notes: string }
+export type ScheduleInput = { kind: ScheduleKind; leadId: string; leadName: string; project: string; start: string; minutes: number; exec: string; notes: string; title?: string; status?: 'Open' | 'Done' }
 type Row = Record<string, string | number>
 export type ScheduledRow = { table: 'tasks' | 'visits'; row: Row } | { error: string }
 
@@ -31,8 +31,21 @@ export function buildScheduledRow(input: ScheduleInput, now = Date.now(), schedu
     return { table: 'visits', row: { ...common, id: 'V-' + now, when: start.toISOString(), lead: input.leadName.trim(), project: input.project, status: 'Scheduled', feedback: '' } }
   }
   const label = kindLabel(input.kind, scheduling)
-  const title = input.leadName.trim() ? `${label}: ${input.leadName.trim()}` : label
+  const typed = (input.title ?? '').trim()
+  const title = typed || (input.leadName.trim() ? `${label}: ${input.leadName.trim()}` : label)
   return { table: 'tasks', row: { ...common, id: 'T-' + now, title, kind: input.kind, lead: input.leadName.trim(), start: start.toISOString(), status: 'Open', notes: input.notes.trim() } }
+}
+
+// A task needs a title of its own, or a linked lead to name it after. Site visits are named after their lead already.
+export const titleMissing = (input: Pick<ScheduleInput, 'kind' | 'title' | 'leadName'>): boolean => input.kind !== 'site_visit' && !(input.title ?? '').trim() && !input.leadName.trim()
+
+// What an edit of an existing task writes. The assignee and the lead stay as they were.
+export function taskChanges(input: ScheduleInput, scheduling: SchedulingSettings = DEFAULT_SCHEDULING): { changes: Record<string, string | number> } | { error: string } {
+  const built = buildScheduledRow(input, Date.now(), scheduling)
+  if ('error' in built) return built
+  if (built.table !== 'tasks') return { error: 'Edit site visits from the Site Visits page' }
+  const { title, kind, start, end, notes } = built.row
+  return { changes: { title, kind, start, end, notes, status: input.status ?? 'Open' } }
 }
 
 // Timeline text for the lead record; the activity log is separate from the calendar event.

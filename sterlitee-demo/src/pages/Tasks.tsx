@@ -5,7 +5,8 @@ import { EmptyState } from '../ui/EmptyState'
 import { fmtDT } from '../data/util'
 import { useCrmSettings } from '../crm/crmSettings'
 import { missingVisitFields } from '../crm/formSettings'
-import { kindLabel, type ScheduleKind } from '../crm/schedule'
+import { kindLabel, taskChanges, type ScheduleKind } from '../crm/schedule'
+import { ScheduleModal } from '../crm/ScheduleModal'
 import { Chip, SkeletonRows, TopBar } from '../ui'
 import { Dialog } from '../ui/Dialog'
 import { Banner } from '../ui/Banner'
@@ -16,14 +17,14 @@ import { useSubmit } from '../crm/useSubmit'
 
 type Row = Record<string, any>
 type Filter = 'Open' | 'Done' | 'All'
-type Item = { id: string; leadId: string; source: 'task' | 'visit'; title: string; kind: ScheduleKind; lead: string; exec: string; start: string; state: 'Open' | 'Done' | 'Cancelled'; calSync: string; row: Row }
+type Item = { id: string; leadId: string; source: 'task' | 'visit'; title: string; kind: ScheduleKind; lead: string; exec: string; start: string; state: 'Open' | 'Done' | 'Cancelled'; calSync: string; notes: string; row: Row }
 // leads and patchLead let the feedback dialog ask for the lead fields the admin requires before a visit is done; without them there is no extra step.
-type TasksProps = { loading?: boolean; tasks: Row[]; visits: Row[]; leads?: Row[]; role: Role; actions: { patchLead?: (id: string, changes: Row) => void | Promise<void>; patchTask: (id: string, changes: Row) => void; patchVisit: (id: string, changes: Row) => void; checkIn?: (id: string, place: { lat: number; lng: number } | null) => Promise<void>; onNew?: () => void } }
+type TasksProps = { loading?: boolean; tasks: Row[]; visits: Row[]; leads?: Row[]; staffNames?: string[]; role: Role; actions: { patchLead?: (id: string, changes: Row) => void | Promise<void>; patchTask: (id: string, changes: Row) => void; patchVisit: (id: string, changes: Row) => void; checkIn?: (id: string, place: { lat: number; lng: number } | null) => Promise<void>; onNew?: () => void } }
 
 const VISIT_STATE: Record<string, Item['state']> = { Scheduled: 'Open', Rescheduled: 'Open', Completed: 'Done', 'No-show': 'Cancelled', Cancelled: 'Cancelled' }
 
-const fromTask = (task: Row): Item => ({ id: task.id, leadId: task.leadId ?? '', source: 'task', title: task.title, kind: task.kind, lead: task.lead ?? '', exec: task.exec, start: task.start, state: task.status, calSync: task.calSync ?? '', row: task })
-const fromVisit = (visit: Row): Item => ({ id: visit.id, leadId: visit.leadId ?? '', source: 'visit', title: `Site visit: ${visit.lead}`, kind: 'site_visit', lead: visit.lead, exec: visit.exec, start: visit.when, state: VISIT_STATE[visit.status] ?? 'Open', calSync: visit.calSync ?? '', row: visit })
+const fromTask = (task: Row): Item => ({ id: task.id, leadId: task.leadId ?? '', source: 'task', title: task.title, kind: task.kind, lead: task.lead ?? '', exec: task.exec, start: task.start, state: task.status, calSync: task.calSync ?? '', notes: String(task.notes ?? ''), row: task })
+const fromVisit = (visit: Row): Item => ({ id: visit.id, leadId: visit.leadId ?? '', source: 'visit', title: `Site visit: ${visit.lead}`, kind: 'site_visit', lead: visit.lead, exec: visit.exec, start: visit.when, state: VISIT_STATE[visit.status] ?? 'Open', calSync: visit.calSync ?? '', notes: '', row: visit })
 
 // Open items come first, soonest on top; finished ones follow, newest first.
 const byPriority = (a: Item, b: Item) => (a.state === 'Open' ? 0 : 1) - (b.state === 'Open' ? 0 : 1) || (a.state === 'Open' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start))
@@ -41,7 +42,7 @@ function SyncBadge({ item }: { item: Item }) {
 
 const REQUIRED_LEAD_LISTS = { config: { label: 'Config', list: 'configs' }, budgetRange: { label: 'Budget', list: 'budgetRanges' } } as const
 
-export function Tasks({ tasks, visits, leads = [], role, actions, loading = false }: TasksProps) {
+export function Tasks({ tasks, visits, leads = [], staffNames = [], role, actions, loading = false }: TasksProps) {
   const { scheduling, fields, lists, forms } = useCrmSettings()
   const [feedback, setFeedback] = useState<Item | null>(null)
   const [entered, setEntered] = useState<CustomValues>({})
@@ -49,10 +50,11 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
   const [feedbackErrors, setFeedbackErrors] = useState<Record<string, string>>({})
   const checkInSave = useSubmit()
   const [q, setQ] = useState('')
+  const [editing, setEditing] = useState<Item | null>(null)
   const [filter, setFilter] = useState<Filter>('Open')
   const search = q.trim().toLowerCase()
   const list = [...tasks.map(fromTask), ...visits.map(fromVisit)]
-    .filter(item => (filter === 'All' || item.state === filter) && (!search || (item.title + item.lead + item.exec).toLowerCase().includes(search)))
+    .filter(item => (filter === 'All' || item.state === filter) && (!search || (item.title + item.lead + item.exec + item.notes).toLowerCase().includes(search)))
     .sort(byPriority)
   const calendarDown = role.id === 'admin' && [...tasks, ...visits].some(row => row.calSync === 'error')
   const editable = (item: Item) => item.state !== 'Cancelled' && canCreate(role, item.source === 'task' ? 'tasks' : 'visits')
@@ -96,13 +98,14 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
       <div className="panel tasks">
       {loading && !tasks.length && !visits.length && <SkeletonRows />}
       {list.map(item => (
-        <div key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '')}>
+        <div key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '') + (item.source === 'task' && editable(item) ? ' openable' : '')} onClick={event => { if (item.source === 'task' && editable(item) && !(event.target as HTMLElement).closest('a,button,input')) setEditing(item) }}>
           <input type="checkbox" aria-label={`Mark ${item.title} done`} checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
-          <span className="tt">{item.leadId ? <a href={'#/leads/' + encodeURIComponent(item.leadId)}>{item.title}</a> : item.title}</span>
+          <span className="tt">{item.leadId ? <a href={'#/leads/' + encodeURIComponent(item.leadId)}>{item.title}</a> : item.title}{item.notes && <small className="tnote muted" title={item.notes}>{item.notes}</small>}</span>
           <Chip v={kindLabel(item.kind, scheduling)} />
           <span className="muted">{item.exec}</span>
           <span className="muted">{item.start ? fmtDT(item.start) : '—'}</span>
           <SyncBadge item={item} />
+          {item.source === 'task' && editable(item) && <button type="button" className="btn" aria-label={`Edit ${item.title}`} onClick={() => setEditing(item)}>Edit</button>}
           {item.source === 'visit' && item.row.checkedInAt && <span className="muted" title={item.row.checkInLat ? 'Location recorded' : undefined}><MapPin size={12} /> Checked in {fmtDT(String(item.row.checkedInAt))}</span>}
           {item.source === 'visit' && actions.checkIn && editable(item) && canCheckIn({ when: item.start, status: String(item.row.status), checkedInAt: item.row.checkedInAt ? String(item.row.checkedInAt) : undefined }, today) && <button type="button" className="btn" disabled={checkInSave.busy} onClick={event => { event.preventDefault(); checkIn(item) }}>Check in</button>}
         </div>
@@ -123,5 +126,11 @@ export function Tasks({ tasks, visits, leads = [], role, actions, loading = fals
       })}
       <CustomFieldInputs entity="visits" recordId={feedback.id} values={{ ...customValuesOf(feedback.row), ...entered }} errors={feedbackErrors} only={isFeedback} onChange={(id, value) => setEntered(current => ({ ...current, [id]: value }))} />
     </Dialog>}
+    {editing && <ScheduleModal task={editing.row} staffNames={staffNames} onClose={() => setEditing(null)} onSave={input => {
+      const result = taskChanges(input, scheduling)
+      if ('error' in result) throw new Error(result.error)
+      actions.patchTask(editing.id, result.changes)
+      setEditing(null)
+    }} />}
   </>)
 }

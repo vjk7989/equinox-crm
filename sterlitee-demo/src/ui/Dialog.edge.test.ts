@@ -218,7 +218,7 @@ describe('ScheduleModal and StatusChangeModal on Dialog', () => {
     it(`${name}: save goes through useSubmit, buttons disable while saving and offer Retry after a failure`, () => {
       expect(source).toMatch(/submit\(\(\) => onSave\(/)
       // DS-A6: Button busy disables the button and shows "Saving…"; Cancel stays disabled while busy.
-      expect(source).toMatch(/<Button variant="primary" busy=\{busy\} onClick=\{save\}>\{saveError \? 'Retry'/)
+      expect(source).toMatch(/<Button variant="primary" busy=\{busy\}(?: disabled=\{missingTitle\})? onClick=\{save\}>\{saveError \? 'Retry'/)
       expect(source).toMatch(/<Button disabled=\{busy\} onClick=\{requestClose\}>Cancel<\/Button>/)
       expect(source).toContain('{(error || saveError) && <Banner tone="bad">')
     })

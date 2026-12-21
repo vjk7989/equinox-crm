@@ -9,6 +9,7 @@ import { TagChips, TagFilter } from './crm/TagChips'
 import { customFilterDefs, customListColumns, itemsOfList, loadChoices, matchesCustomFilters, saveChoices, SOURCE_COLUMNS, SOURCE_COLUMNS_HIDDEN, visibleColumns, withCustomColumns, type ColumnChoices } from './crm/columns'
 import { useSubmit } from './crm/useSubmit'
 import type { LeadViewId } from './crm/crmSettings'
+import { sortRows } from './crm/sortRows'
 import { BAND_LABEL, SCORE_BANDS, scoreRank, type ScoreBand } from '../functions/src/crm/scoringLib'
 import { buildLeadViewContext, isArchived, matchesLeadView, visibleLeadViews } from './crm/leadViews'
 import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
@@ -31,7 +32,8 @@ import { SyncNotice } from './auth/SyncNotice'
 import { CrmContext, useCrm, type CrmValue } from './crm/context'
 import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
-import { RecordDrawer } from './crm/RecordDrawer'
+import { RecordDrawer, ROW_SELECTOR } from './crm/RecordDrawer'
+import { useDismiss } from './ui/useDismiss'
 import { checkInVisit } from './data/crmCollections'
 import { StatusChangeModal } from './crm/StatusChangeModal'
 import { asksLossReason, competitorOptions, lossReasonOptions, type LossChoice } from './crm/lossReason'
@@ -68,6 +70,7 @@ import { CallLogs } from './pages/CallLogs'
 import { MetaHub } from './pages/MetaHub'
 import { WhatsApp } from './pages/WhatsApp'
 import { ScheduleModal } from './crm/ScheduleModal'
+import { ARCHIVED_ONLY_MESSAGE, leadOwnerOption, searchLeads } from './crm/leadPick'
 import { checkCustom, CustomFieldInputs, type CustomValues } from './crm/customFieldInputs'
 import { buildScheduledRow, hasOpenVisit, scheduleNote, type ScheduleInput } from './crm/schedule'
 import { createActivity } from './auth/leadActivities'
@@ -415,9 +418,9 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
           return <UnitCostSheet key={unit.id} unit={unit} rates={inventory.rates} leads={store.leads as Lead[]} clubCandidates={inventory.units.filter(other => other.id !== unit.id && other.project === unit.project && !other.plot1 && idsWhere(crmSettings.lists.unitStatuses, item => item.bookable).includes(other.status))} statuses={crmSettings.lists.unitStatuses} canChangeStatus={inventory.canChangeStatus} canEditPricing={inventory.canEditPricing} canBook={inventory.canBook} onStatus={status => inventory.setStatus(unit.id, status)} onPricing={patch => inventory.patchPricing(unit.id, patch)} onBook={leadId => { inventory.bookUnit(unit.id, leadId).catch(() => notify("Couldn't book the villa. Check your connection and try again.")) }} onClub={otherId => { inventory.clubPlots(unit.id, otherId); go('inventory') }} onBack={() => go('inventory')} />
         })()}
         {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} staff={staff} onBack={() => go(recordConfig.module)} convert={recordConfig.module === 'leads' && inventory.canBook ? { units: inventory.bookableUnits, onBook: unitId => inventory.bookUnit(unitId, openRecord.id) } : undefined} leads={store.leads} onArchive={recordConfig.module === 'leads' && role.id === 'admin' && !isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: user.email }); logAudit('record_archived', `lead ${openRecord.id} ${openRecord.name}`); go('leads') } : undefined} onRestore={recordConfig.module === 'leads' && role.id === 'admin' && isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 0, archivedAt: '', archivedBy: '' }); logAudit('record_restored', `lead ${openRecord.id} ${openRecord.name}`) } : undefined} />}
-        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} leads={scopeRows(role, 'leads', store.leads)} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} archivedRows={cfg.id === 'leads' && role.id === 'admin' ? archivedLeads : undefined} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
+        {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} leads={scopeRows(role, 'leads', store.leads)} archivedLeads={scopeRows(role, 'leads', archivedLeads)} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} archivedRows={cfg.id === 'leads' && role.id === 'admin' ? archivedLeads : undefined} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'approvals' && <ApprovalsPage />}
-        {allowed && page === 'tasks' && <Tasks leads={store.leads} loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchLead: (id, changes) => patchLead(id, changes), patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
+        {allowed && page === 'tasks' && <Tasks leads={store.leads} staffNames={EN} loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} role={role} actions={{ patchLead: (id, changes) => patchLead(id, changes), patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={hrParam(page)} env={hrEnv} />}
         {allowed && pageBase === 'bookings' && <Bookings />}
         {allowed && pageBase === 'receivables' && <Receivables />}
@@ -454,7 +457,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 
-function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, rows: liveRows, archivedRows = [], actions, startOpen, onModalClosed }: { leads: Row[]; archivedRows?: Row[]; cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
+function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tasks, visits, role, rows: liveRows, archivedRows = [], actions, startOpen, onModalClosed }: { leads: Row[]; archivedLeads?: Row[]; archivedRows?: Row[]; cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
   const { lists, leadViews, fields: customDefs, assignment } = useCrmSettings()
   const reasonRef = useRef('')
   const [reason, setReason] = useState('')
@@ -488,6 +491,8 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [choices, setChoices] = useState<ColumnChoices>(() => ({ ...(cfg.id === 'leads' ? SOURCE_COLUMNS_HIDDEN : {}), ...loadChoices(email, cfg.id) }))
   const [pickColumns, setPickColumns] = useState(false)
+  const columnsPanel = useRef<HTMLDivElement>(null)
+  useDismiss(columnsPanel, () => setPickColumns(false), { active: pickColumns })
   const [bulk, setBulk] = useState<{ kind: BulkKind; detail: string; run: () => void | Promise<void> } | null>(null)
   const bulkSave = useSubmit()
   const viewContext = useMemo(() => buildLeadViewContext({ email, today: istToday(), tasks, visits, doneVisitStatuses: idsWhere(lists.visitStatuses, item => item.state === 'done'), isFinal: lead => resolveStatus(lead.status, statuses).status?.isFinal === true, neglectedDays: leadViews.neglected.days, isReactivatable: lead => resolveStatus(lead.status, statuses).status?.reactivatable === true, leads: role.id === 'admin' ? leads : undefined }), [email, tasks, visits, lists.visitStatuses, statuses, leadViews.neglected.days, role.id, leads])
@@ -499,8 +504,9 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
     const s = q.toLowerCase()
     let out = viewRows.filter(r => matchesCustomFilters(r, filterDefs, customFilter) && (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
     if (sort) {
-      const value = (row: Row) => (sort.k === 'score' ? scoreRank(row) : row[sort.k])
-      out = [...out].sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : 0) * sort.d)
+      const column = cfg.cols.find(c => c.key === sort.k)
+      const value = (row: Row) => (sort.k === 'score' ? scoreRank(row) : column?.kind === 'chip' && column.list && !isBlank(row[sort.k]) ? labelOf(column.list, row[sort.k]) : row[sort.k])
+      out = sortRows(out, sort, value, sort.k === 'budget' || column?.kind === 'money' || column?.kind === 'num')
     }
     if (!sort && phone && cfg.id === 'visits') {
       const today = istToday()
@@ -570,7 +576,7 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
           : def.type === 'select'
           ? <label key={def.id} className="sel"><span>{def.label}</span><select value={customFilter[def.id] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id]: e.target.value }))}><option value="">All</option>{itemsOfList(lists, def.listId).filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           : <label key={def.id} className="sel"><span>{def.label}</span><input type="date" aria-label={def.label + ' from'} value={customFilter[def.id + ':from'] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id + ':from']: e.target.value }))} /><input type="date" aria-label={def.label + ' to'} value={customFilter[def.id + ':to'] ?? ''} onChange={e => setCustomFilter(current => ({ ...current, [def.id + ':to']: e.target.value }))} /></label>)}
-        {mode === 'table' && !phone && <div className="col-pick">
+        {mode === 'table' && !phone && <div className="col-pick" ref={columnsPanel}>
           <button className="btn" aria-haspopup="menu" aria-expanded={pickColumns} onClick={() => setPickColumns(open => !open)}>Columns</button>
           {pickColumns && <div className="menu menu-down menu-cols" role="menu">{allCols.map(c => <label key={c.key} className="hr-check col-opt"><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
         </div>}
@@ -639,13 +645,15 @@ function ObjectView({ cfg, staff, email, leads, loading, tasks, visits, role, ro
         <p>{confirmText(bulk.kind, chosenIds().length, bulk.detail, cfg.id === 'deals' ? 'deal' : 'lead')}</p>{bulk.kind === 'assign' && <label className="cset-field"><span>Reason{assignment.requireReason ? ' (required)' : ''}</span><textarea aria-label="Reassignment reason" maxLength={300} value={reason} onChange={e => { reasonRef.current = e.target.value; setReason(e.target.value) }} /></label>}{bulkSave.error && <em className="err">{bulkSave.error}</em>}
       </Dialog>}
       {removal && <ConfirmDialog title={removal.title} body={removal.body} confirmLabel={removal.label} destructive onConfirm={() => { removal.run(); setRemoval(null) }} onCancel={() => setRemoval(null)} />}
-      {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} leads={leads} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
+      {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} leads={leads} archivedLeads={archivedLeads} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
 }
 
 function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }: { notify: (message: string, action?: ToastAction) => void; cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
   const { lists, forms } = useCrmSettings()
+  const panel = useRef<HTMLDivElement>(null)
+  const dismiss = useDismiss(panel, onClose, { ignore: ROW_SELECTOR })
   // The drawer follows the same form rules as the New form; modules without form settings (inventory) are left alone.
   const formModule = (FORM_MODULES as readonly string[]).includes(cfg.id) ? (cfg.id as FormModule) : null
   const shown = (key: string) => !formModule || isFieldVisible(forms, formModule, key)
@@ -675,8 +683,8 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
     <CommitInput key={'a' + row.amount} label={named('amount', 'Amount (₹)')} type="number" value={String(row.amount)} onCommit={value => { const amount = Number(value); if (amount > 0 && amount !== row.amount) { if (row.status === 'Paid' || amount <= Number(row.paid)) setAmountChange(amount); else patch({ amount }) } }} />
   </> : null
   return (
-    <div className="drawer">
-      <div className="dr-h"><span className="av lg">{initials(String(row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{String(row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
+    <div className="drawer" ref={panel}>
+      <div className="dr-h"><span className="av lg">{initials(String(row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{String(row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" aria-label="Close" onClick={dismiss}><X size={16} /></button></div>
       <div className="dr-b">
         {manage && <>
           <div className="sec">Manage</div>
@@ -738,20 +746,20 @@ function validate(cfg: Cfg, v: Row, forms: FormSettings, phoneLength = 10): Reco
 const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local', text: 'text' }
 
 // Visits must point at a real lead: type to search by name or phone, then pick one.
-function LeadPicker({ leads, value, pickedId, onSearch, onPick, describedBy, required, onBlur }: { describedBy?: string; required?: boolean; onBlur?: () => void; leads: Row[]; value: string; pickedId: string; onSearch: (text: string) => void; onPick: (lead: Row) => void }) {
+function LeadPicker({ leads, archivedLeads = [], value, pickedId, onSearch, onPick, describedBy, required, onBlur }: { describedBy?: string; required?: boolean; onBlur?: () => void; leads: Row[]; archivedLeads?: Row[]; value: string; pickedId: string; onSearch: (text: string) => void; onPick: (lead: Row) => void }) {
   const { lists } = useCrmSettings()
   const picked = leads.find(lead => lead.id === pickedId)
   const needle = value.trim().toLowerCase()
-  const matches = picked || !needle ? [] : leads.filter(lead => String(lead.name ?? '').toLowerCase().includes(needle) || (/\d/.test(needle) && String(lead.phone ?? '').replace(/\D/g, '').slice(-10).includes(needle.replace(/\D/g, '').replace(/^91(?=\d{5})/, '').slice(-10)))).slice(0, 8)
+  const { matches, onlyArchived } = picked ? { matches: [] as Row[], onlyArchived: false } : searchLeads(leads, archivedLeads, value)
   return <>
     <input aria-label="Search lead" aria-describedby={describedBy} aria-invalid={describedBy ? true : undefined} aria-required={required || undefined} onBlur={onBlur} placeholder="Search lead by name or phone" autoComplete="off" value={value} onChange={e => onSearch(e.target.value)} />
     {matches.length > 0 && <ul className="lead-pick" role="listbox">{matches.map(lead => <li key={lead.id}><button type="button" role="option" aria-selected={false} onClick={() => onPick(lead)}>{String(lead.name)} · {String(lead.phone || 'no phone')}</button></li>)}</ul>}
-    {!picked && needle !== '' && matches.length === 0 && <em className="muted">No matching lead</em>}
+    {!picked && needle !== '' && matches.length === 0 && <em className="muted" role="status">{onlyArchived ? ARCHIVED_ONLY_MESSAGE : 'No matching lead'}</em>}
     {picked && <small className="muted">Phone {String(picked.phone || '–')}{picked.source ? ` · Source ${labelOf(lists.sources, picked.source)}` : ''}</small>}
   </>
 }
 
-function NewModal({ cfg, hidden, existing = [], leads = [], onClose, onSave }: { cfg: Cfg; hidden: string[]; existing?: Row[]; leads?: Row[]; onClose: () => void; onSave: (r: Row) => void }) {
+function NewModal({ cfg, hidden, existing = [], leads = [], archivedLeads = [], onClose, onSave }: { cfg: Cfg; hidden: string[]; existing?: Row[]; leads?: Row[]; archivedLeads?: Row[]; onClose: () => void; onSave: (r: Row) => void }) {
   const { lists, forms, validation, fields: customDefs } = useCrmSettings()
   const [custom, setCustom] = useState<CustomValues>({})
   const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
@@ -767,8 +775,8 @@ function NewModal({ cfg, hidden, existing = [], leads = [], onClose, onSave }: {
   const control = (key: string) => ({ 'aria-required': requiredKeys.has(key) || undefined, 'aria-invalid': errors[key] ? true : undefined, 'aria-describedby': errors[key] ? `err-${key}` : undefined, onBlur: () => setErrors(current => ({ ...current, [key]: validate(cfg, v, forms, validation.phoneLength)[key] ?? '' })) })
   const execOptions = cfg.fields.find(field => field.key === 'exec')?.options ?? []
   const pickLead = (lead: Row) => {
-    const execEmail = String(lead.execEmail ?? '').trim().toLowerCase()
-    setV({ ...v, leadId: lead.id, lead: lead.name, ...(execOptions.includes(execEmail) ? { exec: execEmail } : {}) })
+    const owner = leadOwnerOption(lead, execOptions, cfg.fields.find(field => field.key === "exec")?.labels)
+    setV({ ...v, leadId: lead.id, lead: lead.name, ...(owner ? { exec: owner } : {}) })
   }
   const save = () => {
     if (saving) return
@@ -797,7 +805,7 @@ function NewModal({ cfg, hidden, existing = [], leads = [], onClose, onSave }: {
       footer={requestClose => <><Button disabled={saving} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={saving} onClick={save}>Create</Button></>}>
 {fields.map(f => (
           <label key={f.key} className="in" data-field={f.key}><span>{fieldLabel(forms, cfg.id as FormModule, f.key, f.label)}{requiredKeys.has(f.key) && <> <i className="req">required</i></>}</span>
-            {f.type === 'lead' ? <LeadPicker leads={leads} value={String(v.lead ?? '')} pickedId={String(v.leadId ?? '')} onSearch={text => setV({ ...v, lead: text, leadId: '' })} onPick={lead => pickLead(lead)} describedBy={errors.lead ? 'err-lead' : undefined} required={requiredKeys.has('lead')} onBlur={() => setErrors(current => ({ ...current, lead: validate(cfg, v, forms, validation.phoneLength).lead ?? '' }))} /> : f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select {...control(f.key)} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
+            {f.type === 'lead' ? <LeadPicker leads={leads} archivedLeads={archivedLeads} value={String(v.lead ?? '')} pickedId={String(v.leadId ?? '')} onSearch={text => setV({ ...v, lead: text, leadId: '' })} onPick={lead => pickLead(lead)} describedBy={errors.lead ? 'err-lead' : undefined} required={requiredKeys.has('lead')} onBlur={() => setErrors(current => ({ ...current, lead: validate(cfg, v, forms, validation.phoneLength).lead ?? '' }))} /> : f.type === 'leadStatus' ? <StatusSelect value={v[f.key]} onChange={value => setV({ ...v, [f.key]: value })} /> : f.type === 'select' ? <select {...control(f.key)} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{f.optional && <option value="">— Select —</option>}{f.options!.map(o => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select>
               : <input {...control(f.key)} type={f.key === 'phone' ? 'tel' : f.key === 'email' ? 'email' : INPUT_TYPES[f.type ?? 'text']} enterKeyHint="next" autoCapitalize={f.key === 'email' ? 'off' : (f.key === 'name' || f.key === 'customer' || f.key === 'lead') ? 'words' : undefined} autoCorrect={f.key === 'email' ? 'off' : undefined} maxLength={f.key === 'phone' && cfg.id === 'leads' ? validation.phoneLength : f.type === 'text' || !f.type ? 120 : undefined} inputMode={f.key === 'phone' ? 'tel' : undefined} min={f.type === 'number' ? 0 : undefined} value={v[f.key]} onChange={e => setV({ ...v, [f.key]: f.type === 'number' ? Number(e.target.value) : f.key === 'phone' && cfg.id === 'leads' ? digitsOnly(e.target.value, validation.phoneLength) : e.target.value })} />}
             {f.key === 'phone' && cfg.id === 'leads' && String(v.phone) !== '' && (phoneProblem(String(v.phone), validation.phoneLength) ? <em className="err" id={`err-${f.key}`}>{phoneProblem(String(v.phone), validation.phoneLength)}</em> : findDuplicatePhone(String(v.phone), existing) && <em className="muted">Another lead ({findDuplicatePhone(String(v.phone), existing)?.name}) has this number</em>)}
             {errors[f.key] && !(f.key === 'phone' && cfg.id === 'leads' && phoneProblem(String(v.phone), validation.phoneLength)) && <em className="err" id={`err-${f.key}`}>{errors[f.key]}</em>}

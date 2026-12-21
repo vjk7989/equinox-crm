@@ -21,6 +21,10 @@ import { TopBar } from '../ui/TopBar'
 import '../styles/pages.css'
 
 const rupees = (paise: unknown) => inrExact((Number(paise) || 0) / 100)
+export function paymentsEmptyMessage(somethingOwed: boolean): string {
+  return somethingOwed ? 'No payments yet. Request one from the Ageing tab.' : 'Nothing is owed to vendors right now.'
+}
+
 type TabId = 'bills' | 'vendors' | 'ageing' | 'payments' | 'budget'
 
 // Standalone page; B15 puts it in the app.
@@ -152,7 +156,7 @@ export function PayablesPage() {
       {tab === 'payments' && (
         <DataList
           label="Vendor payments" rows={payments} rowKey={row => row.id} loading={paymentsLive.loading} error={failed ? { message: 'Could not load payments.', onRetry: retry } : undefined}
-          empty={{ message: 'No payments yet. Request one from the Ageing tab.' }}
+          empty={{ message: paymentsEmptyMessage(ageingRows.length > 0) }}
           columns={[
             { key: 'number', header: 'Number', render: row => String(row.number ?? '–') },
             { key: 'vendor', header: 'Vendor', render: row => vendorName(String(row.vendorId)) },

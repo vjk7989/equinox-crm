@@ -65,7 +65,7 @@ describe('Tasks wiring (T12.9)', () => {
   })
 
   it('renders the Tasks page with scoped tasks and visits', () => {
-    expect(app).toMatch(/<Tasks leads=\{store\.leads\} loading=\{Boolean\(recordsLoading\)\} tasks=\{scopeRows\(role, 'tasks', store\.tasks\)\} visits=\{scopeRows\(role, 'visits', store\.visits\)\}/)
+    expect(app).toMatch(/<Tasks leads=\{store\.leads\} staffNames=\{EN\} loading=\{Boolean\(recordsLoading\)\} tasks=\{scopeRows\(role, 'tasks', store\.tasks\)\} visits=\{scopeRows\(role, 'visits', store\.visits\)\}/)
   })
 })
 
@@ -80,8 +80,9 @@ describe('Schedule entry points (T12.9)', () => {
   })
 
   it('the modal disables the assignee select when locked and starts on the locked name', () => {
-    expect(modal).toMatch(/useState\(lockExec \?\? /)
-    expect(modal).toMatch(/disabled=\{Boolean\(lockExec\)\}/)
+    // An edited task keeps its own assignee (select disabled), so the locked name follows task?.exec.
+    expect(modal).toMatch(/useState\(task\?\.exec \?\? lockExec \?\? /)
+    expect(modal).toMatch(/disabled=\{Boolean\(lockExec\) \|\| editing\}/)
   })
 
   it('opens the schedule modal after a lead is created, for roles that can schedule', () => {

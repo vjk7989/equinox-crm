@@ -1,26 +1,32 @@
 import { AssigneeField, type Staff } from './staff'
 import { useCrmSettings } from './crmSettings'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Maximize2, Trash2, X } from 'lucide-react'
 import { initials } from '../ui'
+import { useDismiss } from '../ui/useDismiss'
 import { recordHash, useRecordControls, type RecordConfig } from './recordConfig'
 import { RecordStatusSelect } from './RecordStatus'
 import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from './RecordWorkspace'
+
+// The list row or card that opens a drawer handles its own click.
+export const ROW_SELECTOR = 'tr[tabindex], .card'
 
 type Row = Record<string, any>
 type RecordDrawerProps = { record: Row; config: RecordConfig; manage: boolean; canAssign: boolean; staff: Staff[]; fields: ReactNode; onDelete?: () => void; onClose: () => void }
 
 export function RecordDrawer({ record, config, manage, canAssign, staff, fields, onDelete, onClose }: RecordDrawerProps) {
+  const panel = useRef<HTMLDivElement>(null)
+  const dismiss = useDismiss(panel, onClose, { ignore: ROW_SELECTOR })
   const controls = useRecordControls(config)
   const { assignment } = useCrmSettings()
   const ctl = useRecordActivity(record, config)
   const title = String(record[config.titleKey])
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
   return (
-    <div className="drawer">
+    <div className="drawer" ref={panel}>
       <div className="dr-h"><span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small></div>
         <button className="ico" title="Open full page" aria-label="Open full page" onClick={() => { location.hash = recordHash(config.module, record.id) }}><Maximize2 size={15} /></button>
-        <button className="ico solo" title="Close" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
+        <button className="ico solo" title="Close" aria-label="Close" onClick={dismiss}><X size={16} /></button></div>
       <div className="dr-comm"><CommButtons record={record} ctl={ctl} /></div>
       <div className="dr-b">
         <RecordingPrompt record={record} ctl={ctl} />

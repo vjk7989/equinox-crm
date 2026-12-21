@@ -2,17 +2,15 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ROLES, scopeRows } from './auth/roles'
+import { searchLeads } from './crm/leadPick'
 
 // QA-04 visit form lead picker and QA-05 schedule step wiring. LeadPicker/NewModal are not exported,
 // so the search filter is lifted from source and run, and the wiring is checked on source text.
 const app = readFileSync(fileURLToPath(new URL('./App.tsx', import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
 type Row = Record<string, any>
 
-const matchesExpr = app.match(/const matches = picked \|\| !needle \? \[\] : (.+)\n/)?.[1] ?? ''
-const search = (leads: Row[], typed: string): Row[] => {
-  const needle = typed.trim().toLowerCase()
-  return needle ? (new Function('leads', 'needle', `return ${matchesExpr}`)(leads, needle) as Row[]) : []
-}
+// The search filter moved from App.tsx into searchLeads (crm/leadPick.ts) so it can be called directly instead of lifted from source.
+const search = (leads: Row[], typed: string): Row[] => searchLeads(leads, [], typed).matches
 const leads: Row[] = [
   { id: 'L-1', name: 'Asha Rao', phone: '+91 98765 43210', source: 'web', exec: 'Ravi' },
   { id: 'L-2', name: 'Bina', phone: '9123456789', exec: 'Meera' },
@@ -20,7 +18,7 @@ const leads: Row[] = [
 ]
 
 describe('QA-04 lead search', () => {
-  it('search expression is found in App.tsx', () => expect(matchesExpr).toMatch(/leads\.filter/))
+  it('the picker searches through searchLeads', () => expect(app).toMatch(/searchLeads\(leads, archivedLeads, value\)/))
   it('matches by name case-insensitively', () => expect(search(leads, 'ASHA').map(l => l.id)).toEqual(['L-1', 'L-3']))
   it('matches by phone fragment', () => expect(search(leads, '91234').map(l => l.id)).toEqual(['L-2']))
   it('leading/trailing spaces in the query are ignored', () => expect(search(leads, '  bina  ').map(l => l.id)).toEqual(['L-2']))

@@ -136,7 +136,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   return (
     <>
       <div className="lead-head">
-        <button className="btn" onClick={onBack}><ArrowLeft size={14} /><span className="back-l">Back to {config.plural.toLowerCase()}</span></button>
+        <button className="btn" aria-label={`Back to ${config.plural.toLowerCase()}`} onClick={onBack}><ArrowLeft size={14} /><span className="back-l">Back to {config.plural.toLowerCase()}</span></button>
         <span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span>
         <div className="lead-id"><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small>{isPlaceholder(record) && <small className="muted">Placeholder — verify</small>}</div>
         {!edit && <RecordStatusChip config={config} value={record[config.statusKey]} />}

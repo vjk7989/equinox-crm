@@ -17,16 +17,20 @@ export function TagChips({ ids, items }: TagChipsProps) {
   )
 }
 
+export const NO_TAGS_HINT = 'No tags yet'
+
 type TagFilterProps = { label: string; items: readonly ConfigItem[]; value: string; onChange: (value: string) => void }
 
 // "Has any of": the picked ids travel as one string joined by MULTI_FILTER_SEPARATOR (see columns.ts).
 export function TagFilter({ label, items, value, onChange }: TagFilterProps) {
   const picked = value.split(MULTI_FILTER_SEPARATOR).filter(Boolean)
   const toggle = (id: string) => onChange((picked.includes(id) ? picked.filter(item => item !== id) : [...picked, id]).join(MULTI_FILTER_SEPARATOR))
+  const shown = items.filter(item => item.active || picked.includes(item.id))
   return (
     <span className="sel" role="group" aria-label={label}>
       <span>{label}</span>
-      {items.filter(item => item.active || picked.includes(item.id)).map(item => (
+      {shown.length === 0 && <span className="muted" aria-disabled="true">{NO_TAGS_HINT}</span>}
+      {shown.map(item => (
         <label key={item.id} className="hr-check"><input type="checkbox" checked={picked.includes(item.id)} onChange={() => toggle(item.id)} />{item.label}</label>
       ))}
     </span>

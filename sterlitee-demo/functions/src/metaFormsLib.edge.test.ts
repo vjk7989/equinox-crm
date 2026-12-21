@@ -341,7 +341,7 @@ describe('metaAdmin form actions (AC 4-6)', () => {
     const exchanged = 'EAAPAGEtokenPAGEtokenPAGE'
     reply('POST /555/leadgen_forms', 400, { error: { message: '(#190) This method must be called with a Page Access Token', code: 190 } })
     reply('GET /555', 200, { access_token: exchanged })
-    await expect(run({ action: 'createForm', name: 'F' })).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(run({ action: 'createForm', name: 'F' })).rejects.toMatchObject({ code: 'failed-precondition' })
     expect(net.calls.map(call => `${call.method} ${call.path}`)).toEqual(['POST /555/leadgen_forms', 'GET /555', 'POST /555/leadgen_forms'])
     expect(net.calls[2].url.searchParams.get('access_token')).toBe(exchanged)
     expect(state.audit).toHaveLength(1)

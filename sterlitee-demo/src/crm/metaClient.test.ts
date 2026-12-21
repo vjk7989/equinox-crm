@@ -48,6 +48,13 @@ describe('error text shown to people', () => {
     expect(stripErrorCode('Error [503] in the middle')).toBe('Error [503] in the middle')
     expect(friendlyMetaError({ code: 'functions/unavailable', message: 'Meta: API access blocked. [503]' })).toBe('Meta: API access blocked.')
   })
+  it('shows the blocked-app and expired-token messages as is', () => {
+    const blocked = "Meta has blocked API access for the CRM's Meta app. In Meta for Developers, open the app's dashboard and clear the alert (often app review, data use checkup, or business verification), then try again."
+    const expired = 'The Meta access token has expired or was revoked. Reconnect Meta in Settings.'
+    expect(friendlyMetaError({ code: 'functions/failed-precondition', message: blocked })).toBe(blocked)
+    expect(friendlyMetaError({ code: 'functions/failed-precondition', message: expired })).toBe(expired)
+    expect(stripErrorCode(blocked)).toBe(blocked)
+  })
   it('the Campaigns tab shows the server message with Retry, not only a fixed line', () => {
     const page = readFileSync(new URL('../pages/MetaCampaigns.tsx', import.meta.url), 'utf8')
     expect(page).toContain('<LoadError message="Couldn\'t load the campaigns." detail={loadError.detail} onRetry')

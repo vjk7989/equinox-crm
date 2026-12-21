@@ -15,7 +15,9 @@ export interface CommissionRule {
   active: boolean
 }
 export interface ClawbackPolicy { enabled: boolean; mode: 'full' | 'percent'; rateBp: number }
-export interface CommissionSettings { rules: CommissionRule[]; clawback: ClawbackPolicy }
+export interface EligibilityConditions { agreementSigned: boolean; kycValid: boolean; invoiceReceived: boolean }
+export const DEFAULT_ELIGIBILITY: EligibilityConditions = { agreementSigned: true, kycValid: true, invoiceReceived: true }
+export interface CommissionSettings { rules: CommissionRule[]; clawback: ClawbackPolicy; eligibility: EligibilityConditions }
 
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n)
 const bp = (n: unknown, what: string): number => {
@@ -69,7 +71,13 @@ export function sanitizeCommission(raw: unknown): CommissionSettings {
     mode,
     rateBp: mode === 'percent' ? bp(c.rateBp, 'clawback rateBp') : 10000,
   }
-  return { rules, clawback }
+  const e = (o.eligibility && typeof o.eligibility === 'object' ? o.eligibility : {}) as Record<string, unknown>
+  const eligibility: EligibilityConditions = {
+    agreementSigned: e.agreementSigned !== false,
+    kycValid: e.kycValid !== false,
+    invoiceReceived: e.invoiceReceived !== false,
+  }
+  return { rules, clawback, eligibility }
 }
 
 /** Most specific active rule: partner+project (3) > partner (2) > project (1) > * (0). Ties: first listed. */
@@ -113,13 +121,13 @@ export function accrue(i: AccrualInput): number {
 }
 
 export interface EligibilityInput { bookingConfirmed: boolean; agreementSigned: boolean; kycValid: boolean; invoiceReceived: boolean }
-/** accrued once booking is confirmed; payable only when all conditions hold. */
-export function eligible(i: EligibilityInput): { status: 'none' | 'accrued' | 'payable'; missing: string[] } {
+/** accrued once booking is confirmed; payable only when every condition the admin has switched on holds. */
+export function eligible(i: EligibilityInput, conditions: EligibilityConditions = DEFAULT_ELIGIBILITY): { status: 'none' | 'accrued' | 'payable'; missing: string[] } {
   if (!i.bookingConfirmed) return { status: 'none', missing: ['bookingConfirmed'] }
   const missing: string[] = []
-  if (!i.agreementSigned) missing.push('agreementSigned')
-  if (!i.kycValid) missing.push('kycValid')
-  if (!i.invoiceReceived) missing.push('invoiceReceived')
+  if (conditions.agreementSigned && !i.agreementSigned) missing.push('agreementSigned')
+  if (conditions.kycValid && !i.kycValid) missing.push('kycValid')
+  if (conditions.invoiceReceived && !i.invoiceReceived) missing.push('invoiceReceived')
   return { status: missing.length ? 'accrued' : 'payable', missing }
 }
 

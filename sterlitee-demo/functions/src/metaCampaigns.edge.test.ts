@@ -201,8 +201,11 @@ describe('errors', () => {
   it.each([[190, 401], [100, 400], [4, 429], [2, 500], [0, 502]])('Graph #%i (HTTP %i) maps to unavailable, scrubbed', async (code, status) => {
     local.accountFail = { status, code }
     const error = await run({ action: 'health' }).catch(e => e as Error)
-    expect(error).toMatchObject({ code: 'unavailable' })
-    expect(error.message).toMatch(/^Meta: /)
+    if (code === 190) expect(error).toMatchObject({ code: 'failed-precondition', message: 'The Meta access token has expired or was revoked. Reconnect Meta in Settings.' })
+    else {
+      expect(error).toMatchObject({ code: 'unavailable' })
+      expect(error.message).toMatch(/^Meta: /)
+    }
     expectNoLeakAnywhere(error)
   })
   it('a tree campaigns failure is unavailable and scrubbed', async () => {

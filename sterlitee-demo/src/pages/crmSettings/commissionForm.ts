@@ -1,4 +1,4 @@
-import { sanitizeCommission, type CommissionBasis, type CommissionKind, type CommissionSettings } from '../../../functions/src/crm/commissionLib'
+import { sanitizeCommission, type CommissionBasis, type CommissionKind, type CommissionSettings, type EligibilityConditions } from '../../../functions/src/crm/commissionLib'
 import { paiseToRupees, percentToBp, rupeesToPaise, bpToPercent } from './financeSettingsForm'
 
 // Draft <-> settings for the commission section. Percent typed, basis points stored; rupees typed, paise stored.
@@ -7,7 +7,7 @@ export type RuleDraft = {
   id: string; partnerId: string; projectId: string; basis: CommissionBasis; kind: CommissionKind
   rate: string; flat: string; slabs: SlabDraft[]; active: boolean
 }
-export type CommissionDraft = { rules: RuleDraft[]; clawback: { enabled: boolean; mode: 'full' | 'percent'; rate: string } }
+export type CommissionDraft = { rules: RuleDraft[]; clawback: { enabled: boolean; mode: 'full' | 'percent'; rate: string }; eligibility: EligibilityConditions }
 
 export const ANY = '*'
 
@@ -23,6 +23,7 @@ export function draftOf(settings: CommissionSettings): CommissionDraft {
       active: rule.active,
     })),
     clawback: { enabled: settings.clawback.enabled, mode: settings.clawback.mode, rate: bpToPercent(settings.clawback.rateBp) },
+    eligibility: { ...settings.eligibility },
   }
 }
 
@@ -82,6 +83,7 @@ export function settingsOf(draft: CommissionDraft): CommissionSettings {
       ...(rule.kind === 'slab' ? { slabs: rule.slabs.map(slab => (slab.by === 'flat' ? { fromCount: Number(slab.fromCount), flatPaise: rupeesToPaise(slab.value) ?? 0 } : { fromCount: Number(slab.fromCount), rateBp: percentToBp(slab.value) ?? 0 })) } : {}),
     })),
     clawback: { enabled: draft.clawback.enabled, mode: draft.clawback.mode, rateBp: draft.clawback.mode === 'percent' ? percentToBp(draft.clawback.rate) ?? 0 : 10_000 },
+    eligibility: draft.eligibility,
   })
 }
 

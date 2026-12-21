@@ -83,7 +83,7 @@ export function BookingList({ rows, loading, failed, retry, settings, onOpen, re
         <StatTile label="Confirmed" value={String(count('confirmed'))} pressed={status === 'confirmed'} onClick={() => setStatus(status === 'confirmed' ? 'all' : 'confirmed')} />
         <StatTile label="KYC incomplete" value={String(rows.filter(row => row.status !== 'cancelled' && !row.kycComplete).length)} />
       </div>
-      <FilterBar label="Booking filters" search={<input type="search" aria-label="Search bookings" placeholder="Booking, unit or executive" value={search} onChange={event => setSearch(event.target.value)} />}>
+      <FilterBar label="Booking filters" search={<div className="ds-field"><input type="search" aria-label="Search bookings" placeholder="Booking, unit or executive" value={search} onChange={event => setSearch(event.target.value)} /></div>}>
         <Select label="Status" compact value={status} options={STATUS_OPTIONS} onChange={value => setStatus(value as StatusFilter)} />
         <Button size="sm" disabled={!shown.length} onClick={() => downloadCsv(bookingsCsv(shown, refunds), 'bookings.csv')}>Export CSV</Button>
       </FilterBar>

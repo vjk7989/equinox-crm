@@ -8,6 +8,17 @@ const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(va
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 // ---- forecast ----
+/** Principal plus interest repaid so far, from the repayment entries (or the principal total when a loan has none). */
+const repaidOf = (loan: Row): number => (Array.isArray(loan.entries)
+  ? (loan.entries as Row[]).filter(entry => entry.kind === 'repayment').reduce((sum, entry) => sum + num(entry.amountPaise) + num(entry.interestPaise), 0)
+  : num(loan.repaidPaise))
+
+/** Opening balance from bank accounts: the sum of active accounts that have one, and the oldest "as of" date. Null when none is set. */
+export function openingFromAccounts(accounts: { archived: boolean; openingBalancePaise?: number; openingAsOf?: string }[]): { paise: number; asOf: string } | null {
+  const set = accounts.filter(account => !account.archived && typeof account.openingBalancePaise === 'number' && account.openingAsOf)
+  if (!set.length) return null
+  return { paise: set.reduce((sum, account) => sum + (account.openingBalancePaise ?? 0), 0), asOf: set.map(account => account.openingAsOf ?? '').sort()[0] }
+}
 /** Unpaid bills, future loan instalments and planned items of live records. Past-due items are pulled into the current month by cashForecast. */
 export function outflowsOf(input: { bills: Row[]; loans: Row[]; items: Row[]; today: string }): OutflowItem[] {
   const out: OutflowItem[] = []
@@ -18,7 +29,12 @@ export function outflowsOf(input: { bills: Row[]; loans: Row[]; items: Row[]; to
   }
   for (const loan of input.loans) {
     if (loan.archived === true || !Array.isArray(loan.schedule)) continue
-    for (const row of loan.schedule as EmiRow[]) if (row.dueOn >= input.today) out.push({ id: `loan-${loan.id}-${row.n}`, dueOn: row.dueOn, amountPaise: row.emiPaise })
+    const schedule = loan.schedule as EmiRow[]
+    for (const row of schedule) if (row.dueOn >= input.today) out.push({ id: `loan-${loan.id}-${row.n}`, dueOn: row.dueOn, amountPaise: row.emiPaise })
+    // Instalments before today minus everything repaid (principal plus interest): what is left is overdue and lands in the first month, flagged.
+    const past = schedule.filter(row => row.dueOn < input.today)
+    const overdue = past.reduce((sum, row) => sum + row.emiPaise, 0) - repaidOf(loan)
+    if (overdue > 0) out.push({ id: `loan-${loan.id}-overdue`, dueOn: past[0].dueOn, amountPaise: overdue })
   }
   for (const item of input.items) if (item.archived !== true && text(item.dueOn)) out.push({ id: `item-${item.id}`, dueOn: text(item.dueOn), amountPaise: num(item.amountPaise) })
   return out
@@ -34,6 +50,14 @@ export function forecastOf(input: { today: string; horizonMonths: number; openin
 /** Rupee text to paise; null when it is not a valid non-negative amount. */
 export function rupeesToPaise(value: string): number | null {
   try { return toPaise(value) } catch { return null }
+}
+
+/** As rupeesToPaise, but a leading minus is allowed: an opening balance can be overdrawn. */
+export function signedRupeesToPaise(value: string): number | null {
+  const text = value.trim()
+  if (!text.startsWith('-')) return rupeesToPaise(text)
+  const paise = rupeesToPaise(text.slice(1))
+  return paise === null ? null : -paise
 }
 
 // ---- loans ----

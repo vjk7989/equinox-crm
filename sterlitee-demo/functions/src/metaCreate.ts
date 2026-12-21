@@ -11,6 +11,7 @@ import { loadMetaSettings } from './metaProcess'
 import { loadMetaManage } from './metaManageSettings'
 import { adPayload, adsetPayload, applySpecialCategoryRules, campaignPayload, creativePayload, istIso, validateBuild, type BuildInput, type CampaignDefaults } from './metaCreateLib'
 import { scrubToken } from './metaLib'
+import { metaHttpsError } from './metaError'
 
 const META_PAGE_TOKEN = defineSecret('META_PAGE_TOKEN')
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -18,13 +19,8 @@ type Row = Record<string, unknown>
 const text = (value: unknown, max = 100) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 const rupeeText = (amount: number) => `₹${amount.toLocaleString('en-IN')}`
 
-// Graph messages are already token-scrubbed by the client. #200 and #10 are permission errors.
 function asHttps(error: unknown): never {
-  if (error instanceof GraphError) {
-    if (error.code === 200 || error.code === 10) throw new HttpsError('permission-denied', 'Meta did not allow this. Check the ad account is assigned to the CRM system user')
-    throw new HttpsError('unavailable', `Meta: ${errorText(error)}`)
-  }
-  throw error
+  return metaHttpsError(error, errorText(error))
 }
 const errorText = (error: unknown): string => (error instanceof GraphError ? [error.message, error.userMsg].filter(Boolean).join(' - ') : error instanceof Error ? error.message : 'failed')
 

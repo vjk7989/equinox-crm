@@ -59,7 +59,7 @@ export function BankCash({ onOpenSettings, canAct = true }: { onOpenSettings?: (
       </div>
       <ReconcilePanel lines={lines.rows} loading={lines.loading} failed={lines.failed} retry={lines.retry} canAct={canAct} onChanged={setNotice} />
       </>)}
-      {tab === 'cash' && <CashFlowPanel payments={payments.rows} certs={certs.rows} bills={bills.rows} loans={loans.rows} items={items.rows} entities={entities.filter(entity => !entity.archived)} loading={cash.some(live => live.loading)} failed={cash.some(live => live.failed)} retry={() => cash.forEach(live => live.retry())} canAct={canAct} onChanged={setNotice} />}
+      {tab === 'cash' && <CashFlowPanel accounts={finance.bankAccounts} payments={payments.rows} certs={certs.rows} bills={bills.rows} loans={loans.rows} items={items.rows} entities={entities.filter(entity => !entity.archived)} loading={cash.some(live => live.loading)} failed={cash.some(live => live.failed)} retry={() => cash.forEach(live => live.retry())} canAct={canAct} onChanged={setNotice} />}
       {importing && <BankImportDialog accounts={finance.bankAccounts} formats={finance.bankFormats} accountId={accountId} onClose={() => setImporting(false)} onDone={message => { setImporting(false); setNotice(message) }} />}
     </div>
   )

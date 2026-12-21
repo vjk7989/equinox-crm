@@ -240,7 +240,7 @@ export function GreDeskApp({ onSignOut }: Props) {
         <div className="gd-disabled" role="status">
           {loadError || 'Opening the welcome desk…'}
           {loadError && (
-            <p style={{ marginTop: 20 }}>
+            <p className="gd-actions-gap">
               <button className="gd-btn gd-navy" type="button" onClick={loadConfig}>Try again</button>{' '}
               <button className="gd-btn gd-ghost" type="button" onClick={onSignOut}>Sign out</button>
             </p>
@@ -266,10 +266,10 @@ export function GreDeskApp({ onSignOut }: Props) {
 
   const table = (head: string[], body: string[][]) =>
     body.length ? (
-      <table className="gd-list">
+      <div className="tbl-wrap gd-list-wrap"><table className="gd-list">
         <thead><tr>{head.map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{body.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-      </table>
+      </table></div>
     ) : <p className="gd-empty">{rowsError || 'Nothing to show yet.'}</p>
 
   const staffView = () => {
@@ -328,7 +328,7 @@ export function GreDeskApp({ onSignOut }: Props) {
               ))}
             </div>
           )}
-          {activeView === 'checkin' && <div className="gd-progress"><i style={{ width: `${step * 25}%` }} /></div>}
+          {activeView === 'checkin' && <div className={`gd-progress gd-p${step}`}><i /></div>}
 
           <div className="gd-scroll" ref={scrollRef}>
             <div className="gd-wrap">
@@ -347,7 +347,7 @@ export function GreDeskApp({ onSignOut }: Props) {
 
           {activeView === 'checkin' && p.checkIn && (
             <footer className="gd-nav">
-              <button className="gd-btn gd-ghost" type="button" style={{ visibility: step === 1 ? 'hidden' : 'visible' }} onClick={() => (step === 4 && guest ? setGuest(false) : goStep(Math.max(1, step - 1) as Step))}>Back</button>
+              <button className={`gd-btn gd-ghost${step === 1 ? ' gd-back-hidden' : ''}`} type="button" onClick={() => (step === 4 && guest ? setGuest(false) : goStep(Math.max(1, step - 1) as Step))}>Back</button>
               <span className="gd-mid">{step === 1 && !category ? 'Choose a visitor category to continue' : categoryLabel}</span>
               <button className="gd-btn gd-gold" type="button" disabled={saving || (step === 1 && !category)} onClick={next}>
                 {saving ? 'Saving…' : handOver ? 'Hand to guest' : step === 4 ? 'Complete check-in' : 'Continue'}

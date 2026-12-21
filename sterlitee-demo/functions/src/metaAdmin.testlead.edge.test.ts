@@ -151,7 +151,7 @@ describe('testLead create (AC: POST through withPageToken, fixed values)', () =>
       if (url.pathname.endsWith('/555')) return json(200, {})
       return json(400, { error: { message: '(#190) This method must be called with a Page Access Token', code: 190 } })
     })
-    await expect(run({ action: 'testLead', formId: '123' })).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(run({ action: 'testLead', formId: '123' })).rejects.toMatchObject({ code: 'failed-precondition' })
     expect(flat(calls)).toEqual(['POST /123/test_leads', 'GET /555'])
     expect(fake.audits.at(-1)).toMatchObject({ result: 'error', objectId: '123' })
   })

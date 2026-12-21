@@ -12,16 +12,13 @@
   },
   "f-icon-button-label": {},
   "g-font-size-px": {
-    "gre/greDesk.css": 45,
+    "gre/greDesk.css": 36,
     "inventory.css": 7,
     "styles/call-logs.css": 1,
     "styles/hr-payroll.css": 1,
     "styles/pages.css": 4
   },
   "h-inline-style": {
-    "gre/GreCheckinPanel.tsx": 6,
-    "gre/GreDeskApp.tsx": 3,
-    "gre/GreSteps.tsx": 1,
     "main.tsx": 1,
     "pages/Appearance.tsx": 3,
     "pages/crmSettings/CostSheetSection.tsx": 1,

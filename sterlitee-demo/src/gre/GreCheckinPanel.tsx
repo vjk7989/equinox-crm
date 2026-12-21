@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import type { QueryConstraint } from 'firebase/firestore'
 import { getDownloadURL, ref } from 'firebase/storage'
+import './greCheckin.css'
 import { db, storage } from '../firebase'
 
 type Row = Record<string, any> & { entryId: string }
@@ -20,7 +21,7 @@ export function Portrait({ row }: { row: Row }) {
     getDownloadURL(ref(storage, `gre-portraits/${row.entryId}/portrait.jpg`)).then(u => live && setUrl(u), () => live && setUrl(null))
     return () => { live = false }
   }, [taken, row.entryId])
-  if (taken && url) return <img src={url} alt="Visitor portrait" style={{ width: 72, height: 90, objectFit: 'cover', borderRadius: 6 }} />
+  if (taken && url) return <img src={url} alt="Visitor portrait" className="gd-portrait-img" />
   return <span className="muted">{row.photo?.status === 'declined' ? 'Declined by visitor' : 'No photo'}</span>
 }
 
@@ -37,15 +38,15 @@ export function GreCheckinPanel({ field, id, ownOnlyEmail }: { field: 'leadId' |
   }, [field, id, ownOnlyEmail])
   if (!rows.length) return null
   return (
-    <div className="card" style={{ padding: 12, marginTop: 12 }}>
+    <div className="card gd-checkins">
       <b>Welcome desk check-ins</b>
       {rows.map(row => (
-        <div key={row.entryId} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid var(--kline, currentColor)' }}>
+        <div key={row.entryId} className="gd-checkin-row">
           <Portrait row={row} />
-          <div style={{ flex: 1, minWidth: 200 }}>
+          <div className="gd-checkin-body">
             <div><b>{row.date} {row.time}</b> · {Object.prototype.hasOwnProperty.call(CATEGORY, row.category) ? CATEGORY[row.category] : row.category} · Host: {row.host?.name ?? '-'} · Consent: {row.consent?.given ? 'given' : 'no'}</div>
-            <div style={{ fontSize: 13 }}>
-              {KYC.filter(([key]) => row[key]).map(([key, label]) => <span key={key} style={{ marginRight: 12 }}>{label}: {String(row[key])}</span>)}
+            <div className="gd-checkin-kyc">
+              {KYC.filter(([key]) => row[key]).map(([key, label]) => <span key={key}>{label}: {String(row[key])}</span>)}
             </div>
           </div>
         </div>

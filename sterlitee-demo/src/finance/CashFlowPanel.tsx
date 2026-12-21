@@ -9,14 +9,16 @@ import { Segmented } from '../ui/Segmented'
 import { inr } from '../data/util'
 import { istDate } from '../../functions/src/crm/moneyLib'
 import type { CashMonth } from '../../functions/src/crm/cashFlowLib'
-import { archiveCashItem, archiveLoan, forecastOf, loanSummary, rupeesToPaise, type Row } from './cashFlowClient'
+import { archiveCashItem, archiveLoan, forecastOf, loanSummary, openingFromAccounts, signedRupeesToPaise, type Row } from './cashFlowClient'
 import { CashItemDialog, LoanDetailDialog, LoanDialog } from './LoanDialog'
 
 const rupees = (paise: number) => inr(paise / 100)
+const signedRupees = (paise: number) => String(paise / 100)
 type Horizon = '6' | '12'
 
 export type CashFlowPanelProps = {
   payments: Row[]; certs: Row[]; bills: Row[]; loans: Row[]; items: Row[]; entities: { id: string; name: string }[]
+  accounts?: { archived: boolean; openingBalancePaise?: number; openingAsOf?: string }[]
   loading?: boolean; failed?: boolean; retry?: () => void; today?: string; canAct?: boolean; onChanged?: (message: string) => void
 }
 
@@ -30,14 +32,16 @@ export function monthColumns(): DataColumn<CashMonth>[] {
   ]
 }
 
-export function CashFlowPanel({ payments, certs, bills, loans, items, entities, loading, failed, retry, today = istDate(), canAct = true, onChanged }: CashFlowPanelProps) {
+export function CashFlowPanel({ payments, certs, bills, loans, items, entities, accounts = [], loading, failed, retry, today = istDate(), canAct = true, onChanged }: CashFlowPanelProps) {
   const [horizon, setHorizon] = useState<Horizon>('6')
-  const [opening, setOpening] = useState('')
+  const [typed, setTyped] = useState<string | null>(null) // null: not overridden, use the bank accounts' figure
   const [editLoan, setEditLoan] = useState<Row | 'new' | null>(null)
   const [detail, setDetail] = useState<Row | null>(null)
   const [editItem, setEditItem] = useState<Row | 'new' | null>(null)
   const [error, setError] = useState('')
-  const openingPaise = opening.trim() ? rupeesToPaise(opening) : 0
+  const fromAccounts = openingFromAccounts(accounts)
+  const opening = typed ?? (fromAccounts ? signedRupees(fromAccounts.paise) : '')
+  const openingPaise = opening.trim() ? signedRupeesToPaise(opening) : 0
   const forecast = forecastOf({ today, horizonMonths: Number(horizon), openingPaise: openingPaise ?? 0, payments, certs, bills, loans, items })
   const error$ = failed && retry ? { message: 'Could not load cash flow data', onRetry: retry } : undefined
   const done = (message: string) => { setEditLoan(null); setDetail(null); setEditItem(null); onChanged?.(message) }
@@ -73,7 +77,7 @@ export function CashFlowPanel({ payments, certs, bills, loans, items, entities, 
   return (
     <div>
       <Panel title="Cash flow forecast" actions={<Segmented label="Months ahead" value={horizon} onChange={setHorizon} options={[{ id: '6', label: '6 months' }, { id: '12', label: '12 months' }]} />}>
-        <Field label="Opening balance (₹)" hint="Bank and cash in hand today" error={openingPaise === null ? 'Enter a valid amount' : undefined}><input inputMode="decimal" value={opening} onChange={event => setOpening(event.target.value)} /></Field>
+        <Field label="Opening balance (₹)" hint={typed === null && fromAccounts ? `From bank accounts, as of ${fromAccounts.asOf}. Type to change it for this view.` : 'Bank and cash in hand today'} error={openingPaise === null ? 'Enter a valid amount' : undefined}><input inputMode="decimal" value={opening} onChange={event => setTyped(event.target.value)} /></Field>
         <DataList label="Cash flow by month" rows={forecast.months} columns={monthColumns()} rowKey={month => month.key} loading={loading} error={error$} empty={{ message: 'No forecast yet.' }} />
         {forecast.undatedInflowPaise > 0 && <Banner tone="info">{rupees(forecast.undatedInflowPaise)} of receivables have no due date and are not in the months above.</Banner>}
       </Panel>

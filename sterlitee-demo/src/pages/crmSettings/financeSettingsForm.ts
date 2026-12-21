@@ -17,7 +17,7 @@ import {
 export type RuleDraft = { mode: TaxMode; rate: string }
 export type RowTaxDraft = RuleDraft & { key: string }
 export type TdsDraft = { id: string; label: string; individual: string; company: string; single: string; annual: string; active: boolean }
-export type AccountDraft = { id: string; label: string; entityId: string; last4: string; tracks: TrackKey[]; archived: boolean }
+export type AccountDraft = { id: string; label: string; entityId: string; last4: string; tracks: TrackKey[]; archived: boolean; openingBalance: string; openingAsOf: string }
 export type FormatDraft = {
   id: string; label: string; skipRows: string; dateCol: string; dateFormat: DateFormat; narrationCol: string
   refCol: string; debitCol: string; creditCol: string; balanceCol: string; archived: boolean
@@ -67,6 +67,16 @@ export function rupeesToPaise(text: string): number | null {
 }
 export const paiseToRupees = (paise: number): string => (paise % 100 === 0 ? String(paise / 100) : (paise / 100).toFixed(2))
 
+/** "-1,234.50" -> -123450. A leading minus is allowed (an overdraft). Null when it is not a plain amount with at most two decimals. */
+export function rupeesToSignedPaise(text: string): number | null {
+  const clean = text.trim()
+  const negative = clean.startsWith('-')
+  const paise = rupeesToPaise(negative ? clean.slice(1) : clean)
+  return paise === null ? null : negative ? -paise : paise
+}
+export const signedPaiseToRupees = (paise: number): string => (paise < 0 ? `-${paiseToRupees(-paise)}` : paiseToRupees(paise))
+const isDay = (text: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(text) && new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) === text
+
 const wholeNumber = (text: string): number | null => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null)
 
 // New rows get a readable id that no row uses yet.
@@ -93,7 +103,10 @@ export function draftOf(settings: FinanceSettings, financeRoles: string[] = DEFA
       id: row.id, label: row.label, individual: bpToPercent(row.rateBp.individual), company: bpToPercent(row.rateBp.company),
       single: paiseToRupees(row.singleLimitPaise), annual: paiseToRupees(row.annualLimitPaise), active: row.active,
     })),
-    accounts: settings.bankAccounts.map(account => ({ ...account, tracks: [...account.tracks] })),
+    accounts: settings.bankAccounts.map(({ openingBalancePaise, openingAsOf, ...account }) => ({
+      ...account, tracks: [...account.tracks],
+      openingBalance: openingBalancePaise === undefined ? '' : signedPaiseToRupees(openingBalancePaise), openingAsOf: openingAsOf ?? '',
+    })),
     formats: settings.bankFormats.map(format => ({
       id: format.id, label: format.label, skipRows: String(format.skipRows), dateCol: String(format.dateCol), dateFormat: format.dateFormat,
       narrationCol: String(format.narrationCol), refCol: format.refCol === null ? '' : String(format.refCol),
@@ -200,6 +213,11 @@ export function draftErrors(draft: FinanceDraft, entityIds?: string[]): string[]
     else if (entityIds && !entityIds.includes(account.entityId)) errors.push(`${name}: choose an existing company`)
     if (account.last4 !== '' && !/^\d{4}$/.test(account.last4)) errors.push(`${name}: the last four digits must be exactly four digits`)
     if (!account.tracks.length) errors.push(`${name}: choose at least one track`)
+    const opening = account.openingBalance.trim()
+    if (opening || account.openingAsOf) {
+      if (!opening || rupeesToSignedPaise(opening) === null) errors.push(`${name}: enter the opening balance in rupees (a minus sign is allowed)`)
+      if (!isDay(account.openingAsOf)) errors.push(`${name}: choose the date the opening balance is as of`)
+    }
   })
   for (const label of duplicates(draft.accounts.map(account => account.label.trim().toLowerCase()).filter(Boolean))) errors.push(`Bank account "${label}" is listed twice`)
   for (const key of duplicates(draft.accounts.filter(account => account.last4 !== '' && account.entityId).map(account => `${account.entityId}/${account.last4}`))) errors.push(`Bank account ending ${key.split('/')[1]} is listed twice for the same company`)
@@ -283,7 +301,7 @@ export function settingsOf(draft: FinanceDraft): FinanceSettings {
         singleLimitPaise: paise(row.single), annualLimitPaise: paise(row.annual), active: row.active,
       })),
     },
-    bankAccounts: draft.accounts.map((account): BankAccount => ({ id: account.id, label: account.label.trim(), entityId: account.entityId, last4: account.last4, tracks: [...account.tracks], archived: account.archived })),
+    bankAccounts: draft.accounts.map((account): BankAccount => ({ id: account.id, label: account.label.trim(), entityId: account.entityId, last4: account.last4, tracks: [...account.tracks], archived: account.archived, ...(account.openingBalance.trim() && account.openingAsOf ? { openingBalancePaise: rupeesToSignedPaise(account.openingBalance) ?? 0, openingAsOf: account.openingAsOf } : {}) })),
     bankFormats: draft.formats.map((format): BankFormat => ({
       id: format.id, label: format.label.trim(), skipRows: Number(format.skipRows.trim()), dateCol: Number(format.dateCol.trim()), dateFormat: format.dateFormat,
       narrationCol: Number(format.narrationCol.trim()), refCol: col(format.refCol), debitCol: col(format.debitCol), creditCol: col(format.creditCol),

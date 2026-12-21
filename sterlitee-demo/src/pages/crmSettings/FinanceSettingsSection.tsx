@@ -50,8 +50,8 @@ function RuleFields({ label, rule, onChange }: { label: string; rule: RuleDraft;
   )
 }
 
-function TextField({ label, value, onChange, hint }: { label: string; value: string; onChange: (value: string) => void; hint?: string }) {
-  return <label><span>{label}</span><input value={value} onChange={event => onChange(event.target.value)} />{hint && <span className="hr-muted">{hint}</span>}</label>
+function TextField({ label, value, onChange, hint, type }: { label: string; value: string; onChange: (value: string) => void; hint?: string; type?: 'date' }) {
+  return <label><span>{label}</span><input type={type} value={value} onChange={event => onChange(event.target.value)} />{hint && <span className="hr-muted">{hint}</span>}</label>
 }
 
 function RoleChecks({ label, value, onChange, roleName, lockAdmin, options }: { label: string; value: string[]; onChange: (value: string[]) => void; roleName: (id: string) => string; lockAdmin: boolean; options: string[] }) {
@@ -176,6 +176,8 @@ export function FinanceSettingsSection({ settings, save, notify, roles }: Sectio
                 </select>
               </label>
               <TextField label="Last four digits" value={account.last4} onChange={last4 => setAccount(index, { ...account, last4 })} />
+              <TextField label="Opening balance (₹)" hint="Optional. Pre-fills the cash flow forecast. A minus sign means overdrawn." value={account.openingBalance} onChange={openingBalance => setAccount(index, { ...account, openingBalance })} />
+              <TextField label="Opening balance as of" type="date" value={account.openingAsOf} onChange={openingAsOf => setAccount(index, { ...account, openingAsOf })} />
               <fieldset>
                 <legend>Tracks</legend>
                 {(['ats', 'atb'] as TrackKey[]).map(track => (
@@ -187,7 +189,7 @@ export function FinanceSettingsSection({ settings, save, notify, roles }: Sectio
               <button type="button" className="btn" onClick={() => setAccount(index, { ...account, archived: !account.archived })}>{account.archived ? 'Restore' : 'Archive'}</button>
             </div>
           ))}
-          <button type="button" className="btn" onClick={() => update(d => ({ ...d, accounts: [...d.accounts, { id: nextId('acct', d.accounts.map(a => a.id)), label: '', entityId: entityIds.length === 1 ? entityIds[0] : '', last4: '', tracks: ['ats', 'atb'], archived: false }] }))}>Add bank account</button>
+          <button type="button" className="btn" onClick={() => update(d => ({ ...d, accounts: [...d.accounts, { id: nextId('acct', d.accounts.map(a => a.id)), label: '', entityId: entityIds.length === 1 ? entityIds[0] : '', last4: '', tracks: ['ats', 'atb'], archived: false, openingBalance: '', openingAsOf: '' }] }))}>Add bank account</button>
         </div>
       )}
 

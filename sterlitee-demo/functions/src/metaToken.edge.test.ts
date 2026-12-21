@@ -221,7 +221,7 @@ describe('AC: no token in logs or errors', () => {
     meta.exchangeStatus = 400
     const error = await runMetaAdmin(fake.db as never, { action: 'listForms' }, SYS).catch((caught: Error) => caught)
     expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).toContain('Page Access Token')
+    expect((error as Error).message).toContain('access token has expired')
     expectNoToken((error as Error).message)
     expectNoToken(consoleText())
   })
@@ -230,7 +230,7 @@ describe('AC: no token in logs or errors', () => {
     meta.echoToken = true
     meta.revoked.add(PAGE)
     const error = await runMetaAdmin(fake.db as never, { action: 'subscribePage' }, SYS).catch((caught: Error) => caught)
-    expect((error as Error).message).toContain('Page Access Token')
+    expect((error as Error).message).toContain('access token has expired')
     expectNoToken((error as Error).message)
   })
 
@@ -311,9 +311,9 @@ describe('probe: exchange failure, retry loops, cache', () => {
     expect(exchanges()).toHaveLength(1)
   })
 
-  it('listForms end to end: retry still #190 surfaces as HttpsError unavailable, one exchange', async () => {
+  it('listForms end to end: retry still #190 surfaces as HttpsError failed-precondition, one exchange', async () => {
     meta.revoked.add(PAGE)
-    await expect(runMetaAdmin(fake.db as never, { action: 'listForms' }, SYS)).rejects.toMatchObject({ code: 'unavailable', message: expect.stringContaining('Page Access Token') })
+    await expect(runMetaAdmin(fake.db as never, { action: 'listForms' }, SYS)).rejects.toMatchObject({ code: 'failed-precondition', message: expect.stringContaining('access token has expired') })
     expect(exchanges()).toHaveLength(1)
     expect(calls.filter(call => call.path === '/555/leadgen_forms')).toHaveLength(2)
   })

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildEntryPayload, buildItemPayload, buildLoanPayload, forecastOf, loanSummary, outflowsOf, rupeesToPaise, type Row } from './cashFlowClient'
+import { buildEntryPayload, buildItemPayload, buildLoanPayload, forecastOf, openingFromAccounts, loanSummary, outflowsOf, rupeesToPaise, type Row } from './cashFlowClient'
 import { monthColumns } from './CashFlowPanel'
 
 const today = '2026-04-10'
-const loanBody = { id: 'L1', archived: false, outstandingPaise: 500000, schedule: [
+const loanBody = { id: 'L1', archived: false, outstandingPaise: 500000, entries: [{ kind: 'repayment', amountPaise: 900, interestPaise: 100, on: '2026-03-15' }], schedule: [
   { n: 1, dueOn: '2026-03-15', emiPaise: 1000, interestPaise: 100, principalPaise: 900, balancePaise: 4000 },
   { n: 2, dueOn: '2026-04-15', emiPaise: 1000, interestPaise: 100, principalPaise: 900, balancePaise: 3100 },
   { n: 3, dueOn: '2026-05-15', emiPaise: 1000, interestPaise: 90, principalPaise: 910, balancePaise: 2190 },
@@ -74,5 +74,46 @@ describe('forms', () => {
   it('summarises a loan', () => {
     expect(loanSummary(loanBody, today)).toMatchObject({ outstandingPaise: 500000, next: { n: 2 } })
     expect(loanSummary({ id: 'x' }, today).next).toBeNull()
+  })
+})
+
+describe('overdue loan instalments', () => {
+  const due = (loan: Row) => outflowsOf({ bills: [], loans: [loan], items: [], today }).filter(o => String(o.id).endsWith('overdue'))
+  it('counts nothing when repayments cover the past instalments', () => {
+    expect(due(loanBody)).toEqual([])
+    expect(due({ ...loanBody, entries: [{ kind: 'repayment', amountPaise: 1500, interestPaise: 100 }] })).toEqual([])
+  })
+  it('counts the unpaid part of past instalments, dated in the past so the first month flags it', () => {
+    const out = due({ ...loanBody, entries: [{ kind: 'repayment', amountPaise: 400, interestPaise: 100 }, { kind: 'disbursement', amountPaise: 99999 }] })
+    expect(out).toEqual([{ id: 'loan-L1-overdue', dueOn: '2026-03-15', amountPaise: 500 }])
+    const forecast = forecastOf({ today, horizonMonths: 2, openingPaise: 0, payments: [], certs: [], bills: [], loans: [{ ...loanBody, entries: [] }], items: [] })
+    expect(forecast.months[0]).toMatchObject({ hasOverdue: true, outflowPaise: 1000 + 1000 })
+  })
+  it('ignores an archived loan', () => {
+    expect(due({ ...loanBody, entries: [], archived: true })).toEqual([])
+  })
+})
+
+describe('openingFromAccounts', () => {
+  it('sums active accounts that have an opening balance and uses the oldest date', () => {
+    expect(openingFromAccounts([
+      { archived: false, openingBalancePaise: 500000, openingAsOf: '2026-04-01' },
+      { archived: false, openingBalancePaise: -20000, openingAsOf: '2026-03-31' },
+      { archived: true, openingBalancePaise: 900000, openingAsOf: '2026-04-01' },
+      { archived: false },
+    ])).toEqual({ paise: 480000, asOf: '2026-03-31' })
+  })
+  it('is null when no account has one', () => {
+    expect(openingFromAccounts([{ archived: false }])).toBeNull()
+  })
+})
+
+describe('signedRupeesToPaise', () => {
+  it('allows a minus sign and rejects junk', async () => {
+    const { signedRupeesToPaise } = await import('./cashFlowClient')
+    expect(signedRupeesToPaise('-1,500.50')).toBe(-150050)
+    expect(signedRupeesToPaise('2000')).toBe(200000)
+    expect(signedRupeesToPaise('--5')).toBeNull()
+    expect(signedRupeesToPaise('abc')).toBeNull()
   })
 })

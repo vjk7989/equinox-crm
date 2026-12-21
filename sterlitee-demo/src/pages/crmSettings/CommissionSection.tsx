@@ -84,7 +84,10 @@ export function CommissionSection({ settings, save, notify }: SectionProps) {
       <button type="button" className="btn" onClick={() => setDraft({ ...draft, rules: [...draft.rules, newRule(draft.rules)] })}>Add rule</button>
 
       <h3>When commission can be paid</h3>
-      <p className="hr-muted">Commission accrues when the booking is confirmed. It is payable only once the agreement is signed, the partner's KYC is valid and the partner's invoice is received. These conditions are fixed.</p>
+      <p className="hr-muted">Commission accrues when the booking is confirmed. It is payable only once every condition switched on below holds.</p>
+      {([['agreementSigned', 'Agreement signed'], ['kycValid', "Partner's KYC is valid"], ['invoiceReceived', "Partner's invoice is received"]] as const).map(([key, label]) => (
+        <label className="hr-check" key={key}><input type="checkbox" checked={draft.eligibility[key]} onChange={event => setDraft({ ...draft, eligibility: { ...draft.eligibility, [key]: event.target.checked } })} /> {label}</label>
+      ))}
 
       <h3>If a booking is cancelled</h3>
       <label className="hr-check"><input type="checkbox" checked={draft.clawback.enabled} onChange={event => setDraft({ ...draft, clawback: { ...draft.clawback, enabled: event.target.checked } })} /> Take back commission already paid (default: on). Unpaid commission is always cancelled.</label>

@@ -20,7 +20,7 @@ export interface TdsSection {
   annualLimitPaise: number
   active: boolean
 }
-export interface BankAccount { id: string; label: string; entityId: string; last4: string; tracks: TrackKey[]; archived: boolean }
+export interface BankAccount { id: string; label: string; entityId: string; last4: string; tracks: TrackKey[]; archived: boolean; openingBalancePaise?: number; openingAsOf?: string }
 export type DateFormat = 'DD/MM/YYYY' | 'DD-MM-YYYY' | 'YYYY-MM-DD' | 'MM/DD/YYYY' | 'DD-MMM-YYYY'
 export const DATE_FORMATS: DateFormat[] = ['DD/MM/YYYY', 'DD-MM-YYYY', 'YYYY-MM-DD', 'MM/DD/YYYY', 'DD-MMM-YYYY']
 // Column numbers are 0-based; null = the statement has no such column.
@@ -165,6 +165,7 @@ function sanitizeTds(v: unknown): TdsSection[] {
   return dedupe(out)
 }
 
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v
 function sanitizeBankAccounts(v: unknown): BankAccount[] {
   const out: BankAccount[] = []
   for (const x of arr(v)) {
@@ -173,7 +174,13 @@ function sanitizeBankAccounts(v: unknown): BankAccount[] {
     if (!id || !label || !entityId) continue
     const last4 = typeof x.last4 === 'string' && /^\d{4}$/.test(x.last4) ? x.last4 : ''
     const tracks = [...new Set(arr(x.tracks).filter((t): t is TrackKey => t === 'ats' || t === 'atb'))]
-    out.push({ id, label, entityId, last4, tracks: tracks.length ? tracks : ['ats', 'atb'], archived: x.archived === true })
+    const account: BankAccount = { id, label, entityId, last4, tracks: tracks.length ? tracks : ['ats', 'atb'], archived: x.archived === true }
+    // Opening balance: integer paise (may be negative) with an IST date. Kept only when both are valid.
+    if (typeof x.openingBalancePaise === 'number' && Number.isSafeInteger(x.openingBalancePaise) && isDay(x.openingAsOf)) {
+      account.openingBalancePaise = x.openingBalancePaise
+      account.openingAsOf = x.openingAsOf
+    }
+    out.push(account)
   }
   return dedupe(out)
 }

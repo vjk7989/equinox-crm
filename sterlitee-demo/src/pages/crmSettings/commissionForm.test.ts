@@ -23,6 +23,14 @@ describe('commission form', () => {
     const html = renderToStaticMarkup(createElement(CommissionSection, { settings: DEFAULT_CRM_SETTINGS, save: () => {}, notify: () => {}, roles: [] }))
     expect(html).toContain('Add a rule to start paying commission')
   })
+  it('shows the three eligibility toggles and round-trips a switched-off one', () => {
+    const html = renderToStaticMarkup(createElement(CommissionSection, { settings: DEFAULT_CRM_SETTINGS, save: () => {}, notify: () => {}, roles: [] }))
+    for (const label of ['Agreement signed', "KYC is valid", "invoice is received"]) expect(html).toContain(label)
+    expect(html).not.toContain('These conditions are fixed')
+    const off = sanitizeCommission({ eligibility: { invoiceReceived: false } })
+    expect(draftOf(off).eligibility).toEqual({ agreementSigned: true, kycValid: true, invoiceReceived: false })
+    expect(settingsOf(draftOf(off)).eligibility).toEqual({ agreementSigned: true, kycValid: true, invoiceReceived: false })
+  })
   it('round-trips rules and clawback unchanged, archived rules included', () => {
     const settings = filled()
     expect(settingsOf(draftOf(settings))).toEqual(settings)

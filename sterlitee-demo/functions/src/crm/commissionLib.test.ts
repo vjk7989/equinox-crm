@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accrue, clawbackFor, eligible, netPayout, pickRule, sanitizeCommission, statementRows, type CommissionRule } from './commissionLib'
+import { DEFAULT_ELIGIBILITY, accrue, clawbackFor, eligible, netPayout, pickRule, sanitizeCommission, statementRows, type CommissionRule } from './commissionLib'
 
 const R = (o: Partial<CommissionRule>): CommissionRule => ({ id: 'r', partnerId: '*', projectId: '*', basis: 'agreement', kind: 'percent', rateBp: 200, active: true, ...o })
 
@@ -50,6 +50,40 @@ describe('accrue', () => {
     const a = (n: number) => accrue({ rule, agreementValuePaise: 10_000_00, villaCountInFy: n })
     expect([a(1), a(2), a(3), a(5), a(6), a(9)]).toEqual([10000, 10000, 20000, 20000, 777, 777])
     expect(accrue({ rule: R({ kind: 'slab', slabs: [{ fromCount: 2, rateBp: 100 }] }), agreementValuePaise: 1000, villaCountInFy: 1 })).toBe(0)
+  })
+})
+
+describe('commission eligibility settings', () => {
+  it('defaults to all three conditions on, for missing or garbage settings', () => {
+    const on = { agreementSigned: true, kycValid: true, invoiceReceived: true }
+    expect(DEFAULT_ELIGIBILITY).toEqual(on)
+    for (const raw of [undefined, null, 'x', 7, [], {}, { eligibility: null }, { eligibility: 'no' }, { eligibility: [] }, { eligibility: { agreementSigned: 'maybe', kycValid: 0, invoiceReceived: null } }]) {
+      expect(sanitizeCommission(raw).eligibility).toEqual(on)
+    }
+  })
+  it('keeps a switched-off condition and ignores unknown keys', () => {
+    expect(sanitizeCommission({ eligibility: { kycValid: false, other: false } }).eligibility).toEqual({ agreementSigned: true, kycValid: false, invoiceReceived: true })
+  })
+})
+
+describe('eligible with admin conditions', () => {
+  const none = { bookingConfirmed: true, agreementSigned: false, kycValid: false, invoiceReceived: false }
+  const on = { agreementSigned: true, kycValid: true, invoiceReceived: true }
+  it('explicit defaults behave exactly like no argument', () => {
+    for (const i of [none, { ...none, kycValid: true }, { ...none, agreementSigned: true, kycValid: true, invoiceReceived: true }, { ...none, bookingConfirmed: false }]) {
+      expect(eligible(i, on)).toEqual(eligible(i))
+    }
+  })
+  it('each switched-off condition is no longer required', () => {
+    expect(eligible(none, { ...on, agreementSigned: false })).toEqual({ status: 'accrued', missing: ['kycValid', 'invoiceReceived'] })
+    expect(eligible(none, { ...on, kycValid: false })).toEqual({ status: 'accrued', missing: ['agreementSigned', 'invoiceReceived'] })
+    expect(eligible(none, { ...on, invoiceReceived: false })).toEqual({ status: 'accrued', missing: ['agreementSigned', 'kycValid'] })
+    expect(eligible({ ...none, agreementSigned: true, kycValid: true }, { ...on, invoiceReceived: false })).toEqual({ status: 'payable', missing: [] })
+  })
+  it('all off: payable once the booking is confirmed, still none before', () => {
+    const off = { agreementSigned: false, kycValid: false, invoiceReceived: false }
+    expect(eligible(none, off)).toEqual({ status: 'payable', missing: [] })
+    expect(eligible({ ...none, bookingConfirmed: false }, off).status).toBe('none')
   })
 })
 

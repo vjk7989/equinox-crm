@@ -7,6 +7,7 @@ import { requireActor } from './hr/auth'
 import { backfillForm } from './metaBackfill'
 import { istDay, mayRunAdSync } from './metaAdsLib'
 import { scrubToken } from './metaLib'
+import { metaHttpsError } from './metaError'
 import { pageToken, withPageToken } from './metaToken'
 import { loadMetaSettings, processLeadgen, type FetchLike } from './metaProcess'
 import { loadMetaManage } from './metaManageSettings'
@@ -25,11 +26,7 @@ async function pageIdOf(db: Firestore): Promise<string> {
   return id
 }
 
-// Graph messages are already token-scrubbed by the client; only the message reaches the caller.
-const asHttps = (error: unknown): never => {
-  if (error instanceof GraphError) throw new HttpsError('unavailable', `Meta: ${error.message}`)
-  throw error
-}
+const asHttps = (error: unknown): never => metaHttpsError(error, undefined, false)
 
 type Actor = { email: string; role: string }
 

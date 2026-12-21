@@ -78,6 +78,17 @@ describe('financeSettingsLib', () => {
       { id: 'b2', label: 'Old', entityId: 'e1', last4: '', tracks: ['ats', 'atb'], archived: true },
     ])
   })
+  it('bank accounts: opening balance is integer paise (may be negative) with a real YYYY-MM-DD date, else dropped', () => {
+    const acct = (over: Record<string, unknown>) => ({ id: 'b1', label: 'HDFC', entityId: 'e1', ...over })
+    const open = (over: Record<string, unknown>) => sanitizeFinance({ bankAccounts: [acct(over)] }).bankAccounts[0]
+    expect(open({ openingBalancePaise: -250050, openingAsOf: '2026-04-01' })).toMatchObject({ openingBalancePaise: -250050, openingAsOf: '2026-04-01' })
+    expect(open({ openingBalancePaise: 0, openingAsOf: '2026-02-28' })).toMatchObject({ openingBalancePaise: 0 })
+    for (const bad of [{ openingBalancePaise: 10.5, openingAsOf: '2026-04-01' }, { openingBalancePaise: '100', openingAsOf: '2026-04-01' }, { openingBalancePaise: 100, openingAsOf: '2026-02-30' }, { openingBalancePaise: 100, openingAsOf: '1/4/2026' }, { openingBalancePaise: 100 }, { openingAsOf: '2026-04-01' }]) {
+      const a = open(bad)
+      expect(a).not.toHaveProperty('openingBalancePaise')
+      expect(a).not.toHaveProperty('openingAsOf')
+    }
+  })
   it('bank formats: need date, narration and an amount column', () => {
     const f = { id: 'f1', label: 'HDFC csv', skipRows: 3, dateCol: 0, dateFormat: 'DD/MM/YY', narrationCol: 1, refCol: 2, debitCol: 3, creditCol: 4, balanceCol: 5 }
     const s = sanitizeFinance({ bankFormats: [f, { ...f, id: 'f2', debitCol: undefined, creditCol: undefined }, { ...f, id: 'f3', dateCol: -1 }, { ...f, id: 'f4', creditCol: 'x', refCol: 'y', archived: true }] })

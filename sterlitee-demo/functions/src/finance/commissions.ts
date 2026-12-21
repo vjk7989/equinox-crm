@@ -65,7 +65,7 @@ export async function syncBookingCommission(db: Firestore, bookingId: string): P
   const basePaise = rule.basis === 'receipts' ? (totals.receiptsPaise ?? 0) + (totals.tds26qbPaise ?? 0) : num(booking.agreedValuePaise)
   const target = accrue({ rule, agreementValuePaise: num(booking.agreedValuePaise), ...totals, villaCountInFy })
   const adjustments = entries.filter(e => e.kind === 'adjustment')
-  const check = (invoiceReceived: boolean) => eligible({ bookingConfirmed: true, agreementSigned: signed(booking, settings.lists), kycValid: booking.kycComplete === true, invoiceReceived })
+  const check = (invoiceReceived: boolean) => eligible({ bookingConfirmed: true, agreementSigned: signed(booking, settings.lists), kycValid: booking.kycComplete === true, invoiceReceived }, settings.commission.eligibility)
 
   await db.runTransaction(async tx => {
     const mainRef = db.doc(`crm_commissions/C-${bookingId}`)
@@ -73,7 +73,7 @@ export async function syncBookingCommission(db: Firestore, bookingId: string): P
     const base = { bookingId, partnerId, ...tags, fy, archived: false }
     if (!current) {
       const first = check(false)
-      tx.set(mainRef, { ...base, kind: 'accrual', ruleSnapshot: rule, villaCountInFy, basePaise, accruedPaise: target, status: 'accrued', eligibility: { missing: first.missing }, payoutId: '', invoiceReceivedOn: '', accruedOn: istDate(now), createdBy: 'system', created: FieldValue.serverTimestamp() })
+      tx.set(mainRef, { ...base, kind: 'accrual', ruleSnapshot: rule, villaCountInFy, basePaise, accruedPaise: target, status: first.status === 'payable' ? 'eligible' : 'accrued', eligibility: { missing: first.missing }, payoutId: '', invoiceReceivedOn: '', accruedOn: istDate(now), createdBy: 'system', created: FieldValue.serverTimestamp() })
       return
     }
     const result = check(!!current.invoiceReceivedOn)

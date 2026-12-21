@@ -5,6 +5,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { pages, GraphError } from './graphClient'
 import { requireActor } from './hr/auth'
+import { metaHttpsError } from './metaError'
 import { adAccountIdOf, lastSevenDays, mayRunAdSync, parseInsightRow, type AdStat } from './metaAdsLib'
 
 const META_PAGE_TOKEN = defineSecret('META_PAGE_TOKEN')
@@ -38,11 +39,7 @@ export async function syncAdStats(db: Firestore, token: string, adAccountId: str
   return { fetched: rows.length, written: stats.length }
 }
 
-// Graph messages are already token-scrubbed by graphClient.
-const failure = (error: unknown): never => {
-  if (error instanceof GraphError) throw new HttpsError('unavailable', `Meta: ${error.message}`)
-  throw error
-}
+const failure = (error: unknown): never => metaHttpsError(error, undefined, false)
 
 export const metaAdsDaily = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Kolkata', retryCount: 0, secrets: [META_PAGE_TOKEN] }, async () => {
   const db = getFirestore()

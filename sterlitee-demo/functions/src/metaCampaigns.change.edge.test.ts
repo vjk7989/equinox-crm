@@ -181,7 +181,7 @@ describe('live read', () => {
       return json(status, { error: { message: `${message} ${encodeURIComponent(TOKEN)} access_token=${TOKEN}`, code } })
     })
     const error = (await run(raise(1100, { confirm: true })).catch(e => e)) as { code: string; message: string }
-    expect(error.code).toBe('unavailable')
+    expect(error.code).toBe(code === 190 ? 'failed-precondition' : 'unavailable')
     expect(error.message).not.toContain(TOKEN)
     expect(error.message).not.toContain(encodeURIComponent(TOKEN))
     expect(error.message).not.toContain('EAABsbCS1iHgBAKZC')

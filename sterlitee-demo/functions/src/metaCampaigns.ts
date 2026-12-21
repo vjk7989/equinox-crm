@@ -11,6 +11,7 @@ import { applyMetaChange, type MetaChange } from './metaChangeApply'
 import { auditEntry, dailyEquivalent, evaluate, moneyText, writeAudit as saveAudit, type AuditInput, type BudgetField } from './metaChangeLib'
 import { loadMetaManage } from './metaManageSettings'
 import { scrubToken } from './metaLib'
+import { metaHttpsError } from './metaError'
 import {
   budgetRupees, buildTree, CAMPAIGN_FIELDS, healthOf, HEALTH_FIELDS, leadsOfActions, rangeOf, rupeeText, statsByAd, type AdStatLite, type Row, type TreeRange,
 } from './metaCampaignsLib'
@@ -22,14 +23,7 @@ const MAX_PAGES = 10
 const MAX_CAP_RUPEES = 100_000_000
 const text = (value: unknown, max = 100) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
-// Graph messages are already token-scrubbed by the client. #200 and #10 are permission errors.
-const asHttps = (error: unknown): never => {
-  if (error instanceof GraphError) {
-    if (error.code === 200 || error.code === 10) throw new HttpsError('permission-denied', 'Meta did not allow this. Check the ad account is assigned to the CRM system user')
-    throw new HttpsError('unavailable', `Meta: ${error.message}`)
-  }
-  throw error
-}
+const asHttps = (error: unknown): never => metaHttpsError(error)
 
 async function accountOf(db: Firestore): Promise<{ account: string; pageId: string }> {
   const { meta } = await loadMetaSettings(db)

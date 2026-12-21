@@ -36,6 +36,15 @@ describe('commission accruals', () => {
     expect(entry.eligibility.missing).toEqual(['agreementSigned', 'kycValid', 'invoiceReceived'])
     expect(entry.entityId).toBeTruthy()
   })
+  it('follows the admin eligibility switches: with the invoice condition off, a signed and KYC-valid booking is eligible without an invoice', async () => {
+    fake.docs.set('shared_documents/crm_settings', { doc: { commission: { rules: [{ id: 'r1', kind: 'percent', rateBp: 200 }], eligibility: { invoiceReceived: false } } } })
+    booking({ ats: { status: 'Signed' }, kycComplete: true })
+    await sync()
+    expect(row('crm_commissions/C-B-D1')).toMatchObject({ status: 'eligible', eligibility: { missing: [] } })
+    booking({ kycComplete: false })
+    await sync()
+    expect(row('crm_commissions/C-B-D1')).toMatchObject({ status: 'accrued', eligibility: { missing: ['kycValid'] } })
+  })
   it('does nothing for a provisional booking or a deal without a partner', async () => {
     booking({ status: 'provisional' })
     await sync()

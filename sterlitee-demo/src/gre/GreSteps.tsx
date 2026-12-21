@@ -87,7 +87,7 @@ export function GreSteps(props: Props) {
         return (
           <div className="gd-chips" aria-label={field.label}>
             {VISIT_TYPES.map(option => (
-              <span key={option} className={`gd-chip${(value || VISIT_TYPES[0]) === option ? ' gd-on' : ''}`} style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <span key={option} className={`gd-chip gd-chip-static${(value || VISIT_TYPES[0]) === option ? ' gd-on' : ''}`}>
                 {option}
               </span>
             ))}

@@ -17,6 +17,28 @@ const withAccounts = (): FinanceSettings => ({
   refund: { kind: 'by-stage', value: 0, byStage: [{ stageKey: 'booked', chargeBp: 250 }], refundTds: true },
 })
 
+describe('bank account opening balance in the form', () => {
+  const draftWith = (openingBalance: string, openingAsOf: string) => {
+    const draft = draftOf(withAccounts())
+    draft.accounts[0] = { ...draft.accounts[0], openingBalance, openingAsOf }
+    return draft
+  }
+  it('types rupees, stores integer paise (negative allowed) and reads them back', () => {
+    const saved = settingsOf(draftWith('-1,250.50', '2026-04-01'))
+    expect(saved.bankAccounts[0]).toMatchObject({ openingBalancePaise: -125050, openingAsOf: '2026-04-01' })
+    expect(saved.bankAccounts[1]).not.toHaveProperty('openingBalancePaise')
+    expect(draftOf(saved).accounts[0]).toMatchObject({ openingBalance: '-1250.50', openingAsOf: '2026-04-01' })
+    expect(draftErrors(draftWith('-1,250.50', '2026-04-01'))).toEqual([])
+    expect(draftErrors(draftWith('', ''))).toEqual([])
+  })
+  it('needs both a valid amount and a real date', () => {
+    expect(draftErrors(draftWith('abc', '2026-04-01')).join(' ')).toContain('opening balance in rupees')
+    expect(draftErrors(draftWith('100', '')).join(' ')).toContain('as of')
+    expect(draftErrors(draftWith('100', '2026-02-30')).join(' ')).toContain('as of')
+    expect(draftErrors(draftWith('', '2026-04-01')).join(' ')).toContain('opening balance in rupees')
+  })
+})
+
 describe('finance settings form', () => {
   it('round-trips the defaults unchanged', () => {
     expect(settingsOf(base())).toEqual(DEFAULT_FINANCE)
@@ -65,7 +87,7 @@ describe('finance settings form', () => {
   })
   it('rejects a duplicate bank account', () => {
     const draft = draftOf(withAccounts())
-    draft.accounts.push({ id: 'acct-3', label: 'Another', entityId: 'e1', last4: '1234', tracks: ['ats'], archived: false })
+    draft.accounts.push({ id: 'acct-3', label: 'Another', entityId: 'e1', last4: '1234', tracks: ['ats'], archived: false, openingBalance: '', openingAsOf: '' })
     expect(draftErrors(draft).join('|')).toContain('ending 1234 is listed twice')
     draft.accounts[2] = { ...draft.accounts[2], last4: '5555', label: 'hdfc MAIN' }
     expect(draftErrors(draft).join('|')).toContain('"hdfc main" is listed twice')

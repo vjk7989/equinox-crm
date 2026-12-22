@@ -80,7 +80,7 @@ const UNIT_SERVER_FIELDS: Schema = {
   ownerParty: optionalText,
   ownerSharePct: STRICT_OPTIONAL_NUMBER,
 }
-const DEAL_SERVER_FIELDS: Schema = { approvedDiscount: STRICT_OPTIONAL_NUMBER, discountApprovedBy: optionalText, discountApprovalId: optionalText }
+const DEAL_SERVER_FIELDS: Schema = { approvedDiscount: STRICT_OPTIONAL_NUMBER, discountApprovedBy: optionalText, discountApprovalId: optionalText, archived: OPTIONAL_NUMBER, status: optionalText }
 const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text', optional: true, valid })
 
 const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText, execEmail: optionalText, budgetRange: optionalText, needsVerification: OPTIONAL_NUMBER, archived: OPTIONAL_NUMBER, archivedAt: optionalText, archivedBy: optionalText, lossReason: optionalText, lossCompetitor: optionalText, lostAt: optionalText, lossFrom: optionalText, lastContactAt: optionalText, score: OPTIONAL_NUMBER, scoreBand: optionalText, scoreBandPin: optionalText, reassignReason: optionalText, registrations: { type: 'registrations', optional: true } }

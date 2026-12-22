@@ -2,6 +2,7 @@ import { type Firestore } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import { isArchivedLead } from './archived'
 import { CalendarError } from './calendarApi'
+import { mayStillReceive, type ReportRef } from './command/reportAccess'
 import { istDate } from './googleAdsLib'
 import { sendMail } from './gmailApi'
 import { emailKey, getUnsubscribeKey, isEmail, renderEmail, sanitizeMail, signUnsubscribe, type MailSettings } from './mailLib'
@@ -13,7 +14,8 @@ export type MailItem = {
   leadId?: string // optional when to is set with customerId (customer mail) or staff (staff alerts)
   staff?: boolean
   customerId?: string
-  attachment?: { path: string; filename: string } // a PDF in Storage, attached at send time
+  attachment?: { path: string; filename: string; contentType?: string } // a file in Storage, attached at send time; a PDF unless it says
+  report?: ReportRef // a scheduled report: the recipient's access is checked again before it goes
   category: 'marketing' | 'utility'
   subject: string
   body: string
@@ -108,6 +110,8 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
   const to = String(item.to ?? lead.email ?? '').trim().toLowerCase()
   if (!isEmail(to)) return settle('held', 'bad_email')
   if (lead.emailOptOut === true || (await db.doc(`mail_optouts/${emailKey(to)}`).get()).exists) return settle('held', 'opted_out')
+  // The file may have waited days for the daily cap or a retry.
+  if (item.report && !(await mayStillReceive(db, to, item.report, now))) return settle('failed', 'access_lost')
 
   if (!item.reserved) {
     const outcome = await reserve(db, id, item, settings, now)
@@ -120,7 +124,7 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
     // The unsubscribe handler works on a lead, so mail with no lead carries no unsubscribe link.
     const url = item.leadId ? `${UNSUBSCRIBE_URL}?t=${signUnsubscribe(await getUnsubscribeKey(db, true), { email: to, leadId: item.leadId })}` : ''
     const { subject, html } = renderEmail(item, item.context, url, item.leadId ? settings : { ...settings, unsubscribeText: '' })
-    const attachments = item.attachment ? [{ filename: item.attachment.filename, contentType: 'application/pdf', data: (await getStorage().bucket().file(item.attachment.path).download())[0] }] : []
+    const attachments = item.attachment ? [{ filename: item.attachment.filename, contentType: item.attachment.contentType ?? 'application/pdf', data: (await getStorage().bucket().file(item.attachment.path).download())[0] }] : []
     messageId = await (env.send ?? sendMail)(settings.sender, to, subject, html, attachments, {
       fromName: settings.senderName,
       replyTo: settings.replyTo || undefined,

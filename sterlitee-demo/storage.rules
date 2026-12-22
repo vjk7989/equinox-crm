@@ -160,6 +160,8 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Scheduled report files: written and mailed by server code only.
+    match /report_files/{path=**} { allow read, write: if false; }
     match /hr/candidates/{candidateId}/{file} {
       allow read: if hrStaff();
       allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024;

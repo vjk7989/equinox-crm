@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { DEFAULT_SECURITY, securitySettings, type SecuritySettings } from '../../../functions/src/security/securitySettingsLib'
-import { EXPORT_DATASETS } from '../../crm/crmSettings'
+import { EXPORT_DATASETS, REPORT_DATASETS } from '../../crm/crmSettings'
 import { fmtStamp } from '../../data/util'
 import { db } from '../../firebase'
 import { Banner } from '../../ui/Banner'
@@ -103,7 +103,7 @@ function SecurityForm({ settings, save, notify, roles }: SectionProps) {
       <div>
         <h3>CSV exports</h3>
         <p className="hr-muted">Untick a role to stop it exporting that data. Ticking a role does not open a screen it cannot see. Deals and payments are exported by admins only. Admins can always export.</p>
-        {EXPORT_DATASETS.filter(dataset => !dataset.adminOnly).map(dataset => (
+        {[...EXPORT_DATASETS, ...REPORT_DATASETS].filter(dataset => !dataset.adminOnly).map(dataset => (
           <div key={dataset.id}>
             <strong>{dataset.label}</strong>
             <RoleChecks label={`${dataset.label} export`} roles={listed} chosen={draft.exportRoles[dataset.id] ?? all} onToggle={(id, on) => setDraft({ ...draft, exportRoles: setExportRole(draft.exportRoles, dataset.id, id, on, all) })} />

@@ -71,20 +71,25 @@ export async function channelSpent(db: Firestore, read: Read, settings: Marketin
 
 const iso = (value: unknown) => (value && typeof (value as { toDate?: unknown }).toDate === 'function' ? (value as { toDate: () => Date }).toDate().toISOString() : value)
 
+// Whole collections a caller has already read, each row with its id. `cancelled` holds the cancelled bookings.
+export type LoadedRows = { leads: Row[]; deals: Row[]; visits: Row[]; cancelled: Row[] }
+const plainRows = async (query: Query): Promise<Row[]> => (await query.get()).docs.map(row => ({ ...row.data(), id: row.id }))
+
 // Everything buildReport needs for a range, including the twelve earlier months its changes compare with.
-export async function loadReportInput(db: Firestore, doc: Row, settings: MarketingSettings, from: string, to: string, projectId: string): Promise<ReportInput> {
+export async function loadReportInput(db: Firestore, doc: Row, settings: MarketingSettings, from: string, to: string, projectId: string, loaded?: LoadedRows): Promise<ReportInput> {
   const earliest = addMonths(from, -12)
   const [leads, deals, visits, bookings, spend, synced] = await Promise.all([
-    db.collection('crm_leads').get(), db.collection('crm_deals').get(), db.collection('crm_visits').get(), db.collection('crm_bookings').where('status', '==', 'cancelled').get(),
+    loaded?.leads ?? plainRows(db.collection('crm_leads')), loaded?.deals ?? plainRows(db.collection('crm_deals')), loaded?.visits ?? plainRows(db.collection('crm_visits')),
+    loaded?.cancelled ?? plainRows(db.collection('crm_bookings').where('status', '==', 'cancelled')),
     countedSpend(db, plainRead, db.collection('mkt_spend').where('month', '>=', earliest).where('month', '<=', to)),
     syncedMeta(db, plainRead, earliest, to),
   ])
-  const rows = (snap: QuerySnapshot): Row[] => snap.docs.map(row => ({ ...row.data(), created: iso(row.data().created), id: row.id }))
+  const rows = (list: Row[]): Row[] => list.map(row => ({ ...row, created: iso(row.created) }))
   const lists = sanitizeLists(doc.lists)
   const dealRows = rows(deals)
   // A booking is cancelled by its finance record (B-<deal id>) or by the deal's own status.
   const cancelledDealIds = new Set([
-    ...bookings.docs.map(row => row.id.replace(/^B-/, '')),
+    ...bookings.map(row => String(row.id).replace(/^B-/, '')),
     ...dealRows.filter(deal => ['lost', 'cancelled'].includes(String(deal.status ?? '').trim().toLowerCase())).map(deal => String(deal.id)),
   ])
   return {

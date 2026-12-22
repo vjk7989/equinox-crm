@@ -220,6 +220,14 @@ export const EXPORT_DATASETS = [
   { id: 'gre-register', label: 'GRE register', adminOnly: true },
 ] as const
 export type ExportDatasetId = (typeof EXPORT_DATASETS)[number]['id']
+// The parts of a scheduled report. The server mails them, so no screen downloads these; roles are chosen as for the exports.
+export const REPORT_DATASETS = [
+  { id: 'report-sales', label: 'Scheduled sales report', adminOnly: false },
+  { id: 'report-collections', label: 'Scheduled collections report', adminOnly: false },
+  { id: 'report-marketing', label: 'Scheduled marketing report', adminOnly: false },
+  { id: 'report-people', label: 'Scheduled people report', adminOnly: false },
+  { id: 'report-exceptions', label: 'Scheduled exceptions report', adminOnly: false },
+] as const
 
 // sanitizeCommission rejects bad rules; a stored bad value must not break loading, so it falls back to the default.
 function loadCommission(raw: unknown): CommissionSettings {

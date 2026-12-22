@@ -78,6 +78,9 @@ import { computeKpis } from './crm/dashboardKpis'
 import { usePresence } from './hr/presence'
 import { hrParam, isHrPage } from './hr/routes'
 import { lazyPage, reloadOnStale, RetryError } from './lazyPage'
+import { GlobalSearch } from './search/GlobalSearch'
+import { MyTiles } from './views/MyTiles'
+import { SavedViews } from './views/SavedViews'
 import { LoadMore, useVisibleRows } from './ui/useVisibleRows'
 import type { HrEnv } from './hr/env'
 import { TeamCard } from './hr/TeamCard'
@@ -101,6 +104,7 @@ const Tasks = lazyPage(() => import('./pages/Tasks').then(m => m.Tasks), PAGE_LA
 const CallLogs = lazyPage(() => import('./pages/CallLogs').then(m => m.CallLogs), PAGE_LABELS['call-logs'])
 const MetaHub = lazyPage(() => import('./pages/MetaHub').then(m => m.MetaHub), PAGE_LABELS.meta)
 const WhatsApp = lazyPage(() => import('./pages/WhatsApp').then(m => m.WhatsApp), PAGE_LABELS.whatsapp)
+const CommandCentre = lazyPage(() => import('./command/CommandCentre').then(m => m.CommandCentre), PAGE_LABELS.command)
 const LeadStatuses = lazyPage(() => import('./pages/LeadStatuses').then(m => m.LeadStatuses))
 const Templates = lazyPage(() => import('./pages/Templates').then(m => m.Templates))
 const Bookings = lazyPage(() => import('./pages/Bookings').then(m => m.Bookings), PAGE_LABELS.bookings)
@@ -202,6 +206,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'my-day', label: 'My Day', icon: Sun },
   { id: 'collections-overview', label: 'Collections Overview', icon: Wallet },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'command', label: 'Command centre', icon: LayoutDashboard },
   { id: 'leads', label: 'Leads', icon: Users },
   { id: 'deals', label: 'Deals', icon: Handshake },
   { id: 'inventory', label: 'Inventory', icon: Building2 },
@@ -334,7 +339,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   // The lists and Tasks draw their own skeleton; other pages must not read or check against rows that are not there yet.
   const waiting = allowed && recordsLoading && !(cfg && !page.split('/')[1]) && page !== 'tasks'
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
+  const workspace = [...navItems(['dashboard', 'command', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
   const financeNav = navItems(FINANCE_PAGES)
   // Finance settings live in CRM Settings, which only admin opens.
   const openFinanceSettings = (section: string) => (role.id === 'admin' ? () => go('settings/crm/' + section) : undefined)
@@ -453,12 +458,14 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
         </div>
       </aside>
       <main className="main">
+        <div className="global-search"><GlobalSearch /></div>
         {unavailable ? <><TopBar title={PAGE_LABELS[pageBase as PageId]} /><div className="pad"><RetryError message="Couldn't load these records." onRetry={retry} /></div></> : waiting ? <><TopBar title={PAGE_LABELS[pageBase as PageId]} /><div className="pad"><SkeletonRows /></div></> : <>
         {!known && <EmptyState message="This page does not exist." action={{ label: `Back to ${homeLabel}`, onClick: () => go(role.home) }} />}
         {known && !allowed && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
         {allowed && page === 'my-day' && <MyDay store={store} role={role} />}
         {allowed && page === 'collections-overview' && <CollectionsOverview store={store} onOpenCollections={() => go('payments')} />}
-        {allowed && page === 'dashboard' && <Dashboard store={store} showTeam={canView(role, 'hr-performance')} notify={notify} />}
+        {allowed && page === 'command' && <CommandCentre store={{ leads: scopeRows(role, 'leads', store.leads), deals: scopeRows(role, 'deals', store.deals), visits: scopeRows(role, 'visits', store.visits), tasks: scopeRows(role, 'tasks', store.tasks) }} staff={staff} email={user.email} roleId={role.id} />}
+        {allowed && page === 'dashboard' && <Dashboard store={store} mine={{ leads: scopeRows(role, 'leads', store.leads), visits: scopeRows(role, 'visits', store.visits), tasks: scopeRows(role, 'tasks', store.tasks) }} showTeam={canView(role, 'hr-performance')} notify={notify} />}
         {allowed && recordConfig && pageParam && !openRecord && (openableRows.some(row => row.id === decodeURIComponent(pageParam)) ? <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} /> : <EmptyState message="This record was not found. It may have been removed." action={{ label: `Back to ${recordConfig.plural}`, onClick: () => go(page) }} />)}
         {allowed && page === 'inventory' && <Inventory units={inventory.units} rates={inventory.rates} statuses={crmSettings.lists.unitStatuses} siteMapPath={crmSettings.inventory.siteMapPath} actions={{ assignVillaType: inventory.assignVillaType, setTrack: inventory.setTrack, role: role.id, canEditPricing: inventory.canEditPricing, userEmail: user.email.toLowerCase() }} onOpen={id => go('inventory/' + encodeURIComponent(id))} />}
         {allowed && pageBase === 'inventory' && pageParam && (() => {
@@ -642,6 +649,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
         {!loading && <span className="count">{list.length}</span>}
         {cfg.id === 'deals' && <div className="seg"><button className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}><LayoutGrid size={14} />Kanban</button><button className={mode === 'table' ? 'on' : ''} onClick={() => setMode('table')}><Table2 size={14} />Table</button></div>}
         <div className="search"><Search size={14} /><input placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} /></div>
+        <SavedViews page={cfg.id} current={{ q, status, view, custom: customFilter }} onApply={f => { setQ(f.q); setStatus(f.status); setView(f.view as LeadViewId | ''); setCustomFilter(f.custom) }} />
         {cfg.id === 'leads' && <label className="sel"><Filter size={14} /><StatusSelect value={status} allLabel="All statuses" onChange={setStatus} /></label>}
         {cfg.statusKey && cfg.id !== 'leads' && <label className="sel"><Filter size={14} /><select value={status} onChange={e => setStatus(e.target.value)}><option value="">All {cfg.statusKey === "stage" ? "stages" : "statuses"}</option>{cfg.statusOpts!.map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>}
         <label className="sel"><ArrowUpDown size={14} /><select value={sort ? sort.k + '|' + sort.d : ''} onChange={e => { const [k, d] = e.target.value.split('|'); setSort(k ? { k, d: Number(d) as 1 | -1 } : null) }}><option value="">Sort</option>{allCols.flatMap(c => [<option key={c.key + 1} value={c.key + '|1'}>{c.label} ↑</option>, <option key={c.key + 2} value={c.key + '|-1'}>{c.label} ↓</option>])}</select></label>
@@ -884,7 +892,7 @@ function NewModal({ cfg, hidden, existing = [], leads = [], archivedLeads = [], 
   )
 }
 
-function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; showTeam: boolean; notify: (message: string) => void }) {
+function Dashboard({ store, mine, showTeam, notify }: { store: Record<string, Row[]>; mine: Record<'leads' | 'visits' | 'tasks', Row[]>; showTeam: boolean; notify: (message: string) => void }) {
   const { lists, dashboard } = useCrmSettings()
   const { statuses } = useCrm()
   const live = computeKpis(store, lists, dashboard, undefined, undefined, lead => resolveStatus(lead.status, statuses).status?.isFinal === true)
@@ -902,6 +910,7 @@ function Dashboard({ store, showTeam, notify }: { store: Record<string, Row[]>; 
       <div className="pad">
         <NoticesCard notify={notify} />
         {showTeam && <TeamCard store={store} />}
+        <MyTiles store={mine} />
         <div className="kpis stat-grid">{kpis.map(k => <StatTile key={k.id} label={k.label} value={k.value} note={k.note} />)}</div>
         <DashboardReports leads={store.leads} />
         <div className="grid2">

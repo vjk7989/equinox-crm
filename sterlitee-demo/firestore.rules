@@ -431,6 +431,18 @@ service cloud.firestore {
 
     // Security records are written by Cloud Functions only.
     match /settings_audit/{id} { allow read: if admin(); allow write: if false; }
+    // Saved list views and dashboard tiles: each staff member's own.
+    match /user_views/{uid} {
+      function mine() { return request.auth != null && request.auth.uid == uid && listed(); }
+      function sized(data) { return data.keys().hasOnly(['views', 'tiles']) && data.get('views', []) is list && data.get('views', []).size() <= 50
+        && data.get('tiles', []) is list && data.get('tiles', []).size() <= 50; }
+      allow read, delete: if mine();
+      allow create, update: if mine() && sized(request.resource.data);
+    }
+    // Command centre totals and scheduled reports: server code only.
+    match /command_summary/{path=**} { allow read, write: if false; }
+    match /report_schedules/{path=**} { allow read, write: if false; }
+    match /report_runs/{path=**} { allow read, write: if false; }
     match /export_log/{id} { allow read: if admin(); allow write: if false; }
     match /export_limits/{id} { allow read, write: if false; }
     match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && allowed() && request.auth.uid == uid) || admin(); allow write: if false; }

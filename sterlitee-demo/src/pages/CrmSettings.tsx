@@ -27,6 +27,8 @@ import { MarketingSection } from './crmSettings/MarketingSection'
 import { approvalSections } from './crmSettings/approvalSections'
 import { bookingSections } from './crmSettings/bookingSections'
 import { TasksSection } from './crmSettings/TasksSection'
+import { CommandSection } from './crmSettings/CommandSection'
+import { ReportsSection } from './crmSettings/ReportsSection'
 import { financeSections } from './crmSettings/financeSections'
 import { greSections } from './crmSettings/greSections'
 import { inventorySections } from './crmSettings/inventorySections'
@@ -67,6 +69,8 @@ export const SECTIONS: CrmSection[] = [
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },
   { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },
   { id: 'questionnaire', title: 'Questionnaire', component: QuestionnaireSection },
+  { id: 'command', title: 'Command centre', component: CommandSection },
+  { id: 'reports', title: 'Scheduled reports', component: ReportsSection },
   { id: 'system', title: 'System', component: SystemSection },
   ...inventorySections,
   ...villaTypeSections,

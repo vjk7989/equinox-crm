@@ -225,3 +225,8 @@ button,input,select{font:inherit;color:inherit}
   .rail-bd{display:block;position:fixed;inset:0;z-index:44;background:var(--scrim)}
   .app{position:relative}.app>.side:not(.rail-open){position:relative}
 }
+.global-search{display:flex;justify-content:flex-end;padding:6px 12px 0}
+.global-search .search{width:min(420px,100%)}.global-search .search input{flex:1;width:auto}
+@media(max-width:600px){.global-search .search{width:100%}}
+.gs-hit{display:flex;flex-direction:column;justify-content:center;min-height:44px;padding:4px 0;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none}.gs-hit:hover b,.gs-hit:focus-visible b{text-decoration:underline}
+.fun.cc-spend b{width:auto;white-space:nowrap}

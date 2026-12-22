@@ -26,9 +26,11 @@ export function retryIfOnline(retry: () => void): boolean {
   return true
 }
 
-export function RetryError({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function RetryError(props: { message: string; onRetry: () => void }) {
   const [offline, setOffline] = useState(false)
-  return <LoadError message={offline ? 'This device is offline. Reconnect, then press Retry.' : message} onRetry={() => setOffline(!retryIfOnline(onRetry))} />
+  const retry = () => setOffline(!retryIfOnline(props.onRetry))
+  if (offline) return <LoadError message="This device is offline. Reconnect, then press Retry." onRetry={retry} />
+  return <LoadError message={props.message} onRetry={retry} />
 }
 
 // For lazy() whose caller has its own Suspense: the same one reload, then the error boundary.

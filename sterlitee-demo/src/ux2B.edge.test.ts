@@ -409,7 +409,8 @@ describe('B8 Call back on missed inbound calls', () => {
     expect('+91 (984) 501-2345'.replace(/[^\d+]/g, '')).toBe('+919845012345')
   })
   it('a missing or digit-free phone shows no button rather than a dead tel: link', () => {
-    expect(body).toMatch(/return number \? <a [^>]*>Call back<\/a> : null/)
+    expect(body).toMatch(/if \(!number\) return null[\s\S]*return <a [^>]*>Call back<\/a>/)
+    expect(body.indexOf('if (!number) return null')).toBeLessThan(body.indexOf('`tel:${number}`'))
     expect('Private'.replace(/[^\d+]/g, '')).toBe('')
   })
   it('the MCube button is disabled while a call is starting (no double dial)', () => {

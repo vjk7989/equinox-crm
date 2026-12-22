@@ -20,6 +20,7 @@ import { whenLabel } from './crm/whenLabel'
 import * as D from './data'
 import { PAYMENTS_STORE } from './data/records'
 import { fromInput, inr, inrExact } from './data/util'
+import { maskName } from './crm/mask'
 import { EmptyState } from './ui'
 
 type Row = Record<string, any>
@@ -153,7 +154,7 @@ function harness(row0: Row) {
   const notify = (message: string, action?: { label: string; run: () => void }) => { toasts.push({ message, action }) }
   const ui = { paying: false, amountChange: null as number | null }
   const cfg = { id: 'payments', statusKey: 'status' }
-  const onRecorded = (input: PaymentInput, receiptNumber: string) => fn(['row', 'setPaying', 'notify', 'inrExact', 'input', 'receiptNumber'], onRecordedBody)(current(), (v: boolean) => { ui.paying = v }, notify, inrExact, input, receiptNumber)
+  const onRecorded = (input: PaymentInput, receiptNumber: string) => fn(['row', 'setPaying', 'notify', 'inrExact', 'input', 'receiptNumber', 'maskName', 'masked'], onRecordedBody)(current(), (v: boolean) => { ui.paying = v }, notify, inrExact, input, receiptNumber, maskName, false)
   const changeStatus = (status: string) => fn(['cfg', 'patch', 'status'], changeStatusBody)(cfg, patch, status)
   const commitAmount = (value: string) => fn(['row', 'patch', 'setAmountChange', 'value'], `const amount = Number(value);${amountCommitBody}`)(current(), patch, (v: number) => { ui.amountChange = v }, value)
   const amountBody = (amountChange: number) => fn(['row', 'inrExact', 'amountChange'], `return \`${amountBodyTpl}\``)(current(), inrExact, amountChange) as string

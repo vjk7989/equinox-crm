@@ -287,8 +287,8 @@ describe('decisions (user)', () => {
     expect(app).not.toMatch(/\btelNumber\b/)
   })
 
-  it("RecordWorkspace's Call tel: link is unchanged", () => {
-    expect(read(SRC, 'crm', 'RecordWorkspace.tsx')).toContain(`<a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>`)
+  it("RecordWorkspace's Call is a tel: link, except for a role whose numbers are hidden", () => {
+    expect(read(SRC, 'crm', 'RecordWorkspace.tsx')).toMatch(/: masked \? <Button title=[^\n]*?>Call<\/Button> : <a className="btn" href=\{'tel:' \+ tel\} title=\{'Call ' \+ shown\} onClick=\{startCall\}><Phone size=\{14\} \/>Call<\/a>/)
   })
 
   it('the Login username input does not auto-capitalise', () => {

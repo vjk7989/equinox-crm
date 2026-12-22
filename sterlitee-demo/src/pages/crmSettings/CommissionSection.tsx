@@ -58,6 +58,8 @@ export function CommissionSection({ settings, save, notify }: SectionProps) {
                 </select>
               </label>
               {rule.kind === 'percent' && <label><span>Rate (%)</span><input inputMode="decimal" value={rule.rate} onChange={event => set({ rate: event.target.value })} /></label>}
+              {rule.kind === 'percent' && <label><span>ATS part rate (%), if different</span><input inputMode="decimal" value={rule.atsRate ?? ''} onChange={event => set({ atsRate: event.target.value })} /></label>}
+              {rule.kind === 'percent' && <label><span>ATB part rate (%), if different</span><input inputMode="decimal" value={rule.atbRate ?? ''} onChange={event => set({ atbRate: event.target.value })} /></label>}
               {rule.kind === 'flat' && <label><span>Amount per booking (₹)</span><input inputMode="decimal" value={rule.flat} onChange={event => set({ flat: event.target.value })} /></label>}
               <button type="button" className="btn" onClick={() => set({ active: !rule.active })}>{rule.active ? 'Archive' : 'Restore'}</button>
             </div>

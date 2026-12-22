@@ -1,3 +1,4 @@
+import { isPhoneMasked, maskName } from '../crm/mask'
 import { useState } from 'react'
 import { ageText, approvalLabel, approverText, decideApproval, myRequests, payloadText, reduceError, useApprovals, waitingForMe, type ApprovalRow } from '../crm/approvalsClient'
 import { useCrm } from '../crm/context'
@@ -16,6 +17,13 @@ const ACTIONS: Record<string, string> = { submit: 'Requested', 'auto-approve': '
 // Finance amounts are paise; the server never lets an approver lower them, so they only show.
 const isFinance = (row: ApprovalRow) => FINANCE_APPROVAL_TYPES.includes(row.type as never)
 const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : row.type === 'receipt-cancel' ? inr(value / 100) : isFinance(row) ? inrExact(value / 100) : String(value))
+
+// The page's own role and settings, so the card needs no other context to hide numbers inside names.
+function useShownName() {
+  const { role } = useCrm()
+  const masked = isPhoneMasked(useCrmSettings().security?.maskedRoles ?? [], role.id)
+  return (value: unknown) => maskName(masked, value)
+}
 
 function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) => void }) {
   const [note, setNote] = useState('')
@@ -41,7 +49,8 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
       notify(decision === 'reject' ? 'Rejected' : 'Approved')
     })
   }
-  const what = asking === 'reduce' ? `${approvalLabel(row.type)} ${row.subjectId} at ${money(row, Number(reduced))} instead of ${money(row, row.amount)}` : `${approvalLabel(row.type)} ${row.subjectId}${row.amount > 0 ? ` for ${money(row, row.amount)}` : ''}`
+  const shownName = useShownName()
+  const what = asking === 'reduce' ? `${approvalLabel(row.type)} ${shownName(row.subjectId)} at ${money(row, Number(reduced))} instead of ${money(row, row.amount)}` : `${approvalLabel(row.type)} ${shownName(row.subjectId)}${row.amount > 0 ? ` for ${money(row, row.amount)}` : ''}`
   return (
     <>
       <div className="ap-acts">
@@ -76,11 +85,12 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
 }
 
 function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: ApprovalRow; roleLabels: Record<string, string>; partyLabels: Record<string, string>; notify: (message: string) => void; canDecide: boolean }) {
+  const shownName = useShownName()
   return (
     <li><Panel><div className="ap-body">
-      <div className="ap-top"><Badge color="blue">{approvalLabel(row.type)}</Badge><b>{row.subjectId}</b></div>
+      <div className="ap-top"><Badge color="blue">{approvalLabel(row.type)}</Badge><b>{shownName(row.subjectId)}</b></div>
       {row.amount > 0 && <div className="ap-amt">{money(row, row.amount)}{row.amount !== row.requestedAmount && <small>Requested {money(row, row.requestedAmount)}</small>}</div>}
-      {row.payload && <div>{payloadText(row.payload, partyLabels)}</div>}
+      {row.payload && <div>{shownName(payloadText(row.payload, partyLabels))}</div>}
       <div className="muted">Requested by {row.requestedBy}{row.log[0]?.at ? ` · ${ageText(row.log[0].at, Date.now())}` : ''} · {row.status}</div>
       {row.steps.length > 0 && <ol className="ap-steps" aria-label="Approval chain">{row.steps.map((step, index) => <li key={index}>{approverText(step.approver, roleLabels)}: {step.status}</li>)}</ol>}
       <details>

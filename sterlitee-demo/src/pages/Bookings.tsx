@@ -1,3 +1,4 @@
+import { NameText } from '../crm/mask'
 import { useState } from 'react'
 import { useCrm } from '../crm/context'
 import { useCrmSettings, type CrmSettings } from '../crm/crmSettings'
@@ -168,7 +169,7 @@ export function Overview({ booking, settings, role, notify }: Omit<FileProps, 'o
       <Button variant="danger" disabled={act.busy} onClick={() => setCancelling(true)}>Cancel booking</Button>
     </> : undefined}>
       {booking.status !== 'cancelled' && !booking.kycComplete && <Banner tone="warn">KYC documents are missing. This never stops the booking or its letters; add or waive them under Customer & KYC.</Banner>}
-      {missing && missing.length > 0 && <Banner tone="warn">Still missing: {missing.map(item => `${item.name || 'Applicant'} – ${item.label}`).join(', ')}</Banner>}
+      {missing && missing.length > 0 && <Banner tone="warn">Still missing: <NameText value={missing.map(item => `${item.name || 'Applicant'} – ${item.label}`).join(', ')} /></Banner>}
       <dl className="bk-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {cancelling && (
         <Dialog title="Cancel this booking?" onClose={() => setCancelling(false)} busy={act.busy}

@@ -4,3 +4,5 @@
 .portal-form{display:flex;flex-direction:column;gap:var(--sp-3)}
 .portal-note{color:var(--mut);font-size:var(--fs-sm);margin:0}
 @media(min-width:601px){.portal{padding:var(--sp-5)}}
+.portal .crumb{max-width:100%}
+.portal .crumb b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -44,11 +44,24 @@ export function verifyUnsubscribe(key: string, token: unknown): UnsubscribePaylo
 
 const escapedContext = (context: Context): Context => ({ ...context, name: escapeHtml(context.name), phone: escapeHtml(context.phone), project: escapeHtml(context.project), config: escapeHtml(context.config), exec: escapeHtml(context.exec), city: escapeHtml(context.city), siteVisitDate: escapeHtml(context.siteVisitDate), unit: escapeHtml(context.unit) })
 
+// Only values of the field's own type are kept: a queued row can hold anything.
+function contextOf(stored: Context): Context {
+  const full = blankContext()
+  const given = (stored ?? {}) as Record<string, unknown>
+  for (const key of Object.keys(full) as (keyof Context)[]) {
+    const value = given[key]
+    if (typeof value === typeof full[key] && (typeof value !== 'number' || Number.isFinite(value))) Object.assign(full, { [key]: value })
+  }
+  return full
+}
+
 // Merge values are HTML-escaped; the template itself is plain text, so it is escaped too and newlines become <br>.
 export function renderEmail(template: MailTemplate, context: Context, unsubscribeUrl: string, settings: Pick<MailSettings, 'footerHtml' | 'unsubscribeText'> = { footerHtml: '', unsubscribeText: 'Unsubscribe' }): { subject: string; html: string } {
   const url = escapeHtml(unsubscribeUrl)
-  const merged = renderBody(escapeHtml(template.body).replace(/\{\{\s*unsubscribe_url\s*\}\}/g, url), escapedContext(context))
-  const subject = renderBody(template.subject.replace(/\{\{\s*unsubscribe_url\s*\}\}/g, ''), { ...blankContext(), ...context }).replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_SUBJECT)
+  // Staff alerts are queued with no lead fields at all.
+  const full = contextOf(context)
+  const merged = renderBody(escapeHtml(template.body).replace(/\{\{\s*unsubscribe_url\s*\}\}/g, url), escapedContext(full))
+  const subject = renderBody(template.subject.replace(/\{\{\s*unsubscribe_url\s*\}\}/g, ''), full).replace(/[\r\n]+/g, ' ').trim().slice(0, MAX_SUBJECT)
   const footer = `<p style="font-size:12px;color:#666">${settings.footerHtml ? `${settings.footerHtml}<br>` : ''}<a href="${url}">${escapeHtml(settings.unsubscribeText)}</a></p>`
   return { subject, html: `<div>${merged.replace(/\r?\n/g, '<br>')}</div>${footer}` }
 }

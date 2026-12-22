@@ -1,7 +1,8 @@
 import './options'
 import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
-import { APPROVAL_TYPES, FINANCE_APPROVAL_TYPES, buildSteps, decide, ledgerRowOf, needsApproval, paymentPatch, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType } from './crm/approvalsLib'
+import { APPROVAL_TYPES, FINANCE_APPROVAL_TYPES, buildSteps, decide, ledgerRowOf, needsApproval, paymentPatch, sanitizeApprovals, type Approval, type ApprovalLogEntry, type ApprovalSettings, type ApprovalType, type BuiltInApprovalType } from './crm/approvalsLib'
+import { registeredApproval, type ApprovalHandler, type Outcome } from './approvalRegistry'
 import { sanitizeLists } from './crm/listsLib'
 import { negateTax, reverseTaxed, rowEffect, type TaxedAllocation, type TaxSnapshot } from './crm/taxSnapshot'
 import { istToday, reverse, type Allocation } from './crm/receiptLib'
@@ -35,7 +36,6 @@ function checkPayload(type: ApprovalType, raw: unknown, ownerParties: string[]):
 
 // What a final approval does to its subject. The two unit outcomes are wired in A2.2. Handlers run inside the decide
 // transaction after every read is done.
-type Outcome = (tx: Transaction, db: Firestore, approval: Approval, by: string, id: string) => Promise<void>
 // Villa outcomes are applied here, in the decide transaction, rather than through applyUnitApproval (which opens its own
 // transaction and ignores a restriction that is already gone). The stamp keeps unitHistory from logging the write again.
 const UNIT_STAMP = 'system:unit-controls'
@@ -62,7 +62,7 @@ const financeOutcome = (collection: string, approvedStatus = 'approved', settled
   tx.update(ref, { status: approvedStatus, approvedBy: by, approvedAt: FieldValue.serverTimestamp(), approvalId: id })
 }
 const negated = (split: Record<string, number>): Record<string, number> => Object.fromEntries(Object.entries(split).map(([key, value]) => [key, -value]))
-const OUTCOMES: Record<ApprovalType, Outcome> = {
+const OUTCOMES: Record<BuiltInApprovalType, Outcome> = {
   'vendor-payment': financeOutcome('crm_vendor_payments'),
   refund: financeOutcome('crm_refunds'),
   'commission-payout': financeOutcome('crm_commission_payouts'),
@@ -124,7 +124,7 @@ const OUTCOMES: Record<ApprovalType, Outcome> = {
     tx.update(ref, { status: 'cancelled', advanceLeftPaise: 0, cancelledBy: by, cancelledAt: FieldValue.serverTimestamp(), reversalId: reversalRef.id, approvalId: id })
   },
 }
-const SUBJECT_COLLECTION: Record<ApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes', 'receipt-cancel': 'crm_receipts', 'vendor-payment': 'crm_vendor_payments', refund: 'crm_refunds', 'commission-payout': 'crm_commission_payouts', 'over-budget': 'crm_bills' }
+const SUBJECT_COLLECTION: Record<BuiltInApprovalType, string> = { discount: 'crm_deals', 'restriction-lift': 'crm_units', 'owner-transfer': 'crm_units', 'meta-budget': 'meta_changes', 'receipt-cancel': 'crm_receipts', 'vendor-payment': 'crm_vendor_payments', refund: 'crm_refunds', 'commission-payout': 'crm_commission_payouts', 'over-budget': 'crm_bills' }
 
 const text = (value: unknown, label: string, max: number): string => {
   if (value === undefined || value === null) return ''
@@ -136,7 +136,29 @@ const idOf = (value: unknown, label: string): string => {
   if (!id || id.includes('/') || id === '.' || id === '..' || /^__.*__$/.test(id)) throw new HttpsError('invalid-argument', `${label} is required`)
   return id
 }
-const isType = (value: unknown): value is ApprovalType => typeof value === 'string' && (APPROVAL_TYPES as string[]).includes(value)
+const isType = (value: unknown): value is ApprovalType => typeof value === 'string' && APPROVAL_TYPES.includes(value)
+
+// The built-in behaviour, else a registered type's own handler.
+function handlerOf(type: ApprovalType): ApprovalHandler {
+  if (!Object.prototype.hasOwnProperty.call(OUTCOMES, type)) {
+    const registered = registeredApproval(type)
+    if (registered) return registered
+    throw new HttpsError('failed-precondition', 'This approval type is not available')
+  }
+  const builtIn = type as BuiltInApprovalType
+  const finance = FINANCE_APPROVAL_TYPES.includes(type)
+  const restricted = finance || type === 'meta-budget' || type === 'receipt-cancel'
+  const reject: Outcome | undefined = type === 'meta-budget'
+    ? async (tx, db, approval) => { tx.update(db.doc(`meta_changes/${approval.subjectId}`), { status: 'rejected' }) }
+    : finance
+      // A payout or bill may be cancelled while its approval waits; only a subject still waiting is marked rejected.
+      ? async (tx, db, approval, _by, id) => {
+          const subjectRef = db.doc(`${SUBJECT_COLLECTION[builtIn]}/${approval.subjectId}`)
+          if (WAITING.includes(String((await tx.get(subjectRef)).data()?.status))) tx.update(subjectRef, { status: 'rejected', approvalId: id })
+        }
+      : undefined
+  return { collection: SUBJECT_COLLECTION[builtIn], approve: OUTCOMES[builtIn], reject, serverOnly: restricted, noReduce: restricted }
+}
 
 // Emails waiting on the current pending step: the named person, or everyone holding the role (matched case-insensitively; the
 // owner counts as admin). With nobody to ask, the admins and the owner are told instead, and `fallback` says so.
@@ -181,7 +203,7 @@ async function createApproval(db: Firestore, who: { email: string; role?: string
   const noteField = note ? { note } : {}
 
   return db.runTransaction(async tx => {
-    const subject = db.doc(`${SUBJECT_COLLECTION[type]}/${subjectId}`)
+    const subject = db.doc(`${handlerOf(type).collection}/${subjectId}`)
     const found = await tx.get(subject)
     if (!found.exists) throw new HttpsError('not-found', 'Subject not found')
     const dealValue = found.data()?.value
@@ -202,7 +224,7 @@ async function createApproval(db: Firestore, who: { email: string; role?: string
     const recipients = auto ? { emails: [], fallback: false } : await pendingRecipients(tx, db, approval)
     const entry: LogEntry = { at: now, by: who.email, action: auto ? 'auto-approve' : 'submit', ...noteField, ...(previous ? { supersedes: previous.id } : {}), ...(recipients.fallback ? { notifyFallback: true as const } : {}) }
     approval.log = [entry]
-    if (auto) await OUTCOMES[type](tx, db, approval, who.email, ref.id)
+    if (auto) await handlerOf(type).approve(tx, db, approval, who.email, ref.id)
     tx.set(ref, { ...approval, ...(payload ? { payload } : {}), created: FieldValue.serverTimestamp() })
     notify(tx, db, ref.id, approval, recipients.emails, now, 'approval_pending')
     return { id: ref.id, status: approval.status }
@@ -220,7 +242,7 @@ export const crmApprovalSubmit = onCall(async request => {
   const data = (request.data ?? {}) as Row
   if (!isType(data.type)) throw new HttpsError('invalid-argument', 'Unknown approval type')
   const type = data.type
-  if (type === 'meta-budget' || type === 'receipt-cancel' || FINANCE_APPROVAL_TYPES.includes(type)) throw new HttpsError('permission-denied', 'This approval is created by the server only')
+  if (handlerOf(type).serverOnly) throw new HttpsError('permission-denied', 'This approval is created by the server only')
   const subjectId = idOf(data.subjectId, 'Subject')
   const amount = data.amount
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) throw new HttpsError('invalid-argument', 'Amount must be a number, zero or more')
@@ -249,19 +271,15 @@ export const crmApprovalDecide = onCall(async request => {
     const result = decide(snap.data() as Approval, { email: who.email, role: who.role }, decision, note, data.amount as number | undefined, settings.selfApprove, now, settings.adminOverride)
     if (!result.ok) throw new HttpsError('failed-precondition', result.error)
     const next = result.approval
-    if ((next.type === 'meta-budget' || next.type === 'receipt-cancel' || FINANCE_APPROVAL_TYPES.includes(next.type)) && decision === 'reduce') throw new HttpsError('invalid-argument', 'This request can only be approved or rejected')
+    const handler = handlerOf(next.type)
+    if (handler.noReduce && decision === 'reduce') throw new HttpsError('invalid-argument', 'This request can only be approved or rejected')
     const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
     if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
-    if (next.status === 'approved') await OUTCOMES[next.type](tx, db, next, who.email, id)
-    if (next.status === 'rejected' && next.type === 'meta-budget') tx.update(db.doc(`meta_changes/${next.subjectId}`), { status: 'rejected' })
-    if (next.status === 'rejected' && FINANCE_APPROVAL_TYPES.includes(next.type)) {
-      // A payout or bill may be cancelled while its approval waits; only a subject still waiting is marked rejected.
-      const subjectRef = db.doc(`${SUBJECT_COLLECTION[next.type]}/${next.subjectId}`)
-      if (WAITING.includes(String((await tx.get(subjectRef)).data()?.status))) tx.update(subjectRef, { status: 'rejected', approvalId: id })
-    }
+    const outcome = next.status === 'approved' ? await handler.approve(tx, db, next, who.email, id) : undefined
+    if (next.status === 'rejected') await handler.reject?.(tx, db, next, who.email, id)
     tx.update(ref, { steps: next.steps, status: next.status, amount: next.amount, approverEmails: next.approverEmails, approverRoles: next.approverRoles, log: next.log, updated: FieldValue.serverTimestamp() })
     if (next.status === 'pending') notify(tx, db, id, next, recipients.emails, now, 'approval_pending')
     else notify(tx, db, id, next, [next.requestedBy], now, 'approval_decided')
-    return { id, status: next.status }
+    return { id, status: next.status, ...(outcome ? { note: outcome } : {}) }
   })
 })

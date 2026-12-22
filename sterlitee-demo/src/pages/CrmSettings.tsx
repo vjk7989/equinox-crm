@@ -22,6 +22,8 @@ import { SchedulingSection } from './crmSettings/SchedulingSection'
 import { QuestionnaireSection } from './crmSettings/QuestionnaireSection'
 import { SystemSection } from './crmSettings/SystemSection'
 import { SecuritySection } from './crmSettings/SecuritySection'
+import { PartnersSection } from './crmSettings/PartnersSection'
+import { MarketingSection } from './crmSettings/MarketingSection'
 import { approvalSections } from './crmSettings/approvalSections'
 import { bookingSections } from './crmSettings/bookingSections'
 import { financeSections } from './crmSettings/financeSections'
@@ -57,6 +59,8 @@ export const SECTIONS: CrmSection[] = [
   { id: 'email', title: 'Email', component: MailSection },
   { id: 'permissions', title: 'Permissions', component: PermissionsSection },
   { id: 'security', title: 'Security', component: SecuritySection },
+  { id: 'partners', title: 'Partners', component: PartnersSection },
+  { id: 'marketing', title: 'Marketing', component: MarketingSection },
   { id: 'forms', title: 'Fields & forms', component: FormsSection },
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },
   { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },

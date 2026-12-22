@@ -1,5 +1,6 @@
 // GRE welcome-desk check-in planning: validation, ids, the lead / visit / partner writes, the lookup reply and the register CSV.
 // Pure: greSubmit runs these inside its transaction. Ported from the original Apps Script (Code_1.gs) and form (Index_2.html).
+import { enteredAt } from './leadTriggersLib'
 import { FIELD_DEFS, GRE_CATEGORY_IDS, fieldLabel, fieldsFor, type GreCategoryId, type GreFieldKey, type GreHost, type GreListedField, type GrePermissionKey, type GreSettings } from './greLib'
 
 export type Row = Record<string, unknown>
@@ -303,7 +304,7 @@ export function lookupSummary(input: LookupInput, permissions: Pick<Record<GrePe
   let registration: LookupReply['registration'] = null
   const lead = input.lead
   if (permissions.cpMatch && isRecord(lead) && (clean(lead.cpName) || clean(lead.partner))) {
-    registration = { cpName: clean(lead.cpName), cpCompany: clean(lead.partner), date: dayOf(lead.firstSourceAt) || dayOf(lead.created) }
+    registration = { cpName: clean(lead.cpName), cpCompany: clean(lead.partner), date: dayOf(enteredAt(lead)) }
   }
   return { returning, registration }
 }

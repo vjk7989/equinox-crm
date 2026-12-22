@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { assertAdmin } from './hr/auth'
+import { partnerSession } from './partners/portal'
 import { setAccountDisabled } from './hr/offboard'
 import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, googleBlocked, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, ownPasswordError, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
@@ -70,11 +71,18 @@ export const adminCreateUser = onCall(async request => {
   }
 })
 
+// Portal accounts have their own screens, which also keep their login records in step.
+function refusePortalAccount(user: { customClaims?: Record<string, unknown> } | null | undefined): void {
+  if (user?.customClaims?.portalPartnerId) throw new HttpsError('failed-precondition', 'This is a partner login. Manage it on the Partners page.')
+  if (user?.customClaims?.portalCustomerId) throw new HttpsError('failed-precondition', 'This is a customer portal account. Manage it from the customer record.')
+}
+
 export const adminResetPassword = onCall(async request => {
   await assertAdmin(db, request)
   const email = requireEmail(request.data)
   if (isOwnerEmail(email) && !isOwnerEmail(normaliseEmail(request.auth?.token?.email))) throw new HttpsError('permission-denied', 'Only the owner can reset the owner password')
   const user = await findUser(email)
+  refusePortalAccount(user)
   const password = requirePassword((request.data as { tempPassword?: unknown }).tempPassword, user?.customClaims)
   if (!user) throw new HttpsError('not-found', 'No account for that email')
   await auth.updateUser(user.uid, { password })
@@ -88,6 +96,7 @@ export const adminSetDisabled = onCall(async request => {
   const email = requireEmail(request.data)
   if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deactivated')
   const disabled = (request.data as { disabled?: unknown }).disabled === true
+  refusePortalAccount(await findUser(email))
   await setAccountDisabled(email, disabled)
   return { ok: true }
 })
@@ -97,6 +106,7 @@ export const adminDeleteUser = onCall(async request => {
   const email = requireEmail(request.data)
   if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deleted')
   const user = await findUser(email)
+  refusePortalAccount(user)
   if (user) await auth.deleteUser(user.uid)
   const usernames = await db.collection('usernames').where('email', '==', email).get()
   await Promise.all(usernames.docs.map(item => item.ref.delete()))
@@ -136,6 +146,8 @@ export const changeOwnPassword = onCall(async request => {
   const user = await auth.getUser(request.auth.uid)
   // A Google token issued before the switch carries no claim, so the account record decides too.
   if (googleBlocked({ ...user.customClaims, firebase: request.auth.token.firebase })) throw new HttpsError('permission-denied', 'Google sign-in is off for this account')
+  // A partner's kept token must not set a password after its login, partner or session was closed.
+  if ('portalPartnerId' in request.auth.token || user.customClaims?.portalPartnerId) await partnerSession(db, request)
   const password = requirePassword((request.data as { newPassword?: unknown } | null)?.newPassword, user.customClaims)
   await auth.updateUser(user.uid, { password })
   await auth.setCustomUserClaims(user.uid, { ...user.customClaims, mustChangePassword: false })
@@ -201,3 +213,5 @@ export * from './finance/payablesExports'
 export * from './finance/ledgerExports'
 export * from './finance/treasuryExports'
 export * from './security/exports'
+export * from './partners/exports'
+export * from './marketing/exports'

@@ -10,6 +10,8 @@ export interface CommissionRule {
   basis: CommissionBasis
   kind: CommissionKind
   rateBp?: number
+  atsRateBp?: number // percent rules only; the land and construction parts, rateBp for the rest
+  atbRateBp?: number
   flatPaise?: number
   slabs?: CommissionSlab[]
   active: boolean
@@ -49,6 +51,11 @@ export function sanitizeCommission(raw: unknown): CommissionSettings {
       active: x.active !== false,
     }
     if (kind === 'percent') rule.rateBp = bp(x.rateBp, `Rule ${id} rateBp`)
+    for (const key of ['atsRateBp', 'atbRateBp'] as const) {
+      if (x[key] === undefined || x[key] === null) continue
+      if (kind !== 'percent') throw new Error(`Rule ${id}: ${key} is only for percent rules`)
+      rule[key] = bp(x[key], `Rule ${id} ${key}`)
+    }
     if (kind === 'flat') rule.flatPaise = paise(x.flatPaise, `Rule ${id} flatPaise`)
     if (kind === 'slab') {
       const slabs = Array.isArray(x.slabs) ? x.slabs : []
@@ -101,6 +108,7 @@ export interface AccrualInput {
   receiptsPaise?: number // cash received, excl. TDS
   tds26qbPaise?: number // buyer-deducted TDS counts as received
   villaCountInFy?: number // partner's villa count in the FY, including this sale
+  split?: { atsPaise: number; atbPaise: number } // parts of the base on each track
 }
 
 /** Commission in paise, rounded once at the end. */
@@ -116,6 +124,10 @@ export function accrue(i: AccrualInput): number {
     if (!slab) return 0
     if (slab.flatPaise !== undefined) return slab.flatPaise
     rateBp = slab.rateBp ?? 0
+  }
+  if (r.atsRateBp !== undefined || r.atbRateBp !== undefined) {
+    const ats = i.split?.atsPaise ?? 0, atb = i.split?.atbPaise ?? 0
+    return Math.round((ats * (r.atsRateBp ?? rateBp) + atb * (r.atbRateBp ?? rateBp) + (base - ats - atb) * rateBp) / 10000)
   }
   return Math.round((base * rateBp) / 10000)
 }

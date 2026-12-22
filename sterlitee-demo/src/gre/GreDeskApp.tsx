@@ -75,6 +75,11 @@ export function GreDeskApp({ onSignOut, onExit }: Props) {
     greConfig().then(setConfig).catch(() => setLoadError('Couldn’t load the desk settings. Check the connection and try again.'))
   }, [])
   useEffect(loadConfig, [loadConfig])
+  // An admin may turn phone hiding on or off while the desk stays open; only that setting is refreshed, so a half-filled entry is untouched.
+  useEffect(() => {
+    const timer = setInterval(() => { greConfig().then(next => setConfig(current => (current ? { ...current, maskPhones: next.maskPhones } : current)), () => {}) }, 5 * 60_000)
+    return () => clearInterval(timer)
+  }, [])
   useEffect(() => {
     const timer = setInterval(() => setClock(clockText()), 20000)
     return () => {

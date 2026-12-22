@@ -1,4 +1,4 @@
-export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'call-logs' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'approvals' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings' | 'gre-desk' | 'meta' | 'whatsapp' | 'bookings' | 'receivables' | 'service' | 'payables' | 'commissions' | 'bank-cash' | 'profitability' | 'tax-registers'
+export type PageId = 'dashboard' | 'leads' | 'deals' | 'inventory' | 'visits' | 'payments' | 'tasks' | 'call-logs' | 'team' | 'settings' | 'admin-console' | 'my-day' | 'collections-overview' | 'approvals' | 'rates' | 'crm-settings' | 'templates' | 'lead-statuses' | 'my-hr' | 'hr-employees' | 'hr-recruitment' | 'hr-attendance' | 'hr-payroll' | 'hr-performance' | 'hr-exits' | 'hr-settings' | 'gre-desk' | 'meta' | 'whatsapp' | 'marketing' | 'bookings' | 'receivables' | 'service' | 'payables' | 'commissions' | 'bank-cash' | 'profitability' | 'tax-registers' | 'partners'
 export type Role = { id: string; label: string; person: string; email: string; description: string; home: PageId; view: PageId[]; create: PageId[]; ownOnly?: boolean; builtIn?: boolean }
 type Rows = Record<string, any>[]
 
@@ -6,13 +6,13 @@ export const PAGE_LABELS: Record<PageId, string> = {
   dashboard: 'Dashboard', leads: 'Leads', deals: 'Deals', inventory: 'Inventory', visits: 'Site Visits', payments: 'Collections', tasks: 'Tasks', 'call-logs': 'Call logs', team: 'Sales Team', settings: 'Settings',
   'admin-console': 'Admin Console', 'my-day': 'My Day', 'collections-overview': 'Collections Overview', rates: 'Rates', approvals: 'Approvals', 'crm-settings': 'CRM Settings', templates: 'Templates', 'lead-statuses': 'Statuses & Stages',
   meta: 'Meta Ads', whatsapp: 'WhatsApp', 'my-hr': 'My HR', 'hr-employees': 'Employees', 'hr-recruitment': 'Recruitment', 'hr-attendance': 'Attendance & Leave', 'hr-payroll': 'Payroll', 'hr-performance': 'Performance', 'hr-exits': 'Exits', 'hr-settings': 'HR Settings', 'gre-desk': 'GRE Desk', bookings: 'Bookings', receivables: 'Receivables', service: 'Service requests',
-  payables: 'Bills and vendors', commissions: 'Commissions', 'bank-cash': 'Bank and cash', profitability: 'Profitability', 'tax-registers': 'Tax registers',
+  payables: 'Bills and vendors', commissions: 'Commissions', partners: 'Partners', marketing: 'Marketing', 'bank-cash': 'Bank and cash', profitability: 'Profitability', 'tax-registers': 'Tax registers',
 }
 
 // my-hr is self-service for every signed-in user, so it is not a grantable module.
 export const HR_PAGES: PageId[] = ['hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings']
 // Finance pages are not part of any role's fixed view list: permissions.financeRoles decides who gets them (see withPermissions).
-export const FINANCE_PAGES: PageId[] = ['payables', 'commissions', 'bank-cash', 'profitability', 'tax-registers']
+export const FINANCE_PAGES: PageId[] = ['payables', 'commissions', 'partners', 'bank-cash', 'profitability', 'tax-registers']
 export const MODULES: PageId[] = ['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'tasks', 'team', 'settings', 'templates', 'lead-statuses', 'bookings', 'receivables', 'service', ...HR_PAGES]
 
 const OWN_PAGES: PageId[] = ['leads', 'deals', 'visits', 'tasks']

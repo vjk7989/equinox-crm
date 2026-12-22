@@ -12,7 +12,7 @@ const sees = (r: Role, financeRoles: string[]) => financePagesFor(withPermission
 describe('Finance pages by financeRoles', () => {
   it('admin always sees all five', () => {
     expect(sees(role('admin'), [])).toEqual(FINANCE_PAGES)
-    expect(FINANCE_PAGES).toEqual(['payables', 'commissions', 'bank-cash', 'profitability', 'tax-registers'])
+    expect(FINANCE_PAGES).toEqual(['payables', 'commissions', 'partners', 'bank-cash', 'profitability', 'tax-registers'])
   })
   it('accounts sees them by default', () => {
     expect(financePagesFor(withPermissions(role('accounts'), DEFAULT_PERMISSIONS))).toEqual(FINANCE_PAGES)

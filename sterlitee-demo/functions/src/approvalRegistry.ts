@@ -1,0 +1,27 @@
+// Approval types added by modules: the module calls registerApproval at load, and crmApprovals runs its handler.
+import type { Firestore, Transaction } from 'firebase-admin/firestore'
+import { registerApprovalType, type Approval, type ApprovalBand } from './crm/approvalsLib'
+
+// Runs inside the decide transaction, before anything else is written: do every read first. A returned text is shown to the approver.
+export type Outcome = (tx: Transaction, db: Firestore, approval: Approval, by: string, id: string) => Promise<void | string>
+
+export type ApprovalHandler = {
+  // Where the subject lives; a request needs the document to exist.
+  collection: string
+  approve: Outcome
+  reject?: Outcome
+  // Raised by server code only, never by the browser.
+  serverOnly: boolean
+  // Approve or reject only.
+  noReduce: boolean
+}
+
+const added = new Map<string, ApprovalHandler>()
+
+export function registerApproval(type: string, chain: ApprovalBand[], handler: ApprovalHandler): void {
+  if (added.has(type)) throw new Error(`Approval type ${type} is already registered`)
+  registerApprovalType(type, chain)
+  added.set(type, handler)
+}
+
+export const registeredApproval = (type: string): ApprovalHandler | undefined => added.get(type)

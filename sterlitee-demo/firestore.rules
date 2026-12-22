@@ -5,10 +5,10 @@ service cloud.firestore {
     function googleAllowed() { return request.auth.token.get('passwordOnly', false) != true || request.auth.token.firebase.sign_in_provider != 'google.com'; }
     function verified() { return request.auth != null && request.auth.token.email_verified == true && googleAllowed(); }
     function email() { return request.auth.token.email.lower(); }
-    function owner() { return request.auth.token.email_verified == true && allowed() && email() == 'info@sterlitee.com' && googleAllowed(); }
+    function owner() { return email() == 'info@sterlitee.com' && request.auth.token.email_verified == true && allowed() && googleAllowed(); }
     // Every allowlist check also does a get() on the row, so a missing row still denies. A portal buyer (portalCustomerId claim) is never staff;
     // the claim test replaces exists() to stay under the 1000-expression limit on crm_leads updates.
-    function allowed() { return !('portalCustomerId' in request.auth.token); }
+    function allowed() { return !request.auth.token.keys().hasAny(['portalCustomerId', 'portalPartnerId']); }
     // The GRE desk role gets no generic staff reads: it only reaches what is named for it (listed() excludes it) (own allowlist doc, own notifications).
     function listed() { return owner() || (verified() && allowed() && get(/databases/$(database)/documents/allowlist/$(email())).data.get('role', '') != 'gre-desk'); }
     function admin() {
@@ -340,7 +340,36 @@ service cloud.firestore {
     match /crm_vendor_payment_locks/{id} { allow read, write: if false; }
     match /crm_commission_partners/{id} { allow read, write: if false; }
     match /crm_call_locks/{id} { allow read, write: if false; }
+    // Partner registry. partnerDesk() is the server's commission permission: admin, or a finance role also listed in finance.roles.commission.
+    function commissionRoles() {
+      return crmReady() && crmDoc().get('finance', {}) is map && crmDoc().get('finance', {}).get('roles', {}) is map
+        && crmDoc().get('finance', {}).get('roles', {}).get('commission', ['accounts']) is list
+        ? crmDoc().get('finance', {}).get('roles', {}).get('commission', ['accounts']) : ['accounts'];
+    }
+    function partnerDesk() { return admin() || (finance() && myRole() in commissionRoles()); }
+    match /crm_partners/{id} { allow read: if partnerDesk(); allow write: if false; }
+    match /attribution_log/{id} { allow read: if partnerDesk(); allow write: if false; }
+    match /partner_keys/{id} { allow read, write: if false; }
+    match /partner_registrations/{id} { allow read, write: if false; }
+    match /partner_access_log/{id} { allow read, write: if false; }
+    match /partner_logins/{id} { allow read, write: if false; }
+    match /lead_partners/{id} { allow read, write: if false; }
+    match /agency_contracts/{id} { allow read, write: if false; }
+    match /agency_targets/{id} { allow read, write: if false; }
+    match /agency_claims/{id} { allow read, write: if false; }
     match /meta_locks/{id} { allow read, write: if false; }
+
+    // Marketing and tasks records are read and written only through functions.
+    match /mkt_campaigns/{id} { allow read, write: if false; }
+    match /mkt_budgets/{id} { allow read, write: if false; }
+    match /mkt_spend/{id} { allow read, write: if false; }
+    match /mkt_spend_slots/{id} { allow read, write: if false; }
+    match /mkt_bill_links/{id} { allow read, write: if false; }
+    match /mkt_reallocations/{id} { allow read, write: if false; }
+    match /work_reports/{id} { allow read, write: if false; }
+    match /workflows/{id=**} { allow read, write: if false; }
+    match /workflow_runs/{id} { allow read, write: if false; }
+    match /crm_tasks/{taskId}/history/{id} { allow read, write: if false; }
 
     // Public portal settings (service categories) are written by the portalConfigSync trigger and portalConfigRefresh only.
     match /portal_config/{id} { allow read: if listed() || portalId() != ''; allow write: if false; }
@@ -349,8 +378,8 @@ service cloud.firestore {
 
     // Notifications are written by Cloud Functions; recipients read, mark read and delete their own.
     match /notifications/{id} {
-      allow read, delete: if verified() && resource.data.toEmail == email();
-      allow update: if verified() && resource.data.toEmail == email()
+      allow read, delete: if verified() && allowed() && resource.data.toEmail == email();
+      allow update: if verified() && allowed() && resource.data.toEmail == email()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow create: if false;
     }
@@ -375,10 +404,10 @@ service cloud.firestore {
     match /settings_audit/{id} { allow read: if admin(); allow write: if false; }
     match /export_log/{id} { allow read: if admin(); allow write: if false; }
     match /export_limits/{id} { allow read, write: if false; }
-    match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && request.auth.uid == uid) || admin(); allow write: if false; }
+    match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && allowed() && request.auth.uid == uid) || admin(); allow write: if false; }
 
     match /activity_log/{id} {
-      allow create: if verified() && request.resource.data.email == email();
+      allow create: if verified() && allowed() && request.resource.data.email == email();
       allow read: if admin();
     }
 
@@ -406,11 +435,11 @@ service cloud.firestore {
     // Presence pings: one document per person per day, written only by that person.
     match /hr_presence/{id} {
       allow read: if hrStaff() || ownsRow(resource.data);
-      allow create: if verified()
+      allow create: if verified() && allowed()
         && id == email() + '_' + request.resource.data.date
         && request.resource.data.keys().hasOnly(['email', 'date', 'firstPing', 'lastPing'])
         && request.resource.data.email == email();
-      allow update: if verified()
+      allow update: if verified() && allowed()
         && resource.data.email == email()
         && request.resource.data.firstPing == resource.data.firstPing
         && request.resource.data.keys().hasOnly(['email', 'date', 'firstPing', 'lastPing'])
@@ -471,7 +500,7 @@ service cloud.firestore {
       allow read: if listed();
       allow write: if hrStaff();
       match /acks/{ackEmail} {
-        allow read: if hrStaff() || (verified() && ackEmail == email());
+        allow read: if hrStaff() || (verified() && allowed() && ackEmail == email());
         allow create: if listed() && ackEmail == email() && request.resource.data.keys().hasAll(['at', 'name']) && request.resource.data.keys().hasOnly(['at', 'name']);
         allow update, delete: if false;
       }
@@ -567,7 +596,7 @@ service cloud.firestore {
     }
 
     match /allowlist/{mail} {
-      allow read: if admin() || (verified() && mail == email());
+      allow read: if admin() || (verified() && allowed() && mail == email());
       allow write: if admin();
     }
   }

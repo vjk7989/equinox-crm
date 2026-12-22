@@ -21,6 +21,7 @@ import { HEARTBEAT_MS, useSession } from './auth/session'
 import { greConfig } from './gre/greApi'
 import { auth as firebaseAuth } from './firebase'
 const PortalApp = lazy(() => import('./portal/PortalApp').then(module => ({ default: module.PortalApp }), reloadOnStale))
+const PartnerApp = lazy(() => import('./portal/PartnerApp').then(module => ({ default: module.PartnerApp }), reloadOnStale))
 const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp }), reloadOnStale))
 applyStoredTheme()
 startMonitoring()
@@ -64,11 +65,12 @@ function Root() {
   return <Signed auth={auth} onRefused={setRefusal} />
 }
 
-// A portal token (portalCustomerId claim) never reaches the staff app, whatever the address says.
+// A portal token (portalCustomerId or portalPartnerId claim) never reaches the staff app, whatever the address says.
 function PortalGate({ children }: { children: ReactNode }) {
   const [hash, setHash] = useState(window.location.hash)
   useEffect(() => { const onHash = () => setHash(window.location.hash); window.addEventListener('hashchange', onHash); return () => window.removeEventListener('hashchange', onHash) }, [])
   const portalToken = usePortalClaim()
+  if (portalToken === 'partner') return <Suspense fallback={null}><PartnerApp /></Suspense>
   if (portalToken === null) return null
   if (portalToken || isPortalHash(hash)) return <Suspense fallback={null}><PortalApp /></Suspense>
   return <>{children}</>

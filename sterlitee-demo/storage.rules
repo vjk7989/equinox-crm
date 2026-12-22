@@ -2,7 +2,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     // Username and password accounts (passwordOnly claim) refuse Google tokens, as googleBlocked does in functions/src/lib.ts.
-    function verified() { return request.auth != null && request.auth.token.email_verified == true && !('portalCustomerId' in request.auth.token)
+    function verified() { return request.auth != null && request.auth.token.email_verified == true && !('portalCustomerId' in request.auth.token) && !('portalPartnerId' in request.auth.token)
       && (request.auth.token.get('passwordOnly', false) != true || request.auth.token.firebase.sign_in_provider != 'google.com'); }
     function email() { return request.auth.token.email.lower(); }
     function listed() {
@@ -138,6 +138,24 @@ service firebase.storage {
       allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType == 'application/pdf';
       allow delete: if hrStaff();
     }
+    // Partner KYC and agreements: the commission desk, as partnerDesk() in firestore.rules. Every upload is a new file, so versions are kept.
+    function asMap(value) { return value is map ? value : {}; }
+    function roleList(value) { return value is list ? value : ['accounts']; }
+    function crmSettingsDoc() {
+      return firestore.exists(/databases/(default)/documents/shared_documents/crm_settings)
+        ? asMap(firestore.get(/databases/(default)/documents/shared_documents/crm_settings).data.get('doc', {})) : {};
+    }
+    function partnerDesk() {
+      return crmAdmin() || (listed()
+        && crmRole() in roleList(asMap(crmSettingsDoc().get('permissions', {})).get('financeRoles', ['accounts']))
+        && crmRole() in roleList(asMap(asMap(crmSettingsDoc().get('finance', {})).get('roles', {})).get('commission', ['accounts'])));
+    }
+    match /partners/{partnerId}/{file} {
+      allow read: if partnerDesk();
+      allow create: if resource == null && partnerDesk() && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType in ['application/pdf', 'image/jpeg', 'image/png'];
+      allow update, delete: if false;
+    }
+
     match /hr/candidates/{candidateId}/{file} {
       allow read: if hrStaff();
       allow create, update: if hrStaff() && request.resource.size <= 10 * 1024 * 1024;

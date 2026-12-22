@@ -25,9 +25,24 @@ export async function portalClaim(user: User | null): Promise<string> {
   return typeof claim === 'string' ? claim : ''
 }
 
-export function usePortalClaim(): boolean | null {
-  const [portal, setPortal] = useState<boolean | null>(null)
-  useEffect(() => onAuthStateChanged(auth, user => { void portalClaim(user).then(claim => setPortal(!!claim), () => setPortal(true)) }), [])
+// 'partner': a channel partner or agency login (portalPartnerId claim); true: a buyer.
+async function portalKind(user: User | null): Promise<boolean | 'partner'> {
+  if (user && typeof (await user.getIdTokenResult()).claims.portalPartnerId === 'string') return 'partner'
+  return !!(await portalClaim(user))
+}
+
+export function usePortalClaim(): boolean | 'partner' | null {
+  const [portal, setPortal] = useState<boolean | 'partner' | null>(null)
+  useEffect(() => {
+    let asked = 0
+    let answered = 0
+    return onAuthStateChanged(auth, user => {
+      const turn = ++asked
+      // An answer for an account before the one already answered is out of date.
+      const answer = (kind: boolean | 'partner') => { if (turn > answered) { answered = turn; setPortal(kind) } }
+      void portalKind(user).then(answer, () => answer(true))
+    })
+  }, [])
   return portal
 }
 
@@ -36,11 +51,16 @@ export function usePortalAuth() {
   const [error, setError] = useState('')
   const [linkSent, setLinkSent] = useState(false)
   const linkPending = isSignInWithEmailLink(auth, window.location.href)
-  useEffect(() => onAuthStateChanged(auth, user => {
-    if (!user) return setState({ status: 'signedOut' })
-    const email = user.email ?? ''
-    void portalClaim(user).then(customerId => setState(customerId ? { status: 'signedIn', email, customerId } : { status: 'notPortal', email }), () => setState({ status: 'signedOut' }))
-  }), [])
+  useEffect(() => {
+    let latest: User | null = null
+    return onAuthStateChanged(auth, user => {
+      latest = user
+      if (!user) return setState({ status: 'signedOut' })
+      const email = user.email ?? ''
+      const answer = (next: PortalAuth) => { if (latest === user) setState(next) }
+      void portalClaim(user).then(customerId => answer(customerId ? { status: 'signedIn', email, customerId } : { status: 'notPortal', email }), () => answer({ status: 'signedOut' }))
+    })
+  }, [])
 
   const attempt = async (work: () => Promise<unknown>) => {
     setError('')

@@ -11,14 +11,17 @@ export const visibleToFor = (execEmail: unknown, managerEmail: unknown): string[
 
 const stamped = (current: unknown, next: string[]) => Array.isArray(current) && current.length === next.length && next.every((email, index) => current[index] === email)
 
-// Exited HR records count only when the person has no other.
+// The manager named by one person's HR records. Exited records count only when the person has no other.
+export function managerFrom(records: Record<string, unknown>[]): string {
+  const active = records.filter(record => record.status !== 'exited')
+  return (active.length ? active : records).map(record => clean(record.managerEmail)).find(Boolean) ?? ''
+}
+
 async function managerOf(db: Firestore, execEmail: unknown, tx?: Transaction): Promise<string> {
   const email = clean(execEmail)
   if (!email) return ''
   const query = db.collection('hr_employees').where('email', '==', email)
-  const records = (await (tx ? tx.get(query) : query.get())).docs.map(row => row.data())
-  const active = records.filter(record => record.status !== 'exited')
-  return (active.length ? active : records).map(record => clean(record.managerEmail)).find(Boolean) ?? ''
+  return managerFrom((await (tx ? tx.get(query) : query.get())).docs.map(row => row.data()))
 }
 
 type Row = Record<string, unknown>

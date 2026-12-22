@@ -1,7 +1,9 @@
 import { rowAfter, type Allocation, type LedgerRow } from './receiptLib'
 // CRM approvals engine (pure). Separate from the HR engine but uses the same step model. Every value here is a default;
 // the admin edits chains, bands, approvers, limits and self-approve in CRM settings (key `approvals`).
-export type ApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget' | 'receipt-cancel' | 'vendor-payment' | 'refund' | 'commission-payout' | 'over-budget'
+export type BuiltInApprovalType = 'discount' | 'restriction-lift' | 'owner-transfer' | 'meta-budget' | 'receipt-cancel' | 'vendor-payment' | 'refund' | 'commission-payout' | 'over-budget'
+// Modules add their own with registerApprovalType.
+export type ApprovalType = BuiltInApprovalType | (string & {})
 export const APPROVAL_TYPES: ApprovalType[] = ['discount', 'restriction-lift', 'owner-transfer', 'meta-budget', 'receipt-cancel', 'vendor-payment', 'refund', 'commission-payout', 'over-budget']
 // Raised by the server only; the amount is in paise and an approver may approve or reject, not reduce.
 export const FINANCE_APPROVAL_TYPES: ApprovalType[] = ['vendor-payment', 'refund', 'commission-payout', 'over-budget']
@@ -56,6 +58,16 @@ export const DEFAULT_APPROVALS: ApprovalSettings = {
   discountLimits: { executive: 0, manager: 50000, admin: null },
   selfApprove: false,
   adminOverride: true,
+}
+
+// Makes a new type known to the settings sanitizer and the chain builder; the client must import the registering module too.
+const BUILT_IN_TYPES = Object.keys(DEFAULT_APPROVALS.chains)
+
+export function registerApprovalType(type: string, chain: ApprovalBand[]): void {
+  // A module can add a type, never change one.
+  if (BUILT_IN_TYPES.includes(type) || (APPROVAL_TYPES.includes(type) && JSON.stringify(DEFAULT_APPROVALS.chains[type]) !== JSON.stringify(chain))) throw new Error(`Approval type ${type} already exists`)
+  if (!APPROVAL_TYPES.includes(type)) APPROVAL_TYPES.push(type)
+  DEFAULT_APPROVALS.chains[type] = chain
 }
 
 const lower = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '')

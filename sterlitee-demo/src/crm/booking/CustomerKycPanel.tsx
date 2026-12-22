@@ -1,3 +1,4 @@
+import { NameText } from '../mask'
 import { useState } from 'react'
 import { Banner } from '../../ui/Banner'
 import { Badge } from '../../ui/Badge'
@@ -83,7 +84,7 @@ export function CustomerKycPanel({ booking, customer, settings, role: person }: 
       {warning.missing.length > 0 && (
         <Banner tone="warn">
           KYC is incomplete. Booking can still go ahead.
-          <ul>{warning.missing.map(item => <li key={`${item.applicant}-${item.docId}`}>{item.name}: {item.label}</li>)}</ul>
+          <ul>{warning.missing.map(item => <li key={`${item.applicant}-${item.docId}`}><NameText value={item.name} />: {item.label}</li>)}</ul>
         </Banner>
       )}
       {error && !editing && !waiving && <Banner tone="bad">{error}</Banner>}
@@ -92,7 +93,7 @@ export function CustomerKycPanel({ booking, customer, settings, role: person }: 
         const entries: Record<string, KycEntry & { path?: string }> = customer?.kyc[String(index)] ?? {}
         const required = new Set(requiredDocs(applicant.buyerType, docs).map(item => item.id))
         return (
-          <Panel key={applicant.applicantId ?? index} title={`${index === 0 ? 'Primary applicant' : `Co-applicant ${index}`}: ${applicant.name || 'Unnamed'}`}>
+          <Panel key={applicant.applicantId ?? index} title={<NameText value={`${index === 0 ? 'Primary applicant' : `Co-applicant ${index}`}: ${applicant.name || 'Unnamed'}`} />}>
             <p><Contact applicant={applicant} /></p>
             <div className="dl-cards">
               {docs.map(item => {

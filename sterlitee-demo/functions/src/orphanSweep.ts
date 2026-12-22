@@ -2,6 +2,7 @@ import './options'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
+import { isPortalToken } from './hr/auth'
 import { isArchivedLead } from './archived'
 import { chooseAssignee } from './assignStore'
 import { sanitizeAssign } from './crm/assignLib'
@@ -104,7 +105,7 @@ export const orphanSweepDryRun = onCall(async request => {
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
   const db = getFirestore()
-  const allowed = !!token && token.email_verified === true && !!email && !googleBlocked(token) && (isOwnerEmail(email) || (await db.doc(`allowlist/${email}`).get()).data()?.role === 'admin')
+  const allowed = !!token && token.email_verified === true && !!email && !isPortalToken(token) && !googleBlocked(token) && (isOwnerEmail(email) || (await db.doc(`allowlist/${email}`).get()).data()?.role === 'admin')
   if (!allowed) throw new HttpsError('permission-denied', 'Admins only')
   const result = await plan(db)
   return { enabled: result.enabled, moves: result.moves.map(move => ({ id: move.id, to: move.to })) }

@@ -29,7 +29,12 @@ describe('channel-partner section removed (INV-CP)', () => {
     expect(ROLES.map(item => item.id)).toEqual(['admin', 'manager', 'executive', 'accounts', 'hr', 'gre-desk'])
   })
 
-  it.each(['partners', 'cp-empanelment', 'lead-registrations', 'partner-portal'])('%s is no longer a page', page => {
+  it('partners is a page again (partners release)', () => {
+    expect(isPageId('partners')).toBe(true)
+    expect(PAGE_LABELS.partners).toBe('Partners')
+  })
+
+  it.each(['cp-empanelment', 'lead-registrations', 'partner-portal'])('%s is no longer a page', page => {
     expect(isPageId(page)).toBe(false)
     expect(page in PAGE_LABELS).toBe(false)
   })

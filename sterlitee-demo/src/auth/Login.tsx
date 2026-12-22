@@ -6,6 +6,7 @@ import { db } from '../firebase'
 import { MIN_PASSWORD } from './directory'
 import { requestPasswordReset } from './googleAuth'
 import { Wordmark } from '../ui'
+import { clearSignOutReason, signOutMessage } from './signOutReason'
 
 const FALLBACK_SUPPORT = { email: 'info@sterlitee.com', phone: '+91 90080 32626' }
 const SLOW_SIGN_IN_MS = 10000
@@ -58,6 +59,12 @@ function Hero() {
   )
 }
 
+function SignOutNotice() {
+  const [message] = useState(signOutMessage)
+  useEffect(clearSignOutReason, [])
+  return message ? <Banner tone="warn">{message}</Banner> : null
+}
+
 export function Login({ error, onSignIn, onSignInWithLogin }: { error: string; onSignIn: () => void; onSignInWithLogin: (login: string, password: string) => Promise<void> }) {
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
@@ -91,6 +98,7 @@ export function Login({ error, onSignIn, onSignInWithLogin }: { error: string; o
           <label className="in"><span>Username or email</span><input value={login} autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" enterKeyHint="next" onChange={e => setLogin(e.target.value)} /></label>
           <label className="in"><span>Password</span><PasswordInput value={password} onChange={setPassword} /></label>
           {(error || failure) && <Banner tone="bad">{error || failure}</Banner>}
+          <SignOutNotice />
           <button className="btn pri wide" type="submit" disabled={busy}>Sign in</button>
         </form>
         <p className="login-reset"><button type="button" onClick={() => void forgot()}>Forgot password?</button></p>
@@ -104,13 +112,13 @@ export function Login({ error, onSignIn, onSignInWithLogin }: { error: string; o
 }
 
 // Admin-issued temporary passwords must be replaced before the app opens.
-export function ChangePassword({ error, onChange, onSignOut }: { error: string; onChange: (password: string) => Promise<boolean>; onSignOut: () => void }) {
+export function ChangePassword({ error, onChange, onSignOut, minLength = MIN_PASSWORD }: { minLength?: number; error: string; onChange: (password: string) => Promise<boolean>; onSignOut: () => void }) {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const submit = async () => {
-    if (password.length < MIN_PASSWORD) return setProblem(`Password must be at least ${MIN_PASSWORD} characters.`)
+    if (password.length < minLength) return setProblem(`Password must be at least ${minLength} characters.`)
     if (password !== confirm) return setProblem('Passwords do not match.')
     setProblem('')
     setBusy(true)

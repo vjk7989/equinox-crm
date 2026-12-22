@@ -63,7 +63,7 @@ export const commissionPayoutRequest = onCall({ timeoutSeconds: 120 }, async req
   const data = (request.data ?? {}) as Row
   const partnerId = docId(data.partnerId, 'Partner')
   const wanted = Array.isArray(data.entryIds) ? new Set(data.entryIds.map(String)) : null
-  const all = (await rowsOf(db, 'partnerId', partnerId)).filter(e => e.archived !== true && e.status === 'eligible' && !e.payoutId)
+  const all = (await rowsOf(db, 'partnerId', partnerId)).filter(e => e.archived !== true && e.status === 'eligible' && !e.payoutId && e.disputed !== true)
   const accruals = all.filter(e => (e.kind === 'accrual' || e.kind === 'adjustment') && (!wanted || wanted.has(e.id)))
   if (!accruals.length) throw new HttpsError('failed-precondition', 'Nothing is payable for this partner')
   const clawbacks = all.filter(e => e.kind === 'clawback' && num(e.accruedPaise) > num(e.appliedPaise))
@@ -99,7 +99,7 @@ export const commissionPayoutRequest = onCall({ timeoutSeconds: 120 }, async req
   }
   await db.runTransaction(async tx => {
     const fresh = await Promise.all([...accruals, ...lockedClaw.map(c => c.entry)].map(e => tx.get(db.doc(`crm_commissions/${e.id}`))))
-    if (fresh.some(s => !s.exists || s.data()?.payoutId || s.data()?.status !== 'eligible')) throw new HttpsError('aborted', 'Entries changed; try again')
+    if (fresh.some(s => !s.exists || s.data()?.payoutId || s.data()?.status !== 'eligible' || s.data()?.disputed === true)) throw new HttpsError('aborted', 'Entries changed; try again')
     tx.set(payoutRef, {
       entityId, projectId: String(accruals[0].projectId ?? ''), partnerId, partnerName: str(profile.name, 120), fy, entryIds: [...accruals.map(e => e.id), ...lockedClaw.map(c => c.entry.id)], clawbackIds: lockedClaw.map(c => ({ id: c.entry.id, applied: c.apply })),
       grossPaise, clawbackAppliedPaise, clawbackCarriedPaise, adjustmentCarryPaise: Math.max(0, -signed), tdsSection: TDS_SECTION, tdsBasePaise: commissionNet, tdsPaise, gstPaise: gst.total, gst, netPaise,
@@ -194,6 +194,7 @@ export const commissionPayoutRecord = onCall({ timeoutSeconds: 60 }, async reque
     const entity = entitySet.entities.find(e => e.id === payout.entityId) ?? entityOfProject(entitySet, String(payout.projectId ?? ''))
     // A clawback that is only partly applied stays open with its remaining balance; a net-negative adjustment carry becomes a clawback row.
     const locked = await Promise.all((payout.entryIds as string[]).map(async id => ({ id, data: (await tx.get(db.doc(`crm_commissions/${id}`))).data() as Row | undefined })))
+    if (locked.some(e => e.data?.disputed === true)) throw new HttpsError('failed-precondition', 'A commission in this payout is disputed; settle the dispute or cancel the payout')
     const number = await nextNumber(tx, entity, 'commission', paidOn, String(payout.projectId ?? ''))
     for (const { id, data: e } of locked) {
       const open = e?.kind === 'clawback' && num(e.appliedPaise) < num(e.accruedPaise)

@@ -5,6 +5,7 @@ import { accrue, clawbackFor, eligible, pickRule, sanitizeCommission, type Commi
 import { entityOfProject, resolveTags, sanitizeEntities, sanitizeProjectMeta, type Tags } from '../crm/entityLib'
 import { sanitizeLists } from '../crm/listsLib'
 import { fyOf, istDate } from '../crm/moneyLib'
+import { partnerIdOf, unrecordedPending, verifiedPartner, verifiedPath } from '../partners/verifiedLib'
 import { TDS_MODE } from '../receipts'
 import type { Row } from './treasuryCommon'
 
@@ -14,26 +15,59 @@ const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(va
 async function loadSettings(db: Firestore) {
   const doc = (await db.doc('shared_documents/crm_settings').get()).data()?.doc as Row | undefined
   const entities = sanitizeEntities(doc?.entities)
-  return { commission: sanitizeCommission(doc?.commission), lists: sanitizeLists(doc?.lists), entity: { entities, projectMeta: sanitizeProjectMeta(doc?.projectMeta, entities) } }
+  return { unrecorded: await unrecordedPending(db, doc), commission: sanitizeCommission(doc?.commission), lists: sanitizeLists(doc?.lists), entity: { entities, projectMeta: sanitizeProjectMeta(doc?.projectMeta, entities) } }
 }
 
-async function partnerOf(db: Firestore, booking: Row): Promise<string> {
+async function partnerOf(db: Firestore, booking: Row, list: ReturnType<typeof sanitizeLists>['channelPartners'], unrecorded: boolean): Promise<string> {
   const deal = booking.dealId ? (await db.doc(`crm_deals/${String(booking.dealId)}`).get()).data() : undefined
   const lead = typeof deal?.leadId === 'string' && deal.leadId ? (await db.doc(`crm_leads/${deal.leadId}`).get()).data() : undefined
-  return typeof lead?.partner === 'string' ? lead.partner.trim() : ''
+  if (!lead) return ''
+  // Not the lead's own field alone: a browser can write that one.
+  return partnerIdOf(verifiedPartner(lead, (await db.doc(verifiedPath(String(deal?.leadId))).get()).data(), list, unrecorded), list)
 }
 
-async function receiptTotals(db: Firestore, bookingId: string) {
+async function receiptTotals(db: Firestore, bookingId: string, byTrack: boolean) {
   let receiptsPaise = 0
   let tds26qbPaise = 0
+  let atsPaise = 0
+  let atbPaise = 0
   for (const doc of (await db.collection('crm_receipts').where('bookingId', '==', bookingId).get()).docs) {
     const r = doc.data() as Row
     if (r.status !== 'active' || r.reversalOf) continue
     if (r.mode === TDS_MODE) tds26qbPaise += num(r.amountPaise)
     else receiptsPaise += num(r.amountPaise)
+    const split = (r.trackSplit ?? {}) as Row
+    atsPaise += num(split.ats)
+    atbPaise += num(split.atb)
+    if (!byTrack || !num(r.advancePaise)) continue
+    // An advance counts for no track until it is applied; each use names the rows it went to.
+    for (const application of (await db.collection(`crm_receipts/${doc.id}/applications`).get()).docs) {
+      if (application.data().status !== 'active') continue
+      for (const part of (application.data().allocations ?? []) as Row[]) {
+        const track = (await db.doc(`crm_payments/${String(part.rowId)}`).get()).data()?.track
+        if (track === 'ats') atsPaise += num(part.amountPaise)
+        if (track === 'atb') atbPaise += num(part.amountPaise)
+      }
+    }
   }
-  return { receiptsPaise, tds26qbPaise }
+  return { receiptsPaise, tds26qbPaise, split: { atsPaise, atbPaise } }
 }
+
+// The agreed value divided in the proportion of the booking's payment schedule; charges and design changes are not part of it.
+async function scheduleSplit(db: Firestore, bookingId: string, agreedPaise: number) {
+  const sums = { ats: 0, atb: 0, none: 0 }
+  for (const doc of (await db.collection('crm_payments').where('bookingId', '==', bookingId).get()).docs) {
+    const row = doc.data() as Row
+    if (row.kind === 'charge' || row.designChangeId || row.archived === true) continue
+    sums[row.track === 'ats' || row.track === 'atb' ? row.track : 'none'] += Math.round(num(row.amount) * 100)
+  }
+  const total = sums.ats + sums.atb + sums.none
+  const atsPaise = total ? Math.round((agreedPaise * sums.ats) / total) : 0
+  return { atsPaise, atbPaise: total ? Math.min(agreedPaise - atsPaise, Math.round((agreedPaise * sums.atb) / total)) : 0 }
+}
+
+// A dispute covers the whole booking, so an entry added later is frozen too.
+const disputeOf = (entry: Row): Row => (entry.disputed === true ? { disputed: true, disputeReason: entry.disputeReason, disputedBy: entry.disputedBy, disputedAt: entry.disputedAt } : {})
 
 // Makes crm_commissions match the booking: accrual on confirm, eligibility, adjustment after a payout, clawback on cancel. Safe to call any number of times.
 export async function syncBookingCommission(db: Firestore, bookingId: string): Promise<void> {
@@ -46,7 +80,7 @@ export async function syncBookingCommission(db: Firestore, bookingId: string): P
 
   if (booking.status === 'cancelled') return cancelCommission(db, bookingId, entries, settings.commission, now)
 
-  const partnerId = main ? String(main.partnerId) : await partnerOf(db, booking)
+  const partnerId = main ? String(main.partnerId) : await partnerOf(db, booking, settings.lists.channelPartners, settings.unrecorded)
   if (!partnerId) return
   const projectId = String(booking.projectId ?? '')
   const rule = main ? (main.ruleSnapshot as ReturnType<typeof pickRule>) : pickRule(settings.commission.rules, partnerId, projectId)
@@ -61,7 +95,9 @@ export async function syncBookingCommission(db: Firestore, bookingId: string): P
     const same = (await db.collection('crm_commissions').where('partnerId', '==', partnerId).where('kind', '==', 'accrual').get()).docs.filter(d => d.data().fy === fy && d.data().status !== 'reversed')
     villaCountInFy = same.length + 1
   }
-  const totals: { receiptsPaise?: number; tds26qbPaise?: number } = rule.basis === 'receipts' ? await receiptTotals(db, bookingId) : {}
+  const byTrack = rule.atsRateBp !== undefined || rule.atbRateBp !== undefined
+  const totals: { receiptsPaise?: number; tds26qbPaise?: number; split?: { atsPaise: number; atbPaise: number } } = rule.basis === 'receipts' ? await receiptTotals(db, bookingId, byTrack)
+    : byTrack ? { split: await scheduleSplit(db, bookingId, num(booking.agreedValuePaise)) } : {}
   const basePaise = rule.basis === 'receipts' ? (totals.receiptsPaise ?? 0) + (totals.tds26qbPaise ?? 0) : num(booking.agreedValuePaise)
   const target = accrue({ rule, agreementValuePaise: num(booking.agreedValuePaise), ...totals, villaCountInFy })
   const adjustments = entries.filter(e => e.kind === 'adjustment')
@@ -84,7 +120,7 @@ export async function syncBookingCommission(db: Firestore, bookingId: string): P
       // Until money is paid out the entry itself follows the base; afterwards the difference is an adjustment entry.
       const untouched = !current.payoutId && !adjustments.length && OPEN.includes(String(current.status))
       if (untouched) Object.assign(patch, { accruedPaise: target, basePaise })
-      else tx.set(db.doc(`crm_commissions/C-${bookingId}-A${adjustments.length + 1}`), { ...base, kind: 'adjustment', ruleSnapshot: rule, basePaise, accruedPaise: target - total, status, eligibility: { missing: result.missing }, payoutId: '', accruedOn: istDate(now), createdBy: 'system', created: FieldValue.serverTimestamp() })
+      else tx.set(db.doc(`crm_commissions/C-${bookingId}-A${adjustments.length + 1}`), { ...base, kind: 'adjustment', ...disputeOf(current), ruleSnapshot: rule, basePaise, accruedPaise: target - total, status, eligibility: { missing: result.missing }, payoutId: '', accruedOn: istDate(now), createdBy: 'system', created: FieldValue.serverTimestamp() })
     }
     const eligibility = { missing: result.missing }
     const stale = (e: Row) => OPEN.includes(String(e.status)) && !e.payoutId && (e.status !== status || String(((e.eligibility as Row | undefined)?.missing as string[] | undefined) ?? '') !== String(result.missing))

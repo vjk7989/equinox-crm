@@ -2,6 +2,7 @@ import './options'
 import { logger } from 'firebase-functions/v2'
 import { getFirestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { isPortalToken } from './hr/auth'
 import { googleBlocked, isOwnerEmail, normaliseEmail } from './lib'
 
 export const MAX_STACK = 4096
@@ -56,7 +57,7 @@ export function errorEvent(report: ClientErrorReport) {
 export const logClientError = onCall(async request => {
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
-  if (!token || token.email_verified !== true || !email || googleBlocked(token)) throw new HttpsError('permission-denied', 'Sign in required')
+  if (!token || token.email_verified !== true || !email || isPortalToken(token) || googleBlocked(token)) throw new HttpsError('permission-denied', 'Sign in required')
   if (!isOwnerEmail(email) && !(await getFirestore().doc(`allowlist/${email}`).get()).exists) throw new HttpsError('permission-denied', 'Not on the invite list')
   const report = parseReport(request.data)
   if (!report) throw new HttpsError('invalid-argument', 'A message is required')

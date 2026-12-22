@@ -10,7 +10,8 @@ import type { Context } from './waTriggerLib'
 // mail_outbox/{id}: written by triggers (id = sha1 of the dedupe key, so a repeat cannot queue twice), owned by this module after creation.
 export type MailStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'held'
 export type MailItem = {
-  leadId?: string // optional when customerId and to are set (demand reminders)
+  leadId?: string // optional when to is set with customerId (customer mail) or staff (staff alerts)
+  staff?: boolean
   customerId?: string
   attachment?: { path: string; filename: string } // a PDF in Storage, attached at send time
   category: 'marketing' | 'utility'
@@ -98,7 +99,8 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
 
   const settings = await loadSettings(db)
   if (!settings.enabled) return settle('held', 'email_disabled')
-  if (!item.leadId && !(item.customerId && item.to)) return settle('failed', 'no_recipient')
+  // staff only lets a mail with no lead or customer through this check; the opt-out check below runs on the address either way.
+  if (!item.leadId && !(item.to && (item.customerId || item.staff))) return settle('failed', 'no_recipient')
   if (!item.leadId && item.category === 'marketing') return settle('failed', 'marketing_needs_lead')
   const lead = item.leadId ? (await db.doc(`crm_leads/${item.leadId}`).get()).data() : {}
   if (!lead) return settle('failed', 'lead_not_found')
@@ -115,7 +117,7 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
 
   let messageId: string
   try {
-    // The unsubscribe handler works on a lead, so mail to a customer with no lead carries no unsubscribe link.
+    // The unsubscribe handler works on a lead, so mail with no lead carries no unsubscribe link.
     const url = item.leadId ? `${UNSUBSCRIBE_URL}?t=${signUnsubscribe(await getUnsubscribeKey(db, true), { email: to, leadId: item.leadId })}` : ''
     const { subject, html } = renderEmail(item, item.context, url, item.leadId ? settings : { ...settings, unsubscribeText: '' })
     const attachments = item.attachment ? [{ filename: item.attachment.filename, contentType: 'application/pdf', data: (await getStorage().bucket().file(item.attachment.path).download())[0] }] : []

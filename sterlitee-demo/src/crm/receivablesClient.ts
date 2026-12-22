@@ -43,7 +43,7 @@ export async function callFn<T = Record<string, any>>(name: string, data: Record
   } catch (caught) {
     const { code, message } = (caught && typeof caught === 'object' ? caught : {}) as { code?: unknown; message?: unknown }
     if (code === 'functions/permission-denied') return { ok: false, error: 'Not permitted' }
-    const own = typeof code === 'string' && ['functions/failed-precondition', 'functions/invalid-argument', 'functions/not-found'].includes(code) && typeof message === 'string' && message.trim()
+    const own = typeof code === 'string' && ['functions/aborted', 'functions/already-exists', 'functions/failed-precondition', 'functions/invalid-argument', 'functions/not-found'].includes(code) && typeof message === 'string' && message.trim()
     return { ok: false, error: own ? (message as string) : 'Request failed. Try again.' }
   }
 }

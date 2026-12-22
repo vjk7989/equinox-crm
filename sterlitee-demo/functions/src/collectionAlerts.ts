@@ -53,7 +53,7 @@ export async function alertStaff(db: Firestore, alert: StaffAlert): Promise<numb
     }
     try {
       // sendAfter holds the email until quiet hours end; the in-app note is passive and goes at once.
-      await db.doc(`mail_outbox/${sha1(`mail:${key}`)}`).create({ leadId: '', customerId: alert.customerId ?? '', to: email, category: 'utility', subject: alert.title, body: alert.body, context: {}, dedupeKey: key, status: 'queued', sendAfter: alert.sendAfter, createdAt: alert.now })
+      await db.doc(`mail_outbox/${sha1(`mail:${key}`)}`).create({ leadId: '', customerId: alert.customerId ?? '', staff: true, to: email, category: 'utility', subject: alert.title, body: alert.body, context: {}, dedupeKey: key, status: 'queued', sendAfter: alert.sendAfter, createdAt: alert.now })
     } catch (error) {
       if (!isExists(error)) throw error
     }

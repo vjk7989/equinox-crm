@@ -1,0 +1,4 @@
+/* Marketing page: money beside the bars, and a long link that must wrap on a phone. */
+.mkt-bars .fun b{width:auto;min-width:96px;white-space:nowrap}
+.mkt-bars .fun span{overflow-wrap:anywhere}
+.mkt-link{overflow-wrap:anywhere;user-select:all}

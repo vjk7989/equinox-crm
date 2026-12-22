@@ -131,10 +131,20 @@ const readField = (row: Row, field: string): unknown => {
 }
 const nonEmpty = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0)
 
+// A lead's first entry as an ISO instant. The earlier of the two: many older leads were stamped with firstSourceAt long after they were created.
+export function enteredAt(lead: Record<string, unknown>): string {
+  const created = lead.created as { toDate?: () => Date } | string | null | undefined
+  const stamps = [lead.firstSourceAt, typeof created === 'string' ? created : created?.toDate?.().toISOString()]
+  return stamps.filter((value): value is string => typeof value === 'string' && value !== '').sort()[0] ?? ''
+}
+
 // The first source is stamped once, from whatever source the lead arrived with; nothing is returned once it is set (no write loop).
 export function planFirstSource(after: Row | null, at: Date): Row | null {
   if (!after || nonEmpty(after.firstSource) || typeof after.source !== 'string' || !after.source.trim()) return null
-  return { firstSource: after.source.trim(), firstSourceAt: at.toISOString() }
+  // Dated from the lead's creation: the write that stamps an old lead can come years later. `at` if that is unusable.
+  const created = after.created as { toDate?: () => Date } | string | null | undefined
+  const entered = typeof created === 'string' ? Date.parse(created) : created?.toDate?.().getTime() ?? NaN
+  return { firstSource: after.source.trim(), firstSourceAt: (entered <= at.getTime() ? new Date(entered) : at).toISOString() }
 }
 
 export type FieldChange = { field: string; from: unknown; to: unknown; by: string; at: string }

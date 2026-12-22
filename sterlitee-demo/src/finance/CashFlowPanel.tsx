@@ -5,8 +5,11 @@ import { Button } from '../ui/Button'
 import { DataList, type DataColumn } from '../ui/DataList'
 import { Field } from '../ui/Field'
 import { Panel } from '../ui/Panel'
+import { Select } from '../ui/Select'
 import { Segmented } from '../ui/Segmented'
 import { inr } from '../data/util'
+import { useCrmSettings } from '../crm/crmSettings'
+import { entityOfProject, type Entity, type ProjectMeta } from '../../functions/src/crm/entityLib'
 import { istDate } from '../../functions/src/crm/moneyLib'
 import type { CashMonth } from '../../functions/src/crm/cashFlowLib'
 import { archiveCashItem, archiveLoan, forecastOf, loanSummary, openingFromAccounts, signedRupeesToPaise, type Row } from './cashFlowClient'
@@ -32,7 +35,16 @@ export function monthColumns(): DataColumn<CashMonth>[] {
   ]
 }
 
-export function CashFlowPanel({ payments, certs, bills, loans, items, entities, accounts = [], loading, failed, retry, today = istDate(), canAct = true, onChanged }: CashFlowPanelProps) {
+// A record's company: the one stamped on it, else that of its project.
+export const companyOf = (row: Row, settings: { entities: Entity[]; projectMeta: Record<string, ProjectMeta> }): string => String(row.entityId || entityOfProject(settings, String(row.projectId ?? '')).id)
+
+export function CashFlowPanel(props: CashFlowPanelProps) {
+  const { entities, loading, failed, retry, today = istDate(), canAct = true, onChanged } = props
+  const settings = useCrmSettings()
+  const [company, setCompany] = useState('') // '' is every company
+  const ofCompany = <TRow,>(rows: TRow[]): TRow[] => (company ? rows.filter(row => companyOf(row as Row, settings) === company) : rows)
+  const [payments, bills, loans, items, accounts] = [ofCompany(props.payments), ofCompany(props.bills), ofCompany(props.loans), ofCompany(props.items), ofCompany(props.accounts ?? [])]
+  const certs = props.certs
   const [horizon, setHorizon] = useState<Horizon>('6')
   const [typed, setTyped] = useState<string | null>(null) // null: not overridden, use the bank accounts' figure
   const [editLoan, setEditLoan] = useState<Row | 'new' | null>(null)
@@ -77,6 +89,7 @@ export function CashFlowPanel({ payments, certs, bills, loans, items, entities, 
   return (
     <div>
       <Panel title="Cash flow forecast" actions={<Segmented label="Months ahead" value={horizon} onChange={setHorizon} options={[{ id: '6', label: '6 months' }, { id: '12', label: '12 months' }]} />}>
+        {entities.length > 1 && <Select label="Company" value={company} options={[{ value: '', label: 'All companies' }, ...entities.map(entity => ({ value: entity.id, label: entity.name }))]} onChange={value => { setCompany(value); setTyped(null) }} />}
         <Field label="Opening balance (₹)" hint={typed === null && fromAccounts ? `From bank accounts, as of ${fromAccounts.asOf}. Type to change it for this view.` : 'Bank and cash in hand today'} error={openingPaise === null ? 'Enter a valid amount' : undefined}><input inputMode="decimal" value={opening} onChange={event => setTyped(event.target.value)} /></Field>
         <DataList label="Cash flow by month" rows={forecast.months} columns={monthColumns()} rowKey={month => month.key} loading={loading} error={error$} empty={{ message: 'No forecast yet.' }} />
         {forecast.undatedInflowPaise > 0 && <Banner tone="info">{rupees(forecast.undatedInflowPaise)} of receivables have no due date and are not in the months above.</Banner>}

@@ -114,7 +114,11 @@ export function useGoogleAuth(): GoogleAuth {
         return
       }
       const address = (user.email ?? '').toLowerCase()
-      if (!user.emailVerified || !address) return reject('Your Google email is not verified.')
+      if (!user.emailVerified || !address) {
+        // A partner login is never email-verified and is not staff: the portal gate takes it, so it must not be signed out here.
+        if (typeof (await readClaims(user)).portalPartnerId === 'string') return
+        return reject('Your Google email is not verified.')
+      }
       // Before the allowlist read: the rules refuse a blocked token, which would read as a failed check.
       const claims = await readClaims(user)
       if (claims.passwordOnly === true && (claims.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider === 'google.com') return reject(GOOGLE_OFF)

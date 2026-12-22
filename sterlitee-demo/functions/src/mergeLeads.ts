@@ -1,6 +1,7 @@
 import './options'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { isPortalToken } from './hr/auth'
 import { isArchivedLead } from './archived'
 import { isBlank, planMerge } from './crm/mergeLib'
 import { googleBlocked, isOwnerEmail, normaliseEmail } from './lib'
@@ -14,7 +15,7 @@ export { planMerge }
 
 async function requireAdmin(db: Firestore, token: { email?: unknown; email_verified?: unknown; passwordOnly?: unknown; firebase?: { sign_in_provider?: unknown } } | undefined) {
   const email = normaliseEmail(token?.email)
-  const allowed = !!token && token.email_verified === true && !!email && !googleBlocked(token) && (isOwnerEmail(email) || (await db.doc(`allowlist/${email}`).get()).data()?.role === 'admin')
+  const allowed = !!token && token.email_verified === true && !!email && !isPortalToken(token) && !googleBlocked(token) && (isOwnerEmail(email) || (await db.doc(`allowlist/${email}`).get()).data()?.role === 'admin')
   if (!allowed) throw new HttpsError('permission-denied', 'Admins only')
   return email
 }

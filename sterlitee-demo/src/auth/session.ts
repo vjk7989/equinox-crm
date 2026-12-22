@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { doc, onSnapshot, waitForPendingWrites } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { auth, db, functions } from '../firebase'
+import { noteSignOut, type SignOutReason } from './signOutReason'
 
 // Idle and longest-session sign-out, and the device's server session (functions/src/security/sessions.ts).
 export const IDLE_WARNING_MS = 60_000
@@ -84,7 +85,8 @@ function warningBar(onStay: () => void) {
   }
 }
 
-export type SessionOptions = { limits: () => SessionLimits | null; onSignOut: () => void }
+// local: a portal account, which has no device register; only this browser's idle and longest-session limits apply.
+export type SessionOptions = { limits: () => SessionLimits | null; onSignOut: () => void; local?: boolean }
 
 // Runs for one signed-in account until the returned stop(). A failed session call never signs anyone out.
 export function watchSession(uid: string, options: { current: SessionOptions }): () => void {
@@ -119,7 +121,7 @@ export function watchSession(uid: string, options: { current: SessionOptions }):
   }
   const saving = () => document.querySelector('button[aria-busy="true"], a[aria-busy="true"]') !== null
 
-  const leave = (by = Date.now() + SAVE_WAIT_MS) => {
+  const leave = (reason: SignOutReason, by = Date.now() + SAVE_WAIT_MS) => {
     if (leaving || stopped) return
     leaving = true
     bar.hide()
@@ -127,7 +129,11 @@ export function watchSession(uid: string, options: { current: SessionOptions }):
       if (stopped) return
       if (saving() && Date.now() <= by) return void setTimeout(go, 1000)
       // Writes already made reach the server first, unless it cannot be reached.
-      void Promise.race([waitForPendingWrites(db).catch(() => {}), new Promise(resolve => setTimeout(resolve, 10_000))]).then(() => { if (!stopped) options.current.onSignOut() })
+      void Promise.race([waitForPendingWrites(db).catch(() => {}), new Promise(resolve => setTimeout(resolve, 10_000))]).then(() => {
+        if (stopped) return
+        noteSignOut(reason)
+        options.current.onSignOut()
+      })
     }
     go()
   }
@@ -136,11 +142,11 @@ export function watchSession(uid: string, options: { current: SessionOptions }):
     const now = check()
     if (now?.state === 'warn') return bar.show(now)
     if (now?.state !== 'expired') return bar.hide()
-    if (now.reason !== 'limit') return leave()
+    if (now.reason !== 'limit') return leave('idle')
     // The longest-session limit waits a little for someone in the middle of something; activity cannot extend it.
     const by = signedIn!.at + options.current.limits()!.maxHours * 3_600_000 + SAVE_WAIT_MS
     if (Date.now() <= by && (saving() || Date.now() - lastActivity() < 10_000)) return
-    leave(by)
+    leave('limit', by)
   }
   const onActivity = () => {
     if (!signedIn) return
@@ -152,7 +158,7 @@ export function watchSession(uid: string, options: { current: SessionOptions }):
     if (Date.now() - marked > 5000 || now?.state === 'warn') mark(Date.now())
   }
   const bar = warningBar(() => { mark(Date.now()); tick() })
-  const beat = () => { void registerSession().then(result => { if (result.ended) leave() }, () => {}) }
+  const beat = () => { if (!options.current.local) void registerSession().then(result => { if (result.ended) leave('remote') }, () => {}) }
 
   // A token that could not be read (or refreshed) at first is tried again when the network may be back.
   const retry = () => { if (signedIn?.synced) beat(); else void setup() }
@@ -177,7 +183,7 @@ export function watchSession(uid: string, options: { current: SessionOptions }):
     const seconds = Math.floor(authTime / 1000)
     signedIn = { at: authTime + (fresh?.skew ?? 0), seconds, synced: fresh !== null }
     if (!usable()) mark(Date.now())
-    if (first) off = onSnapshot(doc(db, 'user_sessions', uid, 'devices', deviceId()), snapshot => { if (isEndedSince(snapshot.data()?.endedAt, seconds)) leave() }, () => {})
+    if (first && !options.current.local) off = onSnapshot(doc(db, 'user_sessions', uid, 'devices', deviceId()), snapshot => { if (isEndedSince(snapshot.data()?.endedAt, seconds)) leave('remote') }, () => {})
     beat()
     tick()
   }
@@ -196,9 +202,9 @@ export function watchSession(uid: string, options: { current: SessionOptions }):
 }
 
 // limits() returns null while the settings are not there yet, or for an exempt account.
-export function useSession(active: boolean, limits: SessionOptions['limits'], onSignOut: () => void): void {
-  const [latest] = useState(() => ({ current: { limits, onSignOut } }))
-  latest.current = { limits, onSignOut }
+export function useSession(active: boolean, limits: SessionOptions['limits'], onSignOut: () => void, local = false): void {
+  const [latest] = useState(() => ({ current: { limits, onSignOut, local } as SessionOptions }))
+  latest.current = { limits, onSignOut, local }
   const uid = auth.currentUser?.uid
   useEffect(() => {
     if (!active || !uid) return

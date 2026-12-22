@@ -14,7 +14,7 @@ import './styles/hr-performance.css'
 import './styles/call-logs.css'
 import './styles/taxRegisters.css'
 import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { ConciergeBell, FileSpreadsheet, HandCoins, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
+import { ConciergeBell, FileSpreadsheet, HandCoins, Megaphone, Network, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
 import * as D from './data'
 import { inr, inrExact, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, EmptyState, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -107,6 +107,8 @@ const Bookings = lazyPage(() => import('./pages/Bookings').then(m => m.Bookings)
 const Receivables = lazyPage(() => import('./pages/Receivables').then(m => m.Receivables), PAGE_LABELS.receivables)
 const PayablesPage = lazyPage(() => import('./pages/Payables').then(m => m.PayablesPage), PAGE_LABELS.payables)
 const Commissions = lazyPage(() => import('./pages/Commissions').then(m => m.Commissions), PAGE_LABELS.commissions)
+const PartnersPage = lazyPage(() => import('./partners/PartnersPage').then(m => m.PartnersPage), PAGE_LABELS.partners)
+const MarketingPage = lazyPage(() => import('./marketing/MarketingPage').then(m => m.MarketingPage), PAGE_LABELS.marketing)
 const BankCash = lazyPage(() => import('./pages/BankCash').then(m => m.BankCash), PAGE_LABELS['bank-cash'])
 const Profitability = lazyPage(() => import('./pages/Profitability').then(m => m.Profitability), PAGE_LABELS.profitability)
 const TaxRegisters = lazyPage(() => import('./pages/TaxRegisters').then(m => m.TaxRegisters), PAGE_LABELS['tax-registers'])
@@ -212,12 +214,14 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'service', label: 'Service requests', icon: LifeBuoy },
   { id: 'payables', label: 'Bills and vendors', icon: ReceiptText },
   { id: 'commissions', label: 'Commissions', icon: HandCoins },
+  { id: 'partners', label: 'Partners', icon: Network },
   { id: 'bank-cash', label: 'Bank and cash', icon: Landmark },
   { id: 'profitability', label: 'Profitability', icon: TrendingUp },
   { id: 'tax-registers', label: 'Tax registers', icon: FileSpreadsheet },
   { id: 'call-logs', label: 'Call logs', icon: PhoneCall },
   { id: 'meta', label: 'Meta Ads', icon: Target },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
+  { id: 'marketing', label: 'Marketing', icon: Megaphone },
   { id: 'approvals', label: 'Approvals', icon: ClipboardCheck },
   { id: 'team', label: 'Sales Team', icon: UserCog },
   { id: 'templates', label: 'Templates', icon: FileText },
@@ -321,7 +325,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const baseCfg = [...built.cfgs, built.deals].find(c => c.id === page.split('/')[0])
   const cfg = baseCfg && withExecs(baseCfg, staff)
   const known = isPageId(page.split('/')[0])
-  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : ['meta', 'whatsapp'].includes(page.split('/')[0]) ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
+  const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : ['meta', 'whatsapp', 'marketing'].includes(page.split('/')[0]) ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const needs = pageNeeds(page.startsWith('settings') ? `settings/${page.split('/')[1] ?? settingsTabs[0]?.id}` : page.split('/')[0])
   need(needs)
@@ -330,7 +334,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   // The lists and Tasks draw their own skeleton; other pages must not read or check against rows that are not there yet.
   const waiting = allowed && recordsLoading && !(cfg && !page.split('/')[1]) && page !== 'tasks'
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
+  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
   const financeNav = navItems(FINANCE_PAGES)
   // Finance settings live in CRM Settings, which only admin opens.
   const openFinanceSettings = (section: string) => (role.id === 'admin' ? () => go('settings/crm/' + section) : undefined)
@@ -472,11 +476,13 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
         {allowed && pageBase === 'service' && <ServiceRequests />}
         {allowed && pageBase === 'payables' && <PayablesPage />}
         {allowed && pageBase === 'commissions' && <Commissions onOpenSettings={openFinanceSettings('commission')} canAct={mayFinance(role.id, 'commission', crmSettings.finance)} />}
+        {allowed && pageBase === 'partners' && <PartnersPage roleId={role.id} leads={store.leads} notify={notify} />}
         {allowed && pageBase === 'bank-cash' && <BankCash onOpenSettings={openFinanceSettings('finance')} canAct={mayFinance(role.id, 'bankImport', crmSettings.finance)} />}
         {allowed && pageBase === 'profitability' && <Profitability onOpenSettings={openFinanceSettings('finance')} />}
         {allowed && pageBase === 'tax-registers' && <TaxRegisters />}
         {allowed && page === 'call-logs' && <CallLogs role={role} email={user.email} />}
         {allowed && pageBase === 'meta' && <MetaHub key={pageParam ?? ''} initialTab={pageParam} isAdmin={role.id === 'admin'} save={change => updateDocument('crm_settings', change)} notify={notify} />}
+        {allowed && page === 'marketing' && <MarketingPage notify={notify} />}
         {allowed && page === 'whatsapp' && <WhatsApp notify={notify} leadNames={Object.fromEntries(scopeRows(role, 'leads', store.leads).map(lead => [String(lead.id), String(lead.name ?? '')]))} templates={documents.templates.templates} statuses={orderedStatuses.map(status => ({ id: status.id, label: status.label }))} canBulk={canOpenMarketing(role, crmSettings.permissions)} />}
         {allowed && page === 'team' && <Team store={store} names={EN} />}
         {allowed && pageBase === 'settings' && <SettingsPage tabs={settingsTabs} active={settingsTab?.id ?? ''} onTab={id => go('settings/' + id)}>

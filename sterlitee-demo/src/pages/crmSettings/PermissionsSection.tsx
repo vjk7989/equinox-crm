@@ -8,7 +8,7 @@ const GROUPS: { key: Key; title: string; hint: string; builtInOnly?: boolean }[]
   { key: 'bookingRoles', title: 'Book a villa', hint: 'Book a unit for a lead, which moves the lead and creates the deal.' },
   { key: 'releaseRoles', title: 'Release a booked or sold unit', hint: 'Releasing a unit would orphan its deal, so it is a separate permission.' },
   { key: 'crmReadRoles', title: 'Read CRM records', hint: 'Roles that can read leads, deals, visits, tasks, payments and inventory at all. Admin always can; HR is separate.' },
-  { key: 'marketingRoles', title: 'Meta & WhatsApp management', hint: 'Roles that can manage Meta ads and leads and send bulk WhatsApp messages. Admin always can.' },
+  { key: 'marketingRoles', title: 'Meta, WhatsApp and marketing management', hint: 'Roles that can manage Meta ads and leads, send bulk WhatsApp messages and open the Marketing page (budgets and spend). Admin always can.' },
   { key: 'ownOnlyRoles', title: 'See only their own records', hint: 'Limits leads, deals, visits and tasks to the person’s own. Applies to built-in roles; custom roles have their own switch in the Admin Console.', builtInOnly: true },
 ]
 const BUILT_IN = new Set(ROLES.map(role => role.id))

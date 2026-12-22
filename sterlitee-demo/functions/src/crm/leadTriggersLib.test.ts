@@ -81,6 +81,16 @@ describe('helpers', () => {
 
 describe('first source stamp', () => {
   const at = new Date('2026-12-19T10:00:00Z')
+  it.each([
+    ['a string', '2024-01-05T08:00:00Z', '2024-01-05T08:00:00.000Z'],
+    ['a Timestamp', { toDate: () => new Date('2024-01-05T08:00:00Z') }, '2024-01-05T08:00:00.000Z'],
+    ['in the future', '2999-01-01T00:00:00Z', ''],
+    ['unreadable', 'yesterday', ''],
+    ['an invalid Timestamp', { toDate: () => new Date('x') }, ''],
+    ['missing', null, ''],
+  ])('dates an old lead from its creation: %s', (_name, created, expected) => {
+    expect(planFirstSource({ source: 'Meta', created }, at)).toEqual({ firstSource: 'Meta', firstSourceAt: expected || at.toISOString() })
+  })
   it('stamps from source when absent', () => expect(planFirstSource({ source: ' Website ' }, at)).toEqual({ firstSource: 'Website', firstSourceAt: at.toISOString() }))
   it('never restamps (no write loop)', () => expect(planFirstSource({ source: 'Meta', firstSource: 'Website' }, at)).toBeNull())
   it.each([null, {}, { source: '' }, { source: 5 }])('nothing to stamp for %p', after => expect(planFirstSource(after, at)).toBeNull())

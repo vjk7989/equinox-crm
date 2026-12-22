@@ -7,7 +7,7 @@ const LEAD_PAGES: RecordId[] = ['leads', 'deals', 'visits', 'tasks', 'inventory'
 const NEEDS: Record<string, RecordId[]> = {
   'my-day': LEAD_PAGES, leads: LEAD_PAGES, deals: LEAD_PAGES, visits: LEAD_PAGES, tasks: LEAD_PAGES,
   inventory: LEAD_PAGES, team: LEAD_PAGES, whatsapp: LEAD_PAGES,
-  payments: [...LEAD_PAGES, 'payments'],
+  payments: [...LEAD_PAGES, 'payments'], partners: ['leads'], marketing: [],
   'collections-overview': ['payments'],
   'hr-performance': ['visits', 'deals', 'payments'],
   'settings/users': LEAD_PAGES, 'settings/statuses': LEAD_PAGES,

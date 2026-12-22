@@ -1,4 +1,6 @@
 import { createContext, useContext } from 'react'
+import { DEFAULT_MARKETING, sanitizeMarketing, type MarketingSettings } from '../../functions/src/marketing/mktLib'
+import { DEFAULT_PARTNERS, partnerSettings, type PartnerSettings } from '../../functions/src/partners/partnerSettingsLib'
 import { DEFAULT_SECURITY, securitySettings, type SecuritySettings } from '../../functions/src/security/securitySettingsLib'
 import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../functions/src/websiteLib'
 import { DEFAULT_TELEPHONY, sanitizeTelephony, type Telephony } from '../../functions/src/mcubeLib'
@@ -39,6 +41,8 @@ export const DEFAULT_NEGLECTED_DAYS = 7
 export type SupportContact = { email: string; phone: string }
 export type CrmSettings = {
   security: SecuritySettings
+  partners: PartnerSettings
+  marketing: MarketingSettings
   lists: Lists
   entities: Entity[]
   projectMeta: Record<string, ProjectMeta>
@@ -198,6 +202,8 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   finance: DEFAULT_FINANCE,
   commission: sanitizeCommission(undefined),
   security: DEFAULT_SECURITY,
+  partners: DEFAULT_PARTNERS,
+  marketing: DEFAULT_MARKETING,
 }
 
 // Every CSV export that asks exportPermit passes one of these ids. adminOnly screens have no roles to choose.
@@ -218,12 +224,14 @@ function loadCommission(raw: unknown): CommissionSettings {
 }
 
 export function sanitizeCrmSettings(raw: unknown): CrmSettings {
-  const stored = isRecord(raw) ? raw : {}
+  // Saving replaces the whole document, so keys unknown here are carried through. version and updatedAt are written anew.
+  const { version: _version, updatedAt: _updatedAt, ...stored }: Record<string, unknown> = isRecord(raw) ? raw : {}
   const scheduling = sanitizeScheduling(stored.scheduling)
   // The server reads the link base from scheduling, the settings page edits it under System: keep the two in step.
   const system = isRecord(stored.system) && stored.system.crmBaseUrl !== undefined ? sanitizeScheduling({ crmBaseUrl: stored.system.crmBaseUrl }).crmBaseUrl : scheduling.crmBaseUrl
   const entities = sanitizeEntities(stored.entities)
   return {
+    ...stored,
     lists: sanitizeLists(stored.lists),
     entities,
     projectMeta: sanitizeProjectMeta(stored.projectMeta, entities),
@@ -259,6 +267,8 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     finance: sanitizeFinance(stored.finance),
     commission: loadCommission(stored.commission),
     security: securitySettings(stored.security),
+    partners: partnerSettings(stored.partners),
+    marketing: sanitizeMarketing(stored.marketing),
   }
 }
 

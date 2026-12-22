@@ -5,13 +5,15 @@ import { googleBlocked, isOwnerEmail, normaliseEmail } from '../lib'
 // role is the allowlist role, the same source the security rules use.
 export type Actor = { email: string; isAdmin: boolean; isHr: boolean; role: string }
 
+// Buyer and partner portal logins are never staff, even when the email matches an allowlist row.
+export const isPortalToken = (token: object) => 'portalCustomerId' in token || 'portalPartnerId' in token
+
 // A signed-in, verified user who is on the invite list. HR staff are admins plus allowlist role 'hr'.
 export async function requireActor(db: Firestore, request: CallableRequest<unknown>, opts?: { allowDesk?: boolean }): Promise<Actor> {
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
   if (!token || token.email_verified !== true || !email) throw new HttpsError('unauthenticated', 'Sign in first')
-  // A portal buyer is never staff, even when the email matches an allowlist row.
-  if ('portalCustomerId' in token) throw new HttpsError('permission-denied', 'Staff only')
+  if (isPortalToken(token)) throw new HttpsError('permission-denied', 'Staff only')
   if (googleBlocked(token)) throw new HttpsError('permission-denied', 'Google sign-in is off for this account')
   if (isOwnerEmail(email)) return { email, isAdmin: true, isHr: true, role: 'admin' }
   const entry = await db.doc(`allowlist/${email}`).get()
@@ -28,7 +30,7 @@ export async function requireActor(db: Firestore, request: CallableRequest<unkno
 export async function assertAdmin(db: Firestore, request: CallableRequest<unknown>): Promise<void> {
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
-  if (!token || token.email_verified !== true || !email || googleBlocked(token)) throw new HttpsError('permission-denied', 'Admins only')
+  if (!token || token.email_verified !== true || !email || isPortalToken(token) || googleBlocked(token)) throw new HttpsError('permission-denied', 'Admins only')
   if (isOwnerEmail(email)) return
   const entry = await db.doc(`allowlist/${email}`).get()
   if (!entry.exists || entry.data()?.role !== 'admin') throw new HttpsError('permission-denied', 'Admins only')

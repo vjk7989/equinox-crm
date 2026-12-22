@@ -6,6 +6,8 @@ export type SlabDraft = { fromCount: string; by: 'rate' | 'flat'; value: string 
 export type RuleDraft = {
   id: string; partnerId: string; projectId: string; basis: CommissionBasis; kind: CommissionKind
   rate: string; flat: string; slabs: SlabDraft[]; active: boolean
+  // Percent rules only: their own rate for the ATS and ATB parts of a booking; absent or blank uses the main rate.
+  atsRate?: string; atbRate?: string
 }
 export type CommissionDraft = { rules: RuleDraft[]; clawback: { enabled: boolean; mode: 'full' | 'percent'; rate: string }; eligibility: EligibilityConditions }
 
@@ -21,6 +23,8 @@ export function draftOf(settings: CommissionSettings): CommissionDraft {
         ? { fromCount: String(slab.fromCount), by: 'flat' as const, value: paiseToRupees(slab.flatPaise) }
         : { fromCount: String(slab.fromCount), by: 'rate' as const, value: bpToPercent(slab.rateBp ?? 0) })),
       active: rule.active,
+      ...(rule.atsRateBp === undefined ? {} : { atsRate: bpToPercent(rule.atsRateBp) }),
+      ...(rule.atbRateBp === undefined ? {} : { atbRate: bpToPercent(rule.atbRateBp) }),
     })),
     clawback: { enabled: settings.clawback.enabled, mode: settings.clawback.mode, rate: bpToPercent(settings.clawback.rateBp) },
     eligibility: { ...settings.eligibility },
@@ -55,7 +59,11 @@ export function draftErrors(draft: CommissionDraft): string[] {
   const add = (error: string | null) => { if (error) errors.push(error) }
   draft.rules.forEach((rule, index) => {
     const name = ruleName(index)
-    if (rule.kind === 'percent') add(percentError(rule.rate, `${name} rate`))
+    if (rule.kind === 'percent') {
+      add(percentError(rule.rate, `${name} rate`))
+      if (rule.atsRate?.trim()) add(percentError(rule.atsRate, `${name} ATS rate`))
+      if (rule.atbRate?.trim()) add(percentError(rule.atbRate, `${name} ATB rate`))
+    }
     if (rule.kind === 'flat') add(rupeeError(rule.flat, `${name} flat amount`))
     if (rule.kind === 'slab') {
       if (!rule.slabs.length) errors.push(`${name}: add at least one slab`)
@@ -79,6 +87,8 @@ export function settingsOf(draft: CommissionDraft): CommissionSettings {
     rules: draft.rules.map(rule => ({
       id: rule.id, partnerId: rule.partnerId, projectId: rule.projectId, basis: rule.basis, kind: rule.kind, active: rule.active,
       ...(rule.kind === 'percent' ? { rateBp: percentToBp(rule.rate) ?? 0 } : {}),
+      ...(rule.kind === 'percent' && rule.atsRate?.trim() ? { atsRateBp: percentToBp(rule.atsRate) ?? 0 } : {}),
+      ...(rule.kind === 'percent' && rule.atbRate?.trim() ? { atbRateBp: percentToBp(rule.atbRate) ?? 0 } : {}),
       ...(rule.kind === 'flat' ? { flatPaise: rupeesToPaise(rule.flat) ?? 0 } : {}),
       ...(rule.kind === 'slab' ? { slabs: rule.slabs.map(slab => (slab.by === 'flat' ? { fromCount: Number(slab.fromCount), flatPaise: rupeesToPaise(slab.value) ?? 0 } : { fromCount: Number(slab.fromCount), rateBp: percentToBp(slab.value) ?? 0 })) } : {}),
     })),

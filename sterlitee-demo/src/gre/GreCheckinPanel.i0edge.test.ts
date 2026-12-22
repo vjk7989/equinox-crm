@@ -36,7 +36,7 @@ vi.mock('firebase/firestore', () => firestore)
 vi.mock('firebase/storage', () => storage)
 vi.mock('../firebase', () => ({ db: {}, storage: {} }))
 
-const { GreCheckinPanel } = await import('./GreCheckinPanel')
+const { GreCheckinPanel, Portrait } = await import('./GreCheckinPanel')
 
 type Row = Record<string, unknown> & { entryId: string }
 type Props = { field: 'leadId' | 'visitId'; id: string; ownOnlyEmail?: string }
@@ -66,7 +66,8 @@ const findAll = (node: ReactNode, test: (element: ReactElement) => boolean, out:
   findAll((node.props as { children?: ReactNode }).children, test, out)
   return out
 }
-const portraitsOf = (tree: ReactElement) => findAll(tree, element => typeof element.type === 'function') as ReactElement<{ row: Row }>[]
+// By type, not "any component": the masked Mobile line is a component too.
+const portraitsOf = (tree: ReactElement) => findAll(tree, element => element.type === Portrait) as ReactElement<{ row: Row }>[]
 function callPortrait(element: ReactElement<{ row: Row }>, url?: string | null) {
   hooks = { calls: 0, overrides: url === undefined ? {} : { 0: url }, setters: {}, effects: [] }
   try {

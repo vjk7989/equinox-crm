@@ -1,3 +1,4 @@
+import { maskPhone, useMaskName, usePhoneMasked } from '../crm/mask'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { collection, doc, limit, onSnapshot, orderBy, query, where, type Query } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -50,15 +51,17 @@ function useDocRecipients(day: string): number {
 const useMessages = () => useRows(() => query(collection(db, 'wa_messages'), orderBy('at', 'desc'), limit(500)))
 
 function LeadCell({ leadId, names }: { leadId: string; names: Record<string, string> }) {
+  const name = useMaskName()
   if (!leadId) return <>—</>
   const lead = leadDisplay(leadId, names)
-  return <a href={`#/leads/${encodeURIComponent(leadId)}`}>{lead.name}<small className="hr-muted wa-sub">{lead.id}</small></a>
+  return <a href={`#/leads/${encodeURIComponent(leadId)}`}>{name(lead.name)}<small className="hr-muted wa-sub">{lead.id}</small></a>
 }
 
 // On phones the table is replaced by cards (see mobile-admin.css .wa-table/.wa-cards).
 const Cards = ({ children }: { children: ReactNode }) => <ul className="rc-list wa-cards">{children}</ul>
 
 function ConversationsTab({ names }: { names: Record<string, string> }) {
+  const name = useMaskName()
   const { rows, loading, failed } = useMessages()
   const conversations = useMemo(() => groupConversations(rows as WaMessage[], Date.now()), [rows])
   return (
@@ -72,13 +75,13 @@ function ConversationsTab({ names }: { names: Record<string, string> }) {
               <td><LeadCell leadId={item.leadId} names={names} /></td>
               <td>{item.lastInboundAt ? fmtStamp(item.lastInboundAt) : '—'}</td>
               <td>{item.windowOpen ? <Pill tone="good">Reply window open</Pill> : <Pill>Closed</Pill>}</td>
-              <td>{item.preview.slice(0, 120) || '—'}</td>
+              <td>{name(item.preview).slice(0, 120) || '—'}</td>
             </tr>
           ))}</tbody>
         </table></div>
         <Cards>{conversations.map(item => (
           <li key={item.leadId} className="rc"><div className="rc-h"><b><LeadCell leadId={item.leadId} names={names} /></b>{item.windowOpen ? <Pill tone="good">Reply window open</Pill> : <Pill>Closed</Pill>}</div>
-            <div className="rc-m"><span>{item.lastInboundAt ? fmtStamp(item.lastInboundAt) : '—'}</span></div><div>{item.preview.slice(0, 120) || '—'}</div></li>
+            <div className="rc-m"><span>{item.lastInboundAt ? fmtStamp(item.lastInboundAt) : '—'}</span></div><div>{name(item.preview).slice(0, 120) || '—'}</div></li>
         ))}</Cards></>
       )}
     </div>
@@ -148,6 +151,8 @@ function UsageTab() {
 }
 
 function OptOutsTab({ names }: { names: Record<string, string> }) {
+  const masked = usePhoneMasked()
+  const phoneOf = (row: Row) => { const phone = text(row.phoneKey) || row.id; return masked ? maskPhone(phone) : phone }
   const { rows, loading, failed } = useRows(() => query(collection(db, 'wa_optouts'), limit(500)))
   return (
     <div className="panel"><div className="ph"><h3>Opted out</h3></div>
@@ -158,7 +163,7 @@ function OptOutsTab({ names }: { names: Record<string, string> }) {
           <thead><tr><th>Phone</th><th>Lead</th><th>Since</th><th>Source</th></tr></thead>
           <tbody>{rows.map(row => (
             <tr key={row.id}>
-              <td>{text(row.phoneKey) || row.id}</td>
+              <td>{phoneOf(row)}</td>
               <td><LeadCell leadId={text(row.leadId)} names={names} /></td>
               <td>{text(row.at) ? fmtStamp(text(row.at)) : '—'}</td>
               <td>{text(row.source) || '—'}</td>
@@ -166,7 +171,7 @@ function OptOutsTab({ names }: { names: Record<string, string> }) {
           ))}</tbody>
         </table></div>
         <Cards>{rows.map(row => (
-          <li key={row.id} className="rc"><div className="rc-h"><b>{text(row.phoneKey) || row.id}</b></div>
+          <li key={row.id} className="rc"><div className="rc-h"><b>{phoneOf(row)}</b></div>
             <div><LeadCell leadId={text(row.leadId)} names={names} /></div><div className="rc-m"><span>{text(row.at) ? fmtStamp(text(row.at)) : '—'}</span><span>{text(row.source) || '—'}</span></div></li>
         ))}</Cards></>
       )}

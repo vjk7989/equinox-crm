@@ -1,3 +1,4 @@
+import { maskName, ownNumbers, usePhoneMasked } from './mask'
 import { useState } from 'react'
 import { Dialog } from '../ui/Dialog'
 import { Banner } from '../ui/Banner'
@@ -41,6 +42,9 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
   const [titleTouched, setTitleTouched] = useState(false)
   const [status, setStatus] = useState<'Open' | 'Done'>(task?.status === 'Done' ? 'Done' : 'Open')
   const leadName = task ? String(task.lead ?? '') : lead?.name ?? ''
+  const masked = usePhoneMasked()
+  // A saved title can quote the number ("Call back: +91...").
+  const own = ownNumbers(masked, ...(String(task?.title ?? '').match(/\+?\d[\d\s().-]{8,}\d/g) ?? []))
   const missingTitle = titleMissing({ kind, title, leadName })
   const [project, setProject] = useState(lead?.project && projects.some(item => item.id === lead.project) ? lead.project : projects[0]?.id ?? '')
   const [notes, setNotes] = useState(String(task?.notes ?? ''))
@@ -61,14 +65,14 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
     void submit(() => onSave(input))
   }
   return (
-    <Dialog title={editing ? 'Edit task' : `Schedule${lead ? ` for ${lead.name}` : ''}`} onClose={onClose} busy={busy}
+    <Dialog title={editing ? 'Edit task' : `Schedule${lead ? ` for ${maskName(masked, lead.name)}` : ''}`} onClose={onClose} busy={busy}
       footer={requestClose => <><Button disabled={busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={missingTitle} onClick={save}>{saveError ? 'Retry' : editing ? 'Save changes' : kind === 'site_visit' ? 'Schedule visit' : `Add ${kindLabel(kind, scheduling).toLowerCase()}`}</Button></>}>
           <label className="in"><span>Type</span><select value={kind} onChange={event => pickKind(event.target.value as ScheduleKind)}>{KINDS.filter(item => !editing || item !== 'site_visit').map(item => <option key={item} value={item}>{kindLabel(item, scheduling)}</option>)}</select></label>
           {kind !== 'site_visit' && <label className="in"><span>Title{!leadName && <> <i className="req">required</i></>}</span>
-            <input value={title} maxLength={MAX_TITLE} placeholder={leadName ? `${kindLabel(kind, scheduling)}: ${leadName}` : 'What needs doing?'} aria-required={!leadName || undefined} aria-invalid={missingTitle && titleTouched ? true : undefined} aria-describedby={missingTitle && titleTouched ? 'sch-err-title' : undefined}
-              onChange={event => { setTitle(event.target.value); setTitleTouched(true); setError('') }} onBlur={() => setTitleTouched(true)} />
+            <input value={own.hide(title)} maxLength={MAX_TITLE} placeholder={leadName ? `${kindLabel(kind, scheduling)}: ${maskName(masked, leadName)}` : 'What needs doing?'} aria-required={!leadName || undefined} aria-invalid={missingTitle && titleTouched ? true : undefined} aria-describedby={missingTitle && titleTouched ? 'sch-err-title' : undefined}
+              onChange={event => { setTitle(own.restore(event.target.value, title)); setTitleTouched(true); setError('') }} onBlur={() => setTitleTouched(true)} />
             {missingTitle && titleTouched && <small className="ds-error" role="alert" id="sch-err-title">Enter a title</small>}</label>}
-          {leadName && <div className="in"><span>Lead</span><span>{leadName}</span></div>}
+          {leadName && <div className="in"><span>Lead</span><span>{maskName(masked, leadName)}</span></div>}
           <div className="in"><span>Date</span>
             <Segmented label="Day" options={[{ id: 'today', label: 'Today' }, { id: 'tomorrow', label: 'Tomorrow' }]} value={(start.slice(0, 10) === followUpDay(0) ? 'today' : start.slice(0, 10) === followUpDay(1) ? 'tomorrow' : '') as 'today'} onChange={id => setDay(followUpDay(id === 'today' ? 0 : 1))} />
             <input type="date" aria-label="Date" {...describe('start')} value={start.slice(0, 10)} onChange={event => setDay(event.target.value)} />{fieldError('start')}</div>

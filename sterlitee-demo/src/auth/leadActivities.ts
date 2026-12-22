@@ -1,10 +1,10 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, updateDoc, where, type DocumentData } from 'firebase/firestore'
-import { db } from '../firebase'
+import { addDoc, collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where, type DocumentData } from 'firebase/firestore'
+import { auth, db } from '../firebase'
 import { withTimeout } from './sharedStore'
 
 export type ActivityKind = 'note' | 'call' | 'whatsapp' | 'email' | 'status' | 'recording' | 'meeting' | 'system'
 export type ActivityMeta = Record<string, unknown>
-export type LeadActivity = { id: string; lead_id: string; at: string; kind: ActivityKind; author_email: string; author_name: string; body: string; meta: ActivityMeta | null; edited_at: string | null }
+export type LeadActivity = { id: string; lead_id: string; at: string; kind: ActivityKind; author_email: string; author_name: string; body: string; meta: ActivityMeta | null; edited_at: string | null; voided_by?: string }
 export type ActivityInput = { leadId: string; kind: ActivityKind; body: string; authorEmail: string; authorName: string; meta?: ActivityMeta }
 export type ActivityResult<TData> = { ok: true; data: TData } | { ok: false; error: string; unavailable: boolean }
 
@@ -14,6 +14,7 @@ const KINDS: ActivityKind[] = ['note', 'call', 'whatsapp', 'email', 'status', 'r
 const MAX_META_BYTES = 7500
 const LIST_LIMIT = 300
 const activities = () => collection(db, 'lead_activities')
+const actor = () => auth.currentUser?.email?.toLowerCase() ?? ''
 
 const failure = (error: string, unavailable = false): { ok: false; error: string; unavailable: boolean } => ({ ok: false, error, unavailable })
 const clip = (value: string, max: number) => value.trim().slice(0, max)
@@ -29,7 +30,7 @@ function firestoreFailure(error: unknown) {
 function parse(id: string, item: DocumentData): LeadActivity | null {
   if (typeof item.at !== 'string' || !KINDS.includes(item.kind)) return null
   const meta = typeof item.meta === 'object' && item.meta !== null && !Array.isArray(item.meta) ? (item.meta as ActivityMeta) : null
-  return { id, lead_id: String(item.lead_id ?? ''), at: item.at, kind: item.kind as ActivityKind, author_email: String(item.author_email ?? ''), author_name: String(item.author_name ?? ''), body: String(item.body ?? ''), meta, edited_at: typeof item.edited_at === 'string' ? item.edited_at : null }
+  return { id, lead_id: String(item.lead_id ?? ''), at: item.at, kind: item.kind as ActivityKind, author_email: String(item.author_email ?? ''), author_name: String(item.author_name ?? ''), body: String(item.body ?? ''), meta, edited_at: typeof item.edited_at === 'string' ? item.edited_at : null, ...(typeof item.voidedBy === 'string' ? { voided_by: item.voidedBy } : {}) }
 }
 
 async function list(...constraints: Parameters<typeof query>[1][]): Promise<ActivityResult<LeadActivity[]>> {
@@ -60,9 +61,12 @@ export async function createActivity(input: ActivityInput): Promise<ActivityResu
 
 export async function updateActivity(id: string, body: string): Promise<ActivityResult<LeadActivity>> {
   try {
-    const changes = { body: body.trim().slice(0, MAX_ACTIVITY_BODY), edited_at: new Date().toISOString() }
     const ref = doc(db, 'lead_activities', id)
-    await withTimeout(updateDoc(ref, changes))
+    const before = (await withTimeout(getDoc(ref))).data()
+    const editedAt = new Date().toISOString()
+    // The rules accept an edit only when the previous text is appended to history.
+    const history = [...(before?.history ?? []), { body: before?.body ?? '', at: editedAt, by: actor() }]
+    await withTimeout(updateDoc(ref, { body: body.trim().slice(0, MAX_ACTIVITY_BODY), edited_at: editedAt, history }))
     const snapshot = await withTimeout(getDoc(ref))
     const updated = snapshot.exists() ? parse(id, snapshot.data()) : null
     return updated ? { ok: true, data: updated } : failure('Not permitted')
@@ -73,7 +77,7 @@ export async function updateActivity(id: string, body: string): Promise<Activity
 
 export async function removeActivity(id: string): Promise<ActivityResult<true>> {
   try {
-    await withTimeout(deleteDoc(doc(db, 'lead_activities', id)))
+    await withTimeout(updateDoc(doc(db, 'lead_activities', id), { voidedAt: serverTimestamp(), voidedBy: actor() }))
     return { ok: true, data: true }
   } catch (error) {
     return firestoreFailure(error)

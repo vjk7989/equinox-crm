@@ -66,6 +66,36 @@ describe('subscriptionsFor', () => {
   })
 })
 
+describe('team-only subscriptions', () => {
+  const subs = (role: string, security: unknown, email = 'lead@x.com', perms?: unknown) => subscriptionsFor(accessFrom(email, role, perms, security))
+  const on = { teamOnlyRoles: ['manager', 'executive', 'admin'] }
+
+  it('filters leads, deals, visits and tasks by visibleTo; units and payments are not filtered', () => {
+    expect(subs('manager', on)).toEqual([
+      ...['leads', 'deals', 'visits', 'tasks'].map(id => ({ id, ownEmail: 'lead@x.com', team: true })),
+      { id: 'payments', ownEmail: null }, { id: 'inventory', ownEmail: null },
+    ])
+  })
+  it('never limits admin or the owner, and own-only roles keep the execEmail filter', () => {
+    for (const list of [subs('admin', on), subs('manager', on, 'info@sterlitee.com')]) expect(list.every(item => item.ownEmail === null && !item.team)).toBe(true)
+    expect(subs('executive', on)[0]).toEqual({ id: 'leads', ownEmail: 'lead@x.com' })
+  })
+  it('changes nothing when the list is empty, missing or names other roles', () => {
+    const before = subscriptionsFor(accessFrom('lead@x.com', 'manager', undefined))
+    for (const security of [undefined, {}, { teamOnlyRoles: [] }, { teamOnlyRoles: 'manager' }, { teamOnlyRoles: ['accounts'] }]) expect(subs('manager', security)).toEqual(before)
+  })
+  it('queries visibleTo array-contains for a team subscription', () => {
+    fs.onSnapshot.mockReturnValue(() => undefined)
+    subscribeRecords({ id: 'deals', ownEmail: 'lead@x.com', team: true }, () => undefined, () => undefined)
+    expect(fs.where).toHaveBeenCalledWith('visibleTo', 'array-contains', 'lead@x.com')
+  })
+  it('never writes visibleTo back', () => {
+    const before = docOf('leads', [{ ...lead('a'), visibleTo: ['lead@x.com'] }])
+    expect(planChanges('leads', docOf('leads', []), before, null).creates[0].fields).not.toHaveProperty('visibleTo')
+    expect(RECORD_STORES.leads.withoutServer({ visibleTo: 'x', name: 'n' })).toEqual({ name: 'n' })
+  })
+})
+
 describe('rowsToDoc', () => {
   it('uses doc id, converts Timestamps, keeps execEmail and new lead fields', () => {
     const doc = docOf('leads', [{ ...lead('a'), created: { toDate: () => new Date('2026-02-02T00:00:00Z') }, execEmail: 'e@x.com', budgetRange: '1-2Cr', needsVerification: true }])

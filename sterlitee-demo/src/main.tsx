@@ -16,6 +16,10 @@ import './styles/crm-core.css'
 import { applyStoredTheme } from './theme'
 import { ErrorBoundary, startMonitoring } from './monitoring'
 import { isPortalHash, usePortalClaim } from './portal/portalClient'
+import { securitySettings } from '../functions/src/security/securitySettingsLib'
+import { HEARTBEAT_MS, useSession } from './auth/session'
+import { greConfig } from './gre/greApi'
+import { auth as firebaseAuth } from './firebase'
 const PortalApp = lazy(() => import('./portal/PortalApp').then(module => ({ default: module.PortalApp }), reloadOnStale))
 const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp }), reloadOnStale))
 applyStoredTheme()
@@ -28,6 +32,17 @@ function Signed({ auth, onRefused }: { auth: Auth; onRefused: (message: string) 
   const [attempt, setAttempt] = useState(0)
   const role = useDeskRole(auth.email, attempt)
   const refused = role === 'refused'
+  // The desk cannot read crm_settings, so its limits come with greConfig; until then, or without them, it is exempt.
+  const [desk] = useState(() => ({ security: securitySettings(undefined) }))
+  useEffect(() => {
+    if (role !== 'desk' || !firebaseAuth.currentUser?.uid) return
+    // Read again on the heartbeat, so a changed deskTimeout applies without a reload.
+    const load = () => { greConfig().then(config => { desk.security = securitySettings((config as { security?: unknown }).security) }, () => {}) }
+    load()
+    const timer = setInterval(load, HEARTBEAT_MS)
+    return () => clearInterval(timer)
+  }, [role, desk])
+  useSession(role === 'desk', () => (desk.security.deskTimeout ? desk.security : null), () => void auth.signOut())
   useEffect(() => {
     if (refused) { onRefused(DESK_REFUSED); void auth.signOut() }
     else if (role !== 'loading') onRefused('')

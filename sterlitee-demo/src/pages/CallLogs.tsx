@@ -3,7 +3,9 @@ import { Download, ExternalLink, Mic, PhoneIncoming, PhoneOutgoing, Search } fro
 import type { Role } from '../auth/roles'
 import { useCrmSettings } from '../crm/crmSettings'
 import { callColumns, callDuration, customerLabel, DEFAULT_FILTERS, fetchCalls, filterCalls, fmtCallTime, agentOptions, isMissedInbound, seesAllCalls, STATUS_COLOR, STATUS_FILTERS, type CallFilters, type CallLog, type RangeKey } from '../crm/callLogs'
-import { csvFilename, toCsv } from '../crm/csvExport'
+import { csvFilename, downloadPermitted, toCsv } from '../crm/csvExport'
+import { maskName, maskPhone, usePhoneMasked } from '../crm/mask'
+import { Button } from '../ui/Button'
 import { canHearRecordings, canUseMcube, startMcubeCall } from '../crm/mcube'
 import { CrmContext } from '../crm/context'
 import { Chip, SkeletonRows, TopBar } from '../ui'
@@ -29,32 +31,47 @@ function usePhone() {
 }
 
 function Recording({ call, playing, onPlay, canHear }: { call: CallLog; playing: string; onPlay: (id: string) => void; canHear: boolean }) {
+  const callerLabel = useCallerLabel()
   if (!call.recordingUrl || !canHear) return <span className="muted">—</span>
   if (playing === call.id) return <audio controls autoPlay preload="none" src={call.recordingUrl} onEnded={() => onPlay('')} />
-  return <button className="btn" aria-label={`Play recording of ${customerLabel(call)}`} onClick={() => onPlay(call.id)}><Mic size={14} />Play</button>
+  return <button className="btn" aria-label={`Play recording of ${callerLabel(call)}`} onClick={() => onPlay(call.id)}><Mic size={14} />Play</button>
+}
+
+// The number stands in for a missing lead name, so the label is masked with it.
+function useCallerLabel() {
+  const masked = usePhoneMasked()
+  return (call: CallLog) => maskName(masked, customerLabel(masked ? { ...call, customerNumber: maskPhone(call.customerNumber) } : call))
 }
 
 const Direction = ({ call }: { call: CallLog }) => call.direction === 'inbound'
   ? <span className="cl-dir" title="Inbound"><PhoneIncoming size={14} />In</span>
   : <span className="cl-dir" title="Outbound"><PhoneOutgoing size={14} />Out</span>
 
-const LeadLink = ({ call }: { call: CallLog }) => call.leadId ? <a className="btn" href={'#/leads/' + encodeURIComponent(call.leadId)} aria-label={`Open lead ${customerLabel(call)}`}><ExternalLink size={14} />Lead</a> : null
+function LeadLink({ call }: { call: CallLog }) {
+  const callerLabel = useCallerLabel()
+  return call.leadId ? <a className="btn" href={'#/leads/' + encodeURIComponent(call.leadId)} aria-label={`Open lead ${callerLabel(call)}`}><ExternalLink size={14} />Lead</a> : null
+}
 
 // Same call path as the lead page: MCube rings the agent's phone when it is set up, otherwise the device dialer opens.
 function CallBack({ call }: { call: CallLog }) {
   const { telephony } = useCrmSettings()
   const crm = useContext(CrmContext)
   const [calling, setCalling] = useState(false)
+  const callerLabel = useCallerLabel()
+  const masked = usePhoneMasked()
   if (!isMissedInbound(call)) return null
   if (crm && call.leadId && canUseMcube(telephony, crm.user.email)) {
     const start = () => {
       setCalling(true)
-      void startMcubeCall(call.leadId).then(result => crm.notify(result.ok ? `MCube is calling your phone \u2014 pick up to connect to ${customerLabel(call)}` : result.error)).finally(() => setTimeout(() => setCalling(false), 3000))
+      void startMcubeCall(call.leadId).then(result => crm.notify(result.ok ? `MCube is calling your phone \u2014 pick up to connect to ${callerLabel(call)}` : result.error)).finally(() => setTimeout(() => setCalling(false), 3000))
     }
     return <button type="button" className="btn pri" disabled={calling} onClick={start}>Call back</button>
   }
   const number = call.customerNumber.replace(/[^\d+]/g, '')
-  return number ? <a className="btn pri" href={`tel:${number}`}>Call back</a> : null
+  if (!number) return null
+  // A tel: link would carry the hidden number.
+  if (masked) return <Button variant="primary" onClick={() => { window.location.href = `tel:${number}` }}>Call back</Button>
+  return <a className="btn pri" href={`tel:${number}`}>Call back</a>
 }
 
 export function CallLogs({ role, email }: { role: Role; email: string }) {
@@ -84,22 +101,26 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
   const list = useMemo(() => filterCalls(calls, filters), [calls, filters])
   const shown = list.slice(0, visible)
   const agents = useMemo(() => agentOptions(calls), [calls])
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(callColumns(canHear), list)], { type: 'text/csv;charset=utf-8' }))
-    const link = Object.assign(document.createElement('a'), { href: url, download: csvFilename('call-logs') })
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+  const masked = usePhoneMasked()
+  const callerLabel = useCallerLabel()
+  const [exportNote, setExportNote] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const exportCsv = async () => {
+    setExporting(true)
+    setExportNote('')
+    const rows = masked ? list.map(call => ({ ...call, leadName: maskName(true, call.leadName), customerNumber: maskPhone(call.customerNumber) })) : list
+    setExportNote(await downloadPermitted('call-logs', csvFilename('call-logs'), toCsv(callColumns(canHear), rows), rows.length))
+    setExporting(false)
   }
   const canLoadMore = visible < list.length || more
   const loadMore = () => { if (visible < list.length) setVisible(visible + 50); else setPages(pages + 1) }
   return (<>
     <TopBar title="Call logs" icon={<PhoneIncoming size={16} />}>
       <div className="search"><Search size={14} /><input placeholder="Search number or name…" aria-label="Search calls" value={filters.search} onChange={event => set({ search: event.target.value })} /></div>
-      {all && <button className="btn" disabled={!list.length} onClick={exportCsv}><Download size={14} />Export CSV</button>}
+      {all && <button className="btn" disabled={!list.length || exporting} aria-busy={exporting || undefined} onClick={() => void exportCsv()}><Download size={14} />Export CSV</button>}
     </TopBar>
     <div className="pad">
+      {exportNote && <div className="note" role="alert">{exportNote}</div>}
       <FilterBar label="Call filters">
         <Segmented label="Date range" value={filters.range} onChange={range => set({ range })} options={RANGES.map(item => ({ id: item.id, label: item.label }))} />
         {filters.range === 'custom' && <>
@@ -117,7 +138,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
         <ul className="rc-list cl-cards">
           {shown.map(call => (
             <li key={call.id} className={'rc' + (isMissedInbound(call) ? ' cl-missed' : '')}>
-              <div className="rc-h"><b>{customerLabel(call)}</b><Chip v={call.status} color={STATUS_COLOR[call.status]} /></div>
+              <div className="rc-h"><b>{callerLabel(call)}</b><Chip v={call.status} color={STATUS_COLOR[call.status]} /></div>
               <div className="rc-m"><Direction call={call} /><span>{fmtCallTime(call.at)}</span><span>{callDuration(call)}</span>{call.agent && <span>{call.agent}</span>}</div>
               <div className="cl-actions"><Recording call={call} playing={playing} onPlay={setPlaying} canHear={canHear} /><CallBack call={call} /><LeadLink call={call} /></div>
             </li>
@@ -131,7 +152,7 @@ export function CallLogs({ role, email }: { role: Role; email: string }) {
               <tr key={call.id} className={isMissedInbound(call) ? 'cl-missed' : ''}>
                 <td>{fmtCallTime(call.at)}</td>
                 <td><Direction call={call} /></td>
-                <td>{customerLabel(call)}{call.leadName && call.customerNumber && <small className="muted"> {call.customerNumber}</small>}</td>
+                <td>{callerLabel(call)}{call.leadName && call.customerNumber && <small className="muted"> {masked ? maskPhone(call.customerNumber) : call.customerNumber}</small>}</td>
                 <td>{call.agent || '—'}</td>
                 <td><Chip v={call.status} color={STATUS_COLOR[call.status]} /></td>
                 <td>{callDuration(call)}</td>

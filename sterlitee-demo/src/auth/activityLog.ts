@@ -2,7 +2,7 @@ import { addDoc, collection, getDocs, limit, orderBy, query, where, type QueryCo
 import { auth, db } from '../firebase'
 import { withTimeout } from './sharedStore'
 
-export type LogEvent = 'login' | 'logout' | 'settings_saved' | 'export' | 'record_deleted' | 'record_archived' | 'record_restored' |'bulk_update'
+export type LogEvent = 'login' | 'logout' | 'settings_saved' | 'export' | 'record_deleted' | 'record_archived' | 'record_restored' |'bulk_update' | 'pii_view'
 export type LogEntry = { id: string; at: string; event: string; email: string; name: string; role: string; detail: string }
 type LogInput = { email: string; name?: string; role?: string; detail?: string }
 type Payload = { event: LogEvent; email: string; name: string; role: string; detail: string; at?: string }

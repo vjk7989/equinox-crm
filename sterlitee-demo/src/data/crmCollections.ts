@@ -15,14 +15,16 @@ const OWN_FILTERED: RecordId[] = ['leads', 'deals', 'visits', 'tasks']
 // Same normalisation as firestore.rules normUnit: lower-case, spaces removed, '/' and '&' become '-'.
 export const normaliseUnitNo = (unitNo: string) => unitNo.toLowerCase().replace(/ /g, '').replace(/[/&]/g, '-')
 
-export type Access = { email: string; role: string; ownOnlyRoles: string[]; crmReadRoles: string[] }
-export type Subscription = { id: RecordId; ownEmail: string | null }
+export type Access = { email: string; role: string; ownOnlyRoles: string[]; crmReadRoles: string[]; teamOnlyRoles?: string[] }
+// team: filter by visibleTo (own and team rows) instead of execEmail. ownEmail carries the address, so turning it on or off resubscribes.
+export type Subscription = { id: RecordId; ownEmail: string | null; team?: boolean }
 
 const strings = (value: unknown, fallback: string[]) => (Array.isArray(value) && value.every(item => typeof item === 'string') ? (value as string[]) : fallback)
 
-export function accessFrom(email: string, role: string, permissions: unknown): Access {
+export function accessFrom(email: string, role: string, permissions: unknown, security?: unknown): Access {
   const raw = (typeof permissions === 'object' && permissions !== null ? permissions : {}) as Record<string, unknown>
-  return { email: email.toLowerCase(), role, ownOnlyRoles: strings(raw.ownOnlyRoles, ['executive']), crmReadRoles: strings(raw.crmReadRoles, DEFAULT_READ_ROLES) }
+  const teamOnlyRoles = strings((security as { teamOnlyRoles?: unknown } | null | undefined)?.teamOnlyRoles, [])
+  return { email: email.toLowerCase(), role, ownOnlyRoles: strings(raw.ownOnlyRoles, ['executive']), crmReadRoles: strings(raw.crmReadRoles, DEFAULT_READ_ROLES), ...(teamOnlyRoles.length ? { teamOnlyRoles } : {}) }
 }
 
 const isOwner = (access: Access) => access.email === OWNER_EMAIL
@@ -30,6 +32,8 @@ const isOwner = (access: Access) => access.email === OWNER_EMAIL
 export const isKnownAccess = (access: Access) => access.role !== '' || isOwner(access)
 const isOwnOnly = (access: Access) => !isOwner(access) && access.ownOnlyRoles.includes(access.role)
 export const ownEmailOf = (access: Access | null) => (access && isOwnOnly(access) ? access.email : null)
+// Mirrors inTeam in firestore.rules: never admin or the owner, and own-only is already narrower.
+const isTeamOnly = (access: Access) => !isOwner(access) && access.role !== 'admin' && !isOwnOnly(access) && (access.teamOnlyRoles?.includes(access.role) ?? false)
 
 // Which collections this user may subscribe to; own-only users get an execEmail filter (rules deny unfiltered queries).
 export function subscriptionsFor(access: Access): Subscription[] {
@@ -38,7 +42,7 @@ export function subscriptionsFor(access: Access): Subscription[] {
     if (id === 'inventory') return [{ id, ownEmail: null }]
     if (id === 'payments') return PAYMENT_ROLES.includes(effectiveRole) ? [{ id, ownEmail: null }] : []
     if (!isOwner(access) && !access.crmReadRoles.includes(effectiveRole)) return []
-    return [{ id, ownEmail: isOwnOnly(access) ? access.email : null }]
+    return [isTeamOnly(access) ? { id, ownEmail: access.email, team: true } : { id, ownEmail: isOwnOnly(access) ? access.email : null }]
   })
 }
 
@@ -157,7 +161,8 @@ export async function writePlan(id: RecordId, rawPlan: Plan) {
 export const hasChanges = (plan: Plan) => plan.creates.length + plan.updates.length + plan.deletes.length > 0
 
 export function subscribeRecords(subscription: Subscription, onDoc: (recordsDoc: RecordsDoc) => void, onError: (error: unknown) => void) {
-  const constraints: QueryConstraint[] = subscription.ownEmail && OWN_FILTERED.includes(subscription.id) ? [where('execEmail', '==', subscription.ownEmail)] : []
+  const filter = () => (subscription.team ? where('visibleTo', 'array-contains', subscription.ownEmail) : where('execEmail', '==', subscription.ownEmail))
+  const constraints: QueryConstraint[] = subscription.ownEmail && OWN_FILTERED.includes(subscription.id) ? [filter()] : []
   const target = query(collection(db, COLLECTION_OF[subscription.id]), ...constraints)
   return onSnapshot(target, { includeMetadataChanges: false }, snapshot => onDoc(rowsToDoc(subscription.id, snapshot.docs.map(item => ({ id: item.id, data: item.data({ serverTimestamps: 'estimate' }) })))), onError)
 }
@@ -172,10 +177,11 @@ export async function fetchRole(email: string): Promise<string> {
 export function watchAccess(email: string, onAccess: (access: Access) => void, onError?: () => void): () => void {
   let role: string | undefined
   let permissions: unknown
+  let security: unknown
   let live = true
   let retry: ReturnType<typeof setTimeout> | undefined
   let delay = 1000
-  const emit = () => { if (live && role !== undefined) onAccess(accessFrom(email, role, permissions)) }
+  const emit = () => { if (live && role !== undefined) onAccess(accessFrom(email, role, permissions, security)) }
   // A failed role read reports nothing: waiting writes stay waiting while it is tried again.
   const load = () => {
     fetchRole(email).then(value => { role = value; emit() }, () => {
@@ -186,7 +192,7 @@ export function watchAccess(email: string, onAccess: (access: Access) => void, o
     })
   }
   load()
-  const off = onSnapshot(doc(db, 'shared_documents', 'crm_settings'), snapshot => { permissions = snapshot.data()?.doc?.permissions; emit() }, emit)
+  const off = onSnapshot(doc(db, 'shared_documents', 'crm_settings'), snapshot => { permissions = snapshot.data()?.doc?.permissions; security = snapshot.data()?.doc?.security; emit() }, emit)
   return () => { live = false; clearTimeout(retry); off() }
 }
 

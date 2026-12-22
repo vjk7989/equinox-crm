@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { freshDefaultLists, sanitizeLists, type ConfigItem, type DealStageItem, type Lists, type UnitStatusItem, type VisitState, type VisitStatusItem } from '../../../functions/src/crm/listsLib'
+import { freshDefaultLists, maxItemsOf, sanitizeLists, type ConfigItem, type DealStageItem, type Lists, type UnitStatusItem, type VisitState, type VisitStatusItem } from '../../../functions/src/crm/listsLib'
 import { ListEditor, listErrors } from './ListEditor'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
@@ -29,7 +29,7 @@ function SimpleLists({ props, title, hint, lists }: { props: SectionProps; title
       {lists.map(item => (
         <div key={item.name}>
           <h3>{item.title}</h3>
-          <ListEditor items={(draft[item.name] ?? []) as ConfigItem[]} noun={item.noun} withColor={item.color} blank={plain} onChange={items => setDraft({ ...draft, [item.name]: items })} />
+          <ListEditor items={(draft[item.name] ?? []) as ConfigItem[]} noun={item.noun} withColor={item.color} max={maxItemsOf(item.name)} blank={plain} onChange={items => setDraft({ ...draft, [item.name]: items })} />
         </div>
       ))}
     </SectionFrame>

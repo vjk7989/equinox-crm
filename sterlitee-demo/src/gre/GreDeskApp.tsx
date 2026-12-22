@@ -7,6 +7,7 @@ import {
 import { FRESH_VISIT, applyLookup, collect, emptyValues, idlePhase, validateStep, type GreValues, type LookupNote } from './greForm'
 import { EMPTY_PORTRAIT, type PortraitValue } from './GrePortrait'
 import { GreSteps } from './GreSteps'
+import { maskPhone } from '../crm/mask'
 import './greDesk.css'
 
 // onExit is set only when Admin opens the desk from the CRM: Lock desk and Back to CRM return there instead of signing out.
@@ -280,7 +281,7 @@ export function GreDeskApp({ onSignOut, onExit }: Props) {
       const list = activeView === 'today' ? rows.today : rows.mine
       return table(['#', 'Time', 'Visitor', 'Category', 'Host'], list.map(r => [String(r.slNo), `${r.date} ${r.time}`, r.name, r.category, r.hostName]))
     }
-    if (activeView === 'leads') return table(['Name', 'Phone', 'Status', 'Owner', 'Created'], rows.leads.map(r => [r.name, r.phone, r.status, r.exec, r.created]))
+    if (activeView === 'leads') return table(['Name', 'Phone', 'Status', 'Owner', 'Created'], rows.leads.map(r => [r.name, config.maskPhones ? maskPhone(r.phone) : r.phone, r.status, r.exec, r.created]))
     return table(['When', 'Lead', 'Owner', 'Status'], rows.visits.map(r => [r.when, r.lead, r.exec, r.status]))
   }
 

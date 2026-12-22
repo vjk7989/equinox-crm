@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { DEFAULT_SECURITY, securitySettings, type SecuritySettings } from '../../functions/src/security/securitySettingsLib'
 import { DEFAULT_WEBSITE, sanitizeWebsite, type WebsiteSettings } from '../../functions/src/websiteLib'
 import { DEFAULT_TELEPHONY, sanitizeTelephony, type Telephony } from '../../functions/src/mcubeLib'
 import { DEFAULT_META, sanitizeMeta, type MetaSettings } from '../../functions/src/metaSettings'
@@ -37,6 +38,7 @@ export type LeadViews = Record<LeadViewId, { label: string; visible: boolean; da
 export const DEFAULT_NEGLECTED_DAYS = 7
 export type SupportContact = { email: string; phone: string }
 export type CrmSettings = {
+  security: SecuritySettings
   lists: Lists
   entities: Entity[]
   projectMeta: Record<string, ProjectMeta>
@@ -195,7 +197,20 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS,
   finance: DEFAULT_FINANCE,
   commission: sanitizeCommission(undefined),
+  security: DEFAULT_SECURITY,
 }
+
+// Every CSV export that asks exportPermit passes one of these ids. adminOnly screens have no roles to choose.
+export const EXPORT_DATASETS = [
+  { id: 'leads', label: 'Leads', adminOnly: false },
+  { id: 'call-logs', label: 'Call logs', adminOnly: false },
+  { id: 'inventory-reports', label: 'Inventory reports', adminOnly: false },
+  { id: 'meta-ads', label: 'Meta ads', adminOnly: false },
+  { id: 'deals', label: 'Deals', adminOnly: true },
+  { id: 'payments', label: 'Payments', adminOnly: true },
+  { id: 'gre-register', label: 'GRE register', adminOnly: true },
+] as const
+export type ExportDatasetId = (typeof EXPORT_DATASETS)[number]['id']
 
 // sanitizeCommission rejects bad rules; a stored bad value must not break loading, so it falls back to the default.
 function loadCommission(raw: unknown): CommissionSettings {
@@ -243,6 +258,7 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     followUpShortcuts: sanitizeFollowUpShortcuts(stored.followUpShortcuts),
     finance: sanitizeFinance(stored.finance),
     commission: loadCommission(stored.commission),
+    security: securitySettings(stored.security),
   }
 }
 

@@ -1,6 +1,7 @@
 import './options'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
-import { onDocumentUpdated } from 'firebase-functions/v2/firestore'
+import { onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore'
+import { restampTeam, stampRow } from './crm/teamScopeLib'
 
 const BATCH = 400
 const clean = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '')
@@ -43,3 +44,25 @@ export const bookingExecRestamp = onDocumentUpdated('crm_bookings/{bookingId}', 
   if (before === after) return
   await restampExec(getFirestore(), { bookingId: event.params.bookingId, from: before, to: after })
 })
+
+const MAX_RETRY_MS = 3_600_000
+
+// Retried, or a failure halfway would leave an old manager reading the remaining rows. An event older than an hour is dropped.
+async function retried(event: { id: string; time: string }, work: () => Promise<unknown>): Promise<void> {
+  try {
+    await work()
+  } catch (error) {
+    if (!(Date.now() - Date.parse(event.time) > MAX_RETRY_MS)) throw error
+    console.error('team scope dropped', event.id, error)
+  }
+}
+
+const teamScope = (collection: string) => onDocumentWritten({ document: `${collection}/{id}`, retry: true }, event =>
+  retried(event, () => stampRow(getFirestore(), `${collection}/${event.params.id}`, event.data?.before.data(), event.data?.after.data())))
+export const leadTeamScope = teamScope('crm_leads')
+export const dealTeamScope = teamScope('crm_deals')
+export const visitTeamScope = teamScope('crm_visits')
+export const taskTeamScope = teamScope('crm_tasks')
+
+export const managerTeamScope = onDocumentWritten({ document: 'hr_employees/{empId}', retry: true }, event =>
+  retried(event, () => restampTeam(getFirestore(), event.data?.before.data(), event.data?.after.data())))

@@ -66,6 +66,16 @@ describe('greConfig', () => {
     expect(out.phoneLength).toBe(8)
     expect(out.options.profession).toContain('Doctor')
   })
+  it('sends the desk its session limits and masking answer, never the role lists', async () => {
+    type Out = { security: Data; maskPhones: boolean }
+    expect(await run(greConfig, DESK)).toMatchObject({ security: { idleMinutes: 30, maxHours: 12, deskTimeout: false }, maskPhones: false })
+    set('shared_documents/crm_settings', { doc: { security: { idleMinutes: 15, maxHours: 999, deskTimeout: true, maskedRoles: ['gre-desk', 'executive'], teamOnlyRoles: ['executive'] } } })
+    const out = (await run(greConfig, DESK)) as Out
+    expect(out.security).toEqual({ idleMinutes: 15, maxHours: 12, deskTimeout: true })
+    expect(out.maskPhones).toBe(true)
+    expect(JSON.stringify(out)).not.toMatch(/maskedRoles|teamOnlyRoles|exportRoles/)
+    expect(((await run(greConfig, 'boss@x.com', {}, 'google.com')) as Out).maskPhones).toBe(false)
+  })
 })
 
 describe('permission toggles', () => {

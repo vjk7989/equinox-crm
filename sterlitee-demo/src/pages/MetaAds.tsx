@@ -4,7 +4,7 @@ import { httpsCallable } from 'firebase/functions'
 import { Download, RefreshCw } from 'lucide-react'
 import { db, functions } from '../firebase'
 import { useCrmSettings } from '../crm/crmSettings'
-import { toCsv, type CsvColumn } from '../crm/csvExport'
+import { downloadPermitted, toCsv, type CsvColumn } from '../crm/csvExport'
 import { idsWhere, type Lists } from '../../functions/src/crm/listsLib'
 import { istDay, summarize, type AdDeal, type AdLead, type AdLevel, type AdRange, type AdStat, type AdSummaryRow } from '../../functions/src/metaAdsLib'
 import { inr } from '../data/util'
@@ -86,6 +86,7 @@ export function MetaAds() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [syncing, setSyncing] = useState(false)
   const [note, setNote] = useState('')
+  const [exporting, setExporting] = useState(false)
   const [reload, setReload] = useState(0)
   const records = useRef<Promise<Row[][]> | null>(null)
   const load = () => { records.current = null; setReload(count => count + 1) }
@@ -115,19 +116,17 @@ export function MetaAds() {
       load()
     } catch { setNote('Sync failed. Try again in a moment.') } finally { setSyncing(false) }
   }
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(columns, rows)], { type: 'text/csv;charset=utf-8' }))
-    const link = Object.assign(document.createElement('a'), { href: url, download: `meta-ads-${level}-${range.from}_${range.to}.csv` })
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+  const exportCsv = async () => {
+    setExporting(true)
+    setNote('')
+    setNote(await downloadPermitted('meta-ads', `meta-ads-${level}-${range.from}_${range.to}.csv`, toCsv(columns, rows), rows.length))
+    setExporting(false)
   }
   return (<>
     <div className="pad">
       <div className="cl-filters">
         <button className="btn" disabled={syncing} onClick={syncNow}><RefreshCw size={14} />{syncing ? 'Syncing…' : 'Sync now'}</button>
-        <button className="btn" disabled={!ready || !rows.length} onClick={exportCsv}><Download size={14} />CSV</button>
+        <button className="btn" disabled={!ready || !rows.length || exporting} aria-busy={exporting || undefined} onClick={() => void exportCsv()}><Download size={14} />CSV</button>
         <label className="in"><span>From</span><input type="date" value={range.from} onChange={event => setRange({ ...range, from: event.target.value })} /></label>
         <label className="in"><span>To</span><input type="date" value={range.to} onChange={event => setRange({ ...range, to: event.target.value })} /></label>
         <label className="in"><span>Level</span><select value={level} onChange={event => setLevel(event.target.value as AdLevel)}><option value="campaign">Campaign</option><option value="adset">Ad set</option><option value="ad">Ad</option></select></label>

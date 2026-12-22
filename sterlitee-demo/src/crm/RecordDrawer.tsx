@@ -1,3 +1,4 @@
+import { maskName, usePhoneMasked } from './mask'
 import { AssigneeField, type Staff } from './staff'
 import { useCrmSettings } from './crmSettings'
 import { useRef, type ReactNode } from 'react'
@@ -21,7 +22,7 @@ export function RecordDrawer({ record, config, manage, canAssign, staff, fields,
   const controls = useRecordControls(config)
   const { assignment } = useCrmSettings()
   const ctl = useRecordActivity(record, config)
-  const title = String(record[config.titleKey])
+  const title = maskName(usePhoneMasked(), record[config.titleKey])
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
   return (
     <div className="drawer" ref={panel}>

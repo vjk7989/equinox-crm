@@ -27,6 +27,7 @@ import { GreCheckinPanel } from '../gre/GreCheckinPanel'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
 import { GreBadge } from '../crm/GreBadge'
 import { WhatsAppThread } from '../crm/WhatsAppThread'
+import { logReveal, maskName, maskPhone, usePhoneMasked } from '../crm/mask'
 import { CommButtons, ComposeModal, MergeAction, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
 type Row = Record<string, any>
@@ -93,8 +94,13 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
   const lead = config.module === 'leads'
   const canMerge = isAdmin && lead
   const detailsRef = useRef<HTMLDetailsElement>(null)
-  const title = String(record[config.titleKey])
+  const rawTitle = String(record[config.titleKey])
   const patch = (changes: Row) => controls.patch(record.id, changes)
+  const masked = usePhoneMasked()
+  // The page is keyed by record, so a reveal covers this record only.
+  const [revealed, setRevealed] = useState(false)
+  const phoneHidden = masked && !revealed
+  const title = maskName(masked, rawTitle)
   const patchCustom = (id: string, value: CustomValue) => {
     const checked = checkCustom(customDefs, config.module, role.id, lists, { [id]: value }, true)
     setCustomErrors(checked.errors)
@@ -123,8 +129,13 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
     }
     if (field.kind === 'number') return <CommitInput key={field.key + value} label={label} type="number" disabled={!edit} placeholder="–" value={Number(value) > 0 ? String(value) : ''} onCommit={next => { const amount = Number(next); if (Number.isFinite(amount) && amount > 0) patch({ [field.key]: amount }) }} />
     const isPhone = field.key === 'phone' || field.key === 'altPhone'
-    const duplicate = isPhone && lead ? findDuplicatePhone(String(value ?? '').replace(/\D/g, ''), leads, record.id) : undefined
-    const duplicateEmail = field.key === 'email' && lead ? findDuplicateEmail(String(value ?? ''), leads, record.id) : undefined
+    const phoneMatch = isPhone && lead ? findDuplicatePhone(String(value ?? '').replace(/\D/g, ''), leads, record.id) : undefined
+    const emailMatch = field.key === 'email' && lead ? findDuplicateEmail(String(value ?? ''), leads, record.id) : undefined
+    // The other lead's name can be its number.
+    const duplicate = phoneMatch && { name: maskName(masked, phoneMatch.name) }
+    const duplicateEmail = emailMatch && { name: maskName(masked, emailMatch.name) }
+    // Also the partner's number, and a name that is the lead's number.
+    if (phoneHidden && value && (isPhone || field.key === 'cpPhone' || (field.key === config.titleKey && maskName(true, value) !== value))) return <div key={field.key} className="in"><span>{label}</span><div className="ro">{field.key === config.titleKey ? maskName(true, value) : maskPhone(value)} <Button size="sm" onClick={() => { setRevealed(true); logReveal(`${config.module} ${record.id}`) }}>Reveal</Button></div></div>
     return <CommitInput key={field.key + value} label={label} maxLength={isPhone ? validation.phoneLength : field.maxLength ?? 120} disabled={!edit} placeholder="–" inputMode={isPhone ? 'numeric' : undefined} normalize={isPhone ? next => digitsOnly(next, validation.phoneLength) : undefined} error={fieldErrors[field.key]} warning={duplicate ? `Another lead (${duplicate.name}) has this number` : duplicateEmail ? `Another lead (${duplicateEmail.name}) has this email` : undefined} value={isBlank(value) ? '' : String(value)} onCommit={next => {
       const clean = next.trim()
       if (!clean && field.required) return
@@ -147,7 +158,8 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
         {archived && <span className="chip">Archived</span>}
         {deal && <span className="muted">Value <b>{inr(Number(record.value) || 0)}</b></span>}
         <div className="spacer" />
-        {phoneView && lead && <PhoneLink record={record} ctl={ctl} startCall={startCall} />}
+        {/* The link shows the number; Call and WhatsApp below work without it. */}
+        {phoneView && lead && !phoneHidden && <PhoneLink record={record} ctl={ctl} startCall={startCall} revealed={revealed} />}
         {phoneView && edit && <label className="inline-sel lead-status"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}
         <div className="lead-actions">
           {edit && !phoneView && <label className="inline-sel"><span>{config.statusLabel}</span><RecordStatusSelect config={config} value={record[config.statusKey]} onChange={changeStatus} /></label>}

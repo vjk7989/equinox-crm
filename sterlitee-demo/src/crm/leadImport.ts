@@ -25,6 +25,10 @@ export const detectDelimiter = (text: string): string => {
 // The file line each parsed row starts on; carried on the array so line numbers in reports stay real.
 export type CsvRows = string[][] & { lines?: number[] }
 
+// The last line of a CRM export (functions/src/security/exportPermitLib.ts), so an exported file can be imported again.
+const WATERMARK = /^Exported by [\s\S]* \(\S+\) on \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} IST$/
+const isWatermark = (row: string[]) => WATERMARK.test(row[0]) && row.slice(1).every(cell => cell.trim() === '')
+
 // RFC 4180: quoted cells may hold delimiters, quotes ("") and line breaks. Blank lines are dropped.
 export function parseCsv(text: string, delimiter = detectDelimiter(text)): CsvRows {
   const rows: string[][] = []
@@ -37,7 +41,7 @@ export function parseCsv(text: string, delimiter = detectDelimiter(text)): CsvRo
   const source = text.replace(/^\uFEFF/, '')
   const endRow = () => {
     row.push(cell); cell = ''
-    if (row.some(value => value.trim() !== '')) { rows.push(row); lines.push(start) }
+    if (row.some(value => value.trim() !== '') && !isWatermark(row)) { rows.push(row); lines.push(start) }
     row = []
   }
   for (let index = 0; index < source.length; index++) {

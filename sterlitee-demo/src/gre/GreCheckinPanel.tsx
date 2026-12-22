@@ -1,3 +1,4 @@
+import { PhoneText } from '../crm/mask'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import type { QueryConstraint } from 'firebase/firestore'
@@ -46,7 +47,7 @@ export function GreCheckinPanel({ field, id, ownOnlyEmail }: { field: 'leadId' |
           <div className="gd-checkin-body">
             <div><b>{row.date} {row.time}</b> · {Object.prototype.hasOwnProperty.call(CATEGORY, row.category) ? CATEGORY[row.category] : row.category} · Host: {row.host?.name ?? '-'} · Consent: {row.consent?.given ? 'given' : 'no'}</div>
             <div className="gd-checkin-kyc">
-              {KYC.filter(([key]) => row[key]).map(([key, label]) => <span key={key}>{label}: {String(row[key])}</span>)}
+              {KYC.filter(([key]) => row[key]).map(([key, label]) => <span key={key}>{label}: {key === 'mobile' ? <PhoneText value={row[key]} /> : String(row[key])}</span>)}
             </div>
           </div>
         </div>

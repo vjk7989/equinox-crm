@@ -12,6 +12,8 @@ export type GreConfig = {
   texts: GreSettings['texts']
   waOptIn: GreSettings['waOptIn']
   idleSeconds?: number
+  security?: { idleMinutes: number; maxHours: number; deskTimeout: boolean }
+  maskPhones?: boolean
   phoneLength: number
 }
 

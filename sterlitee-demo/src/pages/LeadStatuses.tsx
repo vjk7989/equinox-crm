@@ -140,7 +140,9 @@ function AddStatus({ group, onChange }: { group: string; onChange: LeadStatusesP
 export function LeadStatuses({ leads, onChange, onReassign }: LeadStatusesProps) {
   const { groups, statuses, role } = useCrm()
   const stages = activeItems(useCrmSettings().lists.dealStages)
-  const canEdit = role.create.includes('lead-statuses')
+  // Same list the security rules check.
+  const statusRoles = useCrmSettings().security.settingsRoles.leadStatuses
+  const canEdit = role.id === 'admin' || statusRoles.includes(role.id)
   const [newGroup, setNewGroup] = useState('')
   const [groupError, setGroupError] = useState('')
   const [deleting, setDeleting] = useState<LeadStatus | null>(null)

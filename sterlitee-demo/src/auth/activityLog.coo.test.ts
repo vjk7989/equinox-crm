@@ -18,7 +18,7 @@ vi.mock('../firebase', () => fb)
 const { fetchLog, logAudit } = await import('./activityLog')
 
 // B1: audit events, 200-char detail cap, signed-out no-op, own email (rules: email == token.email.lower()).
-const AUDIT_EVENTS = ['settings_saved', 'export', 'record_deleted', 'record_archived', 'record_restored', 'bulk_update'] as const
+const AUDIT_EVENTS = ['settings_saved', 'export', 'record_deleted', 'record_archived', 'record_restored', 'bulk_update', 'pii_view'] as const
 const ALL_EVENTS = ['login', 'logout', ...AUDIT_EVENTS]
 const memory = new Map<string, string>()
 const written = () => store.addDoc.mock.calls.map(call => call[1] as Record<string, string>)

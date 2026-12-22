@@ -102,7 +102,7 @@ export function createClient(request = defaultRequest) {
       do {
         const mask = fieldPaths.map(field => `&mask.fieldPaths=${encodeURIComponent(field)}`).join('')
         const res = await request('GET', `${BASE}/${path}?pageSize=300${mask}${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`)
-        for (const item of res?.documents ?? []) out.push({ id: item.name.split('/').pop(), data: fromFields(item.fields ?? {}) })
+        for (const item of res?.documents ?? []) out.push({ id: item.name.split('/').pop(), data: fromFields(item.fields ?? {}), ...(item.updateTime ? { updateTime: item.updateTime } : {}) })
         token = res?.nextPageToken ?? ''
       } while (token)
       return out
@@ -118,7 +118,8 @@ export const setWrite = (path, data) => ({ update: { name: `projects/${PROJECT_I
 
 async function defaultRequest(method, url, body) {
   const res = await fetch(url, { method, headers: { authorization: `Bearer ${accessToken()}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-  if (res.status === 404) return null
+  // Only a read may find nothing: a 404 on a write means a precondition refused the whole batch.
+  if (res.status === 404 && method === 'GET') return null
   if (!res.ok) throw new Error(`${method} ${url} -> ${res.status} ${await res.text()}`)
   return res.json()
 }

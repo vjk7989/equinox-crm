@@ -64,6 +64,8 @@ export type ListName = Exclude<keyof Lists, 'bookingStage' | 'custom'>
 export const CUSTOM_ID = /^c-[a-z0-9]{4,24}$/
 export const COLOR_NAMES = ['blue', 'purple', 'orange', 'turquoise', 'yellow', 'green', 'red', 'pink', 'gray'] as const
 export const MAX_ITEMS = 50
+// Empanelled channel partners run well past the usual cap.
+export const maxItemsOf = (name: string): number => (name === 'channelPartners' ? 500 : MAX_ITEMS)
 export const MAX_LABEL = 60
 // A unit booked from a deal always moves to this status; it is fixed in code.
 export const BOOKED_UNIT_STATUS = 'Booked'
@@ -213,7 +215,7 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
   for (const entry of stored) {
     const id = typeof entry.id === 'string' ? entry.id : ''
     const base = byDefault.get(id)
-    if (seen.has(id) || (!base && !CUSTOM_ID.test(id)) || result.length >= MAX_ITEMS) continue
+    if (seen.has(id) || (!base && !CUSTOM_ID.test(id)) || result.length >= maxItemsOf(name)) continue
     const label = clean(entry.label, MAX_LABEL) || base?.label || ''
     if (!label) continue
     if (!base) {
@@ -229,7 +231,7 @@ function sanitizeList<TItem extends ConfigItem>(name: ListName, raw: unknown, de
   // A seeded list comes back whole only while the stored value is not a list; after that the admin's removals stand.
   for (const base of defaults) if (!seen.has(base.id) && (!seeded || !Array.isArray(raw))) result.push({ ...base })
   // However many custom items were stored, the final list never exceeds the cap: extra custom items go, built-ins never do.
-  for (let index = result.length - 1; index >= 0 && result.length > MAX_ITEMS; index--) if (!byDefault.has(result[index].id)) result.splice(index, 1)
+  for (let index = result.length - 1; index >= 0 && result.length > maxItemsOf(name); index--) if (!byDefault.has(result[index].id)) result.splice(index, 1)
   for (const id of REQUIRED_ACTIVE[name] ?? []) {
     const item = result.find(entry => entry.id === id)
     if (item) item.active = true

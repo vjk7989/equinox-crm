@@ -152,6 +152,9 @@ describe('listed admin (allowlist role admin)', () => {
   })
 })
 
+// An edit of the seeded note a1 ('hi'), in the only shape the rules accept.
+const noteEdit = (body, by) => ({ body, edited_at: 'now', history: [{ body: 'hi', at: 'now', by }] })
+
 describe('owner info@sterlitee.com without an allowlist doc', () => {
   it('has full access', async () => {
     const db = verified(OWNER)
@@ -160,8 +163,8 @@ describe('owner info@sterlitee.com without an allowlist doc', () => {
     await assertSucceeds(setDoc(doc(db, 'allowlist', STRANGER), { role: 'admin' }))
     await assertSucceeds(getDoc(doc(db, 'allowlist', MEMBER)))
     await assertSucceeds(getDoc(doc(db, 'activity_log', 'e1')))
-    await assertSucceeds(updateDoc(doc(db, 'lead_activities', 'a1'), { body: 'edited by owner' }))
-    await assertSucceeds(deleteDoc(doc(db, 'lead_activities', 'a1')))
+    await assertSucceeds(updateDoc(doc(db, 'lead_activities', 'a1'), noteEdit('edited by owner', OWNER)))
+    await assertFails(deleteDoc(doc(db, 'lead_activities', 'a1')))
   })
 
   it('works with a mixed-case owner email', async () => {
@@ -180,14 +183,14 @@ describe('lead_activities', () => {
     await assertSucceeds(setDoc(doc(db, 'lead_activities', 'a2'), { lead_id: 'L1', author_email: OTHER, body: 'x' }))
   })
 
-  it('author may update and delete', async () => {
+  it('author may edit, keeping the old text, but not delete', async () => {
     const db = verified(MEMBER)
-    await assertSucceeds(updateDoc(doc(db, 'lead_activities', 'a1'), { body: 'edited' }))
-    await assertSucceeds(deleteDoc(doc(db, 'lead_activities', 'a1')))
+    await assertSucceeds(updateDoc(doc(db, 'lead_activities', 'a1'), noteEdit('edited', MEMBER)))
+    await assertFails(deleteDoc(doc(db, 'lead_activities', 'a1')))
   })
 
   it('author match is case-insensitive on the token email', async () => {
-    await assertSucceeds(updateDoc(doc(verified('MEMBER@example.com'), 'lead_activities', 'a1'), { body: 'edited' }))
+    await assertSucceeds(updateDoc(doc(verified('MEMBER@example.com'), 'lead_activities', 'a1'), noteEdit('edited', MEMBER)))
   })
 
   it('a non-author listed member may not update or delete', async () => {
@@ -196,10 +199,10 @@ describe('lead_activities', () => {
     await assertFails(deleteDoc(doc(db, 'lead_activities', 'a1')))
   })
 
-  it('admin may update and delete anyone\'s activity', async () => {
+  it('admin may edit anyone\'s activity, but not delete it', async () => {
     const db = verified(ADMIN)
-    await assertSucceeds(updateDoc(doc(db, 'lead_activities', 'a1'), { body: 'moderated' }))
-    await assertSucceeds(deleteDoc(doc(db, 'lead_activities', 'a1')))
+    await assertSucceeds(updateDoc(doc(db, 'lead_activities', 'a1'), noteEdit('moderated', ADMIN)))
+    await assertFails(deleteDoc(doc(db, 'lead_activities', 'a1')))
   })
 
   it('an author who was removed from the allowlist loses update rights', async () => {

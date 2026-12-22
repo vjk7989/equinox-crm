@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { logAudit } from '../../auth/activityLog'
+import { downloadPermitted } from '../../crm/csvExport'
+import { OneAtATime } from '../../crm/OneAtATime'
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { checkinCsv } from '../../../functions/src/crm/greCheckinLib'
 import { newCustomId, sanitizeLists } from '../../../functions/src/crm/listsLib'
@@ -31,14 +34,11 @@ export function GreRegisterSection(props: SectionProps) {
     getDocs(query(collection(db, 'crm_channel_partners'), limit(200))).then(snap => live && setPartners(snap.docs.map(item => ({ ...item.data(), entryId: item.id }) as Row)), () => undefined)
     return () => { live = false }
   }, [])
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([checkinCsv(rows)], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = registerFilename(from, to)
-    link.click()
-    URL.revokeObjectURL(url)
-  }
+  // Visitor phones: admin only, and like every export it needs a permit, which logs it and supplies the watermark.
+  const download = () => downloadPermitted('gre-register', registerFilename(from, to), checkinCsv(rows), rows.length).then(refusal => {
+    if (refusal) return props.notify(refusal)
+    logAudit('export', `gre-register ${rows.length} rows`)
+  })
   const listed = (company: string) => props.settings.lists.channelPartners.some(item => item.label.trim().toLowerCase() === company.trim().toLowerCase())
   const addPartner = (company: string) => {
     props.save(current => ({ ...current, lists: sanitizeLists({ ...current.lists, channelPartners: [...current.lists.channelPartners, { id: newCustomId(current.lists.channelPartners.map(item => item.id)), label: company.trim(), active: true }] }) }))
@@ -51,7 +51,7 @@ export function GreRegisterSection(props: SectionProps) {
         <div className="cset-grid">
           <label><span>From</span><input type="date" value={from} max={to} onChange={event => event.target.value && setFrom(event.target.value)} /></label>
           <label><span>To</span><input type="date" value={to} min={from} onChange={event => event.target.value && setTo(event.target.value)} /></label>
-          <button className="btn" disabled={!rows.length} onClick={download}>Download CSV</button>
+          <OneAtATime><button className="btn" disabled={!rows.length} onClick={download}>Download CSV</button></OneAtATime>
         </div>
         {error && <span className="cset-error">{error}</span>}
         {rows.length >= MAX_ROWS && <p className="hr-muted">Showing the latest {MAX_ROWS}. Narrow the dates for the rest.</p>}

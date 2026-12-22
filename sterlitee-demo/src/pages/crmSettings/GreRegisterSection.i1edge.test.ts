@@ -31,7 +31,9 @@ const firestore = vi.hoisted(() => ({
 }))
 vi.mock('firebase/firestore', () => firestore)
 vi.mock('firebase/storage', () => ({ ref: vi.fn(), getDownloadURL: vi.fn(() => new Promise(() => undefined)) }))
-vi.mock('../../firebase', () => ({ db: {}, storage: {} }))
+vi.mock('../../firebase', () => ({ db: {}, storage: {}, functions: {} }))
+vi.mock('firebase/functions', () => ({ httpsCallable: () => async () => ({ data: { watermark: 'Exported by Boss' } }) }))
+vi.mock('../../auth/activityLog', () => ({ logAudit: vi.fn() }))
 
 const { GreRegisterSection, registerFilename } = await import('./GreRegisterSection')
 const { greSections } = await import('./greSections')
@@ -227,14 +229,15 @@ describe('I1.1 edge, register: denied or failed reads show an empty state', () =
 })
 
 describe('I1.1 edge, register: CSV via checkinCsv', () => {
-  function download(rows: Row[], from = '2026-12-19', to = '2026-12-19') {
+  // The file now follows the export permit: it arrives after a call and ends with the server's watermark line.
+  async function download(rows: Row[], from = '2026-12-19', to = '2026-12-19') {
     const blobs: Blob[] = []
     const link = { href: '', download: '', click: vi.fn() }
-    vi.stubGlobal('document', { createElement: vi.fn(() => link) })
+    vi.stubGlobal('document', { createElement: vi.fn(() => Object.assign(link, { remove: () => {} })), body: { appendChild: () => {} } })
     const create = vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => { blobs.push(blob as Blob); return 'blob:x' })
     const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     const { tree } = call({ [FROM]: from, [TO]: to, [ROWS]: rows })
-    buttons(tree, 'Download CSV')[0].props.onClick()
+    await buttons(tree, 'Download CSV')[0].props.onClick()
     const revoked = revokeObjectURL.mock.calls.map(args => args[0])
     create.mockRestore()
     revokeObjectURL.mockRestore()
@@ -242,24 +245,25 @@ describe('I1.1 edge, register: CSV via checkinCsv', () => {
   }
   it('the file is exactly checkinCsv(rows) as UTF-8 CSV, downloaded and the URL released', async () => {
     const rows: Row[] = [{ entryId: 'SRP-D-261219-101500', date: '2026-12-19', name: 'Ravi', mobile: '9876543210' }]
-    const { blob, link, revoked } = download(rows)
-    expect(await blob.text()).toBe(checkinCsv(rows))
+    const { blob, link, revoked } = await download(rows)
+    expect(await blob.text()).toContain(checkinCsv(rows))
+    expect((await blob.text()).slice(checkinCsv(rows).length)).toBe('Exported by Boss\r\n')
     expect(blob.type).toBe('text/csv;charset=utf-8')
     expect(link.click).toHaveBeenCalledTimes(1)
     expect(revoked).toEqual(['blob:x'])
   })
   it('formula injection in visitor fields is neutralised in the file', async () => {
     const rows: Row[] = [{ entryId: 'SRP-D-261219-101500', name: '=HYPERLINK("http://evil","x")', mobile: '+919876543210', remarks: '@SUM(A1)', organisation: '\t-1+1', email: ' =1+1' }]
-    const text = await download(rows).blob.text()
+    const text = await (await download(rows)).blob.text()
     expect(text).not.toMatch(/(^|,)=HYPERLINK/m)
     expect(text).toContain(`"'=HYPERLINK(""http://evil"",""x"")"`)
     expect(text).not.toMatch(/(^|,)@SUM/m)
     expect(text).not.toMatch(/(^|,)\t-1/m)
     expect(text).not.toMatch(/(^|,) =1\+1/m)
   })
-  it('one day names the file by that day; a range names both ends', () => {
-    expect(download([{ entryId: 'a' }]).link.download).toBe('gre-checkins-2026-12-19.csv')
-    expect(download([{ entryId: 'a' }], '2026-12-01', '2026-12-19').link.download).toBe('gre-checkins-2026-12-01-to-2026-12-19.csv')
+  it('one day names the file by that day; a range names both ends', async () => {
+    expect((await download([{ entryId: 'a' }])).link.download).toBe('gre-checkins-2026-12-19.csv')
+    expect((await download([{ entryId: 'a' }], '2026-12-01', '2026-12-19')).link.download).toBe('gre-checkins-2026-12-01-to-2026-12-19.csv')
     expect(registerFilename('2026-12-19', '2026-12-19')).toBe('gre-checkins-2026-12-19.csv')
   })
   it('there is nothing to download with no rows', () => {

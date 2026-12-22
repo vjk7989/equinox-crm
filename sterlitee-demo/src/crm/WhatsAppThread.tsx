@@ -1,3 +1,4 @@
+import { ownNumbers, usePhoneMasked } from './mask'
 import { useEffect, useRef, useState } from 'react'
 import { useCrm } from './context'
 import { EmptyState } from '../ui/EmptyState'
@@ -13,6 +14,7 @@ const when = (at: number) => (at ? new Date(at).toLocaleString('en-IN', { day: '
 export type WhatsAppThreadProps = { lead: Record<string, unknown>; canSend: boolean }
 
 export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
+  const own = ownNumbers(usePhoneMasked(), lead.phone, lead.altPhone, lead.cpPhone)
   const { templates, role, user } = useCrm()
   const settings = useCrmSettings()
   const leadId = String(lead.id ?? '')
@@ -83,7 +85,7 @@ export function WhatsAppThread({ lead, canSend }: WhatsAppThreadProps) {
           return (
             <div key={message.id} className={`wa-msg ${message.direction === 'out' ? 'out' : 'in'}`}>
               {message.bot && <span className="chip c-gray">Bot</span>}
-              <div className="wa-msg-text">{message.text}</div>
+              <div className="wa-msg-text">{own.hide(message.text ?? '')}</div>
               <small className="muted" aria-label={message.direction === 'in' ? 'Received' : `Status: ${tick}`}>
                 {message.direction === 'in' ? 'Received' : 'Sent'} {when(message.at)}
                 {message.direction === 'out' && <span className={`wa-tick ${tick}`}>{TICK_MARKS[tick]}</span>}

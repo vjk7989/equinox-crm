@@ -91,11 +91,11 @@ describe('firestore.rules Phase 4 edges', () => {
   describe('allowed() regression: existing collections', () => {
     it('control: an admin reads every seeded existing row (so the denials below are not vacuous)', async () => {
       for (const path of EXISTING('boss')) await assertSucceeds(read(as(ADMIN), path))
-      await assertSucceeds(addDoc(collection(as(ADMIN), 'lead_activities'), { leadId: 'L-boss', text: 'x' }))
+      await assertSucceeds(addDoc(collection(as(ADMIN), 'lead_activities'), { leadId: 'L-boss', text: 'x', author_email: ADMIN }))
     })
     it('a signed-in user with NO allowlist row reads nothing, even rows naming their own email', async () => {
       for (const path of EXISTING('norow')) await assertFails(read(as(NOROW), path))
-      await assertFails(addDoc(collection(as(NOROW), 'lead_activities'), { leadId: 'L-norow', text: 'x' }))
+      await assertFails(addDoc(collection(as(NOROW), 'lead_activities'), { leadId: 'L-norow', text: 'x', author_email: NOROW }))
     })
     it('a deactivated (role-less) allowlist row gets no role-gated data', async () => {
       for (const path of ['crm_leads/L-deact', 'crm_payments/P1', 'gre_checkins/G-deact', 'mail_outbox/m1', 'notifications/N1', 'hr_private/E-boss', 'hr_requests/Q-boss', 'crm_calls/CL-boss', 'crm_customers/C1', 'crm_receipts/R1']) {
@@ -105,7 +105,7 @@ describe('firestore.rules Phase 4 edges', () => {
     it('a portal token whose email is an allowlisted admin reads none of the staff data', async () => {
       const db = as(ADMIN, { portalCustomerId: 'C1' })
       for (const path of EXISTING('boss').filter(path => path !== 'notifications/N1')) await assertFails(read(db, path))
-      await assertFails(addDoc(collection(db, 'lead_activities'), { leadId: 'L-boss', text: 'x' }))
+      await assertFails(addDoc(collection(db, 'lead_activities'), { leadId: 'L-boss', text: 'x', author_email: ADMIN }))
     })
     it('a plain portal buyer reads none of the existing collections', async () => {
       for (const path of EXISTING('boss')) await assertFails(read(portal('C1'), path))

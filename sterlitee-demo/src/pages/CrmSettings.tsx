@@ -21,6 +21,7 @@ import { ScoringSection } from './crmSettings/ScoringSection'
 import { SchedulingSection } from './crmSettings/SchedulingSection'
 import { QuestionnaireSection } from './crmSettings/QuestionnaireSection'
 import { SystemSection } from './crmSettings/SystemSection'
+import { SecuritySection } from './crmSettings/SecuritySection'
 import { approvalSections } from './crmSettings/approvalSections'
 import { bookingSections } from './crmSettings/bookingSections'
 import { financeSections } from './crmSettings/financeSections'
@@ -55,6 +56,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'whatsapp-bot', title: 'WhatsApp bot', component: WhatsAppBotSection },
   { id: 'email', title: 'Email', component: MailSection },
   { id: 'permissions', title: 'Permissions', component: PermissionsSection },
+  { id: 'security', title: 'Security', component: SecuritySection },
   { id: 'forms', title: 'Fields & forms', component: FormsSection },
   { id: 'dashboard', title: 'Dashboard', component: DashboardSection },
   { id: 'cost-sheet', title: 'Cost sheet', component: CostSheetSection },

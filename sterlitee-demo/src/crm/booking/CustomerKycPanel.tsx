@@ -10,17 +10,37 @@ import { Select } from '../../ui/Select'
 import { activeItems } from '../../../functions/src/crm/listsLib'
 import { kycWarning, requiredDocs, validateWaiver, type KycEntry } from '../../../functions/src/crm/kycLib'
 import { mayDo, uploadKyc } from '../receivablesClient'
+import { logReveal, maskPhone, usePhoneMasked } from '../mask'
 import { updateApplicants, verifyKyc, waiveKyc, type BookingCall, type BookingPanelProps } from './bookingClient'
 
 export type CustomerKycPanelProps = BookingPanelProps
 
-type Applicant = { applicantId?: string; name: string; phone: string; email: string; pan: string; address: string; buyerType: string }
+type Applicant = { rowKey?: number; applicantId?: string; name: string; phone: string; email: string; pan: string; address: string; buyerType: string }
 const MAX_APPLICANTS = 4
 const blank = (): Applicant => ({ name: '', phone: '', email: '', pan: '', address: '', buyerType: '' })
 const FIELDS: { key: 'name' | 'phone' | 'email' | 'pan' | 'address'; label: string }[] = [
   { key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' }, { key: 'pan', label: 'PAN' }, { key: 'address', label: 'Address' },
 ]
 const TONE: Record<string, 'good' | 'warn' | 'info' | 'mute'> = { verified: 'good', waived: 'info', uploaded: 'warn' }
+
+function Contact({ applicant }: { applicant: Applicant }) {
+  const masked = usePhoneMasked()
+  return [masked ? maskPhone(applicant.phone) : applicant.phone, applicant.email, applicant.pan].filter(Boolean).join(' · ')
+}
+
+// The number the form opened with stays read only behind the mask, so the mask can never be saved over it.
+export function PhoneField({ label, value, record, onChange }: { label: string; value: string; record: string; onChange: (value: string) => void }) {
+  const masked = usePhoneMasked()
+  const [opened] = useState(value)
+  const [revealed, setRevealed] = useState(false)
+  const hidden = masked && !revealed && value !== '' && value === opened
+  return (
+    <div>
+      <Field label={label}><input value={hidden ? maskPhone(value) : value} readOnly={hidden} onChange={event => onChange(event.target.value)} /></Field>
+      {hidden && <Button size="sm" onClick={() => { setRevealed(true); logReveal(record) }}>Reveal</Button>}
+    </div>
+  )
+}
 
 export function CustomerKycPanel({ booking, customer, settings, role: person }: CustomerKycPanelProps) {
   const role = person.id
@@ -49,7 +69,7 @@ export function CustomerKycPanel({ booking, customer, settings, role: person }: 
   }
   const save = async () => {
     if (!editing) return
-    if (await act('save', () => updateApplicants(bookingId, editing))) setEditing(null)
+    if (await act('save', () => updateApplicants(bookingId, editing.map(({ rowKey: _, ...item }) => item)))) setEditing(null)
   }
   const waive = async () => {
     const check = validateWaiver(reason)
@@ -59,7 +79,7 @@ export function CustomerKycPanel({ booking, customer, settings, role: person }: 
   const change = (index: number, key: keyof Applicant, value: string) => setEditing(list => (list ?? []).map((item, at) => (at === index ? { ...item, [key]: value } : item)))
 
   return (
-    <Panel title="Customer and KYC" actions={canEdit && <Button size="sm" onClick={() => { setError(''); setEditing(applicants.length ? applicants.map(item => ({ ...blank(), ...item })) : [blank()]) }}>Edit applicants</Button>}>
+    <Panel title="Customer and KYC" actions={canEdit && <Button size="sm" onClick={() => { setError(''); setEditing(applicants.length ? applicants.map((item, rowKey) => ({ ...blank(), ...item, rowKey })) : [blank()]) }}>Edit applicants</Button>}>
       {warning.missing.length > 0 && (
         <Banner tone="warn">
           KYC is incomplete. Booking can still go ahead.
@@ -73,7 +93,7 @@ export function CustomerKycPanel({ booking, customer, settings, role: person }: 
         const required = new Set(requiredDocs(applicant.buyerType, docs).map(item => item.id))
         return (
           <Panel key={applicant.applicantId ?? index} title={`${index === 0 ? 'Primary applicant' : `Co-applicant ${index}`}: ${applicant.name || 'Unnamed'}`}>
-            <p>{[applicant.phone, applicant.email, applicant.pan].filter(Boolean).join(' · ')}</p>
+            <p><Contact applicant={applicant} /></p>
             <div className="dl-cards">
               {docs.map(item => {
                 const entry = entries[item.id]
@@ -104,13 +124,15 @@ export function CustomerKycPanel({ booking, customer, settings, role: person }: 
           footer={requestClose => <><Button onClick={requestClose}>Cancel</Button><Button variant="primary" busy={busy === 'save'} onClick={save}>Save</Button></>}>
           {error && <Banner tone="bad">{error}</Banner>}
           {editing.map((item, index) => (
-            <Panel key={item.applicantId ?? index} title={index === 0 ? 'Primary applicant' : `Co-applicant ${index}`}
+            <Panel key={item.rowKey ?? index} title={index === 0 ? 'Primary applicant' : `Co-applicant ${index}`}
               actions={index > 0 && <Button size="sm" variant="link" onClick={() => setEditing(list => (list ?? []).filter((_, at) => at !== index))}>Remove</Button>}>
-              {FIELDS.map(({ key, label }) => <Field key={key} label={label} required={key === 'name'}><input value={item[key]} onChange={event => change(index, key, event.target.value)} /></Field>)}
+              {FIELDS.map(({ key, label }) => key === 'phone'
+                ? <PhoneField key={key} label={label} value={item.phone} record={`bookings ${bookingId}`} onChange={value => change(index, key, value)} />
+                : <Field key={key} label={label} required={key === 'name'}><input value={item[key]} onChange={event => change(index, key, event.target.value)} /></Field>)}
               <Select label="Buyer type" value={item.buyerType} onChange={value => change(index, 'buyerType', value)} options={[{ value: '', label: 'Not set' }, ...buyerTypes.map(type => ({ value: type.id, label: type.label }))]} />
             </Panel>
           ))}
-          {editing.length < MAX_APPLICANTS && <Button size="sm" onClick={() => setEditing(list => [...(list ?? []), blank()])}>Add co-applicant</Button>}
+          {editing.length < MAX_APPLICANTS && <Button size="sm" onClick={() => setEditing(list => [...(list ?? []), { ...blank(), rowKey: Math.max(-1, ...(list ?? []).map(item => item.rowKey ?? -1)) + 1 }])}>Add co-applicant</Button>}
         </Dialog>
       )}
       {waiving && (

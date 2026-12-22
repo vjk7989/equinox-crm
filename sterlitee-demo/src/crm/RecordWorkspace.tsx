@@ -15,12 +15,13 @@ import { RecordStatusChip } from './RecordStatus'
 import { AUDIO_ACCEPT, audioTypeOf, recordingPath, uploadRecording, validateRecordingFile } from './recordings'
 import { useRecordControls, type RecordConfig } from './recordConfig'
 import { renderTemplate, type TemplateChannel } from './templates'
+import { logReveal, maskName, maskPhone, ownNumbers, usePhoneMasked } from './mask'
 import { SkeletonRows } from '../ui'
 
 type Row = Record<string, any>
 type Tab = 'note' | 'call' | 'meeting' | 'recording'
 type LoadState = 'loading' | 'ready' | 'unavailable' | 'error'
-type Entry = { id: string; at: string; kind: ActivityKind; authorName: string; authorEmail: string; body: string; meta: ActivityMeta | null; editedAt: string | null }
+type Entry = { id: string; at: string; kind: ActivityKind; authorName: string; authorEmail: string; body: string; meta: ActivityMeta | null; editedAt: string | null; voidedBy?: string }
 
 export type RecordActivityController = ReturnType<typeof useRecordActivity>
 
@@ -61,12 +62,12 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
   const removed = useRef(new Set<string>())
 
   const reload = useCallback(async () => {
-    // Notes deleted for good stay hidden through the poll that was already in flight when the delete committed.
+    // A just-deleted note stays hidden through the poll that was already in flight when the delete committed.
     const tombstones = new Set(removed.current)
     const result = await listActivities(leadId)
     if (!alive.current) return
     if (result.ok) {
-      setItems(result.data.filter(entry => !pendingRemoval.current.has(entry.id) && !removed.current.has(entry.id)))
+      setItems(result.data.filter(entry => !pendingRemoval.current.has(entry.id) && (entry.voided_by || !removed.current.has(entry.id))))
       tombstones.forEach(id => removed.current.delete(id))
       setState('ready')
       setError('')
@@ -109,7 +110,7 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
     return true
   }, [notify])
 
-  // Deleting a note is reversible: it leaves the list now and is removed for good after UNDO_MS unless Undo is tapped.
+  // Deleting a note is reversible: it leaves the list now and is marked removed after UNDO_MS unless Undo is tapped.
   const remove = useCallback((id: string) => {
     const item = items.find(entry => entry.id === id)
     if (!item) return
@@ -130,11 +131,13 @@ export function useRecordActivity(record: Row, config: RecordConfig) {
       started = true
       void removeActivity(id).then(result => {
         pendingRemoval.current.delete(id)
-        if (result.ok) removed.current.add(id)
-        else { reinstate(); notify(`Couldn't delete the note: ${result.error}`) }
+        if (result.ok) {
+          removed.current.add(id)
+          if (alive.current) void reload()
+        } else { reinstate(); notify(`Couldn't delete the note: ${result.error}`) }
       })
     }, UNDO_MS))
-  }, [items, notify])
+  }, [items, notify, reload])
 
   const openTab = (next: Tab) => {
     setTab(next)
@@ -152,6 +155,7 @@ export function useStartCall(record: Row, ctl: RecordActivityController): StartC
   const lastStart = useRef(0)
   const { telephony } = useCrmSettings()
   const crm = useContext(CrmContext)
+  const masked = usePhoneMasked()
   const [calling, setCalling] = useState(false)
   const mcube = crm !== null && canUseMcube(telephony, crm.user.email)
   const startCall = (event?: { preventDefault: () => void }) => {
@@ -161,7 +165,7 @@ export function useStartCall(record: Row, ctl: RecordActivityController): StartC
       setCalling(true)
       const clickedAt = Date.now()
       void startMcubeCall(String(record.id)).then(result => {
-        crm.notify(result.ok ? `MCube is calling your phone \u2014 pick up to connect to ${String(record.name ?? 'the lead')}` : result.error)
+        crm.notify(result.ok ? `MCube is calling your phone \u2014 pick up to connect to ${maskName(masked, record.name ?? 'the lead')}` : result.error)
       }).finally(() => { setTimeout(() => setCalling(false), Math.max(0, CALL_COOLDOWN_MS - (Date.now() - clickedAt))) })
       ctl.setTab('call')
       return
@@ -173,13 +177,17 @@ export function useStartCall(record: Row, ctl: RecordActivityController): StartC
   return Object.assign(startCall, { mcube, calling })
 }
 
-export function PhoneLink({ record, ctl, startCall }: { record: Row; ctl: RecordActivityController; startCall: StartCall }) {
+export function PhoneLink({ record, ctl, startCall, revealed = false }: { record: Row; ctl: RecordActivityController; startCall: StartCall; revealed?: boolean }) {
+  const masked = usePhoneMasked() && !revealed
   const phone = String(record.phone ?? '').trim()
   const tel = telNumber(phone)
   if (!phone) return null
-  if (!tel || !ctl.canWrite) return <span className="lead-tel">{phone}</span>
-  if (startCall.mcube) return <Button variant="link" disabled={startCall.calling} onClick={startCall} icon={<Phone size={14} />}>{startCall.calling ? 'Calling\u2026' : phone}</Button>
-  return <a className="lead-tel" href={'tel:' + tel} onClick={startCall}><Phone size={14} />{phone}</a>
+  const shown = masked ? maskPhone(phone) : phone
+  if (!tel || !ctl.canWrite) return <span className="lead-tel">{shown}</span>
+  if (startCall.mcube) return <Button variant="link" disabled={startCall.calling} onClick={startCall} icon={<Phone size={14} />}>{startCall.calling ? 'Calling\u2026' : shown}</Button>
+  // A tel: link would carry the hidden number, so a masked role gets a button that opens it on click.
+  if (masked) return <Button variant="link" onClick={() => { startCall(); window.location.href = 'tel:' + tel }} icon={<Phone size={14} />}>{shown}</Button>
+  return <a className="lead-tel" href={'tel:' + tel} onClick={startCall}><Phone size={14} />{shown}</a>
 }
 
 export function MergeAction({ record, leads, onClose }: { record: Row; leads: Row[]; onClose: () => void }) {
@@ -190,7 +198,9 @@ export function MergeAction({ record, leads, onClose }: { record: Row; leads: Ro
 
 export function CommButtons({ record, ctl, onCall, onMerge }: { record: Row; ctl: RecordActivityController; onCall?: StartCall; onMerge?: () => void }) {
   const noun = ctl.config.singular.toLowerCase()
+  const masked = usePhoneMasked()
   const phone = String(record.phone ?? '').trim()
+  const shown = masked ? maskPhone(phone) : phone
   const email = String(record.email ?? '').trim()
   const tel = telNumber(phone)
   const ownStart = useStartCall(record, ctl)
@@ -201,7 +211,7 @@ export function CommButtons({ record, ctl, onCall, onMerge }: { record: Row; ctl
   const emailReason = blocked || (email ? '' : `No email address on this ${noun}`)
   return (
     <div className="comm">
-      {callReason ? <Button disabled title={callReason} icon={<Phone size={14} />}>Call</Button> : startCall.mcube ? <Button disabled={startCall.calling} title={'Call ' + phone + ' from your MCube number'} onClick={startCall} icon={<Phone size={14} />}>{startCall.calling ? 'Calling\u2026' : 'Call'}</Button> : <a className="btn" href={'tel:' + tel} title={'Call ' + phone} onClick={startCall}><Phone size={14} />Call</a>}
+      {callReason ? <Button disabled title={callReason} icon={<Phone size={14} />}>Call</Button> : startCall.mcube ? <Button disabled={startCall.calling} title={'Call ' + shown + ' from your MCube number'} onClick={startCall} icon={<Phone size={14} />}>{startCall.calling ? 'Calling\u2026' : 'Call'}</Button> : masked ? <Button title={'Call ' + shown} onClick={() => { startCall(); window.location.href = 'tel:' + tel }} icon={<Phone size={14} />}>Call</Button> : <a className="btn" href={'tel:' + tel} title={'Call ' + shown} onClick={startCall}><Phone size={14} />Call</a>}
       <Button disabled={Boolean(whatsappReason)} title={whatsappReason || 'Send a WhatsApp message'} onClick={() => ctl.setCompose('whatsapp')} icon={<MessageCircle size={14} />}>WhatsApp</Button>
       <Button className="comm-email" disabled={Boolean(emailReason)} title={emailReason || 'Send an email'} onClick={() => ctl.setCompose('email')} icon={<Mail size={14} />}>Email</Button>
       {onMerge && <Button className="comm-merge" onClick={onMerge}>Merge with another lead</Button>}
@@ -209,17 +219,23 @@ export function CommButtons({ record, ctl, onCall, onMerge }: { record: Row; ctl
   )
 }
 
-export function ComposeModal({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
+export function ComposeModal({ record: stored, ctl }: { record: Row; ctl: RecordActivityController }) {
   const { templates, visits } = useCrm()
   const channel = ctl.compose
   const { lists } = useCrmSettings()
-  const context = useMemo(() => ctl.config.templateContext(record, visits, Object.fromEntries(lists.budgetRanges.map(item => [item.id, item.label]))), [ctl.config, record, visits, lists.budgetRanges])
+  const context = useMemo(() => ctl.config.templateContext(stored, visits, Object.fromEntries(lists.budgetRanges.map(item => [item.id, item.label]))), [ctl.config, stored, visits, lists.budgetRanges])
   const options = templates.filter(template => template.channel === channel)
   const first = options[0]
   const [templateId, setTemplateId] = useState(first?.id ?? '')
   const [subject, setSubject] = useState(first?.subject ? renderTemplate(first.subject, context) : '')
   const [text, setText] = useState(first ? renderTemplate(first.body, context) : '')
   const [error, setError] = useState('')
+  const masked = usePhoneMasked()
+  // For the title only: the message is written and sent from the stored record.
+  const record = { ...stored, [ctl.config.titleKey]: maskName(masked, stored[ctl.config.titleKey]) }
+  const [unhidden, setUnhidden] = useState(false)
+  const own = ownNumbers(masked && !unhidden, record.phone, record.altPhone, record.cpPhone)
+  const locked = own.locked(`${subject}\n${text}`)
   if (!channel) return null
   const close = () => ctl.setCompose(null)
   const choose = (id: string) => {
@@ -247,8 +263,8 @@ export function ComposeModal({ record, ctl }: { record: Row; ctl: RecordActivity
       footer={requestClose => <><Button onClick={requestClose}>Cancel</Button><Button variant="primary" onClick={send}>{channel === 'whatsapp' ? 'Open WhatsApp' : 'Open email app'}</Button></>}>
         <label className="in"><span>Template</span>
           <select value={templateId} onChange={event => choose(event.target.value)}><option value="">No template</option>{options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        {channel === 'email' && <label className="in"><span>Subject</span><input value={subject} maxLength={150} onChange={event => setSubject(event.target.value)} /></label>}
-        <label className="in"><span>Message</span><textarea rows={9} value={text} maxLength={MAX_ACTIVITY_BODY} onChange={event => setText(event.target.value)} /></label>
+        {channel === 'email' && <label className="in"><span>Subject</span><input value={own.hide(subject)} readOnly={locked} maxLength={150} onChange={event => setSubject(own.restore(event.target.value, subject))} /></label>}
+        <label className="in"><span>Message</span><textarea rows={9} value={own.hide(text)} readOnly={locked} maxLength={MAX_ACTIVITY_BODY} onChange={event => setText(own.restore(event.target.value, text))} /></label>{locked && <Button size="sm" onClick={() => { setUnhidden(true); logReveal(`${ctl.config.module} ${record.id}`) }}>Reveal</Button>}
         {error && <Banner tone="bad">{error}</Banner>}
     </Dialog>
   )
@@ -482,7 +498,7 @@ function formatBytes(size: number) {
   return size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB'
 }
 
-function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityController }) {
+function TimelineItem({ entry, ctl, own }: { entry: Entry; ctl: RecordActivityController; own: ReturnType<typeof ownNumbers> }) {
   const { user, isAdmin, roleOf } = useCrm()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(entry.body)
@@ -494,6 +510,8 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const mcubeCall = entry.kind === 'call' ? readMcubeCall(meta) : null
   const mcubeAudio = mcubeCall && mcubeCall.recordingUrl && canHearRecordings(telephony, isAdmin || viewerRole.id === 'manager') ? mcubeCall.recordingUrl : ''
   const url = entry.kind === 'recording' && typeof meta.url === 'string' ? meta.url : ''
+  const [unhidden, setUnhidden] = useState(false)
+  const editOwn = unhidden ? ownNumbers(false) : own
   const save = async () => {
     if (draft.trim() && (await ctl.edit(entry.id, draft))) setEditing(false)
   }
@@ -503,6 +521,14 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
   const apiSummary = entry.kind === 'whatsapp' && typeof meta.apiTemplate === 'string' ? [`API template ${meta.apiTemplate}`, typeof meta.language === 'string' ? meta.language : '', typeof meta.trigger === 'string' ? `Trigger: ${meta.trigger}` : '', typeof meta.status === 'string' ? meta.status : ''].filter(Boolean).join(' · ') : ''
   const move = entry.kind === 'status' && typeof meta.from === 'string' && typeof meta.to === 'string' ? { from: meta.from, to: meta.to } : null
   const avatar = 1 + [...entry.authorName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % AVATAR_COUNT
+  if (entry.voidedBy) return (
+    <li className={'tl-item k-' + entry.kind}>
+      <span className="tl-ico"><Icon size={13} /></span>
+      <div className="tl-main">
+        <p className="tl-body muted">{KIND_LABELS[entry.kind]} removed by {entry.voidedBy === entry.authorEmail ? entry.authorName : entry.voidedBy} <small>{fmtDT(entry.at)}</small></p>
+      </div>
+    </li>
+  )
   return (
     <li className={'tl-item k-' + entry.kind}>
       {entry.authorName ? <span className={'av av-' + avatar}>{initials(entry.authorName)}</span> : <span className="tl-ico"><Icon size={13} /></span>}
@@ -511,9 +537,10 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
           {mine && !editing && <span className="tl-acts"><IconButton label="Edit note" icon={<Pencil size={13} />} onClick={() => { setDraft(entry.body); setEditing(true) }} /><IconButton label="Delete note" icon={<Trash2 size={13} />} onClick={remove} /></span>}</div>
         {move && <div className="tl-move"><RecordStatusChip config={ctl.config} value={move.from} /><span>→</span><RecordStatusChip config={ctl.config} value={move.to} /></div>}
         {editing ? <>
-          <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={draft} onChange={event => setDraft(event.target.value)} />
+          <textarea rows={3} maxLength={MAX_ACTIVITY_BODY} value={editOwn.hide(draft)} readOnly={editOwn.locked(draft)} onChange={event => setDraft(editOwn.restore(event.target.value, draft))} />
+          {editOwn.locked(draft) && <Button size="sm" onClick={() => { setUnhidden(true); logReveal(`${ctl.config.module} timeline ${entry.id}`) }}>Reveal</Button>}
           <div className="form-actions"><Button onClick={() => setEditing(false)}>Cancel</Button><Button variant="primary" disabled={!draft.trim()} onClick={save}>Save</Button></div>
-        </> : <p className="tl-body">{mcubeCall ? mcubeCallSummary(mcubeCall) : entry.body}</p>}
+        </> : <p className="tl-body">{own.hide(mcubeCall ? mcubeCallSummary(mcubeCall) : entry.body)}</p>}
         {mcubeAudio && <div className="tl-audio"><audio controls preload="none" src={mcubeAudio} /></div>}
         {apiSummary && <small className="tl-api muted">{apiSummary}</small>}
         {url && <div className="tl-audio"><audio controls preload="none" src={url} /><small className="muted">{[typeof meta.fileName === 'string' ? meta.fileName : '', typeof meta.size === 'number' ? formatBytes(meta.size) : '', typeof meta.duration === 'number' ? formatElapsed(meta.duration) : ''].filter(Boolean).join(' · ')}</small></div>}
@@ -523,8 +550,9 @@ function TimelineItem({ entry, ctl }: { entry: Entry; ctl: RecordActivityControl
 }
 
 export function RecordTimeline({ record, ctl }: { record: Row; ctl: RecordActivityController }) {
+  const own = ownNumbers(usePhoneMasked(), record.phone, record.altPhone, record.cpPhone)
   const entries = useMemo<Entry[]>(
-    () => ctl.items.map((item): Entry => ({ id: item.id, at: item.at, kind: item.kind, authorName: item.author_name, authorEmail: item.author_email, body: item.body, meta: item.meta, editedAt: item.edited_at })).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    () => ctl.items.map((item): Entry => ({ id: item.id, at: item.at, kind: item.kind, authorName: item.author_name, authorEmail: item.author_email, body: item.body, meta: item.meta, editedAt: item.edited_at, voidedBy: item.voided_by })).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
     [ctl.items],
   )
   return (
@@ -532,7 +560,7 @@ export function RecordTimeline({ record, ctl }: { record: Row; ctl: RecordActivi
       {ctl.state === 'loading' && <SkeletonRows rows={3} label="Loading timeline" />}
       {ctl.state === 'unavailable' && <p className="muted inline-note">Timeline not available</p>}
       {ctl.state === 'error' && <p className="login-err">Couldn't load the latest timeline entries: {ctl.error}</p>}
-      <ul className="tl-list">{entries.map(entry => <TimelineItem key={entry.id} entry={entry} ctl={ctl} />)}</ul>
+      <ul className="tl-list">{entries.map(entry => <TimelineItem key={entry.id} entry={entry} ctl={ctl} own={own} />)}</ul>
     </>
   )
 }

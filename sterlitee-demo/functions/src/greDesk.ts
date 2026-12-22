@@ -7,6 +7,7 @@ import { firstDoneStatus, lookupSummary, phoneKeyOf, type Row } from './crm/greC
 import { sanitizeLists } from './crm/listsLib'
 import { sanitizeVillaTypes } from './crm/villaTypesLib'
 import { requireActor } from './hr/auth'
+import { securitySettings, type SecuritySettings } from './security/securitySettingsLib'
 import { sanitizeWebsite } from './websiteLib'
 
 const SETTINGS_PATH = 'shared_documents/crm_settings'
@@ -15,7 +16,7 @@ const DAY = 86400000
 const IST_OFFSET = 330 * 60000
 
 type Lists = ReturnType<typeof sanitizeLists>
-export type DeskContext = { gre: GreSettings; lists: Lists; villaTypes: unknown[]; hosts: GreHost[]; phoneLength: number; defaultProject: string }
+export type DeskContext = { gre: GreSettings; lists: Lists; villaTypes: unknown[]; hosts: GreHost[]; phoneLength: number; defaultProject: string; security: SecuritySettings }
 
 const isRecord = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value)
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
@@ -39,6 +40,7 @@ export async function loadDeskContext(db: Firestore): Promise<DeskContext> {
     hosts: hostsFrom(access.data(), gre.hostRoles),
     phoneLength: Number.isInteger(length) && length >= 6 && length <= 15 ? length : 10,
     defaultProject: sanitizeWebsite(doc.website).defaultProject,
+    security: securitySettings(doc.security),
   }
 }
 
@@ -64,8 +66,9 @@ function statusLabels(stored: unknown): Map<string, string> {
 
 export const greConfig = onCall(async request => {
   const db = getFirestore()
-  await requireDesk(db, request)
+  const actor = await requireDesk(db, request)
   const ctx = await loadDeskContext(db)
+  const { idleMinutes, maxHours, deskTimeout, maskedRoles } = ctx.security
   const categories: Partial<Record<GreCategoryId, GreSettings['categories'][GreCategoryId]>> = {}
   for (const id of GRE_CATEGORY_IDS) if (ctx.gre.categories[id].enabled) categories[id] = ctx.gre.categories[id]
   return {
@@ -78,6 +81,9 @@ export const greConfig = onCall(async request => {
     waOptIn: ctx.gre.waOptIn,
     idleSeconds: ctx.gre.idleSeconds,
     phoneLength: ctx.phoneLength,
+    // The desk cannot read the settings: it gets the session limits and its own masking answer, never the role lists.
+    security: { idleMinutes, maxHours, deskTimeout },
+    maskPhones: !actor.isAdmin && maskedRoles.includes(actor.role),
   }
 })
 

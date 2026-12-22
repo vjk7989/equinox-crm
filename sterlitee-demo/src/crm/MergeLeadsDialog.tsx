@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ConfirmDialog, Dialog } from '../ui/Dialog'
 import { EmptyState } from '../ui/EmptyState'
+import { maskName, maskPhone, ownNumbers, usePhoneMasked } from './mask'
 import { findMergeCandidates, mergeLeads, mergePreview } from './mergeLeadsClient'
 
 type Row = Record<string, unknown>
@@ -13,11 +14,14 @@ export type MergeLeadsDialogProps = {
 }
 
 const show = (value: unknown) => (value === undefined || value === null || value === '' ? '-' : typeof value === 'object' ? JSON.stringify(value) : String(value))
-const label = (lead: Row) => `${show(lead.name)} (${show(lead.id)})${lead.phone ? ' - ' + String(lead.phone) : ''}`
 
 // Admin only (the caller decides who sees the button). The server keeps the primary lead and archives the other; nothing is deleted.
 export function MergeLeadsDialog({ primary, leads, notify, onClose, onMerged }: MergeLeadsDialogProps) {
   const [search, setSearch] = useState('')
+  const masked = usePhoneMasked()
+  // Phone fields are masked whole; other fields only where they quote the lead's own number.
+  const shown = (lead: Row, key: string, value: unknown) => (masked && /phone|mobile/i.test(key) ? maskPhone(show(value)) : maskName(masked, ownNumbers(masked, lead.phone, lead.altPhone, lead.cpPhone).hide(show(value))))
+  const label = (lead: Row) => `${shown(lead, 'name', lead.name)} (${show(lead.id)})${lead.phone ? ' - ' + shown(lead, 'phone', lead.phone) : ''}`
   const [other, setOther] = useState<Row | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -49,7 +53,7 @@ export function MergeLeadsDialog({ primary, leads, notify, onClose, onMerged }: 
             <p><b>Other lead:</b> {label(other)} <button type="button" className="btn" onClick={() => setOther(null)}>Change</button></p>
             <table className="tbl">
               <thead><tr><th>Field</th><th>Kept lead</th><th>Other lead</th><th>Result</th></tr></thead>
-              <tbody>{preview.map(row => <tr key={row.key}><td>{row.key}</td><td>{show(row.primary)}</td><td>{show(row.other)}</td><td>{row.winner === 'other' ? 'Other lead fills the blank' : 'Kept lead'}</td></tr>)}</tbody>
+              <tbody>{preview.map(row => <tr key={row.key}><td>{row.key}</td><td>{shown(primary, row.key, row.primary)}</td><td>{shown(other, row.key, row.other)}</td><td>{row.winner === 'other' ? 'Other lead fills the blank' : 'Kept lead'}</td></tr>)}</tbody>
             </table>
           </>
         )}

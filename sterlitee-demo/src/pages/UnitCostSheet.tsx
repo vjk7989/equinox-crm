@@ -7,6 +7,7 @@ import { inr } from '../data/util'
 import { isBuaEstimated, labelOf as rateLabel, priceVilla, type LabelKey, type RateOverride, type Rates } from '../crm/pricing'
 import { fillLabel } from '../crm/paymentSchedule'
 import { costSheetSummary, whatsappShareUrl } from '../crm/inventoryActions'
+import { maskName, maskPhone, usePhoneMasked } from '../crm/mask'
 import { useCrmSettings } from '../crm/crmSettings'
 import { CrmContext } from '../crm/context'
 import { COST_SHEET_TEMPLATE_ID } from '../crm/templates'
@@ -44,12 +45,13 @@ const Row = ({ label, value, cls }: { label: ReactNode; value: ReactNode; cls?: 
 
 function BookModal({ leads, defaultLeadId, note, onBook, onCancel }: { leads: Lead[]; defaultLeadId?: string; note: string; onBook: (leadId: string) => void; onCancel: () => void }) {
   const [leadId, setLeadId] = useState(defaultLeadId ?? '')
+  const masked = usePhoneMasked()
   return (
     <Dialog title="Book for lead" onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>Cancel</button><button className="btn pri" disabled={!leadId} onClick={() => onBook(leadId)}>Confirm booking</button></>}>
       <Field label="Lead" required>
         <select value={leadId} onChange={event => setLeadId(event.target.value)}>
           <option value="">Select a lead</option>
-          {leads.map(lead => <option key={lead.id} value={lead.id}>{lead.name} · {lead.phone}</option>)}
+          {leads.map(lead => <option key={lead.id} value={lead.id}>{maskName(masked, lead.name)} · {masked ? maskPhone(lead.phone) : lead.phone}</option>)}
         </select>
       </Field>
       <p className="muted">{note}</p>

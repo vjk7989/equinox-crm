@@ -1,3 +1,4 @@
+import { DEFAULT_SECURITY } from '../../functions/src/security/securitySettingsLib'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_LISTS } from '../../functions/src/crm/listsLib'
 import { DEFAULT_SCHEDULING } from '../../functions/src/crm/schedulingLib'
@@ -36,7 +37,7 @@ describe('CRM settings aggregator', () => {
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,
       approvals: DEFAULT_APPROVALS, inventoryControls: DEFAULT_INVENTORY_CONTROLS, villaTypes: DEFAULT_VILLA_TYPES,
-      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS, finance: DEFAULT_FINANCE, commission: DEFAULT_CRM_SETTINGS.commission,
+      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS, finance: DEFAULT_FINANCE, commission: DEFAULT_CRM_SETTINGS.commission, security: DEFAULT_SECURITY,
     })
   })
 

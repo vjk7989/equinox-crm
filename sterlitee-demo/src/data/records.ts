@@ -118,7 +118,7 @@ function createRecordsStore<TRecord extends { id: string }>(config: { storageKey
   // Optional fields the editor may clear (custom values are cleared per key through their own map).
   const clearable = new Set(Object.entries(config.schema).filter(([key, spec]) => 'optional' in spec && spec.optional && spec.type !== 'custom' && !(config.serverOnly && key in config.serverOnly)).map(([key]) => key))
   const serverOnly = new Set(Object.keys(config.serverOnly ?? {}))
-  const withoutServer = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([key]) => !serverOnly.has(key)))
+  const withoutServer = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([key]) => !serverOnly.has(key) && key !== 'visibleTo'))
   const schema: Schema = { ...config.schema, custom: CUSTOM }
   const seedIds = new Set(seed.map(record => record.id))
   const empty: RecordsDoc = { added: [], updated: {}, removed: [] }

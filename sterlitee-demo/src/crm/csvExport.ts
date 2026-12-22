@@ -1,3 +1,7 @@
+import { httpsCallable } from 'firebase/functions'
+import { functions } from '../firebase'
+import type { ExportDatasetId } from './crmSettings'
+import { maskName, maskPhone } from './mask'
 import { visibleDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
 import { customDisplay } from './columns'
@@ -8,7 +12,7 @@ import { resolveStatus, statusName, type LeadStatus } from './leadStatuses'
 export type CsvColumn<TRow> = { header: string; value: (row: TRow) => unknown }
 export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs' | 'units'
 // fields and role: the admin's custom fields, filtered to what this role may see (a hidden field is never exported).
-export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string }
+export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string; maskPhones?: boolean }
 
 // Spreadsheet apps run cells starting with these as formulas.
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
@@ -38,8 +42,8 @@ export const leadColumns = (labels: ExportLabels): CsvColumn<Lead>[] => {
   const { lists, statuses } = labels
   return [
   { header: 'ID', value: lead => lead.id },
-  { header: 'Name', value: lead => lead.name },
-  { header: 'Phone', value: lead => lead.phone },
+  { header: 'Name', value: lead => (labels.maskPhones ? maskName(true, lead.name) : lead.name) },
+  { header: 'Phone', value: lead => (labels.maskPhones ? maskPhone(lead.phone) : lead.phone) },
   { header: 'Email', value: lead => lead.email },
   { header: 'Source', value: lead => (lead.source ? labelOf(lists.sources, lead.source) : '') },
   { header: 'Project', value: lead => (lead.project ? labelOf(lists.projects, lead.project) : '') },
@@ -110,3 +114,24 @@ export const unitColumns = ({ lists, types, grandTotal }: UnitExportContext): Cs
   { header: 'Facing', value: unit => unit.facing },
   { header: 'Grand total', value: unit => amount(grandTotal(unit) ?? undefined) },
 ]
+
+const REFUSALS = ['functions/permission-denied', 'functions/resource-exhausted']
+
+// No permit, no file. The server's watermark is the last line. Returns '' once saved, else what to tell the user.
+export async function downloadPermitted(dataset: ExportDatasetId, filename: string, csv: string, rows: number): Promise<string> {
+  let watermark: string
+  try {
+    watermark = (await httpsCallable<{ dataset: string; rows: number }, { watermark: string }>(functions, 'exportPermit')({ dataset, rows })).data.watermark
+    if (!watermark) throw new Error('no watermark')
+  } catch (error) {
+    const { code, message } = error as { code?: string; message?: string }
+    return code && message && REFUSALS.includes(code) ? message : "Couldn't export. Check your connection and try again."
+  }
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv + csvCell(watermark) + '\r\n'], { type: 'text/csv;charset=utf-8' }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename })
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  return ''
+}

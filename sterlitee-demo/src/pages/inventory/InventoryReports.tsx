@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Lists } from '../../../functions/src/crm/listsLib'
 import type { UnitEvent } from '../../../functions/src/crm/unitControlsLib'
 import type { VillaType } from '../../../functions/src/crm/villaTypesLib'
-import { csvFilename, toCsv, unitColumns } from '../../crm/csvExport'
+import { csvFilename, downloadPermitted, toCsv, unitColumns } from '../../crm/csvExport'
 import { grandTotalOf, movement, unsoldValue, velocity, type ReportUnit, type ValueGroup } from '../../crm/inventoryReports'
 import type { Rates } from '../../crm/pricing'
 import { EmptyState } from '../../ui/EmptyState'
@@ -57,12 +57,14 @@ export function InventoryReports({ units, events, lists, rates, types, bookedSta
   const rows = movement(events, bookedStatuses, 0, Infinity, by)
   const pace = velocity(events, bookedStatuses, hasTarget ? velocityPerMonth : 0, at)
   const unsold = unsoldValue(units, unsoldStatuses, lists, ctx, text.none)
-  const download = () => {
+  const [exportNote, setExportNote] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const download = async () => {
+    setExporting(true)
+    setExportNote('')
     const csv = toCsv(unitColumns({ lists, types, grandTotal: unit => grandTotalOf(unit, ctx) }), units)
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
-    const link = Object.assign(document.createElement('a'), { href: url, download: csvFilename('units') })
-    link.click()
-    URL.revokeObjectURL(url)
+    setExportNote(await downloadPermitted('inventory-reports', csvFilename('units'), csv, units.length))
+    setExporting(false)
   }
   return (
     <div className="inventory-reports inv-fit">
@@ -71,7 +73,8 @@ export function InventoryReports({ units, events, lists, rates, types, bookedSta
         {hasTarget
           ? <span>{pace.booked} / {pace.target} {text.perMonth}{pace.ratio !== null ? ` (${Math.round(pace.ratio * 100)}%)` : ''}</span>
           : <span>{pace.booked} {text.perMonth} · {text.noTarget}</span>}
-        <button className="btn inv-tap inv-push" onClick={download}>{text.exportUnits}</button>
+        <button className="btn inv-tap inv-push" disabled={exporting} aria-busy={exporting || undefined} onClick={() => void download()}>{text.exportUnits}</button>
+        {exportNote && <span role="alert">{exportNote}</span>}
       </div>
       <div className="inv-bar">
         <b>{text.movement}</b>

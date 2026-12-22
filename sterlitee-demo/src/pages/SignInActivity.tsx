@@ -12,7 +12,7 @@ const SUMMARY_LIMIT = 500
 const REFRESH_MS = 15000
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const EVENT_LABELS: Record<string, string> = { login: 'Sign in', logout: 'Sign out', settings_saved: 'Settings saved', export: 'Export', record_deleted: 'Record deleted', record_archived: 'Lead archived', record_restored: 'Lead restored',bulk_update: 'Bulk update' }
+export const EVENT_LABELS: Record<string, string> = { login: 'Sign in', logout: 'Sign out', settings_saved: 'Settings saved', export: 'Export', pii_view: 'Phone number revealed', record_deleted: 'Record deleted', record_archived: 'Lead archived', record_restored: 'Lead restored',bulk_update: 'Bulk update' }
 
 type Summary = { lastLogin: Record<string, string>; signInsToday: number; activeToday: number; failed: boolean }
 

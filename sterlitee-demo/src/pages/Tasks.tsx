@@ -1,3 +1,4 @@
+import { useMaskName } from '../crm/mask'
 import { useState } from 'react'
 import { CheckSquare, Filter, MapPin, Plus, Search } from 'lucide-react'
 import { canCreate, type Role } from '../auth/roles'
@@ -49,6 +50,8 @@ export function Tasks({ tasks, visits, leads = [], staffNames = [], role, action
   const [entered, setEntered] = useState<CustomValues>({})
   const [leadEntered, setLeadEntered] = useState<Row>({})
   const [feedbackErrors, setFeedbackErrors] = useState<Record<string, string>>({})
+  // Titles can quote a phone number ("Call back: +91..."); shown masked, stored as they are.
+  const name = useMaskName()
   const checkInSave = useSubmit()
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<Item | null>(null)
@@ -99,7 +102,10 @@ export function Tasks({ tasks, visits, leads = [], staffNames = [], role, action
       {calendarDown && <div className="note">Google Calendar isn't connected, so tasks aren't added to calendars.</div>}
       <div className="panel tasks">
       {loading && <SkeletonRows />}
-      {paged.visible.map(item => (
+      {paged.visible.map(stored => {
+        // The row shows a masked copy; edits start from item.row and item.id, which are untouched.
+        const item = { ...stored, title: name(stored.title), lead: name(stored.lead), notes: name(stored.notes) }
+        return (
         <div key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '') + (item.source === 'task' && editable(item) ? ' openable' : '')} onClick={event => { if (item.source === 'task' && editable(item) && !(event.target as HTMLElement).closest('a,button,input')) setEditing(item) }}>
           <input type="checkbox" aria-label={`Mark ${item.title} done`} checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
           <span className="tt">{item.leadId ? <a href={'#/leads/' + encodeURIComponent(item.leadId)}>{item.title}</a> : item.title}{item.notes && <small className="tnote muted" title={item.notes}>{item.notes}</small>}</span>
@@ -111,7 +117,7 @@ export function Tasks({ tasks, visits, leads = [], staffNames = [], role, action
           {item.source === 'visit' && item.row.checkedInAt && <span className="muted" title={item.row.checkInLat ? 'Location recorded' : undefined}><MapPin size={12} /> Checked in {fmtDT(String(item.row.checkedInAt))}</span>}
           {item.source === 'visit' && actions.checkIn && editable(item) && canCheckIn({ when: item.start, status: String(item.row.status), checkedInAt: item.row.checkedInAt ? String(item.row.checkedInAt) : undefined }, today) && <button type="button" className="btn" disabled={checkInSave.busy} onClick={event => { event.preventDefault(); checkIn(item) }}>Check in</button>}
         </div>
-      ))}
+      )})}
       <LoadMore {...paged} />
       {checkInSave.error && <div className="note">{checkInSave.error}</div>}
       {!list.length && !loading && <EmptyState message="Nothing here." />}

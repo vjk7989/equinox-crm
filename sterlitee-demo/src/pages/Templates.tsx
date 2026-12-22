@@ -345,8 +345,9 @@ function MetaCell({ approval, syncedAt }: { approval: MetaApproval; syncedAt: nu
 
 export function Templates({ onChange, onSettingsChange }: TemplatesProps) {
   const { templates, statuses, dealStageRules, role, user, notify } = useCrm()
-  const { permissions } = useCrmSettings()
-  const canEdit = role.create.includes('templates')
+  const { permissions, security } = useCrmSettings()
+  // Same list the security rules check.
+  const canEdit = role.id === 'admin' || security.settingsRoles.templates.includes(role.id)
   const canMeta = canOpenMarketing(role, permissions)
   const waDocs = useWaTemplates(canMeta)
   const [busy, setBusy] = useState('')

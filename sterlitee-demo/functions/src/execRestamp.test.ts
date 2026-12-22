@@ -3,7 +3,7 @@ import * as fake from './collection.testutil'
 
 vi.mock('./options', () => ({}))
 vi.mock('firebase-admin/firestore', async () => (await import('./collection.testutil')).firestoreMock)
-vi.mock('firebase-functions/v2/firestore', () => ({ onDocumentUpdated: (_path: string, handler: unknown) => handler }))
+vi.mock('firebase-functions/v2/firestore', () => ({ onDocumentUpdated: (_path: string, handler: unknown) => handler, onDocumentWritten: (_path: string, handler: unknown) => handler }))
 
 const { dealExecRestamp, bookingExecRestamp } = await import('./execRestamp')
 type Fn = (event: unknown) => Promise<void>

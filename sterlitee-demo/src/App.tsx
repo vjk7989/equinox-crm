@@ -27,7 +27,10 @@ import type { LeadViewId } from './crm/crmSettings'
 import { sortRows } from './crm/sortRows'
 import { BAND_LABEL, SCORE_BANDS, scoreRank, type ScoreBand } from '../functions/src/crm/scoringLib'
 import { buildLeadViewContext, isArchived, matchesLeadView, visibleLeadViews } from './crm/leadViews'
-import { leadColumns, toCsv, csvFilename } from './crm/csvExport'
+import { downloadPermitted, leadColumns, toCsv, csvFilename } from './crm/csvExport'
+import { NameText, PhoneText, maskName, maskPhone, usePhoneMasked } from './crm/mask'
+import { useSession } from './auth/session'
+import { SessionsPanel } from './auth/SessionsPanel'
 import { istDate, istToday } from './pages/myDay'
 import { NoAccess } from './auth/Login'
 import { mayFinance } from '../functions/src/crm/financeSettingsLib'
@@ -163,6 +166,8 @@ function show(c: Col, row: Row) {
   return String(v ?? '')
 }
 const dayIst = (v: unknown) => (typeof v === 'string' && v !== '' && !Number.isNaN(new Date(v).getTime()) ? istDate(v) : '')
+// Columns that can show a lead's name, which may be its phone number.
+const NAME_KEYS = new Set(['name', 'customer', 'lead', 'title'])
 function cell(c: Col, row: Row) {
   if (c.kind === 'chip') {
     if (isBlank(row[c.key])) return <span className="muted">–</span>
@@ -176,7 +181,8 @@ function cell(c: Col, row: Row) {
     return ids.length ? <TagChips ids={ids} items={c.list ?? []} /> : <span className="muted">—</span>
   }
   if (c.kind === 'status') return <StatusChip value={row[c.key]} />
-  return <span className={c.kind === 'num' || c.kind === 'money' ? 'num' : ''}>{show(c, row)}</span>
+  if (c.kind === 'phone' && row[c.key]) return <PhoneText value={row[c.key]} />
+  return <span className={c.kind === 'num' || c.kind === 'money' ? 'num' : ''}>{NAME_KEYS.has(c.key) ? <NameText value={show(c, row)} /> : show(c, row)}</span>
 }
 function usePhone() {
   const query = '(max-width:600px)'
@@ -256,6 +262,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const accessData = documents.access
   const [menu, setMenu] = useState(false)
   const [ownLogin, setOwnLogin] = useState(false)
+  const [devices, setDevices] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [railOpen, setRailOpen] = useState(false) // tablet (601-1100px): the side menu is an icon rail that expands over the content
   const [wsOpen, setWsOpen] = useState(false)
@@ -304,6 +311,8 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
     void onSignOut()
   }
   const awaitingFirstSync = syncStatus.lastSynced === null
+  // Limits wait for the admin's settings; a session call that fails signs nobody out.
+  useSession(Boolean(user && role), () => (awaitingFirstSync ? null : crmSettings.security), signOut)
   if (!user || !role || noRole) return <><NoAccess email={email} loading={!noRole && awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} /></>
   const page = resolveLegacyPage(hash && hash !== 'login' ? hash : role.home)
   const settingsTabs = settingsTabsFor(role)
@@ -428,6 +437,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
             <div className="nav-h">Theme</div>
             <div className="menu-mode"><ModeSwitch mode={colorMode} onModeChange={setColorMode} /></div>
             {onLinkGoogle && <button className="menu-i" onClick={() => { setMenu(false); void onLinkGoogle().then(ok => notify(ok ? 'Google account connected' : "Couldn't connect Google account")) }}><span>Connect Google account</span></button>}
+            <button className="menu-i" onClick={() => { setMenu(false); setDevices(true) }}><span>Signed-in devices</span></button>
             {role.id === 'admin' && <button className="menu-i" onClick={() => { setMenu(false); setOwnLogin(true) }}><span>{passwordOnly ? 'Change username or password' : 'Set username and password'}</span></button>}
           </div>}
           <div className="me">
@@ -489,6 +499,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
     </div>
     {scheduling && <ScheduleModal initialKind={scheduling.kind} lead={scheduling.lead && { id: scheduling.lead.id, name: scheduling.lead.name, project: scheduling.lead.project, exec: scheduling.lead.exec }} staffNames={EN} lockExec={role.ownOnly ? user.name : undefined} onClose={() => { if (scheduling.kind) notify('No visit scheduled yet'); setScheduling(null) }} onSave={input => { setScheduling(null); schedule(input) }} />}
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} lossReasons={pending.kind === 'lead' && asksLossReason(orderedStatuses.find(status => status.id === pending.to), crmSettings.lists) ? lossReasonOptions(crmSettings.lists) : undefined} competitors={competitorOptions(crmSettings.lists)} />}
+    {devices && <Dialog title="Signed-in devices" onClose={() => setDevices(false)} dirty={false}><SessionsPanel people={role.id === 'admin' ? directory.users.filter(person => person.email !== email).map(person => ({ email: person.email, name: person.name || person.email })) : []} /></Dialog>}
     {ownLogin && <OwnLoginDialog title={passwordOnly ? 'Change username or password' : 'Set username and password'} onSave={onSetOwnLogin} onClose={saved => { setOwnLogin(false); if (saved) notify('Username and password saved') }} />}
     <SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} />
   </CrmContext.Provider></CrmSettingsContext.Provider>)
@@ -503,7 +514,7 @@ function BoardColumn({ stage, label, color, cards, editable, onMove, onOpen }: {
       {paged.visible.map(c => (
         <div key={c.id} className="card" draggable={editable} onDragStart={e => e.dataTransfer.setData('id', c.id)} onClick={() => onOpen(c)}>
           <div className="card-t">{c.unit}</div>
-          <div className="card-s">{c.customer}</div>
+          <div className="card-s"><NameText value={c.customer} /></div>
           <div className="card-f"><b>{inrShort(c.value)}</b><span className="av sm" title={c.exec}>{initials(c.exec)}</span></div>
         </div>
       ))}
@@ -529,6 +540,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   const [sort, setSort] = useState<{ k: string; d: 1 | -1 } | null>(null)
   const [open, setOpen] = useState<Row | null>(null)
   const { statuses, changeDealStage, changeLeadStatus, notify } = useCrm()
+  const maskPhones = usePhoneMasked()
   const [modal, setModal] = useState(startOpen)
   const editable = canCreate(role, cfg.id as PageId)
   const closeModal = () => { setModal(false); onModalClosed() }
@@ -581,9 +593,10 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   const forcedValues: Row = role.ownOnly && ['leads', 'visits', 'deals'].includes(cfg.id) ? { exec: role.person } : {}
   const forced = Object.keys(forcedValues)
   const chosenIds = () => selectedRows(list, selected).map(row => String(row.id))
-  const askBulk = (kind: BulkKind, detail: string, act: (ids: string[]) => void | Promise<void>) => setBulk({ kind, detail, run: async () => {
+  const askBulk = (kind: BulkKind, detail: string, act: (ids: string[]) => unknown) => setBulk({ kind, detail, run: async () => {
     const ids = chosenIds()
-    await act(ids)
+    // false: nothing happened, so nothing is logged and the selection stays.
+    if ((await act(ids)) === false) return
     const { event, detail: entry } = auditDetail(kind, ids.length)
     logAudit(event, entry)
     setSelected(new Set())
@@ -613,10 +626,8 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   }
   const exportLeads = (ids: string[]) => {
     const chosen = rows.filter(row => ids.includes(String(row.id)))
-    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(leadColumns({ lists, statuses, fields: customDefs, role: role.id }), chosen as never[])], { type: 'text/csv;charset=utf-8' }))
-    const link = Object.assign(document.createElement('a'), { href: url, download: csvFilename('leads') })
-    link.click()
-    URL.revokeObjectURL(url)
+    const csv = toCsv(leadColumns({ lists, statuses, fields: customDefs, role: role.id, maskPhones }), chosen as never[])
+    return downloadPermitted('leads', csvFilename('leads'), csv, chosen.length).then(refusal => { if (refusal) notify(refusal); return !refusal })
   }
   const move = (id: string, stage: string) => { const deal = rows.find(r => r.id === id); if (deal) void changeDealStage(deal, stage) }
   return (
@@ -666,8 +677,8 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
             const extras = (cfg.card ?? cfg.cols.filter(c => c.key !== cfg.titleKey && c.key !== cfg.statusKey).slice(0, 3)).filter(c => r[c.key] !== undefined && r[c.key] !== '')
             return (
               <li key={r.id} className="rc" tabIndex={0} onClick={() => openCard(r)} onKeyDown={onEnter(() => openCard(r))}>
-                <div className="rc-h"><b>{r[cfg.titleKey]}</b>{isLeads && <GreBadge row={r} />}{statusCol && r[statusCol.key] !== undefined && r[statusCol.key] !== '' && cell(statusCol, r)}</div>
-                {extras.filter(c => c.kind === 'phone').map(c => <div key={c.key} className="rc-p">{show(c, r)}</div>)}
+                <div className="rc-h"><b><NameText value={r[cfg.titleKey]} /></b>{isLeads && <GreBadge row={r} />}{statusCol && r[statusCol.key] !== undefined && r[statusCol.key] !== '' && cell(statusCol, r)}</div>
+                {extras.filter(c => c.kind === 'phone').map(c => <div key={c.key} className="rc-p">{cell(c, r)}</div>)}
                 <div className="rc-m">{extras.filter(c => c.kind !== 'phone').map(c => c.kind === 'chip' ? <span key={c.key}>{cell(c, r)}</span> : c.key === 'followUpDate' && dayIst(r[c.key]) !== '' && dayIst(r[c.key]) < istToday() ? <span key={c.key} className="rc-over">{c.label} {show(c, r)} · Overdue</span> : <span key={c.key}>{c.key === 'exec' || cfg.id === 'visits' ? '' : c.label + ' '}{cfg.id === 'visits' && c.key === 'when' && whenLabel(r.when) ? whenLabel(r.when) : show(c, r)}</span>)}</div>
               </li>
             )
@@ -685,7 +696,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
           {!list.length && emptyState}
         </div>
       )}
-      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={cfg.id === 'leads' ? (role.id === 'admin' ? () => setRemoval({ title: 'Archive this lead?', body: 'It will be hidden from lists but kept in the database; admin can restore it any time.', label: 'Archive lead', run: () => { void actions.patch(open.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: email }); logAudit('record_archived', `lead ${open.id} ${open.name}`); setOpen(null) } }) : undefined) : () => setRemoval({ title: `Delete ${cfg.singular.toLowerCase()}?`, body: `"${open[cfg.titleKey]}" will be deleted. This cannot be undone.`, label: `Delete ${cfg.singular.toLowerCase()}`, run: () => { actions.remove(open.id); setOpen(null) } })} onClose={() => setOpen(null)} />}
+      {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{c.kind === 'phone' && open[c.key] ? <PhoneText value={(rows.find(r => r.id === open.id) ?? open)[c.key]} revealFor={`${cfg.id} ${open.id}`} /> : cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={cfg.id === 'leads' ? (role.id === 'admin' ? () => setRemoval({ title: 'Archive this lead?', body: 'It will be hidden from lists but kept in the database; admin can restore it any time.', label: 'Archive lead', run: () => { void actions.patch(open.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: email }); logAudit('record_archived', `lead ${open.id} ${open.name}`); setOpen(null) } }) : undefined) : () => setRemoval({ title: `Delete ${cfg.singular.toLowerCase()}?`, body: `"${open[cfg.titleKey]}" will be deleted. This cannot be undone.`, label: `Delete ${cfg.singular.toLowerCase()}`, run: () => { actions.remove(open.id); setOpen(null) } })} onClose={() => setOpen(null)} />}
       {open && !isRecordModule(cfg.id) && <Drawer key={open.id} notify={notify} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {bulk && <Dialog title="Confirm" onClose={() => setBulk(null)} busy={bulkSave.busy} dirty={false}
         footer={requestClose => <><Button disabled={bulkSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={bulkSave.busy} disabled={bulk.kind === 'assign' && reasonError(assignment, reason) !== ''} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.error ? 'Retry' : 'Confirm'}</Button></>}>
@@ -700,6 +711,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
 
 function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }: { notify: (message: string, action?: ToastAction) => void; cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
   const { lists, forms } = useCrmSettings()
+  const masked = usePhoneMasked()
   const panel = useRef<HTMLDivElement>(null)
   const dismiss = useDismiss(panel, onClose, { ignore: ROW_SELECTOR })
   // The drawer follows the same form rules as the New form; modules without form settings (inventory) are left alone.
@@ -715,7 +727,7 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
   // Receipts are issued by the server (recordReceipt); it updates the milestone rows, so the app never writes paid, status, paidOn, mode or reference.
   const onRecorded = (input: PaymentInput, receiptNumber: string) => {
     setPaying(false)
-    notify(`Recorded ${inrExact(input.amount)} for ${row.customer}${receiptNumber ? ` (receipt ${receiptNumber})` : ''}`)
+    notify(`Recorded ${inrExact(input.amount)} for ${maskName(masked, row.customer)}${receiptNumber ? ` (receipt ${receiptNumber})` : ''}`)
   }
   const changeStatus = (status: string) => { if (cfg.id !== 'payments') patch({ [cfg.statusKey!]: status }) }
   const [deleting, setDeleting] = useState(false)
@@ -732,13 +744,13 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
   </> : null
   return (
     <div className="drawer" ref={panel}>
-      <div className="dr-h"><span className="av lg">{initials(String(row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{String(row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" aria-label="Close" onClick={dismiss}><X size={16} /></button></div>
+      <div className="dr-h"><span className="av lg">{initials(maskName(masked, row[cfg.titleKey]).replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{maskName(masked, row[cfg.titleKey])}</div><small>{cfg.singular} · {row.id}</small></div><button className="ico" aria-label="Close" onClick={dismiss}><X size={16} /></button></div>
       <div className="dr-b">
         {manage && <>
           <div className="sec">Manage</div>
           <label className="in"><span>{cfg.statusKey === 'stage' ? 'Stage' : 'Status'}</span><select value={row[cfg.statusKey!]} disabled={cfg.id === 'payments'} onChange={e => changeStatus(e.target.value)}>{(cfg.statusOpts!.includes(row[cfg.statusKey!]) ? cfg.statusOpts! : [row[cfg.statusKey!], ...cfg.statusOpts!]).map(o => <option key={o} value={o}>{cfg.statusLabels?.[o] ?? o}</option>)}</select></label>
           {extras}
-          {deleting && <ConfirmDialog title={`Delete ${cfg.singular.toLowerCase()}?`} body={`"${row[cfg.titleKey]}" will be deleted. This cannot be undone.`} confirmLabel={`Delete ${cfg.singular.toLowerCase()}`} destructive onConfirm={() => { actions.remove(row.id); onClose() }} onCancel={() => setDeleting(false)} />}
+          {deleting && <ConfirmDialog title={`Delete ${cfg.singular.toLowerCase()}?`} body={`"${maskName(masked, row[cfg.titleKey])}" will be deleted. This cannot be undone.`} confirmLabel={`Delete ${cfg.singular.toLowerCase()}`} destructive onConfirm={() => { actions.remove(row.id); onClose() }} onCancel={() => setDeleting(false)} />}
           {paying && <RecordPaymentDialog row={row} modes={lists.paymentModes} onRecorded={onRecorded} onClose={() => setPaying(false)} />}
           {amountChange !== null && <ConfirmDialog title="Change the amount of a paid milestone?" body={`Amount changes from ${inrExact(Number(row.amount))} to ${inrExact(amountChange)}. The ${inrExact(Number(row.paid) || 0)} already received stays as recorded${amountChange > Number(row.paid) ? ' and the difference becomes due again' : amountChange < Number(row.paid) ? ', which is more than the new amount' : ''}.`} confirmLabel={`Change to ${inrExact(amountChange)}`} destructive onConfirm={() => { patch({ amount: amountChange }); setAmountChange(null) }} onCancel={() => setAmountChange(null)} />}
           {canAssign && <label className="in"><span>Assigned to</span><select value={assigneeValue(row, staff)} onChange={e => patch(assigneePatch(staff, e.target.value))}><AssigneeOptions record={row} staff={staff} /></select></label>}
@@ -796,12 +808,15 @@ const INPUT_TYPES = { number: 'number', date: 'date', datetime: 'datetime-local'
 // Visits must point at a real lead: type to search by name or phone, then pick one.
 function LeadPicker({ leads, archivedLeads = [], value, pickedId, onSearch, onPick, describedBy, required, onBlur }: { describedBy?: string; required?: boolean; onBlur?: () => void; leads: Row[]; archivedLeads?: Row[]; value: string; pickedId: string; onSearch: (text: string) => void; onPick: (lead: Row) => void }) {
   const { lists } = useCrmSettings()
-  const picked = leads.find(lead => lead.id === pickedId)
+  const masked = usePhoneMasked()
+  const shownPhone = (phone: unknown) => String(masked ? maskPhone(phone) : phone ?? '')
+  const found = leads.find(lead => lead.id === pickedId)
+  const picked = found && masked && found.phone ? { ...found, phone: maskPhone(found.phone) } : found
   const needle = value.trim().toLowerCase()
   const { matches, onlyArchived } = picked ? { matches: [] as Row[], onlyArchived: false } : searchLeads(leads, archivedLeads, value)
   return <>
-    <input aria-label="Search lead" aria-describedby={describedBy} aria-invalid={describedBy ? true : undefined} aria-required={required || undefined} onBlur={onBlur} placeholder="Search lead by name or phone" autoComplete="off" value={value} onChange={e => onSearch(e.target.value)} />
-    {matches.length > 0 && <ul className="lead-pick" role="listbox">{matches.map(lead => <li key={lead.id}><button type="button" role="option" aria-selected={false} onClick={() => onPick(lead)}>{String(lead.name)} · {String(lead.phone || 'no phone')}</button></li>)}</ul>}
+    <input aria-label="Search lead" aria-describedby={describedBy} aria-invalid={describedBy ? true : undefined} aria-required={required || undefined} onBlur={onBlur} placeholder="Search lead by name or phone" autoComplete="off" value={picked ? maskName(masked, value) : value} onChange={e => onSearch(e.target.value)} />
+    {matches.length > 0 && <ul className="lead-pick" role="listbox">{matches.map(lead => <li key={lead.id}><button type="button" role="option" aria-selected={false} onClick={() => onPick(lead)}>{maskName(masked, lead.name)} · {shownPhone(lead.phone) || 'no phone'}</button></li>)}</ul>}
     {!picked && needle !== '' && matches.length === 0 && <em className="muted" role="status">{onlyArchived ? ARCHIVED_ONLY_MESSAGE : 'No matching lead'}</em>}
     {picked && <small className="muted">Phone {String(picked.phone || '–')}{picked.source ? ` · Source ${labelOf(lists.sources, picked.source)}` : ''}</small>}
   </>

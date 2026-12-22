@@ -12,9 +12,10 @@ const store = vi.hoisted(() => ({
   addDoc: vi.fn(),
   updateDoc: vi.fn(),
   deleteDoc: vi.fn(),
+  serverTimestamp: vi.fn(() => 'server-time'),
 }))
 vi.mock('firebase/firestore', () => store)
-vi.mock('../firebase', () => ({ db: { name: 'db' } }))
+vi.mock('../firebase', () => ({ db: { name: 'db' }, auth: { currentUser: { email: 'A@x.com' } } }))
 
 const { MAX_ACTIVITY_BODY, createActivity, listActivities, listAutomaticSends, removeActivity, updateActivity } = await import('./leadActivities')
 
@@ -98,7 +99,8 @@ describe('updateActivity / removeActivity (A3)', () => {
   it('updates body and edited_at then returns the re-read doc', async () => {
     store.getDoc.mockResolvedValue({ exists: () => true, data: () => ({ ...valid, body: 'new', edited_at: NOW }) })
     const result = await updateActivity('a1', ' new ')
-    expect(store.updateDoc).toHaveBeenCalledWith({ path: 'lead_activities/a1' }, { body: 'new', edited_at: NOW })
+    // The mock returns the same row for the read before the write, so its text is what goes into history.
+    expect(store.updateDoc).toHaveBeenCalledWith({ path: 'lead_activities/a1' }, { body: 'new', edited_at: NOW, history: [{ body: 'new', at: NOW, by: 'a@x.com' }] })
     expect(result).toMatchObject({ ok: true, data: { id: 'a1', body: 'new', edited_at: NOW } })
   })
 
@@ -107,9 +109,10 @@ describe('updateActivity / removeActivity (A3)', () => {
     expect(await updateActivity('a1', 'x')).toEqual({ ok: false, error: 'Not permitted', unavailable: false })
   })
 
-  it('removeActivity deletes lead_activities/{id}', async () => {
+  it('removeActivity voids lead_activities/{id} and never deletes it', async () => {
     expect(await removeActivity('a1')).toEqual({ ok: true, data: true })
-    expect(store.deleteDoc).toHaveBeenCalledWith({ path: 'lead_activities/a1' })
+    expect(store.updateDoc).toHaveBeenCalledWith({ path: 'lead_activities/a1' }, { voidedAt: 'server-time', voidedBy: 'a@x.com' })
+    expect(store.deleteDoc).not.toHaveBeenCalled()
   })
 })
 
@@ -117,7 +120,7 @@ describe('error mapping (A3)', () => {
   const failuresFor = async (code: string) => {
     store.getDocs.mockRejectedValue({ code })
     store.addDoc.mockRejectedValue({ code })
-    store.deleteDoc.mockRejectedValue({ code })
+    store.updateDoc.mockRejectedValue({ code })
     return [await listActivities('L1'), await createActivity({ leadId: 'L1', kind: 'note', body: 'x', authorEmail: 'a@x.com', authorName: 'A' }), await removeActivity('a1')]
   }
 

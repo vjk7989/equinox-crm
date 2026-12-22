@@ -72,14 +72,14 @@ describe('other callables refuse gre-desk', () => {
 
   it('only the desk modules opt in with allowDesk', () => {
     const optedIn = sources.filter(file => /allowDesk\s*:\s*true/.test(file.text)).map(file => file.path).sort()
-    expect(optedIn).toEqual(['greDesk.ts'])
+    expect(optedIn).toEqual(['greDesk.ts', 'security/sessions.ts'])
   })
   it('every desk-reaching module goes through requireDesk', () => {
     const viaDesk = sources.filter(file => /\brequireDesk\(/.test(file.text)).map(file => file.path).sort()
     for (const path of viaDesk) expect(['greDesk.ts', 'greSubmit.ts']).toContain(path)
   })
   it('every other requireActor caller passes no options', () => {
-    for (const file of sources.filter(item => item.path !== 'hr/auth.ts' && item.path !== 'greDesk.ts'))
+    for (const file of sources.filter(item => item.path !== 'hr/auth.ts' && item.path !== 'greDesk.ts' && item.path !== 'security/sessions.ts'))
       for (const match of file.text.matchAll(/requireActor\(([^)]*)\)/g)) expect(match[1].split(',').length, `${file.path}: ${match[0]}`).toBe(2)
   })
   it('click-to-call keeps its own whitelist, which has no desk role', () => {

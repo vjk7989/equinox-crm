@@ -42,7 +42,8 @@ const onlyArg = (names) => names.map((n) => `functions:${n}`).join(',')
 // `deploy` is injectable so tests can fake firebase: (onlyList) => { rc, log }.
 // firebase-tools refuses, before changing anything, to turn on `retry` for a function without --force. --force also skips its
 // cost and trigger-change checks, so it is used only for the functions named in that refusal.
-export function retryPolicyNames(log, names) {
+export function retryPolicyNames(rawLog, names) {
+  const log = rawLog.replace(/\x1b\[[0-9;]*m/g, '')
   if (!/^Error: Pass the --force option to deploy functions with a failure policy\s*$/m.test(log)) return []
   const listed = /The following functions will newly be retried in case of failure: (.+?)\. Retried executions/.exec(log)?.[1] ?? ''
   const found = listed.split(',').map((item) => item.trim().replace(/\(.*$/, ''))

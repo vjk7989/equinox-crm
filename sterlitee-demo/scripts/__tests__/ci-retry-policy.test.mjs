@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { retryPolicyNames, runDeploy } from '../../../ci/deploy-functions.mjs'
 
-const refusal = names => `⚠  functions: The following functions will newly be retried in case of failure: ${names.map(name => `${name}(asia-south1)`).join(', ')}. Retried executions are billed as any other execution, and functions are retried repeatedly until they either successfully execute or the maximum retry period has elapsed.\n\nError: Pass the --force option to deploy functions with a failure policy\n`
+// As firebase-tools prints it in CI (run 51042229589), colour codes included.
+const refusal = names => `\x1b[33m\x1b[1m⚠  functions:\x1b[22m\x1b[39m The following functions will newly be retried in case of failure: \x1b[1m${names.map(name => `${name}(asia-south1)`).join(', ')}\x1b[22m. Retried executions are billed as any other execution, and functions are retried repeatedly until they either successfully execute or the maximum retry period has elapsed.\n\n\x1b[1m\x1b[31mError:\x1b[39m\x1b[22m Pass the --force option to deploy functions with a failure policy\n`
 const run = async (plan, reply) => {
   const calls = []
   const deploy = async (only, options) => { calls.push([only, options?.force === true]); return reply(only, options?.force === true) }

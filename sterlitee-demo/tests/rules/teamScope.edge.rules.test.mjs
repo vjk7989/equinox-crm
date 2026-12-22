@@ -128,7 +128,8 @@ describe('team-only manager: writes by id', () => {
   beforeEach(() => settings({ security: { teamOnlyRoles: ['manager'] } }))
   it.each(SCOPED_WRITES)('%s: taking over a row outside the team is refused', async name => {
     await assertFails(updateDoc(doc(as(LEAD), `${name}/other`), { exec: 'L', execEmail: LEAD, updatedBy: LEAD }))
-    await assertSucceeds(deleteDoc(doc(as(LEAD), `${name}/unstamped`)))
+    // Tasks are archived, never deleted.
+    await (name === 'crm_tasks' ? assertFails : assertSucceeds)(deleteDoc(doc(as(LEAD), `${name}/unstamped`)))
   })
   it('negotiation rounds follow the deal', async () => {
     const round = { price: 100, discount: 1, approver: 'A', by: LEAD, created: serverTimestamp() }

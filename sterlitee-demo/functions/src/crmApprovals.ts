@@ -211,7 +211,10 @@ async function createApproval(db: Firestore, who: { email: string; role?: string
     const existing = await sameSubject(tx, db, type, subjectId)
     // A retry (or a second click) while one is open returns the open one.
     const open = existing.find(row => row.status === 'pending')
-    if (open) return { id: open.id, status: 'pending' }
+    if (open) {
+      handlerOf(type).submit?.(tx, subject)
+      return { id: open.id, status: 'pending' }
+    }
     const previous = existing.filter(row => row.status === 'approved').sort((a, b) => b.at - a.at)[0]
     const ref = db.collection('approvals').doc()
     const auto = type === 'discount' && !needsApproval(amount, who.role ?? '', settings.discountLimits)
@@ -227,6 +230,7 @@ async function createApproval(db: Firestore, who: { email: string; role?: string
     if (auto) await handlerOf(type).approve(tx, db, approval, who.email, ref.id)
     tx.set(ref, { ...approval, ...(payload ? { payload } : {}), created: FieldValue.serverTimestamp() })
     notify(tx, db, ref.id, approval, recipients.emails, now, 'approval_pending')
+    if (approval.status === 'pending') handlerOf(type).submit?.(tx, subject)
     return { id: ref.id, status: approval.status }
   })
 }

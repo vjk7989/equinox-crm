@@ -26,7 +26,7 @@ const query = (name: string, filters: [string, string, unknown][]): any => ({
   where: (field: string, op: string, value: unknown) => query(name, [...filters, [field, op, value]]),
   get: async () => ({
     docs: [...docs.entries()]
-      .filter(([path, data]) => path.startsWith(`${name}/`) && !path.slice(name.length + 1).includes('/') && filters.every(([field, op, value]) => (op === 'in' ? (value as unknown[]).includes(data[field]) : op === 'array-contains' ? (data[field] ?? []).includes(value) : data[field] === value)))
+      .filter(([path, data]) => path.startsWith(`${name}/`) && !path.slice(name.length + 1).includes('/') && filters.every(([field, op, value]) => (op === 'in' ? (value as unknown[]).includes(data[field]) : op === 'not-in' ? data[field] !== undefined && !(value as unknown[]).includes(data[field]) : op === 'array-contains' ? (data[field] ?? []).includes(value) : data[field] === value)))
       .map(([path]) => snap(path)),
   }),
 })

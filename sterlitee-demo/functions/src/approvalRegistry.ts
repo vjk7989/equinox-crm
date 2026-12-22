@@ -1,5 +1,5 @@
 // Approval types added by modules: the module calls registerApproval at load, and crmApprovals runs its handler.
-import type { Firestore, Transaction } from 'firebase-admin/firestore'
+import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore'
 import { registerApprovalType, type Approval, type ApprovalBand } from './crm/approvalsLib'
 
 // Runs inside the decide transaction, before anything else is written: do every read first. A returned text is shown to the approver.
@@ -10,6 +10,8 @@ export type ApprovalHandler = {
   collection: string
   approve: Outcome
   reject?: Outcome
+  // Runs inside the transaction that raises the request, or finds it already open: writes only.
+  submit?: (tx: Transaction, subject: DocumentReference) => void
   // Raised by server code only, never by the browser.
   serverOnly: boolean
   // Approve or reject only.

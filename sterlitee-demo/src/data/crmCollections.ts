@@ -73,14 +73,15 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
   const next = rowsOf(id, after)
   const nextIds = new Set(next.map(row => String(row.id)))
   // Leads are never deleted (archived instead); a lead that merely drops out of the doc keeps its Firestore row.
-  const plan: Plan = { creates: [], updates: [], deletes: id === 'leads' ? [] : [...previous.keys()].filter(key => !nextIds.has(key)) }
+  // Tasks are archived instead, like leads.
+  const plan: Plan = { creates: [], updates: [], deletes: id === 'leads' || id === 'tasks' ? [] : [...previous.keys()].filter(key => !nextIds.has(key)) }
   for (const row of next) {
     const { id: rowId, created: _created, ...all } = row
     const rest = RECORD_STORES[id].withoutServer(all)
     const old = previous.get(String(rowId))
     if (!old) {
       const docId = id === 'inventory' ? normaliseUnitNo(String(row.unitNo ?? '')) : String(rowId)
-      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone), emailKey: emailKey(row.email) } : {}), ...(id === 'leads' && 'archived' in rest ? { archived: rest.archived === 1 } : {}) } })
+      if (docId) plan.creates.push({ docId, fields: { ...rest, execEmail: typeof row.execEmail === 'string' ? row.execEmail : (ownEmail ?? ''), created: serverTimestamp(), ...(id === 'leads' ? { phoneKey: phoneKey(row.phone), emailKey: emailKey(row.email) } : {}), ...((id === 'leads' || id === 'tasks') && 'archived' in rest ? { archived: rest.archived === 1 } : {}) } })
       continue
     }
     const fields: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([key, value]) => !same(value, old[key])))
@@ -95,9 +96,9 @@ export function planChanges(id: RecordId, before: RecordsDoc, after: RecordsDoc,
     if (id === 'leads' && 'phone' in fields) fields.phoneKey = phoneKey(row.phone)
     if (id === 'leads' && 'email' in fields) fields.emailKey = emailKey(row.email)
     // Rows carry archived as 0/1; Firestore holds a boolean.
-    if (id === 'leads' && 'archived' in fields) fields.archived = fields.archived === 1
-    // The lead and price-history triggers read this to say who made the change.
-    if ((id === 'leads' || id === 'inventory') && editorEmail && Object.keys(fields).length) fields.updatedBy = editorEmail
+    if ((id === 'leads' || id === 'tasks') && 'archived' in fields) fields.archived = fields.archived === 1
+    // The lead, price-history and task-history triggers read this to say who made the change.
+    if ((id === 'leads' || id === 'inventory' || id === 'tasks') && editorEmail && Object.keys(fields).length) fields.updatedBy = editorEmail
     if (Object.keys(fields).length) plan.updates.push({ docId: String(rowId), fields, ...('status' in fields ? { guardStatus: String(old.status) } : {}) })
   }
   return plan
@@ -141,7 +142,7 @@ async function writeBatched(name: string, plan: Plan) {
     ...plan.creates.map(item => (batch: ReturnType<typeof writeBatch>) => batch.set(doc(db, name, item.docId), item.fields)),
     ...plan.updates.map(item => (batch: ReturnType<typeof writeBatch>) => batch.update(doc(db, name, item.docId), item.fields)),
     // Leads are never deleted, even by a hand-built plan.
-    ...(name === COLLECTION_OF.leads ? [] : plan.deletes).map(docId => (batch: ReturnType<typeof writeBatch>) => batch.delete(doc(db, name, docId))),
+    ...(name === COLLECTION_OF.leads || name === COLLECTION_OF.tasks ? [] : plan.deletes).map(docId => (batch: ReturnType<typeof writeBatch>) => batch.delete(doc(db, name, docId))),
   ]
   for (const group of chunks(operations)) {
     const batch = writeBatch(db)
@@ -163,8 +164,17 @@ export const hasChanges = (plan: Plan) => plan.creates.length + plan.updates.len
 export function subscribeRecords(subscription: Subscription, onDoc: (recordsDoc: RecordsDoc) => void, onError: (error: unknown) => void) {
   const filter = () => (subscription.team ? where('visibleTo', 'array-contains', subscription.ownEmail) : where('execEmail', '==', subscription.ownEmail))
   const constraints: QueryConstraint[] = subscription.ownEmail && OWN_FILTERED.includes(subscription.id) ? [filter()] : []
-  const target = query(collection(db, COLLECTION_OF[subscription.id]), ...constraints)
-  return onSnapshot(target, { includeMetadataChanges: false }, snapshot => onDoc(rowsToDoc(subscription.id, snapshot.docs.map(item => ({ id: item.id, data: item.data({ serverTimestamps: 'estimate' }) })))), onError)
+  const source = collection(db, COLLECTION_OF[subscription.id])
+  const listen = (conditions: QueryConstraint[], onRows: (rows: Array<{ id: string; data: DocumentData }>) => void, failed: (error: unknown) => void) =>
+    onSnapshot(query(source, ...conditions), { includeMetadataChanges: false }, snapshot => onRows(snapshot.docs.map(item => ({ id: item.id, data: item.data({ serverTimestamps: 'estimate' }) }))), failed)
+  if (subscription.id !== 'tasks' || !subscription.ownEmail) return listen(constraints, rows => onDoc(rowsToDoc(subscription.id, rows)), onError)
+  // Tasks where I am only a team member come from a second listener; if it is refused, my own tasks still load.
+  let own: Array<{ id: string; data: DocumentData }> | null = null
+  let team: Array<{ id: string; data: DocumentData }> = []
+  const emit = () => { if (own) onDoc(rowsToDoc('tasks', [...new Map([...team, ...own].map(row => [row.id, row])).values()])) }
+  const offOwn = listen(constraints, rows => { own = rows; emit() }, onError)
+  const offTeam = listen([where('teamEmails', 'array-contains', subscription.ownEmail)], rows => { team = rows; emit() }, () => { team = []; emit() })
+  return () => { offOwn(); offTeam() }
 }
 
 export async function fetchRole(email: string): Promise<string> {

@@ -175,7 +175,8 @@ describe('deal/visit/task writes', () => {
     await assertSucceeds(updateDoc(doc(as(EXEC), `${c}/mine`), { note: 'x' }))
     await assertFails(updateDoc(doc(as(EXEC), `${c}/mine`), { created: new Date('2031-01-01') }))
     await assertFails(updateDoc(doc(as(EXEC), `${c}/theirs`), { note: 'x' }))
-    await assertSucceeds(deleteDoc(doc(as(EXEC), `${c}/mine`)))
+    // Tasks are archived, never deleted.
+    await (c === 'crm_tasks' ? assertFails : assertSucceeds)(deleteDoc(doc(as(EXEC), `${c}/mine`)))
     await assertFails(deleteDoc(doc(as(EXEC), `${c}/theirs`)))
   })
 })

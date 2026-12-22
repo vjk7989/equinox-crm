@@ -26,6 +26,7 @@ import { PartnersSection } from './crmSettings/PartnersSection'
 import { MarketingSection } from './crmSettings/MarketingSection'
 import { approvalSections } from './crmSettings/approvalSections'
 import { bookingSections } from './crmSettings/bookingSections'
+import { TasksSection } from './crmSettings/TasksSection'
 import { financeSections } from './crmSettings/financeSections'
 import { greSections } from './crmSettings/greSections'
 import { inventorySections } from './crmSettings/inventorySections'
@@ -46,6 +47,7 @@ export const SECTIONS: CrmSection[] = [
   { id: 'tags', title: 'Tags', component: TagsSection },
   { id: 'custom-lists', title: 'Custom lists', component: CustomListsSection },
   { id: 'scheduling', title: 'Site visits & tasks', component: SchedulingSection },
+  { id: 'tasks', title: 'Task settings', component: TasksSection },
   { id: 'scoring', title: 'Scoring', component: ScoringSection },
   { id: 'assignment', title: 'Assignment & escalation', component: AssignmentSection },
   { id: 'collections', title: 'Collections', component: CollectionsSection },

@@ -6,7 +6,7 @@ import { validEmail, validPhone } from './util'
 
 type Row = Record<string, string | number>
 export type RecordsDoc = { added: Row[]; updated: Record<string, Row>; removed: string[] }
-type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean; strict?: boolean } | { type: 'date'; optional?: boolean } | { type: 'custom'; optional: true } | { type: 'registrations'; optional: true } | { type: 'object'; optional: true; keys: Record<string, 'text' | 'number' | 'time'> } | { type: 'ids'; optional: true } | { type: 'rate'; optional: true }
+type FieldSpec = { type: 'text'; options?: readonly string[]; optional?: boolean; custom?: boolean; long?: boolean; valid?: (value: string) => boolean } | { type: 'number'; optional?: boolean; strict?: boolean } | { type: 'date'; optional?: boolean; blank?: boolean } | { type: 'custom'; optional: true } | { type: 'registrations'; optional: true } | { type: 'object'; optional: true; keys: Record<string, 'text' | 'number' | 'time'> } | { type: 'ids'; optional: true } | { type: 'rate'; optional: true }
 type Schema = Record<string, FieldSpec>
 
 const MAX_TEXT = 120
@@ -25,10 +25,13 @@ const OPTIONAL_NUMBER: FieldSpec = { type: 'number', optional: true }
 const STRICT_NUMBER: FieldSpec = { type: 'number', strict: true }
 const STRICT_OPTIONAL_NUMBER: FieldSpec = { type: 'number', optional: true, strict: true }
 const DATE: FieldSpec = { type: 'date' }
+// A task may have no date: it stays blank rather than becoming 1970.
+const BLANK_DATE: FieldSpec = { type: 'date', blank: true }
 const OPTIONAL_DATE: FieldSpec = { type: 'date', optional: true }
 // An option list an admin can extend: besides the built-in options it accepts generated custom ids. Other option fields stay closed.
 const list = (options: readonly string[], optional?: boolean): FieldSpec => ({ type: 'text', options, optional, custom: true })
 const optionalText = text(undefined, true)
+const LONG_TEXT: FieldSpec = { type: 'text', optional: true, long: true }
 // Values of the admin's custom fields (record.custom); see functions/src/crm/customFieldsLib.ts.
 const CUSTOM: FieldSpec = { type: 'custom', optional: true }
 const CUSTOM_KEY = /^[a-z][A-Za-z0-9]{0,39}$/
@@ -83,7 +86,9 @@ const contact = (valid: (value: string) => boolean): FieldSpec => ({ type: 'text
 const LEAD_SCHEMA: Schema = { name: text(), phone: text(), email: text(), source: list(D.SOURCES), budget: NUMBER, config: list(D.CONFIGS, true), project: list(D.PROJECTS), status: text(), exec: text(), city: text(), created: DATE, partner: text(undefined, true), temperature: list(D.TEMPERATURES, true), altPhone: optionalText, followUpDate: OPTIONAL_DATE, revisitDate: OPTIONAL_DATE, calledBy: optionalText, visitHandledBy: optionalText, cpName: optionalText, cpPhone: optionalText, execEmail: optionalText, budgetRange: optionalText, needsVerification: OPTIONAL_NUMBER, archived: OPTIONAL_NUMBER, archivedAt: optionalText, archivedBy: optionalText, lossReason: optionalText, lossCompetitor: optionalText, lostAt: optionalText, lossFrom: optionalText, lastContactAt: optionalText, score: OPTIONAL_NUMBER, scoreBand: optionalText, scoreBandPin: optionalText, reassignReason: optionalText, registrations: { type: 'registrations', optional: true } }
 const UNIT_SCHEMA: Schema = { project: list(D.PROJECTS), tower: text(), floor: NUMBER, unitNo: text(), config: text(), carpet: NUMBER, sba: NUMBER, facing: text(), price: NUMBER, rate: NUMBER, status: list(D.UNIT_STATUS), rera: optionalText, soldBy: optionalText, plotArea: NUMBER, buaOverride: STRICT_NUMBER, dimension: optionalText, plc: optionalText, plot1: optionalText, plot2: optionalText, note: optionalText, leadId: optionalText, dealId: optionalText, execEmail: optionalText, placeholder: OPTIONAL_NUMBER, villaTypeId: optionalText, agreementStatus: optionalText, registrationStatus: optionalText, constructionStatus: optionalText, baseRateOverride: RATE_OVERRIDE, constructionRateOverride: RATE_OVERRIDE, premiumIds: IDS, chargeIds: IDS, pricingReason: optionalText, ...UNIT_SERVER_FIELDS }
 const VISIT_SCHEMA: Schema = { when: DATE, lead: text(), project: list(D.PROJECTS), exec: text(), status: list(D.VISIT_STATUS), feedback: optionalText, leadId: optionalText, end: OPTIONAL_DATE, calSync: optionalText, execEmail: optionalText, checkedInAt: optionalText, checkInBy: optionalText, checkInLat: OPTIONAL_NUMBER, checkInLng: OPTIONAL_NUMBER }
-const TASK_SCHEMA: Schema = { title: text(), kind: text(D.TASK_KINDS), leadId: optionalText, lead: optionalText, exec: text(), start: DATE, end: OPTIONAL_DATE, status: text(D.TASK_STATUS), notes: optionalText, calSync: optionalText, execEmail: optionalText }
+// Set by the task callables only: a task with approval or dependencies is closed by taskClose.
+const TASK_SERVER_FIELDS: Schema = { approvalRequired: OPTIONAL_NUMBER, dependsOn: { type: 'ids', optional: true }, approvalId: optionalText, closedBy: optionalText, recurrenceId: optionalText, workflowRunId: optionalText, workflowStep: OPTIONAL_NUMBER, closePending: OPTIONAL_NUMBER, visibleTo: { type: 'ids', optional: true } }
+const TASK_SCHEMA: Schema = { title: text(), kind: list(D.TASK_KINDS), leadId: optionalText, lead: optionalText, exec: text(), start: BLANK_DATE, end: OPTIONAL_DATE, status: list(D.TASK_STATUS), notes: LONG_TEXT, calSync: optionalText, execEmail: optionalText, teamEmails: { type: 'ids', optional: true }, priority: optionalText, departmentId: optionalText, projectId: optionalText, archived: OPTIONAL_NUMBER, ...TASK_SERVER_FIELDS }
 const PAYMENT_SCHEMA: Schema = { booking: text(), customer: text(), milestone: list(D.MILESTONES), due: DATE, amount: NUMBER, paid: NUMBER, status: text(D.PAYMENT_STATUS), mode: list(D.PAYMENT_MODES), paidOn: optionalText, reference: optionalText, execEmail: optionalText }
 const DEAL_SCHEMA: Schema = { unit: text(), unitId: text(), customer: text(), phone: contact(validPhone), email: contact(validEmail), value: NUMBER, exec: text(), stage: list(D.DEAL_STAGES), project: list(D.PROJECTS), created: DATE, execEmail: optionalText, needsVerification: OPTIONAL_NUMBER, legacy: OPTIONAL_NUMBER, placeholder: OPTIONAL_NUMBER, discountRequested: OPTIONAL_NUMBER, ...DEAL_SERVER_FIELDS }
 
@@ -100,8 +105,10 @@ function readField(spec: FieldSpec, value: unknown): string | number | undefined
     return Number.isFinite(number) ? Math.min(Math.max(number, 0), MAX_NUMBER) : undefined
   }
   if (typeof value !== 'string') return undefined
-  const trimmed = value.trim().slice(0, MAX_TEXT).trim()
-  if (spec.type === 'date') return Number.isNaN(Date.parse(trimmed)) ? undefined : trimmed
+  // Long text is kept whole: cutting it here would write the cut text back on the next edit.
+  const trimmed = spec.type === 'text' && spec.long ? value.trim() : value.trim().slice(0, MAX_TEXT).trim()
+  // 1970 is what an earlier build wrote for a missing date.
+  if (spec.type === 'date') return Number.isNaN(Date.parse(trimmed)) || (spec.blank && !(Date.parse(trimmed) > 0)) ? undefined : trimmed
   if (spec.valid && trimmed !== '' && !spec.valid(trimmed)) return undefined
   // Admin-added list items carry a generated custom id; anything else outside the built-in options is still rejected.
   return spec.options && !spec.options.includes(trimmed) && !(spec.custom && CUSTOM_ID.test(trimmed)) ? undefined : trimmed
@@ -109,7 +116,7 @@ function readField(spec: FieldSpec, value: unknown): string | number | undefined
 
 function fallback(spec: FieldSpec): string | number {
   if (spec.type === 'number') return 0
-  if (spec.type === 'date') return EPOCH
+  if (spec.type === 'date') return spec.blank ? '' : EPOCH
   return spec.type === 'text' && spec.options ? spec.options[0] : ''
 }
 
@@ -249,7 +256,7 @@ export const VISITS_STORE = createRecordsStore<D.Visit>({ storageKey: 'sterlitee
 export const PAYMENTS_STORE = createRecordsStore<D.Payment>({ storageKey: 'sterlitee.payments', schema: PAYMENT_SCHEMA, required: ['customer'], seed: [] })
 export const UNITS_STORE = createRecordsStore<D.Unit>({ storageKey: 'sterlitee.inventory', schema: UNIT_SCHEMA, required: ['unitNo'], seed: [], serverOnly: UNIT_SERVER_FIELDS })
 
-export const TASKS_STORE = createRecordsStore<D.Task>({ storageKey: 'sterlitee.tasks', schema: TASK_SCHEMA, required: ['title'], seed: [] })
+export const TASKS_STORE = createRecordsStore<D.Task>({ storageKey: 'sterlitee.tasks', schema: TASK_SCHEMA, required: ['title'], seed: [], serverOnly: TASK_SERVER_FIELDS })
 
 export type RecordId = Extract<DocumentId, 'leads' | 'deals' | 'visits' | 'payments' | 'inventory' | 'tasks'>
 type RecordsStore = ReturnType<typeof createRecordsStore<{ id: string }>>

@@ -1,5 +1,7 @@
 // Pure planning for the Google Calendar sync: no I/O, so every rule here is unit-testable.
 import { createHash } from 'node:crypto'
+import { CUSTOM_ID } from './crm/listsLib'
+import { FIRST_DATED_MS } from './crm/notifyLib'
 import { DEFAULT_CRM_BASE_URL, DEFAULT_SCHEDULING, TIME_ZONE as SCHEDULING_TIME_ZONE, type SchedulingSettings } from './crm/schedulingLib'
 
 export type CalDoc = 'tasks' | 'visits'
@@ -82,9 +84,12 @@ const addedRows = (stored: unknown): Record<string, unknown>[] => {
 export function normaliseItems(stored: { tasks?: unknown; visits?: unknown }, visitStates?: VisitStates): CalItem[] {
   const items: CalItem[] = []
   for (const row of addedRows(stored.tasks)) {
-    const kind = KINDS.find(candidate => candidate === row.kind)
+    if (row.archived === true) continue
+    // A task type the admin added syncs as an ordinary task.
+    const kind = KINDS.find(candidate => candidate === row.kind) ?? (CUSTOM_ID.test(text(row.kind)) ? 'task' : undefined)
     const start = text(row.start)
-    if (!kind || !start || Number.isNaN(instantOf(start)?.getTime() ?? Date.parse(start))) continue
+    // An undated task, a stored 1970 date included, has no event; one already made is removed.
+    if (!kind || !start || !((instantOf(start)?.getTime() ?? Date.parse(start)) >= FIRST_DATED_MS)) continue
     items.push({ ref: `tasks:${row.id}`, doc: 'tasks', rowId: String(row.id), kind, title: text(row.title), leadId: text(row.leadId), leadName: text(row.lead), project: text(row.project), exec: text(row.exec), start, end: text(row.end), notes: text(row.notes), status: statusOf('tasks', row.status), calSync: text(row.calSync) })
   }
   for (const row of addedRows(stored.visits)) {

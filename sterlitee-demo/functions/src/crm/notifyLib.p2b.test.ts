@@ -39,9 +39,9 @@ describe('the overdue limit', () => {
 })
 
 describe('which tasks', () => {
-  it('done, cancelled and lower-case statuses are ignored; a task with no status counts as open', () => {
-    for (const status of ['Done', 'Cancelled', 'Completed']) expect(planEscalations([task({ status })], NOW, DEFAULT_ESCALATION, lead)).toEqual([])
-    expect(planEscalations([task({ status: undefined })], NOW, DEFAULT_ESCALATION, lead)).toHaveLength(1)
+  it('done and cancelled are ignored; any other status, or none, counts as open', () => {
+    for (const status of ['Done', 'Cancelled']) expect(planEscalations([task({ status })], NOW, DEFAULT_ESCALATION, lead)).toEqual([])
+    for (const status of [undefined, 'c-review1', 'Completed']) expect(planEscalations([task({ status })], NOW, DEFAULT_ESCALATION, lead)).toHaveLength(1)
   })
   it('no lead id, blank or unreadable start are skipped', () => {
     expect(planEscalations([task({ leadId: '' }), task({ leadId: '   ' }, 't2'), task({ start: '' }, 't3'), task({ start: 'soon' }, 't4'), task({ start: null }, 't5')], NOW, DEFAULT_ESCALATION, lead)).toEqual([])

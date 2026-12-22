@@ -196,8 +196,9 @@ describe('tasks store (T12.5)', () => {
     expect(load(task({ status })).status).toBe('Open')
   })
 
-  it('clips notes to 120 characters', () => {
-    expect(load(task({ notes: 'x'.repeat(130) })).notes).toHaveLength(120)
+  // Cutting on read would write the cut text back on the next edit.
+  it('keeps long notes whole', () => {
+    expect(load(task({ notes: 'x'.repeat(130) })).notes).toHaveLength(130)
   })
 
   it('omits optional fields when absent and drops a bad end date', () => {
@@ -288,13 +289,15 @@ describe('admin-added list items (T15 custom ids)', () => {
     expect(load('leads', lead({ source: 'c-NEWSPAPER' }))?.source).toBe('Walk-in')
   })
 
-  // Task kinds and statuses stay in code (plan D-d): the calendar and Tasks page only know call/meeting/task and Open/Done/Cancelled.
-  it('task kind stays closed: a custom id is not accepted', () => {
-    expect(load('tasks', task({ kind: 'c-webinar' }))?.kind).not.toBe('c-webinar')
+  // Task kinds and statuses are admin lists (plan R5): custom ids are kept, anything else is not.
+  it('task kind takes an admin-added id only', () => {
+    expect(load('tasks', task({ kind: 'c-webinar' }))?.kind).toBe('c-webinar')
+    expect(load('tasks', task({ kind: 'webinar' }))?.kind).not.toBe('webinar')
   })
 
-  it('task status stays closed: a custom id is not accepted', () => {
-    expect(load('tasks', task({ status: 'c-parked' }))?.status).not.toBe('c-parked')
+  it('task status takes an admin-added id only', () => {
+    expect(load('tasks', task({ status: 'c-parked' }))?.status).toBe('c-parked')
+    expect(load('tasks', task({ status: 'parked' }))?.status).not.toBe('parked')
   })
 
   it('payment status is not an editable list either: a custom id is not accepted', () => {

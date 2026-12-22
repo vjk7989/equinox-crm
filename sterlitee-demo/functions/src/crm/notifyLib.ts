@@ -4,14 +4,17 @@ export type Notification = { id: string; data: { toEmail: string; kind: 'lead_as
 
 export const DUE_WINDOW_MS = 15 * 60_000
 const IST_OFFSET = '+05:30'
+export const FIRST_DATED_MS = Date.UTC(1971, 0, 1)
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 const hourOf = (at: Date) => at.toISOString().slice(0, 13).replace(/\D/g, '')
 
 // Stored task times without a zone are India time, as in the calendar sync.
+// NaN for an undated task: no date, or the 1970 an earlier build stored for a missing one. It is never due or late.
 export const startMs = (value: unknown): number => {
   const raw = text(value)
-  return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : raw + IST_OFFSET)
+  const at = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : raw + IST_OFFSET)
+  return at >= FIRST_DATED_MS ? at : Number.NaN
 }
 
 // The new owner is told when a lead is created for them or handed to them; the id makes a replay overwrite, not duplicate.
@@ -22,6 +25,9 @@ export function planAssignment(before: Row | null, after: Row | null, leadId: st
   return { id: `${leadId}-assign-${toEmail}-${hourOf(at)}`, data: { toEmail, kind: 'lead_assigned', leadId, title: name ? `New lead assigned: ${name}` : 'New lead assigned', at: at.toISOString(), read: false } }
 }
 
+// A task in any other status, an admin-added one included, is still to be done.
+export const CLOSED_TASK_STATUSES = ['Done', 'Cancelled']
+
 // Open tasks starting in the next 15 minutes; the fixed id means each task notifies once however often the job runs.
 export function planDueTasks(tasks: { id: string; data: Row }[], now: Date): Notification[] {
   const from = now.getTime()
@@ -29,7 +35,7 @@ export function planDueTasks(tasks: { id: string; data: Row }[], now: Date): Not
   for (const { id, data } of tasks) {
     const start = startMs(data.start)
     const toEmail = text(data.execEmail).toLowerCase()
-    if ((data.status !== 'Open' && data.status !== undefined) || !toEmail || Number.isNaN(start) || start < from || start >= from + DUE_WINDOW_MS) continue
+    if (data.archived === true || CLOSED_TASK_STATUSES.includes(String(data.status)) || !toEmail || Number.isNaN(start) || start < from || start >= from + DUE_WINDOW_MS) continue
     planned.push({ id: `${id}-due`, data: { toEmail, kind: 'task_due', leadId: text(data.leadId), title: text(data.title) || 'Task due soon', at: now.toISOString(), read: false } })
   }
   return planned
@@ -52,7 +58,7 @@ export function sanitizeEscalation(raw: unknown): EscalationSettings {
   }
 }
 
-type Employee = { email?: unknown; managerEmail?: unknown; managerEmpId?: unknown; status?: unknown; id?: string }
+export type Employee = { email?: unknown; managerEmail?: unknown; managerEmpId?: unknown; status?: unknown; id?: string }
 
 // The owner's team lead from the HR reporting line (manager employee id first, then the manager email); '' when none is set,
 // or when the lead has left HR (exited) or is deactivated in access (`inactive`), so the managers hear about it instead.
@@ -106,7 +112,7 @@ export function planEscalations(tasks: { id: string; data: Row }[], now: Date, s
     const start = startMs(data.start)
     const leadId = text(data.leadId)
     // Overdue by more than the limit: a task exactly that late is not escalated yet.
-    if (!settings.enabled || (data.status !== 'Open' && data.status !== undefined) || !leadId || Number.isNaN(start) || start >= limit || start < oldest) continue
+    if (!settings.enabled || data.archived === true || CLOSED_TASK_STATUSES.includes(String(data.status)) || !leadId || Number.isNaN(start) || start >= limit || start < oldest) continue
     const owner = text(data.execEmail).toLowerCase()
     const recipients = [...new Set(recipientsOf(owner).map(email => email.toLowerCase()).filter(email => email && email !== owner))]
     if (!recipients.length) continue

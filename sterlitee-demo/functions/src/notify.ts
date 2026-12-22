@@ -3,7 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { isArchivedLead } from './archived'
-import { DUE_WINDOW_MS, planAssignment, planDueTasks } from './crm/notifyLib'
+import { CLOSED_TASK_STATUSES, DUE_WINDOW_MS, planAssignment, planDueTasks } from './crm/notifyLib'
 
 const ALREADY_EXISTS = 6
 
@@ -16,7 +16,7 @@ export const notifyTasksDue = onSchedule({ schedule: 'every 15 minutes', timeZon
   const db = getFirestore()
   const now = new Date()
   // Stored starts may be local or UTC strings, so the day-wide prefilter is done in code; open tasks are few.
-  const open = await db.collection('crm_tasks').where('status', '==', 'Open').get()
+  const open = await db.collection('crm_tasks').where('status', 'not-in', CLOSED_TASK_STATUSES).get()
   const horizon = now.getTime() + DUE_WINDOW_MS
   const due = open.docs.map(row => ({ id: row.id, data: row.data() })).filter(row => Date.parse(String(row.data.start)) < horizon + 24 * 3_600_000)
   // Tasks of archived leads stay open (a restored lead gets them back) but raise no reminder.

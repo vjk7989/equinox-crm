@@ -1,0 +1,17 @@
+/* Tasks screens: spacing and the few controls the shared styles do not cover. */
+.tasks-page{display:flex;flex-direction:column;align-items:stretch;gap:var(--sp-3)}
+.pad.tasks-page>*{flex-shrink:0;width:100%;min-width:0;box-sizing:border-box;margin-block:0}
+.tsk-form{min-width:0;display:flex;flex-direction:column;gap:var(--sp-3)}
+.tsk-form>*{margin:0}
+.tsk-form>.btn{align-self:flex-start}
+.tsk-form .ds-field textarea{width:100%;box-sizing:border-box}
+.tsk-gap{display:flex;flex-direction:column;gap:var(--sp-3);margin-bottom:var(--sp-3)}
+.tsk-recurring{justify-content:center}
+@media(max-width:600px),(pointer:coarse){
+.tasks-page .btn,.tsk-form .btn,.tasks-page select,.tsk-form select,.tsk-form input:not([type=checkbox]):not([type=radio]){min-height:var(--h-touch)}
+.tasks-page summary,.tsk-form summary,.tasks-page .hr-check,.tsk-form .hr-check{min-height:var(--h-touch)}
+.tsk-form .ico{min-width:var(--h-touch);min-height:var(--h-touch)}
+}
+.tasks-page .hr-actions .btn{height:auto;flex:0 1 auto;white-space:normal;padding-block:6px}
+/* Keeps a title readable on tablets; phones already give it its own line. */
+@media(min-width:601px){.tasks-page .task{flex-wrap:wrap}.tasks-page .task .tt{flex:1 1 170px}}

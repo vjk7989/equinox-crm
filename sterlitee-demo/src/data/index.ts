@@ -26,4 +26,4 @@ export const MILESTONES = ids(DEFAULT_LISTS.milestones)
 export interface Payment { id: string; booking: string; customer: string; milestone: string; due: string; amount: number; paid: number; status: string; mode: string }
 export const TASK_KINDS = ['call','meeting','task'] as const
 export const TASK_STATUS = ['Open','Done','Cancelled'] as const
-export interface Task { id: string; title: string; kind: string; leadId?: string; lead?: string; exec: string; start: string; end?: string; status: string; notes?: string; calSync?: string }
+export interface Task { id: string; title: string; kind: string; leadId?: string; lead?: string; exec: string; start: string; end?: string; status: string; notes?: string; calSync?: string; teamEmails?: string[]; priority?: string; departmentId?: string; projectId?: string; archived?: number; approvalRequired?: number; dependsOn?: string[]; approvalId?: string; closedBy?: string; recurrenceId?: string; workflowRunId?: string; workflowStep?: number; closePending?: number; visibleTo?: string[] }

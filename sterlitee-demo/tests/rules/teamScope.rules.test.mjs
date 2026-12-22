@@ -86,7 +86,8 @@ describe.each(ROWS)('%s', name => {
     if (name === 'crm_leads') return assertSucceeds(change('other'))
     await assertFails(change('other'))
     await assertFails(deleteDoc(doc(as(LEAD), `${name}/other`)))
-    await assertSucceeds(deleteDoc(doc(as(LEAD), `${name}/team`)))
+    // Tasks are archived, never deleted.
+    await (name === 'crm_tasks' ? assertFails : assertSucceeds)(deleteDoc(doc(as(LEAD), `${name}/team`)))
   })
 
   it('no client sets, changes or removes visibleTo', async () => {

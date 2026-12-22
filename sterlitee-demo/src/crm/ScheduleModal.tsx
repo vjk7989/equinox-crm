@@ -5,18 +5,17 @@ import { Banner } from '../ui/Banner'
 import { Button } from '../ui/Button'
 import { Segmented } from '../ui/Segmented'
 import { SCHEDULE_KINDS } from '../../functions/src/crm/schedulingLib'
-import { activeItems } from '../../functions/src/crm/listsLib'
+import { activeItems, labelOf } from '../../functions/src/crm/listsLib'
 import { useCrmSettings } from './crmSettings'
 import { fromInput, toInputDateTime } from '../data/util'
 import { useSubmit } from './useSubmit'
 import { scheduleErrorField } from './scheduleFields'
 import { followUpDay } from './followUp'
-import { buildScheduledRow, kindLabel, titleMissing, kindMinutes, type ScheduleInput, type ScheduleKind } from './schedule'
+import { buildScheduledRow, taskKindLabel, titleMissing, kindMinutes, type ScheduleInput, type ScheduleKind } from './schedule'
 
 type ScheduleLead = { id: string; name: string; project?: string; exec?: string }
-type ScheduleModalProps = { lead?: ScheduleLead; initialKind?: ScheduleKind; staffNames: string[]; lockExec?: string; task?: Record<string, any>; onClose: () => void; onSave: (input: ScheduleInput) => void | Promise<void> }
+type ScheduleModalProps = { lead?: ScheduleLead; initialKind?: ScheduleKind; staffNames: string[]; lockExec?: string; task?: Record<string, any>; statusLocked?: boolean; onClose: () => void; onSave: (input: ScheduleInput, initial: ScheduleInput) => void | Promise<void> }
 
-const KINDS: readonly ScheduleKind[] = SCHEDULE_KINDS
 const MAX_NOTES = 120
 const MAX_TITLE = 120
 
@@ -30,17 +29,22 @@ const nextHour = () => {
 // Minutes between a task's start and end, so an edit keeps the duration it was saved with.
 const taskMinutes = (task: Record<string, any>) => Math.round((Date.parse(task.end) - Date.parse(task.start)) / 60000)
 
-export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec, task, onClose, onSave }: ScheduleModalProps) {
+export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec, task, statusLocked, onClose, onSave }: ScheduleModalProps) {
   const { scheduling, lists } = useCrmSettings()
   const projects = activeItems(lists.projects)
   const editing = Boolean(task)
-  const [kind, setKind] = useState<ScheduleKind>(task?.kind ?? initialKind)
+  // Admin task types join the built-in ones; a hidden type stays only on the task that already has it.
+  const kinds = [...SCHEDULE_KINDS, ...lists.taskKinds.map(item => item.id).filter(id => !(SCHEDULE_KINDS as readonly string[]).includes(id))] as ScheduleKind[]
+  const shownKinds = kinds.filter(item => item === task?.kind || lists.taskKinds.find(entry => entry.id === item)?.active !== false)
+  const kindLabel = (item: ScheduleKind, settings: typeof scheduling) => taskKindLabel(item, settings, lists.taskKinds)
+  const [kind, setKind] = useState<ScheduleKind>(() => task?.kind ?? (shownKinds.includes(initialKind) ? initialKind : shownKinds[0]))
   const [start, setStart] = useState(() => (task?.start ? toInputDateTime(String(task.start)) : nextHour()))
   const [minutes, setMinutes] = useState(() => (task && taskMinutes(task) > 0 ? taskMinutes(task) : kindMinutes(task?.kind ?? initialKind, scheduling)))
   const [exec, setExec] = useState(task?.exec ?? lockExec ?? lead?.exec ?? staffNames[0] ?? '')
   const [title, setTitle] = useState(String(task?.title ?? ''))
   const [titleTouched, setTitleTouched] = useState(false)
-  const [status, setStatus] = useState<'Open' | 'Done'>(task?.status === 'Done' ? 'Done' : 'Open')
+  const [status, setStatus] = useState(String(task?.status ?? 'Open'))
+  const [priority, setPriority] = useState('')
   const leadName = task ? String(task.lead ?? '') : lead?.name ?? ''
   const masked = usePhoneMasked()
   const missingTitle = titleMissing({ kind, title, leadName })
@@ -59,17 +63,21 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
   const titleLocked = own.locked(title)
   const execOptions = staffNames.includes(exec) || !exec ? staffNames : [exec, ...staffNames]
   const pickKind = (next: ScheduleKind) => { setKind(next); setMinutes(kindMinutes(next, scheduling)) }
+  const inputNow = (): ScheduleInput => ({ kind, leadId: task ? String(task.leadId ?? '') : lead?.id ?? '', leadName, project: kind === 'site_visit' ? project : '', start: fromInput(start), minutes, exec, notes, title, status, kindName: kindLabel(kind, scheduling), priority })
+  // What the form opened with, so an edit can tell what was changed.
+  const [initial] = useState(inputNow)
   const save = () => {
-    const input: ScheduleInput = { kind, leadId: task ? String(task.leadId ?? '') : lead?.id ?? '', leadName, project: kind === 'site_visit' ? project : '', start: fromInput(start), minutes, exec, notes, title, status }
+    const input = inputNow()
     if (missingTitle) return setTitleTouched(true)
     const built = buildScheduledRow(input, Date.now(), scheduling)
     if ('error' in built) return setError(built.error)
-    void submit(() => onSave(input))
+    void submit(() => onSave(input, initial))
   }
   return (
     <Dialog title={editing ? 'Edit task' : `Schedule${lead ? ` for ${maskName(masked, lead.name)}` : ''}`} onClose={onClose} busy={busy}
       footer={requestClose => <><Button disabled={busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={missingTitle} onClick={save}>{saveError ? 'Retry' : editing ? 'Save changes' : kind === 'site_visit' ? 'Schedule visit' : `Add ${kindLabel(kind, scheduling).toLowerCase()}`}</Button></>}>
-          <label className="in"><span>Type</span><select value={kind} onChange={event => pickKind(event.target.value as ScheduleKind)}>{KINDS.filter(item => !editing || item !== 'site_visit').map(item => <option key={item} value={item}>{kindLabel(item, scheduling)}</option>)}</select></label>
+          <label className="in"><span>Type</span><select value={kind} onChange={event => pickKind(event.target.value as ScheduleKind)}>{shownKinds.filter(item => !editing || item !== 'site_visit').map(item => <option key={item} value={item}>{kindLabel(item, scheduling)}</option>)}</select></label>
+          {!editing && kind !== 'site_visit' && <label className="in"><span>Priority</span><select value={priority} onChange={event => setPriority(event.target.value)}><option value="">–</option>{activeItems(lists.taskPriorities).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
           {kind !== 'site_visit' && <label className="in"><span>Title{!leadName && <> <i className="req">required</i></>}</span>
             <input value={own.hide(title)} readOnly={titleLocked} maxLength={MAX_TITLE} placeholder={leadName ? `${kindLabel(kind, scheduling)}: ${maskName(masked, leadName)}` : 'What needs doing?'} aria-required={!leadName || undefined} aria-invalid={missingTitle && titleTouched ? true : undefined} aria-describedby={missingTitle && titleTouched ? 'sch-err-title' : undefined}
               onChange={event => { setTitle(own.restore(event.target.value, title)); setTitleTouched(true); setError('') }} onBlur={() => setTitleTouched(true)} />
@@ -82,8 +90,8 @@ export function ScheduleModal({ lead, initialKind = 'call', staffNames, lockExec
           <label className="in"><span>Time</span><input type="time" {...describe('start')} value={start.slice(11, 16)} onChange={event => { setStart(`${start.slice(0, 10)}T${event.target.value}`); setError('') }} /></label>
           <label className="in"><span>For</span><select {...describe('exec')} value={exec} disabled={Boolean(lockExec) || editing} onChange={event => setExec(event.target.value)}>{execOptions.map(name => <option key={name}>{name}</option>)}</select>{fieldError('exec')}</label>
           {kind === 'site_visit' && <label className="in"><span>Project</span><select {...describe('project')} value={project} onChange={event => setProject(event.target.value)}>{projects.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>{fieldError('project')}</label>}
-          <label className="in"><span>Notes (optional)</span><textarea rows={3} maxLength={MAX_NOTES} value={notes} onChange={event => setNotes(event.target.value)} /></label>
-          {editing && <label className="in"><span>Status</span><select value={status} onChange={event => setStatus(event.target.value as 'Open' | 'Done')}><option>Open</option><option>Done</option></select></label>}
+          <label className="in"><span>Notes (optional)</span><textarea rows={3} maxLength={editing ? undefined : MAX_NOTES} value={notes} onChange={event => setNotes(event.target.value)} /></label>
+          {editing && <label className="in"><span>Status</span><select value={status} disabled={statusLocked} onChange={event => setStatus(event.target.value)}>{!lists.taskStatuses.some(item => item.id === status && item.active) && <option value={status}>{labelOf(lists.taskStatuses, status)}</option>}{activeItems(lists.taskStatuses).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
           <details key={field === 'minutes' ? 'open' : 'closed'} open={field === 'minutes'}><summary>More options</summary>
             <label className="in"><span>Duration (minutes)</span><input type="number" {...describe('minutes')} inputMode="numeric" min={scheduling.minMinutes} max={scheduling.maxMinutes} value={minutes} onChange={event => setMinutes(Number(event.target.value))} />{fieldError('minutes')}</label>
           </details>

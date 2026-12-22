@@ -38,7 +38,7 @@ const ref = (path: string): any => ({
 const query = (name: string, tests: ((row: Data) => boolean)[] = []): any => {
   const found = () => [...docs.keys()].filter(path => path.startsWith(`${name}/`) && !path.slice(name.length + 1).includes('/') && tests.every(test => test(docs.get(path)!)))
   return {
-    where: (field: string, op: string, value: any) => query(name, [...tests, row => (op === 'in' ? value.includes(row[field]) : op === 'array-contains' ? (row[field] ?? []).includes(value) : row[field] === value)]),
+    where: (field: string, op: string, value: any) => query(name, [...tests, row => (op === 'in' ? value.includes(row[field]) : op === 'not-in' ? row[field] !== undefined && !value.includes(row[field]) : op === 'array-contains' ? (row[field] ?? []).includes(value) : row[field] === value)]),
     // Descending only: the one order the callers ask for.
     orderBy: (field: string) => ({ limit: (count: number) => ({ get: async () => ({ docs: found().sort((a, b) => String(docs.get(b)![field]).localeCompare(String(docs.get(a)![field]))).slice(0, count).map(snap) }) }) }),
     get: async () => ({ docs: found().map(snap) }),

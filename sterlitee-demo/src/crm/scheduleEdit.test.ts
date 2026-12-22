@@ -39,7 +39,9 @@ describe('editing a task', () => {
     for (const prefill of ['task?.kind', 'task?.start', 'task?.title', 'task?.notes', 'task?.status', 'task?.exec', 'taskMinutes(task)']) expect(modal).toContain(prefill)
     expect(modal).toContain("editing ? 'Save changes'")
     const page = read('../pages/Tasks.tsx')
-    expect(page).toContain('actions.patchTask(editing.id, result.changes)')
+    // Through changeTask, which hands a guarded close to the server and patches the rest.
+    expect(page).toContain('?? editing.row, result.changes)')
+    expect(page).toContain('actions.patchTask(String(row.id), patch)')
   })
   it('the row has an Edit button with an aria-label, and no rules change was needed', () => {
     const page = read('../pages/Tasks.tsx')

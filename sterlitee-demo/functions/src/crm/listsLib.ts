@@ -34,6 +34,10 @@ export type Lists = {
   cities: ConfigItem[]
   budgetRanges: ConfigItem[]
   channelPartners: ConfigItem[]
+  taskKinds: ConfigItem[]
+  taskStatuses: ConfigItem[]
+  // The order is the sort order, highest last.
+  taskPriorities: ConfigItem[]
   leadTags: ConfigItem[]
   unitTags: ConfigItem[]
   dealTags: ConfigItem[]
@@ -114,6 +118,9 @@ const defaultLists = (): Lists => ({
   cities: plain('Electronic City', 'Bengaluru', 'Hosur', 'Sarjapur', 'Attibele', 'Chandapura', 'HSR Layout', 'Bommanahalli', 'Other'),
   budgetRanges: plain('Under ₹50L', '₹50L–1Cr', '₹1–1.5Cr', '₹1.5–2Cr', '₹2Cr+'),
   channelPartners: plain(),
+  taskKinds: plain('call', 'meeting', 'task'),
+  taskStatuses: plain('Open', 'Done', 'Cancelled'),
+  taskPriorities: plain('low', 'normal', 'high', 'urgent'),
   leadTags: plain(),
   unitTags: plain(),
   dealTags: plain(),
@@ -169,9 +176,10 @@ const REQUIRED_ACTIVE: Partial<Record<ListName, string[]>> = {
   dealStages: ['Enquiry'],
   unitStatuses: ['Available', BOOKED_UNIT_STATUS],
   visitStatuses: ['Scheduled', 'Cancelled'],
+  taskStatuses: ['Open', 'Done', 'Cancelled'],
 }
 
-const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties', 'buyerTypes', 'kycDocs', 'chargeTypes', 'loanSteps', 'registrationSteps', 'handoverItems', 'warranties', 'serviceCategories', 'serviceStatuses', 'entityKinds', 'projectTypes', 'departments', 'expenseHeads', 'vendorKinds']
+const LIST_NAMES: ListName[] = ['sources', 'configs', 'projects', 'temperatures', 'dealStages', 'unitStatuses', 'visitStatuses', 'paymentModes', 'milestones', 'cities', 'budgetRanges', 'channelPartners', 'taskKinds', 'taskStatuses', 'taskPriorities', 'leadTags', 'unitTags', 'dealTags', 'customerTags', 'agreementStatuses', 'registrationStatuses', 'constructionStatuses', 'restrictionTypes', 'ownerParties', 'buyerTypes', 'kycDocs', 'chargeTypes', 'loanSteps', 'registrationSteps', 'handoverItems', 'warranties', 'serviceCategories', 'serviceStatuses', 'entityKinds', 'projectTypes', 'departments', 'expenseHeads', 'vendorKinds']
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
@@ -276,7 +284,7 @@ export function sanitizeLists(raw: unknown): Lists {
   return lists
 }
 
-const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties', buyerTypes: 'Buyer types', kycDocs: 'KYC documents', chargeTypes: 'Charge types', loanSteps: 'Loan steps', registrationSteps: 'Registration steps', handoverItems: 'Handover items', warranties: 'Warranties', serviceCategories: 'Service categories', serviceStatuses: 'Service statuses', entityKinds: 'Entity kinds', projectTypes: 'Project types', departments: 'Departments', expenseHeads: 'Expense heads', vendorKinds: 'Vendor kinds' }
+const LIST_TITLES: Record<ListName, string> = { sources: 'Lead sources', configs: 'Configurations', projects: 'Projects', temperatures: 'Temperatures', dealStages: 'Deal stages', unitStatuses: 'Unit statuses', visitStatuses: 'Visit statuses', paymentModes: 'Payment modes', milestones: 'Milestones', cities: 'Cities and areas', budgetRanges: 'Budget ranges', channelPartners: 'Channel partners', taskKinds: 'Task types', taskStatuses: 'Task statuses', taskPriorities: 'Task priorities', leadTags: 'Lead tags', unitTags: 'Villa tags', dealTags: 'Deal tags', customerTags: 'Customer tags', agreementStatuses: 'Agreement statuses', registrationStatuses: 'Registration statuses', constructionStatuses: 'Construction statuses', restrictionTypes: 'Restriction types', ownerParties: 'Owner parties', buyerTypes: 'Buyer types', kycDocs: 'KYC documents', chargeTypes: 'Charge types', loanSteps: 'Loan steps', registrationSteps: 'Registration steps', handoverItems: 'Handover items', warranties: 'Warranties', serviceCategories: 'Service categories', serviceStatuses: 'Service statuses', entityKinds: 'Entity kinds', projectTypes: 'Project types', departments: 'Departments', expenseHeads: 'Expense heads', vendorKinds: 'Vendor kinds' }
 
 // Every list a dropdown field can point at: the built-in ones by name, the admin's by id.
 export const selectableLists = (lists: Lists): { id: string; label: string }[] => [

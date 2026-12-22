@@ -109,14 +109,18 @@ service firebase.storage {
           : ['admin', 'manager', 'executive', 'accounts']);
     }
     function recordPath(entity, recordId) { return /databases/(default)/documents/$('crm_' + entity)/$(recordId); }
+    // A task's team members reach its files too, as they read the task in firestore.rules.
+    function onTaskTeam(entity, recordId) { return entity == 'tasks' && email() in firestore.get(recordPath(entity, recordId)).data.get('teamEmails', []); }
     function mayUseRecord(entity, recordId) {
-      return listed() && entity in ['leads', 'deals', 'visits', 'tasks', 'payments', 'units'] && (crmRole() in readRoles(entity))
-        && firestore.exists(recordPath(entity, recordId))
-        && (!(crmRole() in ownOnlyRoles()) || firestore.get(recordPath(entity, recordId)).data.get('execEmail', '') == email());
+      return listed() && entity in ['leads', 'deals', 'visits', 'tasks', 'payments', 'units'] && firestore.exists(recordPath(entity, recordId))
+        && (((crmRole() in readRoles(entity))
+            && (!(crmRole() in ownOnlyRoles()) || firestore.get(recordPath(entity, recordId)).data.get('execEmail', '') == email()))
+          || onTaskTeam(entity, recordId));
     }
     match /custom/{entity}/{recordId}/{fieldId}/{file} {
       allow read: if mayUseRecord(entity, recordId);
-      allow create, update: if mayUseRecord(entity, recordId) && crmRole() in ['admin', 'manager', 'executive'] && request.resource.size <= 10 * 1024 * 1024;
+      allow create, update: if mayUseRecord(entity, recordId) && crmRole() in ['admin', 'manager', 'executive'] && request.resource.size <= 10 * 1024 * 1024
+        && (entity != 'tasks' || fieldId != 'files' || request.resource.contentType in ['application/pdf', 'image/jpeg', 'image/png']);
       allow delete: if mayUseRecord(entity, recordId) && crmRole() in ['admin', 'manager', 'executive'];
     }
     // HR files: HR uploads documents; letters and payslips are written by the server only. Staff read their own.

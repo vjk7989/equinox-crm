@@ -19,6 +19,9 @@ const isFinance = (row: ApprovalRow) => FINANCE_APPROVAL_TYPES.includes(row.type
 const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || row.type === 'meta-budget' ? inr(value) : row.type === 'receipt-cancel' ? inr(value / 100) : isFinance(row) ? inrExact(value / 100) : String(value))
 
 // The page's own role and settings, so the card needs no other context to hide numbers inside names.
+// Task and workflow requests carry the title in their first note; their subject id means nothing to a reader.
+const titleOf = (row: ApprovalRow) => (row.type === 'task-close' || row.type === 'workflow-step' ? row.log[0]?.note?.replace(/^Close task: /, '') : '')
+
 function useShownName() {
   const { role } = useCrm()
   const masked = isPhoneMasked(useCrmSettings().security?.maskedRoles ?? [], role.id)
@@ -50,7 +53,7 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
     })
   }
   const shownName = useShownName()
-  const what = asking === 'reduce' ? `${approvalLabel(row.type)} ${shownName(row.subjectId)} at ${money(row, Number(reduced))} instead of ${money(row, row.amount)}` : `${approvalLabel(row.type)} ${shownName(row.subjectId)}${row.amount > 0 ? ` for ${money(row, row.amount)}` : ''}`
+  const what = asking === 'reduce' ? `${approvalLabel(row.type)} ${shownName(titleOf(row) || row.subjectId)} at ${money(row, Number(reduced))} instead of ${money(row, row.amount)}` : `${approvalLabel(row.type)} ${shownName(titleOf(row) || row.subjectId)}${row.amount > 0 ? ` for ${money(row, row.amount)}` : ''}`
   return (
     <>
       <div className="ap-acts">
@@ -88,7 +91,7 @@ function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: Approv
   const shownName = useShownName()
   return (
     <li><Panel><div className="ap-body">
-      <div className="ap-top"><Badge color="blue">{approvalLabel(row.type)}</Badge><b>{shownName(row.subjectId)}</b></div>
+      <div className="ap-top"><Badge color="blue">{approvalLabel(row.type)}</Badge><b>{shownName(titleOf(row) || row.subjectId)}</b></div>
       {row.amount > 0 && <div className="ap-amt">{money(row, row.amount)}{row.amount !== row.requestedAmount && <small>Requested {money(row, row.requestedAmount)}</small>}</div>}
       {row.payload && <div>{shownName(payloadText(row.payload, partyLabels))}</div>}
       <div className="muted">Requested by {row.requestedBy}{row.log[0]?.at ? ` · ${ageText(row.log[0].at, Date.now())}` : ''} · {row.status}</div>

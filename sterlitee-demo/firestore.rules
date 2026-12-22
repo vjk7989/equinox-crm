@@ -197,11 +197,41 @@ service cloud.firestore {
       allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && teamWrites(resource.data) && updateOk(resource.data, request.resource.data) && checkInOk(resource.data, request.resource.data);
       allow delete: if crmWriter() && ownsTarget(resource.data) && teamWrites(resource.data);
     }
+    // A team member reads the task, whatever their role or team scope. Comments and history follow the task.
+    function readsTask(data) { return readsRow(data) || (listed() && email() in data.get('teamEmails', [])); }
+    // Written by the task and workflow callables only: a browser must not be able to skip approval or dependencies.
+    function taskServerKeys() { return ['dependsOn', 'approvalRequired', 'approvalId', 'closedBy', 'recurrenceId', 'workflowRunId', 'workflowStep', 'closePending']; }
+    // A task that needs approval or waits on others is closed by the taskClose callable.
+    function closeOk(before, after) {
+      return after.get('status', '') != 'Done' || before.get('status', '') == 'Done'
+        || (before.get('approvalRequired', false) != true && before.get('dependsOn', []).size() == 0);
+    }
     match /crm_tasks/{id} {
-      allow read: if readsRow(resource.data);
-      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data);
-      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && teamWrites(resource.data) && updateOk(resource.data, request.resource.data);
-      allow delete: if crmWriter() && ownsTarget(resource.data) && teamWrites(resource.data);
+      allow read: if readsTask(resource.data);
+      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data)
+        && !request.resource.data.keys().hasAny(taskServerKeys());
+      allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && teamWrites(resource.data) && updateOk(resource.data, request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(taskServerKeys()) && closeOk(resource.data, request.resource.data);
+      // Tasks are archived, never deleted.
+      allow delete: if false;
+      // exists() first: an admin's test never looks at the data, so a missing task would pass.
+      function readsParent() {
+        return exists(/databases/$(database)/documents/crm_tasks/$(id)) && readsTask(get(/databases/$(database)/documents/crm_tasks/$(id)).data);
+      }
+      // Comments are a record: added once, never changed.
+      function commentOk(data) {
+        return data.keys().hasOnly(['text', 'by', 'byName', 'at']) && data.text is string && data.text.size() > 0 && data.text.size() <= 1000
+          && data.by == email() && data.byName is string && data.at == request.time;
+      }
+      match /comments/{c} {
+        allow read: if readsParent();
+        allow create: if readsParent() && commentOk(request.resource.data);
+        allow update, delete: if false;
+      }
+      match /history/{entryId} {
+        allow read: if readsParent();
+        allow write: if false;
+      }
     }
 
     // Payments: admin, accounts and manager only (read and write). What was received (paid, status, paidOn, mode, reference) is written only by the recordReceipt and approval functions.
@@ -369,7 +399,6 @@ service cloud.firestore {
     match /work_reports/{id} { allow read, write: if false; }
     match /workflows/{id=**} { allow read, write: if false; }
     match /workflow_runs/{id} { allow read, write: if false; }
-    match /crm_tasks/{taskId}/history/{id} { allow read, write: if false; }
 
     // Public portal settings (service categories) are written by the portalConfigSync trigger and portalConfigRefresh only.
     match /portal_config/{id} { allow read: if listed() || portalId() != ''; allow write: if false; }

@@ -18,8 +18,12 @@ describe('saving any settings section', () => {
     expect(marketing.alerts.email).toBe(true)
     expect(rest).toEqual(expected)
   })
-  it.each(['tasks', 'command', 'some-later-key'])('keeps the %s key', key => {
+  it.each(['command', 'some-later-key'])('keeps the %s key', key => {
     expect(saveSection({ ...stored, [key]: { level: 7 } })[key]).toEqual({ level: 7 })
+  })
+  it('keeps task settings, and keys inside them it does not know', () => {
+    const tasks = { reportDaysBack: 3, manageRoles: ['hr'], escalationSteps: [{ afterHours: 4, level: 2, role: '' }], level: 7 }
+    expect(saveSection({ ...stored, tasks }).tasks).toEqual(tasks)
   })
   it('another section’s save keeps marketing', () => {
     const marketing = { ...DEFAULT_MARKETING, sourceGroups: [], alerts: { budgetPercents: [], cplPaise: 1, inApp: false, email: true } }

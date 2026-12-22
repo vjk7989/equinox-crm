@@ -16,10 +16,10 @@ const fake = vi.hoisted(() => {
       update: async (data: Data) => { docs.set(path, { ...docs.get(path), ...data }) },
     }
   }
-  const query = (name: string, filters: [string, unknown][] = []): any => ({
-    where: (field: string, _op: string, value: unknown) => query(name, [...filters, [field, value]]),
+  const query = (name: string, filters: [string, string, unknown][] = []): any => ({
+    where: (field: string, op: string, value: unknown) => query(name, [...filters, [field, op, value]]),
     get: async () => {
-      const found = [...docs.keys()].filter(path => path.startsWith(`${name}/`) && path.split('/').length === 2 && filters.every(([field, value]) => docs.get(path)![field] === value)).sort().map(snap)
+      const found = [...docs.keys()].filter(path => path.startsWith(`${name}/`) && path.split('/').length === 2 && filters.every(([field, op, value]) => (op === 'not-in' ? !(value as unknown[]).includes(docs.get(path)![field]) : docs.get(path)![field] === value))).sort().map(snap)
       return { docs: found, empty: !found.length }
     },
   })

@@ -11,6 +11,7 @@ import { DEFAULT_WA_BOT, sanitizeBot, type WaBotSettings } from '../../functions
 import { DEFAULT_META_MANAGE, sanitizeMetaManage, type MetaManageSettings } from '../../functions/src/metaManageDefaults'
 import { DEFAULT_GOOGLE_ADS, sanitizeGoogleAds, type GoogleAdsSettings } from '../../functions/src/googleAdsLib'
 import { DEFAULT_FINANCE, sanitizeFinance, type FinanceSettings } from '../../functions/src/crm/financeSettingsLib'
+import { DEFAULT_TASK_SETTINGS, sanitizeTaskSettings, type TaskSettings } from '../../functions/src/tasks/taskSettingsLib'
 import { sanitizeCommission, type CommissionSettings } from '../../functions/src/crm/commissionLib'
 import { freshDefaultLists, sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { freshDefaultFieldDefs, sanitizeFieldDefs, type FieldDef } from '../../functions/src/crm/customFieldsLib'
@@ -77,6 +78,7 @@ export type CrmSettings = {
   followUpShortcuts: FollowUpShortcut[]
   finance: FinanceSettings
   commission: CommissionSettings
+  tasks: TaskSettings
 }
 // Small admin-editable pick lists (call outcomes, follow-up shortcuts). An item is hidden by unticking active, never lost.
 export type QuickItem = { id: string; label: string; active: boolean }
@@ -201,6 +203,7 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
   followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS,
   finance: DEFAULT_FINANCE,
   commission: sanitizeCommission(undefined),
+  tasks: DEFAULT_TASK_SETTINGS,
   security: DEFAULT_SECURITY,
   partners: DEFAULT_PARTNERS,
   marketing: DEFAULT_MARKETING,
@@ -266,6 +269,7 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
     followUpShortcuts: sanitizeFollowUpShortcuts(stored.followUpShortcuts),
     finance: sanitizeFinance(stored.finance),
     commission: loadCommission(stored.commission),
+    tasks: { ...(isRecord(stored.tasks) ? stored.tasks : {}), ...sanitizeTaskSettings(stored.tasks) },
     security: securitySettings(stored.security),
     partners: partnerSettings(stored.partners),
     marketing: sanitizeMarketing(stored.marketing),

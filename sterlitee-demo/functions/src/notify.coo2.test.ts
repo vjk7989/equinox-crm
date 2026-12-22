@@ -135,7 +135,7 @@ describe('notifyTasksDue schedule', () => {
     await fake.handlers.schedule()
     vi.setSystemTime(new Date('2026-12-18T10:04:00.000Z'))
     await fake.handlers.schedule()
-    expect(fake.whereArgs[0]).toEqual(['status', '==', 'Open'])
+    expect(fake.whereArgs[0]).toEqual(['status', 'not-in', ['Done', 'Cancelled']])
     expect(fake.creates).toEqual(['notifications/t1-due'])
   })
   it('a zone-less IST start that is due is not dropped by the day-wide prefilter', async () => {

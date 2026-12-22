@@ -31,6 +31,8 @@ import { DEFAULT_FORMS } from './formSettings'
 const withoutTags = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id !== 'tags') // built-in tag fields: tags.oa3.test.ts
 const tagFields = <TDef extends { id: string }>(defs: TDef[]): TDef[] => defs.filter(def => def.id === 'tags')
 
+const { DEFAULT_TASK_SETTINGS } = await import('../../functions/src/tasks/taskSettingsLib')
+
 describe('CRM settings aggregator', () => {
   it('defaults are every section default', () => {
     expect(DEFAULT_CRM_SETTINGS).toEqual({
@@ -39,7 +41,7 @@ describe('CRM settings aggregator', () => {
       validation: { phoneLength: 10, countryCode: '91' }, leadViews: DEFAULT_LEAD_VIEWS, inventory: { siteMapPath: '', totalLabel: 'Total Villas' }, support: { email: '', phone: '' }, telephony: DEFAULT_TELEPHONY,
       scoring: DEFAULT_SCORING, escalation: DEFAULT_ESCALATION, assignment: DEFAULT_ASSIGN,
       approvals: DEFAULT_APPROVALS, inventoryControls: DEFAULT_INVENTORY_CONTROLS, villaTypes: DEFAULT_VILLA_TYPES,
-      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS, finance: DEFAULT_FINANCE, commission: DEFAULT_CRM_SETTINGS.commission, security: DEFAULT_SECURITY, partners: DEFAULT_PARTNERS, marketing: DEFAULT_MARKETING,
+      callOutcomes: DEFAULT_CALL_OUTCOMES, followUpShortcuts: DEFAULT_FOLLOW_UP_SHORTCUTS, finance: DEFAULT_FINANCE, commission: DEFAULT_CRM_SETTINGS.commission, security: DEFAULT_SECURITY, partners: DEFAULT_PARTNERS, marketing: DEFAULT_MARKETING, tasks: DEFAULT_TASK_SETTINGS,
     })
   })
 

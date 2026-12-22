@@ -40,6 +40,15 @@ export function planDeploy(plan, manifestNames, batchSize) {
 const onlyArg = (names) => names.map((n) => `functions:${n}`).join(',')
 
 // `deploy` is injectable so tests can fake firebase: (onlyList) => { rc, log }.
+// firebase-tools refuses, before changing anything, to turn on `retry` for a function without --force. --force also skips its
+// cost and trigger-change checks, so it is used only for the functions named in that refusal.
+export function retryPolicyNames(log, names) {
+  if (!/^Error: Pass the --force option to deploy functions with a failure policy\s*$/m.test(log)) return []
+  const listed = /The following functions will newly be retried in case of failure: (.+?)\. Retried executions/.exec(log)?.[1] ?? ''
+  const found = listed.split(',').map((item) => item.trim().replace(/\(.*$/, ''))
+  return names.filter((name) => found.includes(name))
+}
+
 export async function runDeploy({ plan, manifestNames, deploy, sleep, say, markInvoker, batchSize = 20, pauseS = 30, rounds = 3, waitS = 75 }) {
   // an invalid number would loop forever or deploy an empty --only: fall back to the defaults
   if (!(Number.isInteger(batchSize) && batchSize >= 1)) batchSize = 20
@@ -47,10 +56,16 @@ export async function runDeploy({ plan, manifestNames, deploy, sleep, say, markI
   const { batches, others } = planDeploy(plan, manifestNames, batchSize)
   const invoker = new Set()
   const pending = []
-  const attempt = async (names, label) => {
-    say(`${label}: deploying ${names.length} function(s): ${names.join(', ')}`)
-    const { rc, log } = await deploy(onlyArg(names))
+  const attempt = async (names, label, force = false) => {
+    say(`${label}: deploying ${names.length} function(s)${force ? ' with --force' : ''}: ${names.join(', ')}`)
+    const { rc, log } = await deploy(onlyArg(names), { force })
     if (rc === 0) return []
+    const policy = force ? [] : retryPolicyNames(log, names)
+    if (policy.length > 0) {
+      say(`${label}: newly retried on failure: ${policy.join(', ')}`)
+      const rest = names.filter((name) => !policy.includes(name))
+      return [...(rest.length > 0 ? await attempt(rest, `${label} (rest)`) : []), ...(await attempt(policy, `${label} (retry policy)`, true))]
+    }
     const result = classifyDeployFailure(log)
     if (!result.ok) {
       say(`${label}: not retryable (rc=${rc}): ${result.reasons.join('; ')}`)
@@ -110,8 +125,8 @@ export function loadManifestNames(relativeDir) {
   }
 }
 
-function firebaseDeploy(only, project, logFile) {
-  const result = spawnSync(bin('npx'), ['firebase', 'deploy', '--only', only, '--project', project, '--non-interactive'], { encoding: 'utf8', maxBuffer: 1 << 28 })
+function firebaseDeploy(only, project, logFile, force) {
+  const result = spawnSync(bin('npx'), ['firebase', 'deploy', '--only', only, '--project', project, '--non-interactive', ...(force ? ['--force'] : [])], { encoding: 'utf8', maxBuffer: 1 << 28 })
   const log = `${result.stdout ?? ''}${result.stderr ?? ''}`
   process.stdout.write(log)
   appendFileSync(logFile, log)
@@ -147,7 +162,7 @@ async function main(argv) {
   }
   const deploy = dryRun
     ? async (only) => (say(`firebase deploy --only ${only} --project ${project} --non-interactive`), { rc: 0, log: '' })
-    : async (only) => firebaseDeploy(only, project, logFile)
+    : async (only, options) => firebaseDeploy(only, project, logFile, options?.force === true)
   await runDeploy({
     plan,
     manifestNames,

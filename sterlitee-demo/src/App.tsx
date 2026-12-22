@@ -101,6 +101,7 @@ const RatesPage = lazyPage(() => import('./pages/Rates').then(m => m.RatesPage))
 const CrmSettingsPage = lazyPage(() => import('./pages/CrmSettings').then(m => m.CrmSettingsPage))
 const RecordPage = lazyPage(() => import('./pages/RecordPage').then(m => m.RecordPage), '')
 const ApprovalsPage = lazyPage(() => import('./pages/Approvals').then(m => m.ApprovalsPage), PAGE_LABELS.approvals)
+const Privacy = lazyPage(() => import('./privacy/Privacy').then(m => m.Privacy), PAGE_LABELS.privacy)
 const Tasks = lazyPage(() => import('./pages/Tasks').then(m => m.Tasks), PAGE_LABELS.tasks)
 const CallLogs = lazyPage(() => import('./pages/CallLogs').then(m => m.CallLogs), PAGE_LABELS['call-logs'])
 const MetaHub = lazyPage(() => import('./pages/MetaHub').then(m => m.MetaHub), PAGE_LABELS.meta)
@@ -230,6 +231,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'marketing', label: 'Marketing', icon: Megaphone },
   { id: 'approvals', label: 'Approvals', icon: ClipboardCheck },
   { id: 'team', label: 'Sales Team', icon: UserCog },
+  { id: 'privacy', label: 'Privacy', icon: ShieldCheck },
   { id: 'templates', label: 'Templates', icon: FileText },
   { id: 'lead-statuses', label: 'Statuses & stages', icon: Tags },
   { id: 'rates', label: 'Rates', icon: Tags },
@@ -340,7 +342,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   // The lists and Tasks draw their own skeleton; other pages must not read or check against rows that are not there yet.
   const waiting = allowed && recordsLoading && !(cfg && !page.split('/')[1]) && page !== 'tasks'
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'command', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
+  const workspace = [...navItems(['dashboard', 'command', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team', 'privacy']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
   const financeNav = navItems(FINANCE_PAGES)
   // Finance settings live in CRM Settings, which only admin opens.
   const openFinanceSettings = (section: string) => (role.id === 'admin' ? () => go('settings/crm/' + section) : undefined)
@@ -477,6 +479,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
         {allowed && recordConfig && openRecord && <RecordPage key={openRecord.id} record={openRecord} config={recordConfig} canAssign={seesAllRecords(role, recordConfig.module) && canCreate(role, recordConfig.module)} staff={staff} onBack={() => go(recordConfig.module)} convert={recordConfig.module === 'leads' && inventory.canBook ? { units: inventory.bookableUnits, onBook: unitId => inventory.bookUnit(unitId, openRecord.id) } : undefined} leads={store.leads} onArchive={recordConfig.module === 'leads' && role.id === 'admin' && !isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: user.email }); logAudit('record_archived', `lead ${openRecord.id} ${openRecord.name}`); go('leads') } : undefined} onRestore={recordConfig.module === 'leads' && role.id === 'admin' && isArchived(openRecord) ? async () => { await actionsFor('leads').patch(openRecord.id, { archived: 0, archivedAt: '', archivedBy: '' }); logAudit('record_restored', `lead ${openRecord.id} ${openRecord.name}`) } : undefined} />}
         {allowed && cfg && !pageParam && <ObjectView key={cfg.id} cfg={cfg} staff={staff} leads={scopeRows(role, 'leads', store.leads)} archivedLeads={scopeRows(role, 'leads', archivedLeads)} email={user.email} loading={Boolean(recordsLoading)} tasks={store.tasks} visits={store.visits} role={role} rows={scopeRows(role, cfg.id as PageId, store[cfg.id])} archivedRows={cfg.id === 'leads' && role.id === 'admin' ? archivedLeads : undefined} actions={actionsFor(cfg.id)} startOpen={newOn === cfg.id} onModalClosed={() => setNewOn(null)} />}
         {allowed && page === 'approvals' && <ApprovalsPage />}
+        {allowed && page === 'privacy' && <Privacy email={user.email} roleId={role.id} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} />}
         {allowed && page === 'tasks' && <Tasks leads={store.leads} staffNames={EN} loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} email={user.email} staff={staff} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} teamTasks={store.tasks.filter(task => (task.teamEmails as unknown as string[] | undefined)?.includes(user.email.toLowerCase()))} archivedTasks={scopeRows(role, 'tasks', everything.tasks.filter(task => task.archived === 1))} role={role} actions={{ patchLead: (id, changes) => patchLead(id, changes), patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={hrParam(page)} env={hrEnv} />}
         {allowed && pageBase === 'bookings' && <Bookings />}

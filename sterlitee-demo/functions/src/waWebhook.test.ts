@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { signWebhook } from './graphFake'
 
 type Data = Record<string, unknown>
@@ -229,5 +230,77 @@ describe('template status', () => {
     expect(get('wa_templates/welcome_en')).toMatchObject({ status: 'REJECTED', reason: 'INVALID_FORMAT' })
     await post(event('welcome', 'APPROVED', 'NONE'))
     expect(get('wa_templates/welcome_en')).toMatchObject({ status: 'APPROVED', reason: '' })
+  })
+})
+
+describe('a number staff changed on the lead made from it', () => {
+  const hash = createHash('sha1').update(KEY).digest('hex').slice(0, 10)
+  const [FIRST, NEXT] = [`L-WA-${hash}`, `L-WA-${hash}-2`]
+  const moved = (extra: Data = {}) => ({ id: FIRST, name: 'Asha', phone: '+919000000000', phoneKey: '9000000000', exec: 'Ravi', execEmail: 'ravi@x.com', ...extra })
+  const staff = (status = 'Active') => fake.docs.set('shared_documents/access', { doc: { users: [{ email: 'ravi@x.com', name: 'Ravi', status }] } })
+  const notes = () => list('lead_activities/').map(([, row]) => row as Data).filter(row => row.kind === 'note')
+
+  it('makes one new lead with the same salesperson and a note, however often it arrives', async () => {
+    staff()
+    fake.docs.set(`crm_leads/${FIRST}`, moved())
+    await post(text('n1', 'hello'))
+    await post(text('n1', 'hello'))
+    await post(text('n2', 'again'))
+    expect(get(`crm_leads/${NEXT}`)).toMatchObject({ phoneKey: KEY, exec: 'Ravi', execEmail: 'ravi@x.com' })
+    expect(list('crm_leads/')).toHaveLength(2)
+    expect(get(`crm_leads/${FIRST}`)).toEqual(moved())
+    expect(notes()).toMatchObject([{ lead_id: NEXT, body: `Possibly the same customer as lead ${FIRST}: staff changed that lead's number.` }])
+    expect(get('wa_messages/n2')).toMatchObject({ leadId: NEXT })
+  })
+
+  it('uses the normal assignment, still with the note, when the salesperson has left', async () => {
+    staff('Inactive')
+    fake.docs.set(`crm_leads/${FIRST}`, moved())
+    await post(text('n3', 'hello'))
+    expect((get(`crm_leads/${NEXT}`) as Data).execEmail).not.toBe('ravi@x.com')
+    expect(notes()).toHaveLength(1)
+  })
+
+  it('follows several merges and names the lead that is left', async () => {
+    staff()
+    fake.docs.set(`crm_leads/${FIRST}`, moved({ archived: true, mergedInto: 'b', execEmail: 'gone@x.com' }))
+    fake.docs.set('crm_leads/b', { archived: true, mergedInto: 'c' })
+    fake.docs.set('crm_leads/c', { phoneKey: '9000000001', exec: 'Ravi', execEmail: 'ravi@x.com' })
+    await post(text('n4', 'hello'))
+    expect(get(`crm_leads/${NEXT}`)).toMatchObject({ exec: 'Ravi' })
+    expect(notes()).toMatchObject([{ body: "Possibly the same customer as lead c: staff changed that lead's number." }])
+  })
+
+  it.each([
+    ['it was erased', { [FIRST]: moved({ erasedAt: 'x' }) }],
+    ['it was archived', { [FIRST]: moved({ archived: true }) }],
+    ['it was merged into a lead that was erased', { [FIRST]: moved({ mergedInto: 'b' }), b: { erasedAt: 'x', execEmail: 'ravi@x.com' } }],
+    ['it was merged into a lead that is archived', { [FIRST]: moved({ mergedInto: 'b' }), b: { archived: true, execEmail: 'ravi@x.com' } }],
+    ['the merges loop', { [FIRST]: moved({ mergedInto: 'b' }), b: { mergedInto: FIRST } }],
+    ['a merge points at a missing lead', { [FIRST]: moved({ mergedInto: 'nowhere' }) }],
+    ['there are too many merges', { [FIRST]: moved({ mergedInto: 'm0' }), ...Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`m${at}`, { mergedInto: `m${at + 1}` }])), m12: moved() }],
+  ])('stores the message on a new lead with the normal assignment and no note when %s', async (_why, leads) => {
+    staff()
+    for (const [id, row] of Object.entries(leads)) fake.docs.set(`crm_leads/${id}`, row as Data)
+    await post(text('n5', 'hello'))
+    expect(get('wa_messages/n5')).toMatchObject({ leadId: NEXT })
+    expect((get(`crm_leads/${NEXT}`) as Data).execEmail).not.toBe('ravi@x.com')
+    expect(notes()).toEqual([])
+    for (const [id, row] of Object.entries(leads)) expect(get(`crm_leads/${id}`)).toEqual(row)
+  })
+
+  it('a live lead already holding the old number wins', async () => {
+    fake.docs.set(`crm_leads/${FIRST}`, moved())
+    fake.docs.set('crm_leads/other', { phoneKey: KEY })
+    await post(text('n6', 'hello'))
+    expect(get('wa_messages/n6')).toMatchObject({ leadId: 'other' })
+    expect(get(`crm_leads/${NEXT}`)).toBeUndefined()
+  })
+
+  it('a number that opted out before stays opted out on the new lead', async () => {
+    fake.docs.set(`crm_leads/${FIRST}`, moved())
+    fake.docs.set(`wa_optouts/${KEY}`, { phoneKey: KEY })
+    await post(text('n7', 'hello'))
+    expect(get(`crm_leads/${NEXT}`)).toMatchObject({ waOptOut: true })
   })
 })

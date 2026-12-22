@@ -6,6 +6,8 @@ import { useCrmSettings } from '../crm/crmSettings'
 import { useSubmit } from '../crm/useSubmit'
 import { FINANCE_APPROVAL_TYPES } from '../../functions/src/crm/approvalsLib'
 import { fmtDT, inr, inrExact } from '../data/util'
+import { EraseDetail } from '../privacy/EraseDetail'
+import { confirmSentence, type EraseList } from '../privacy/eraseText'
 import { Tabs } from '../hr/hrUi'
 import { EmptyState, SkeletonRows, TopBar } from '../ui'
 import { Badge } from '../ui/Badge'
@@ -20,7 +22,9 @@ const money = (row: ApprovalRow, value: number) => (row.type === 'discount' || r
 
 // The page's own role and settings, so the card needs no other context to hide numbers inside names.
 // Task and workflow requests carry the title in their first note; their subject id means nothing to a reader.
-const titleOf = (row: ApprovalRow) => (row.type === 'task-close' || row.type === 'workflow-step' ? row.log[0]?.note?.replace(/^Close task: /, '') : '')
+// An erase request's id says nothing; its note names the person asked about.
+const titleOf = (row: ApprovalRow) => (row.type === 'privacy-erase' ? row.log[0]?.note?.match(/^Erase personal details \((.+?)\)\./)?.[1] ?? 'Erase request'
+  : row.type === 'task-close' || row.type === 'workflow-step' ? row.log[0]?.note?.replace(/^Close task: /, '') : '')
 
 function useShownName() {
   const { role } = useCrm()
@@ -28,7 +32,10 @@ function useShownName() {
   return (value: unknown) => maskName(masked, value)
 }
 
-function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) => void }) {
+function Decide({ row, notify, list, ticked }: { row: ApprovalRow; notify: (message: string) => void; list?: EraseList; ticked?: boolean }) {
+  // An erase is approved only with its list on screen, and with any earlier merge accepted.
+  const erase = row.type === 'privacy-erase'
+  const unseen = erase && (!list || (!!list.mergedBefore?.length && !ticked))
   const [note, setNote] = useState('')
   const [reduced, setReduced] = useState('')
   const [lowerOpen, setLowerOpen] = useState(false)
@@ -46,7 +53,7 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
     if (decision === 'reject' && !note.trim()) { setError('Add a reason for rejecting'); return }
     setError('')
     void save.submit(async () => {
-      const result = await decideApproval(row.id, decision, note, decision === 'reduce' ? Number(reduced) : undefined)
+      const result = await decideApproval(row.id, decision, note, decision === 'reduce' ? Number(reduced) : undefined, decision === 'approve' ? { listSeen: list?.version, historyAccepted: ticked && !!list?.mergedBefore?.length } : undefined)
       if (!result.ok) { setError(result.error); return }
       setAsking(null)
       notify(decision === 'reject' ? 'Rejected' : 'Approved')
@@ -57,7 +64,7 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
   return (
     <>
       <div className="ap-acts">
-        <button type="button" className="btn pri" disabled={save.busy} onClick={() => setAsking('approve')}>Approve</button>
+        <button type="button" className="btn pri" disabled={save.busy || unseen} onClick={() => setAsking('approve')}>Approve</button>
         {row.amount > 0 && !isFinance(row) && <button type="button" className="btn" aria-expanded={lowerOpen} onClick={() => setLowerOpen(!lowerOpen)}>Approve a lower amount</button>}
         <button type="button" className="btn" disabled={save.busy} onClick={() => setAsking('reject')}>Reject</button>
       </div>
@@ -72,14 +79,14 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
         <ConfirmDialog
           title={asking === 'reject' ? 'Reject this request?' : 'Approve this request?'}
           body={<>
-            <p>{asking === 'reject' ? 'Reject' : 'Approve'} {what}.</p>
+            <p>{erase && asking === 'approve' && list ? confirmSentence(list, shownName) : `${asking === 'reject' ? 'Reject' : 'Approve'} ${what}.`}</p>
             <label className="in"><span>{asking === 'reject' ? 'Reason (required)' : 'Note (optional)'}</span><textarea rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>
             {(error || save.error) && <em className="err" role="alert">{error || save.error}</em>}
           </>}
           confirmLabel={asking === 'reject' ? 'Reject request' : 'Approve'}
-          destructive={asking === 'reject'}
+          destructive={asking === 'reject' || (erase && asking === 'approve')}
           busy={save.busy}
-          onConfirm={() => decide(asking)}
+          onConfirm={() => { if (asking !== 'approve' || !unseen) decide(asking) }}
           onCancel={close}
         />
       )}
@@ -89,18 +96,21 @@ function Decide({ row, notify }: { row: ApprovalRow; notify: (message: string) =
 
 function Card({ row, roleLabels, partyLabels, notify, canDecide }: { row: ApprovalRow; roleLabels: Record<string, string>; partyLabels: Record<string, string>; notify: (message: string) => void; canDecide: boolean }) {
   const shownName = useShownName()
+  const [list, setList] = useState<EraseList>()
+  const [ticked, setTicked] = useState(false)
   return (
     <li><Panel><div className="ap-body">
       <div className="ap-top"><Badge color="blue">{approvalLabel(row.type)}</Badge><b>{shownName(titleOf(row) || row.subjectId)}</b></div>
       {row.amount > 0 && <div className="ap-amt">{money(row, row.amount)}{row.amount !== row.requestedAmount && <small>Requested {money(row, row.requestedAmount)}</small>}</div>}
       {row.payload && <div>{shownName(payloadText(row.payload, partyLabels))}</div>}
+      {row.type === 'privacy-erase' && <EraseDetail key={row.status} id={row.subjectId} onList={setList} ticked={ticked} onTick={canDecide ? setTicked : undefined} />}
       <div className="muted">Requested by {row.requestedBy}{row.log[0]?.at ? ` · ${ageText(row.log[0].at, Date.now())}` : ''} · {row.status}</div>
       {row.steps.length > 0 && <ol className="ap-steps" aria-label="Approval chain">{row.steps.map((step, index) => <li key={index}>{approverText(step.approver, roleLabels)}: {step.status}</li>)}</ol>}
       <details>
         <summary>Log ({row.log.length})</summary>
         <ol>{row.log.map((entry, index) => <li key={index}>{ACTIONS[entry.action]} by {entry.by}{entry.override ? ' (admin override)' : ''}{entry.from !== undefined && entry.to !== undefined ? `, ${money(row, entry.from)} to ${money(row, entry.to)}` : ''} · {entry.at ? fmtDT(new Date(entry.at).toISOString()) : ''}{entry.note ? `: ${entry.note}` : ''}</li>)}</ol>
       </details>
-      {canDecide && <Decide row={row} notify={notify} />}
+      {canDecide && <Decide row={row} notify={notify} list={list} ticked={ticked} />}
     </div></Panel></li>
   )
 }

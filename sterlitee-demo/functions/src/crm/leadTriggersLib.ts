@@ -150,7 +150,7 @@ export function planFirstSource(after: Row | null, at: Date): Row | null {
 export type FieldChange = { field: string; from: unknown; to: unknown; by: string; at: string }
 
 export function planFieldChanges(before: Row | null, after: Row | null, tracked: string[], by: string, at: Date): FieldChange[] {
-  if (!before || !after) return []
+  if (!before || !after || isErase(before, after)) return []
   const changes: FieldChange[] = []
   for (const field of tracked) {
     const from = readField(before, field)
@@ -186,12 +186,16 @@ export function planLastContact(activity: Row, current: unknown): string | null 
 // --- Per-field edit roles on lead custom values (rules cannot check them) ---
 // Written with the revert so the follow-up event is recognised and never reverted again.
 export const REVERT_MARK = 'system:revert'
+// --- Erasing personal details (privacy/erase.ts) ---
+// An erase stamps both on the lead: nothing is restored or written into history for it. Rules must keep eraseMark from browsers.
+export const ERASE_MARK = 'system:erase'
+export const isErase = (before: Row | null, after: Row | null): boolean => after?.updatedBy === ERASE_MARK && !!after.eraseMark && after.eraseMark !== before?.eraseMark
 export type CustomRevert = { key: string; value: unknown; label: string } // value undefined = remove the key again
 
 // Compares before/after `custom`. Every changed key the editor may not edit (restricted role, inactive or unknown field) is to be restored.
 // role: the editor's role, '' when unknown (then only fields without edit restrictions are allowed).
 export function planCustomRevert(before: Row | null, after: Row | null, defs: FieldDef[], role: string): CustomRevert[] {
-  if (!before || !after || after.updatedBy === REVERT_MARK) return []
+  if (!before || !after || after.updatedBy === REVERT_MARK || isErase(before, after)) return []
   const old = isRecord(before.custom) ? before.custom : {}
   const next = isRecord(after.custom) ? after.custom : {}
   const allowedIds = new Set(editableDefs(defs, 'leads', role).map(def => def.id))

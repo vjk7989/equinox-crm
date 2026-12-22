@@ -1,6 +1,7 @@
 import './options'
 import { createHash } from 'node:crypto'
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { isErasedLead, unerasedLeadId } from './archived'
 import { onRequest } from 'firebase-functions/v2/https'
 import { chooseAssignee } from './assignStore'
 import { istDate, sanitizeGoogleAds } from './googleAdsLib'
@@ -55,8 +56,11 @@ export async function handleMcubeEvent(db: Firestore, tel: Telephony, event: Mcu
   let leadId = typeof initiated?.data.leadId === 'string' ? initiated.data.leadId : ''
   let lead: Data | null = null
   if (leadId) lead = (await db.doc(`crm_leads/${leadId}`).get()).data() ?? null
+  const erasedLead = isErasedLead(lead)
+  if (erasedLead) { lead = null; leadId = '' }
   if (!lead && customer) {
-    const match = (await db.collection('crm_leads').where('phoneKey', '==', phoneKey(customer)).get()).docs[0] ?? (await db.collection('crm_leads').where('phone', '==', customer).get()).docs[0]
+    const kept = async (field: string, value: string) => (await db.collection('crm_leads').where(field, '==', value).get()).docs.find(item => !isErasedLead(item.data()))
+    const match = await kept('phoneKey', phoneKey(customer)) ?? await kept('phone', customer)
     if (match) { leadId = match.id; lead = match.data() }
   }
   const createsLead = !lead && event.direction === 'inbound' && tel.inbound.createLeads && customer !== ''
@@ -67,11 +71,15 @@ export async function handleMcubeEvent(db: Firestore, tel: Telephony, event: Mcu
   const status = hangup ? (answered ? 'completed' : event.direction === 'inbound' ? 'missed' : 'no-answer') : answered ? 'in-progress' : 'ringing'
   const duration = hangup ? durationSec(event.answeredtime, event.starttime, event.endtime, answered) : 0
 
-  return db.runTransaction(async tx => {
+  const outcome = await db.runTransaction(async tx => {
+    // The lead was chosen outside this transaction and may have been erased since.
+    const chosen = leadId ? (await tx.get(db.doc(`crm_leads/${leadId}`))).data() : undefined
+    if (isErasedLead(chosen)) return 'erased-meanwhile' as const
+    const newId = createsLead ? await unerasedLeadId(async id => (await tx.get(db.doc(`crm_leads/${id}`))).data(), newLeadId(customer)) : ''
     const [callSnap, accessSnap, integSnap, adsSnap, newLeadSnap] = await Promise.all([
       tx.get(callRef), tx.get(db.doc('shared_documents/access')),
       createsLead ? tx.get(db.doc('integrations/mcube')) : null, createsLead ? tx.get(db.doc('integrations/googleAds')) : null,
-      createsLead ? tx.get(db.doc(`crm_leads/${newLeadId(customer)}`)) : null,
+      createsLead ? tx.get(db.doc(`crm_leads/${newId}`)) : null,
     ])
     const prior = callSnap.data() ?? {}
     if (prior.activityWritten === true) return 'duplicate'
@@ -83,10 +91,10 @@ export async function handleMcubeEvent(db: Firestore, tel: Telephony, event: Mcu
     if (!execEmail && agentEmail) { execEmail = agentEmail; exec = nameForEmail(accessSnap.data(), agentEmail) || event.agentname || agentEmail }
     if (!execEmail && lead) { exec = typeof lead.exec === 'string' ? lead.exec : ''; execEmail = typeof lead.execEmail === 'string' ? lead.execEmail : '' }
 
-    let leadName = typeof lead?.name === 'string' ? lead.name : typeof initiated?.data.lead === 'string' ? initiated.data.lead : ''
+    let leadName = typeof lead?.name === 'string' ? lead.name : typeof initiated?.data.lead === 'string' && !erasedLead ? initiated.data.lead : ''
     let project = typeof lead?.project === 'string' ? lead.project : tel.inbound.project
     if (hangup && createsLead && !newLeadSnap?.exists) {
-      const id = newLeadId(customer)
+      const id = newId
       if (!agentEmail) {
         const nextIndex = Number(integSnap?.data()?.nextIndex) || 0
         const pick = await chooseAssignee(db, assignees ?? adsSnap?.data()?.assignees, nextIndex, away, accessSnap.data())
@@ -105,7 +113,7 @@ export async function handleMcubeEvent(db: Firestore, tel: Telephony, event: Mcu
         lead_id: id, at: nowIso, kind: 'note', author_email: AUTHOR, author_name: 'MCube', body: `New ${tel.inbound.source} lead from an inbound call`, meta: { mcube: true, mcubeCallId: event.callid }, edited_at: null,
       })
     } else if (hangup && createsLead && newLeadSnap?.exists) {
-      leadId = newLeadId(customer)
+      leadId = newId
       leadName = String(newLeadSnap.data()?.name ?? leadName)
     }
 
@@ -138,6 +146,8 @@ export async function handleMcubeEvent(db: Firestore, tel: Telephony, event: Mcu
     }
     return 'recorded'
   })
+  // Start again: the erased lead is now passed over.
+  return outcome === 'erased-meanwhile' ? handleMcubeEvent(db, tel, event, now) : outcome
 }
 
 async function loadAssignees(db: Firestore): Promise<string[] | undefined> {

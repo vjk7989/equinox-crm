@@ -8,7 +8,7 @@ export type ApprovalPayload = { ownerParty: string; ownerSharePct?: number }
 export type ApprovalRow = Approval & { id: string; payload?: ApprovalPayload }
 
 // Names for the three built-in approval kinds; the kinds themselves are fixed by the server.
-export const APPROVAL_LABELS: Record<ApprovalType, string> = { discount: 'Discount', 'restriction-lift': 'Lift villa restriction', 'owner-transfer': 'Change villa owner', 'mkt-reallocation': 'Marketing budget move', 'meta-budget': 'Meta budget / spend', 'receipt-cancel': 'Cancel receipt', 'vendor-payment': 'Vendor payment', refund: 'Customer refund', 'commission-payout': 'Commission payout', 'over-budget': 'Over budget', partner: 'New partner', attribution: 'Customer partner change', 'task-close': 'Close task', 'workflow-step': 'Workflow step' }
+export const APPROVAL_LABELS: Record<ApprovalType, string> = { discount: 'Discount', 'restriction-lift': 'Lift villa restriction', 'owner-transfer': 'Change villa owner', 'mkt-reallocation': 'Marketing budget move', 'meta-budget': 'Meta budget / spend', 'receipt-cancel': 'Cancel receipt', 'vendor-payment': 'Vendor payment', refund: 'Customer refund', 'commission-payout': 'Commission payout', 'over-budget': 'Over budget', partner: 'New partner', attribution: 'Customer partner change', 'task-close': 'Close task', 'workflow-step': 'Workflow step', 'privacy-erase': 'Erase personal details' }
 export const approvalLabel = (type: string) => (Object.prototype.hasOwnProperty.call(APPROVAL_LABELS, type) ? APPROVAL_LABELS[type as ApprovalType] : type)
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -89,8 +89,8 @@ async function call(name: string, data: Record<string, unknown>): Promise<CallRe
   }
 }
 
-export const decideApproval = (id: string, decision: 'approve' | 'reduce' | 'reject', note: string, amount?: number) =>
-  call('crmApprovalDecide', { id, decision, ...(note.trim() ? { note: note.trim() } : {}), ...(decision === 'reduce' ? { amount } : {}) })
+export const decideApproval = (id: string, decision: 'approve' | 'reduce' | 'reject', note: string, amount?: number, erase?: { listSeen?: string; historyAccepted?: boolean }) =>
+  call('crmApprovalDecide', { id, decision, ...(erase?.listSeen ? { listSeen: erase.listSeen } : {}), ...(erase?.historyAccepted ? { historyAccepted: true } : {}), ...(note.trim() ? { note: note.trim() } : {}), ...(decision === 'reduce' ? { amount } : {}) })
 export const submitApproval = (type: ApprovalType, subjectId: string, amount: number, note = '', payload?: ApprovalPayload) =>
   call('crmApprovalSubmit', { type, subjectId, amount, ...(note.trim() ? { note: note.trim() } : {}), ...(payload ? { payload } : {}) })
 

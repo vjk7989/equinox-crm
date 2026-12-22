@@ -1,0 +1,269 @@
+// Erase = replace personal fields, after an approval (R7.1). No record a lead, booking or ledger needs is deleted.
+import '../options'
+import { createHash } from 'node:crypto'
+import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
+import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
+import { requireActor } from '../hr/auth'
+import { registerApproval } from '../approvalRegistry'
+import { ERASE_MARK } from '../crm/leadTriggersLib'
+import { submitServerApproval } from '../crmApprovals'
+import { DROP, eraseApplicants, erasePatch, erasePhone, phoneKeyOf, valuesAt } from './privacyLib'
+import { bad, blockers, dataOf, identityOf, idOf, masked, mayUse, planFor, privacyUser, staff, text, whoOf, type Entry, type Plan, type Seeds } from './store'
+
+const anyStaff = async (request: CallableRequest<unknown>) => {
+  const db = getFirestore()
+  return staff(db, await requireActor(db, request))
+}
+const signedIn = async (request: CallableRequest<unknown>) => {
+  const db = getFirestore()
+  return privacyUser(db, await requireActor(db, request))
+}
+
+export const ERASE_APPROVAL = 'privacy-erase'
+const MAX_ENTRIES = 3000
+const CHUNK = 100
+
+const digest = (plan: Plan) => createHash('sha1').update(JSON.stringify(plan)).digest('hex')
+const refuse = (reasons: string[]) => {
+  if (reasons.length) throw new HttpsError('failed-precondition', `Cannot erase: ${reasons.join('; ')}`)
+}
+
+// "3 crm_leads (name, phone)" for every collection the plan touches.
+function summaryOf(entries: Entry[]): string {
+  const by = new Map<string, { count: number; fields: Set<string> }>()
+  for (const entry of entries) {
+    const group = by.get(entry.c) ?? { count: 0, fields: new Set<string>() }
+    group.count += 1
+    entry.f.forEach(field => group.fields.add(field))
+    by.set(entry.c, group)
+  }
+  return [...by].map(([name, group]) => `${name.replace(/^crm_/, '').replace(/_/g, ' ')}: ${group.count} (${[...group.fields].join(', ')})`).join('; ')
+}
+
+type Stored = {
+  // stopped: a booking or block appeared during the run. incomplete: run, but some records could not be told apart.
+  status: 'pending' | 'approved' | 'running' | 'stopped' | 'incomplete' | 'done' | 'rejected' | 'stale' | 'closed'
+  stoppedWhy?: string; unresolved?: Record<string, string>
+  phone: string; email: string; looked: string; reason: string; requestedBy: string
+  include: string[]; leftOut: string[]; seeds?: Seeds; plan?: Plan; digest: string
+  requestedAt: string; decidedBy?: string; decidedAt?: string; doneBy?: string; doneAt?: string
+}
+
+// Everything that names the person leaves the request once it is settled; record ids can hold a phone number too.
+const settled = () => ({ phone: '', email: '', include: [], leftOut: [], seeds: FieldValue.delete(), plan: FieldValue.delete(), digest: '' })
+const again = async (db: Firestore, found: Stored, seeds = found.seeds) => (await planFor(db, { phone: found.phone, email: found.email, name: '' }, found.include, seeds)).plan
+const approvalFor = (db: Firestore, id: string, requestedBy: string, looked: string, { entries, mergedBefore }: Plan) =>
+  submitServerApproval(db, { type: ERASE_APPROVAL, subjectId: id, amount: 0, requestedBy, summary: `Erase personal details (${looked}). Cannot be undone.${mergedBefore.length ? ` Also erases the history of ${mergedBefore.length} lead(s) merged in earlier.` : ''} ${summaryOf(entries)}` })
+
+// Request: { phone?, email?, reason, people? }. Records exactly what would change and asks for approval. Changes nothing.
+// When several people share the number or email, people names the ones to include.
+export const privacyEraseRequest = onCall(async request => {
+  const { db, actor } = await signedIn(request)
+  const data = dataOf(request)
+  const who = whoOf(data)
+  const reason = text(data.reason, 300)
+  if (!who.phone && !who.email) throw bad('Give a phone number or email')
+  if (!reason) throw bad('Give a reason')
+  const chosen = Array.isArray(data.people) ? data.people.map(name => text(name)).filter(Boolean) : undefined
+  const { plan, people, include } = await planFor(db, who, chosen)
+  const has = (list: string[], name: string) => list.some(other => other.toLowerCase() === name.toLowerCase())
+  if (chosen && (!chosen.length || chosen.some(name => !has(people, name)))) throw bad(`Choose from: ${people.join('; ')}`)
+  if (!chosen && people.length > 1) {
+    throw new HttpsError('failed-precondition', `Several people share this number or email. Choose who to include: ${people.join('; ')}`, { people })
+  }
+  if (!plan.entries.length) throw new HttpsError('not-found', 'No record with personal details to erase was found')
+  if (plan.entries.length > MAX_ENTRIES) throw new HttpsError('failed-precondition', 'Too many records for one request')
+  refuse(await blockers(db, plan))
+  const ref = db.collection('privacy_requests').doc()
+  const leftOut = people.filter(name => !has(include, name))
+  // phone and email are needed to check the plan again at decision time; they go when it is settled.
+  await ref.set({ status: 'pending', phone: who.phone, email: who.email, looked: masked(who), reason, include, leftOut, plan, digest: digest(plan), requestedBy: actor.email, requestedAt: new Date().toISOString() })
+  const approval = await approvalFor(db, ref.id, actor.email, masked(who), plan)
+  return { id: ref.id, approvalId: approval.id, records: plan.entries.length }
+})
+
+type Approval = { approverEmails?: string[]; approverRoles?: string[] }
+// Who may open a request: the privacy roles, and whoever is asked to approve it.
+const approves = (actor: { email: string; role: string }, approvals: Approval[]) =>
+  approvals.some(row => row.approverEmails?.includes(actor.email) || row.approverRoles?.includes(actor.role))
+
+// Newest first, without the number, email or record list.
+export const privacyRequestList = onCall(async request => {
+  const { db, actor, settings } = await anyStaff(request)
+  let requests = (await db.collection('privacy_requests').get()).docs.map(snap => ({ ...snap.data() as Stored, id: snap.id }))
+  if (!mayUse(actor, settings)) {
+    const asked = (await db.collection('approvals').where('type', '==', ERASE_APPROVAL).get()).docs.map(snap => snap.data() as Approval & { subjectId: string })
+    requests = requests.filter(found => approves(actor, asked.filter(row => row.subjectId === found.id)))
+    if (!requests.length) throw new HttpsError('permission-denied', 'Not permitted')
+  }
+  return {
+    requests: requests.sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)))
+      .map(({ id, status, looked, reason, requestedBy, requestedAt, decidedBy, decidedAt, doneBy, doneAt }) => ({ id, status, looked, reason, requestedBy, requestedAt, decidedBy, decidedAt, doneBy, doneAt })),
+  }
+})
+
+// The exact list, for whoever asks or decides: each record, the fields that change and its current name, and who is left out.
+export const privacyRequestGet = onCall(async request => {
+  const { db, actor, settings } = await anyStaff(request)
+  const id = idOf(dataOf(request).id, 'Request')
+  const found = (await db.doc(`privacy_requests/${id}`).get()).data() as Stored | undefined
+  const approvals = (await db.collection('approvals').where('subjectId', '==', id).get()).docs.map(snap => snap.data() as Approval)
+  if (!mayUse(actor, settings) && !approves(actor, approvals)) throw new HttpsError('permission-denied', 'Not permitted')
+  if (!found) throw new HttpsError('not-found', 'Request not found')
+  const records = await Promise.all((found.plan?.entries ?? []).map(async entry => {
+    const row = (await db.doc(`${entry.c}/${entry.id}`).get()).data()
+    const applicants = entry.who && valuesAt(row, 'applicants').filter(applicant => entry.who!.includes(identityOf(applicant)))
+    const name = applicants ? applicants.map(applicant => valuesAt(applicant, 'name')[0]).join(', ')
+      : ['name', 'customer', 'customerName', 'lead', 'applicants.name', 'respondent.name'].flatMap(path => valuesAt(row, path))[0]
+    return { collection: entry.c, id: entry.id, fields: entry.f, name: String(name ?? ''), ...(entry.only ? { numberOnly: true } : {}) }
+  }))
+  return { id, status: found.status, looked: found.looked, reason: found.reason, requestedBy: found.requestedBy, records, leftOut: found.leftOut, kept: found.plan?.kept ?? Object.keys(found.unresolved ?? {}), keptReasons: found.plan?.why ?? found.unresolved ?? {}, mergedBefore: found.plan?.mergedBefore ?? [], version: found.digest, stoppedWhy: found.stoppedWhy ?? '' }
+})
+
+registerApproval(ERASE_APPROVAL, [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }], {
+  collection: 'privacy_requests',
+  serverOnly: true,
+  noReduce: true,
+  // Every approval step, not only the last: the history of an earlier merge is accepted by whoever says yes.
+  check: async (tx, db, approval, input) => {
+    const found = (await tx.get(db.doc(`privacy_requests/${approval.subjectId}`))).data() as Stored | undefined
+    if (found?.status === 'pending' && input.listSeen !== found.digest) throw new HttpsError('failed-precondition', 'Approve from the card, with the list to be erased on screen. If it is, press Refresh and read it again.')
+    if (found?.plan?.mergedBefore.length && input.historyAccepted !== true) throw new HttpsError('failed-precondition', 'Leads were merged into this one earlier and their history will be erased too. Tick the box that accepts this, then approve.')
+  },
+  approve: async (tx, db, approval, by, id) => {
+    const ref = db.doc(`privacy_requests/${approval.subjectId}`)
+    const found = (await tx.get(ref)).data() as Stored | undefined
+    if (!found || found.status !== 'pending') throw new HttpsError('failed-precondition', 'This request has already been settled')
+    const settings = (await tx.get(db.doc('privacy_settings/main'))).data()
+    if (by === found.requestedBy && settings?.selfApprove !== true) throw new HttpsError('permission-denied', 'Someone else must approve an erase request')
+    const plan = await again(db, found)
+    if (digest(plan) !== found.digest) throw new HttpsError('failed-precondition', 'The records have changed since the request. Reject it and ask again.')
+    refuse(await blockers(db, plan))
+    tx.update(ref, { status: 'approved', approvalId: id, decidedBy: by, decidedAt: new Date().toISOString() })
+  },
+  reject: async (tx, db, approval, by, id) => {
+    tx.update(db.doc(`privacy_requests/${approval.subjectId}`), { status: 'rejected', approvalId: id, decidedBy: by, ...settled() })
+  },
+})
+
+// Whether a booking for this person appeared since the plan was approved. Read inside the writing transaction, so none slips in between.
+async function bookedSince(tx: Transaction, db: Firestore, plan: Plan): Promise<boolean> {
+  const where = async (name: string, field: string, ids: string[]) => {
+    const found = []
+    for (let from = 0; from < ids.length; from += 30) found.push(...(await tx.get(db.collection(name).where(field, 'in', ids.slice(from, from + 30)))).docs)
+    return found
+  }
+  const dealIds = [...new Set([...plan.dealIds, ...(await where('crm_deals', 'leadId', plan.leadIds)).map(deal => deal.id)])]
+  const bookings = [...await where('crm_bookings', 'dealId', dealIds), ...await where('crm_bookings', 'customerId', plan.customerIds)]
+  return bookings.some(booking => !plan.bookingIds.includes(booking.id) || (booking.data().status !== 'cancelled' && booking.data().archived !== true))
+}
+
+// Reads each record again, so running it twice, or after a failure halfway, changes only what is left. False: nothing was written.
+async function eraseChunk(db: Firestore, entries: Entry[], phone: string, plan: Plan): Promise<boolean> {
+  return db.runTransaction(async tx => {
+    if (await bookedSince(tx, db, plan)) return false
+    const snaps = await Promise.all(entries.map(entry => tx.get(db.doc(`${entry.c}/${entry.id}`))))
+    entries.forEach((entry, index) => {
+      const row = snaps[index].data()
+      if (!row) return
+      const ref = db.doc(`${entry.c}/${entry.id}`)
+      if (entry.drop) { tx.delete(ref); return }
+      // Applicants are found by who they are: the list may have been reordered since the approval.
+      const patch = entry.who
+        ? eraseApplicants(row, ((row.applicants ?? []) as unknown[]).flatMap((applicant, at) => (entry.who!.includes(identityOf(applicant)) ? [at] : [])))
+        : entry.only ? erasePhone(row, entry.f, phone) : erasePatch(row, entry.f)
+      if (entry.who && JSON.stringify(patch.applicants) === JSON.stringify(row.applicants)) return
+      for (const key of Object.keys(patch)) if (patch[key] === DROP) patch[key] = FieldValue.delete()
+      if (!Object.keys(patch).length) return
+      // A queued message must not go out to an empty address.
+      if (!entry.only && row.status === 'queued' && (entry.c === 'wa_outbox' || entry.c === 'mail_outbox')) patch.status = 'cancelled'
+      // The lead triggers neither restore nor log what an erase takes out.
+      if (entry.c === 'crm_leads') Object.assign(patch, { updatedBy: ERASE_MARK, eraseMark: new Date().toISOString(), ...(entry.only || entry.part ? {} : { erasedAt: new Date().toISOString() }) })
+      if (entry.c === 'privacy_consents' && !row.withdrawnAt) patch.withdrawnAt = new Date().toISOString()
+      tx.update(ref, patch)
+    })
+    return true
+  })
+}
+
+const covered = (entry: Entry, approved: Entry[]) => approved.some(other => other.c === entry.c && other.id === entry.id
+  && entry.f.every(field => other.f.includes(field)) && (entry.who ?? []).every(who => other.who?.includes(who)))
+
+const BOOKED = 'A booking was made while the erase was running'
+
+// What is left needs its own approval: the request goes back to waiting.
+async function askAgain(db: Firestore, id: string, found: Stored, left: Plan, seeds: Seeds) {
+  await db.doc(`privacy_requests/${id}`).update({ status: 'pending', plan: left, seeds, digest: digest(left), stoppedWhy: FieldValue.delete() })
+  const approval = await approvalFor(db, id, found.requestedBy, found.looked, left)
+  return { id, status: 'pending', approvalId: approval.id, records: left.entries.length }
+}
+
+// Stops and keeps what was not reached. Running it again, once the reason is gone, asks for approval of what is left.
+async function stop(db: Firestore, id: string, by: string, found: Stored, reason: string) {
+  const { leadIds, customerIds, dealIds } = found.plan!
+  await db.doc(`privacy_requests/${id}`).update({ status: 'stopped', stoppedWhy: reason, seeds: { leadIds, customerIds, dealIds } })
+  await db.doc(`privacy_log/erase-${id}`).set({ action: 'erase-stopped', by, at: new Date().toISOString(), requestId: id, looked: found.looked, reason })
+  return { id, status: 'stopped', reason }
+}
+
+// Request: { id }. Carries out an approved request.
+export const privacyEraseRun = onCall(async request => {
+  const { db, actor } = await signedIn(request)
+  const id = idOf(dataOf(request).id, 'Request')
+  const ref = db.doc(`privacy_requests/${id}`)
+  const found = (await ref.get()).data() as Stored | undefined
+  if (!found) throw new HttpsError('not-found', 'Request not found')
+  if (found.status === 'done' || found.status === 'incomplete') return { id, status: found.status }
+  if ((found.status !== 'approved' && found.status !== 'running' && found.status !== 'stopped') || !found.plan) throw new HttpsError('failed-precondition', 'This request is not approved')
+  if (found.status === 'stopped') {
+    const left = await again(db, found)
+    refuse(await blockers(db, left))
+    if (left.entries.length) return askAgain(db, id, found, left, found.seeds!)
+  } else {
+    const reasons = await blockers(db, found.plan)
+    // Partly run already: it stops and says why.
+    if (reasons.length && found.status === 'running') return stop(db, id, actor.email, found, `Cannot erase: ${reasons.join('; ')}`)
+    refuse(reasons)
+    // Before the first write the records must still be what was approved; after it they no longer match by design.
+    if (found.status === 'approved' && digest(await again(db, found)) !== found.digest) {
+      await ref.update({ status: 'stale', ...settled() })
+      throw new HttpsError('failed-precondition', 'The records have changed since the approval. Ask again.')
+    }
+    await ref.update({ status: 'running' })
+  }
+  const { plan } = found
+  const { entries } = plan
+  if (found.status !== 'stopped') {
+    for (let from = 0; from < entries.length; from += CHUNK) if (!await eraseChunk(db, entries.slice(from, from + CHUNK), found.phone, plan)) return stop(db, id, actor.email, found, BOOKED)
+  }
+
+  // Done only when nothing of the person's is left. What appeared since the approval needs its own approval.
+  const seeds: Seeds = { leadIds: plan.leadIds, customerIds: plan.customerIds, dealIds: plan.dealIds }
+  const left = await again(db, found, seeds)
+  if (left.entries.some(entry => !covered(entry, entries))) return askAgain(db, id, found, left, seeds)
+  if (left.entries.length) throw new HttpsError('aborted', 'Some records still hold details. Run it again.')
+  // What could not be told apart at approval is still unsettled, whatever a fresh look can still recognise.
+  const unresolved = Object.fromEntries([...new Set([...plan.unresolved, ...left.unresolved])].map(record => [record, plan.why[record] ?? left.why[record]]))
+  const status = Object.keys(unresolved).length ? 'incomplete' : 'done'
+  const closed = await db.runTransaction(async tx => {
+    if (await bookedSince(tx, db, left)) return false
+    tx.update(ref, { status, ...settled(), ...(status === 'done' ? {} : { unresolved }), stoppedWhy: FieldValue.delete(), summary: summaryOf(entries), doneBy: actor.email, doneAt: new Date().toISOString() })
+    return true
+  })
+  if (!closed) return stop(db, id, actor.email, found, BOOKED)
+  // One id per request: two runs at once are one erase.
+  await db.doc(`privacy_log/erase-${id}`).set({ action: status === 'done' ? 'erase' : 'erase-incomplete', by: actor.email, at: new Date().toISOString(), requestId: id, looked: found.looked, records: entries.length })
+  return { id, status, records: entries.length, ...(status === 'done' ? {} : { unresolved: Object.keys(unresolved).length }) }
+})
+
+// Request: { id }. Gives up an approved request that cannot be run, and drops what it holds.
+export const privacyEraseClose = onCall(async request => {
+  const { db, actor } = await signedIn(request)
+  const ref = db.doc(`privacy_requests/${idOf(dataOf(request).id, 'Request')}`)
+  return db.runTransaction(async tx => {
+    const found = (await tx.get(ref)).data()
+    if (found?.status !== 'approved' && found?.status !== 'stopped') throw new HttpsError('failed-precondition', 'Only an approved request that has not run, or a stopped one, can be closed')
+    tx.update(ref, { status: 'closed', closedBy: actor.email, ...settled() })
+    return { ok: true }
+  })
+})

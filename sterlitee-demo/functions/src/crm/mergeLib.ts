@@ -1,6 +1,9 @@
 type Row = Record<string, unknown>
 // Never copied from the other lead: identity, ownership, workflow state and bookkeeping.
-export const NOT_FILLED = new Set(['id', 'archived', 'mergedInto', 'mergedAt', 'registrations', 'created', 'exec', 'execEmail', 'status', 'updatedBy', 'updated', 'score', 'scoreBand', 'scoreBandPin', 'scoreAt', 'temperature', 'archivedAt', 'archivedBy', 'phoneKey', 'partner'])
+export const NOT_FILLED = new Set(['id', 'archived', 'mergedInto', 'mergedAt', 'registrations', 'created', 'exec', 'execEmail', 'status', 'updatedBy', 'updated', 'score', 'scoreBand', 'scoreBandPin', 'scoreAt', 'temperature', 'archivedAt', 'archivedBy', 'phoneKey', 'partner', 'erasedAt', 'eraseMark'])
+
+// In movedRecords: the merge began before records were noted, so what moved before this is unknown.
+export const EARLIER_UNKNOWN = 'earlier-unknown'
 
 export const isBlank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
 

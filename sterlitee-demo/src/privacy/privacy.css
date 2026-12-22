@@ -1,0 +1,18 @@
+/* Long names, emails and links wrap instead of running off a phone. */
+.privacy-page{overflow-wrap:anywhere}
+/* A refusal scrolls to just clear of the edge, with the button under it still in sight. */
+.privacy-page .banner{scroll-margin-block:64px}
+/* Room for "Open" to bring the heading to the top before the details have loaded. */
+.privacy-detail{min-height:50vh}
+/* The list of an erase request, on the Privacy page and on the approval card. */
+.erase-detail{min-width:0;overflow-wrap:anywhere}
+.erase-detail>details>summary{padding:13px 0}
+.erase-detail .hr-check{min-height:44px}
+/* Approval cards hold long names and emails. */
+.ap-body{min-width:0;overflow-wrap:anywhere}
+.ap-body>details>summary{padding:13px 0}
+@media(max-width:1100px){
+  .privacy-page summary{min-height:44px;padding:12px 0}
+  .privacy-page a{display:inline-flex;align-items:center;min-height:44px}
+  .privacy-page .hr-check{min-height:44px}
+}

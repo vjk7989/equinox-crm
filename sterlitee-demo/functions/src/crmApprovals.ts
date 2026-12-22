@@ -277,6 +277,7 @@ export const crmApprovalDecide = onCall(async request => {
     const next = result.approval
     const handler = handlerOf(next.type)
     if (handler.noReduce && decision === 'reduce') throw new HttpsError('invalid-argument', 'This request can only be approved or rejected')
+    if (decision !== 'reject') await handler.check?.(tx, db, next, data)
     const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
     if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
     const outcome = next.status === 'approved' ? await handler.approve(tx, db, next, who.email, id) : undefined

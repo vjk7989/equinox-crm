@@ -28,10 +28,17 @@ const fake = vi.hoisted(() => {
       const pending: (() => void)[] = []
       return { update: (target: { path: string }, data: Data) => { pending.push(() => { docs.set(target.path, { ...docs.get(target.path), ...data }); writes.push({ op: 'update', path: target.path, data }) }) }, commit: async () => pending.forEach(run => run()) }
     },
-    runTransaction: async (run: (tx: unknown) => Promise<void>) => run({
-      get: (target: { get: () => Promise<unknown> }) => target.get(),
-      update: (target: { path: string }, data: Data) => { docs.set(target.path, { ...docs.get(target.path), ...data }); writes.push({ op: 'update', path: target.path, data }) },
-    }),
+    // Writes land together after the work, as a commit does.
+    runTransaction: async (run: (tx: unknown) => Promise<unknown>) => {
+      const later: (() => Promise<void>)[] = []
+      const out = await run({
+        get: (target: { get: () => Promise<unknown> }) => target.get(),
+        update: (target: { update: (data: Data) => Promise<void> }, data: Data) => { later.push(() => target.update(data)) },
+        create: (target: { create: (data: Data) => Promise<void> }, data: Data) => { later.push(() => target.create(data)) },
+      })
+      for (const write of later) await write()
+      return out
+    },
   }
   return { docs, writes, db, handlers: {} as Record<string, (event: unknown) => Promise<void>> }
 })

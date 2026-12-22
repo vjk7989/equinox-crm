@@ -9,6 +9,8 @@ export type ApprovalHandler = {
   // Where the subject lives; a request needs the document to exist.
   collection: string
   approve: Outcome
+  // Runs before any approval step is taken and may refuse it, from what the caller sent. Reads only.
+  check?: (tx: Transaction, db: Firestore, approval: Approval, input: Record<string, unknown>) => Promise<void>
   reject?: Outcome
   // Runs inside the transaction that raises the request, or finds it already open: writes only.
   submit?: (tx: Transaction, subject: DocumentReference) => void

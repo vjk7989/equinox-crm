@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import { FieldValue, type Firestore } from 'firebase-admin/firestore'
+import { isArchivedLead, isErasedLead } from './archived'
+import { staffEmails } from './calendarLib'
 import { chooseAssignee } from './assignStore'
 import { istDate } from './googleAdsLib'
 import { awayNames, execEmailFor, phoneKey } from './leadIntake'
 import { isRecord } from './metaLib'
 import { loadMetaSettings } from './metaProcess'
+import { goneEmails } from './tasks/access'
 import { sanitizeWhatsApp } from './waSettings'
 
 const AUTHOR = 'whatsapp@sterlitee.com'
@@ -97,6 +100,24 @@ export async function applyTemplateStatus(db: Firestore, event: TemplateEvent): 
   await db.doc(`wa_templates/${id}`).set({ name: event.name, language: event.language, status: event.status, reason: event.reason === 'NONE' ? '' : event.reason, statusAt: new Date().toISOString() }, { merge: true })
 }
 
+type Lead = Record<string, unknown>
+const MAX_MERGES = 10
+
+// The lead staff can work on now, through any merges. null when there is none: erased, archived, a loop, a missing lead or
+// too many merges to follow.
+async function survivorOf(read: (id: string) => Promise<Lead | undefined>, id: string, lead: Lead): Promise<{ id: string; lead: Lead } | null> {
+  const seen = new Set([id])
+  while (!isErasedLead(lead) && lead.mergedInto) {
+    id = str(lead.mergedInto)
+    if (badId(id) || seen.has(id) || seen.size > MAX_MERGES) return null
+    seen.add(id)
+    const next = await read(id)
+    if (!next) return null
+    lead = next
+  }
+  return isErasedLead(lead) || isArchivedLead(lead) ? null : { id, lead }
+}
+
 // One inbound message. The wa_messages doc is the idempotency record: a second delivery of the same wamid finds it and stops.
 export async function ingestInbound(db: Firestore, message: Record<string, unknown>, profileName: string): Promise<'created' | 'skipped'> {
   const wamid = str(message.id)
@@ -122,19 +143,43 @@ export async function ingestInbound(db: Firestore, message: Record<string, unkno
       tx.get(msgRef), tx.get(leadsCol.where('phoneKey', '==', key)), tx.get(integRef), tx.get(db.doc('integrations/googleAds')), tx.get(db.doc('shared_documents/access')), tx.get(db.doc(`wa_optouts/${key}`)),
     ])
     if (seen.exists) return 'skipped'
-    const existing = found.docs[0]
+    const existing = found.docs.find(doc => !isErasedLead(doc.data()))
     let leadId: string | null = existing?.id ?? null
     const now = new Date().toISOString()
     if (!existing && config.inbound.createLeadsFromUnknown) {
-      leadId = 'L-WA-' + createHash('sha1').update(key).digest('hex').slice(0, 10)
-      const nextIndex = Number(integ.data()?.nextIndex) || 0
-      const pick = await chooseAssignee(db, settings.meta.assignees ?? settings.googleAdsAssignees ?? ads.data()?.assignees, nextIndex, away, access.data())
+      const read = async (id: string) => (await tx.get(leadsCol.doc(id))).data()
+      // An id made from this number can be taken: by an erased lead, or by one whose number staff have since changed.
+      const base = 'L-WA-' + createHash('sha1').update(key).digest('hex').slice(0, 10)
+      let earlier: { id: string; lead: Lead } | undefined
+      leadId = base
+      for (let turn = 2; ; turn += 1) {
+        const lead = await read(leadId)
+        if (!lead) break
+        earlier = { id: leadId, lead }
+        leadId = `${base}-${turn}`
+      }
+      const same = earlier ? await survivorOf(read, earlier.id, earlier.lead) : null
+      // The customer stays with their salesperson while that person still works here.
+      const theirs = same ? str(same.lead.execEmail).toLowerCase() : ''
+      const kept = theirs && Object.values(staffEmails(access.data())).includes(theirs) && !(await goneEmails(db)).has(theirs)
+      let owner = kept ? { exec: str(same!.lead.exec), execEmail: theirs } : null
+      if (!owner) {
+        const nextIndex = Number(integ.data()?.nextIndex) || 0
+        const pick = await chooseAssignee(db, settings.meta.assignees ?? settings.googleAdsAssignees ?? ads.data()?.assignees, nextIndex, away, access.data())
+        owner = { exec: pick.exec, execEmail: execEmailFor(access.data(), pick.exec, true) }
+        tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
+      }
+      if (same) {
+        tx.create(db.collection('lead_activities').doc(), {
+          lead_id: leadId, at: now, kind: 'note', body: `Possibly the same customer as lead ${same.id}: staff changed that lead's number.`, author_email: AUTHOR, author_name: 'WhatsApp', edited_at: null, meta: {},
+        })
+      }
       tx.create(leadsCol.doc(leadId), {
         id: leadId, name: profileName || '+' + from, phone: '+' + from, phoneKey: key, email: '', source: config.inbound.source, budget: 0, project: config.inbound.project,
-        status: config.inbound.status, exec: pick.exec, execEmail: execEmailFor(access.data(), pick.exec, true), created: FieldValue.serverTimestamp(),
-        waLastInboundAt: at, ...(optOut ? { waOptOut: true } : {}),
+        status: config.inbound.status, ...owner, created: FieldValue.serverTimestamp(),
+        // The number may have opted out before this lead existed.
+        waLastInboundAt: at, ...(optOut || (optedOut.exists && !optIn) ? { waOptOut: true } : {}),
       })
-      tx.set(integRef, { nextIndex: pick.nextIndex }, { merge: true })
     } else if (leadId) {
       const previous = str(existing?.data().waLastInboundAt)
       tx.update(leadsCol.doc(leadId), { ...(previous > at ? {} : { waLastInboundAt: at }), ...(optOut ? { waOptOut: true } : {}), ...(optIn ? { waOptOut: false } : {}) })

@@ -125,7 +125,7 @@ service cloud.firestore {
     }
 
     // Original-source fields are written by the server only (website intake, lead trigger); no client may set or change them.
-    function sourceLocked() { return ['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer', 'lastContactAt', 'registrations']; }
+    function sourceLocked() { return ['firstSource', 'firstSourceAt', 'medium', 'campaign', 'adName', 'term', 'landingPage', 'referrer', 'lastContactAt', 'registrations', 'erasedAt', 'eraseMark', 'movedRecords', 'filledInto']; }
     // Score and band come from the server only. Pinning a band and giving a reassignment reason are for roles that see every lead (the bulk-assign roles: not own-records-only).
     function scoreLocked() { return ['score', 'scoreBand']; }
     function bulkOnly() { return ['scoreBandPin', 'reassignReason']; }
@@ -443,6 +443,11 @@ service cloud.firestore {
     match /command_summary/{path=**} { allow read, write: if false; }
     match /report_schedules/{path=**} { allow read, write: if false; }
     match /report_runs/{path=**} { allow read, write: if false; }
+    // Privacy: server code only.
+    match /privacy_settings/{path=**} { allow read, write: if false; }
+    match /privacy_requests/{path=**} { allow read, write: if false; }
+    match /privacy_consents/{path=**} { allow read, write: if false; }
+    match /privacy_log/{path=**} { allow read, write: if false; }
     match /export_log/{id} { allow read: if admin(); allow write: if false; }
     match /export_limits/{id} { allow read, write: if false; }
     match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && allowed() && request.auth.uid == uid) || admin(); allow write: if false; }

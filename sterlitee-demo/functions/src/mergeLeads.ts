@@ -1,9 +1,9 @@
 import './options'
-import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { isPortalToken } from './hr/auth'
-import { isArchivedLead } from './archived'
-import { isBlank, planMerge } from './crm/mergeLib'
+import { isArchivedLead, isErasedLead } from './archived'
+import { EARLIER_UNKNOWN, isBlank, planMerge } from './crm/mergeLib'
 import { googleBlocked, isOwnerEmail, normaliseEmail } from './lib'
 
 type Row = Record<string, unknown>
@@ -26,22 +26,24 @@ export async function runMerge(db: Firestore, primaryId: string, otherId: string
   const primaryRef = db.doc(`crm_leads/${primaryId}`)
   const otherRef = db.doc(`crm_leads/${otherId}`)
   const at = now.toISOString()
-  const merged = await db.runTransaction(async tx => {
+  const { merged, partly } = await db.runTransaction(async tx => {
     const [primarySnap, otherSnap] = await Promise.all([tx.get(primaryRef), tx.get(otherRef)])
     if (!primarySnap.exists || !otherSnap.exists) throw new HttpsError('not-found', 'Lead not found')
     const primary = primarySnap.data() as Row
     const other = otherSnap.data() as Row
     if (!blank(primary.mergedInto)) throw new HttpsError('failed-precondition', 'A lead that was already merged cannot be merged again')
-    if (other.mergedInto === primaryId) return false
+    if (other.mergedInto === primaryId) return { merged: false, partly: !Array.isArray(other.movedRecords) }
+    if (isErasedLead(primary) || isErasedLead(other)) throw new HttpsError('failed-precondition', 'A lead whose details were erased on request cannot be merged')
     if (!blank(other.mergedInto)) throw new HttpsError('failed-precondition', 'A lead that was already merged cannot be merged again')
     if (isArchivedLead(primary)) throw new HttpsError('failed-precondition', 'The lead to keep is archived')
     const plan = planMerge(primary, other, otherId)
     tx.update(primaryRef, { ...plan.fill, registrations: [...(Array.isArray(primary.registrations) ? primary.registrations : []), ...plan.registrations], updatedBy: by })
-    tx.update(otherRef, { archived: true, mergedInto: primaryId, mergedAt: at, updatedBy: by })
+    // filledInto and movedRecords let a privacy erase tell this lead's values and history from the survivor's.
+    tx.update(otherRef, { archived: true, mergedInto: primaryId, mergedAt: at, updatedBy: by, filledInto: Object.keys(plan.fill), movedRecords: [] })
     const note = (leadId: string, body: string) => tx.set(db.doc(`lead_activities/merge-${otherId}-into-${primaryId}-${leadId}`), { lead_id: leadId, at, kind: 'system', author_email: by, author_name: 'Admin', body, meta: { merge: true, primaryId, otherId }, edited_at: null })
     note(primaryId, `Merged lead ${otherId} into this lead. Fields filled: ${Object.keys(plan.fill).join(', ') || 'none'}.`)
     note(otherId, `Merged into lead ${primaryId} and archived.`)
-    return true
+    return { merged: true, partly: false }
   })
   const moved: Record<string, number> = {}
   for (const [collection, field] of MERGE_CHILDREN) {
@@ -53,6 +55,7 @@ export async function runMerge(db: Firestore, primaryId: string, otherId: string
       if (!rows.length) break
       const batch = db.batch()
       rows.forEach(row => batch.update(row.ref, { [field]: primaryId }))
+      batch.update(otherRef, { movedRecords: FieldValue.arrayUnion(...(partly ? [EARLIER_UNKNOWN] : []), ...rows.map(row => `${collection}/${row.id}`)) })
       await batch.commit()
       moved[collection] += rows.length
       if (snap.size < BATCH) break

@@ -163,7 +163,7 @@ describe('configurable permissions (T15)', () => {
   const everyone = [...ROLES, custom('site-lead'), custom('accounts-lead')]
 
   it('defaults', () => {
-    expect(DEFAULT_PERMISSIONS).toEqual({ pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], marketingRoles: [], financeRoles: ['admin', 'accounts'], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance', 'gre-desk': 'gre-desk' } })
+    expect(DEFAULT_PERMISSIONS).toEqual({ privacyRoles: [], pricingRoles: [], unitStatusRoles: ['manager', 'executive'], bookingRoles: ['manager'], releaseRoles: [], ownOnlyRoles: ['executive'], crmReadRoles: ['admin', 'manager', 'executive', 'accounts'], marketingRoles: [], financeRoles: ['admin', 'accounts'], landing: { admin: 'dashboard', manager: 'dashboard', executive: 'my-day', accounts: 'collections-overview', hr: 'hr-attendance', 'gre-desk': 'gre-desk' } })
   })
 
   it.each(['canEditPricing', 'canChangeUnitStatus', 'canBookUnit'] as const)('%s under defaults matches the old rule for every built-in and custom role', check => {
@@ -195,7 +195,7 @@ describe('configurable permissions (T15)', () => {
   })
 
   it('admin is always allowed, even with every list empty', () => {
-    const checks = permissionChecks({ pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [], crmReadRoles: [], marketingRoles: [], financeRoles: [], landing: {} })
+    const checks = permissionChecks({ privacyRoles: [], pricingRoles: [], unitStatusRoles: [], bookingRoles: [], releaseRoles: [], ownOnlyRoles: [], crmReadRoles: [], marketingRoles: [], financeRoles: [], landing: {} })
     expect([checks.canEditPricing, checks.canChangeUnitStatus, checks.canBookUnit, checks.canReleaseUnit].every(check => check(role('admin')))).toBe(true)
     expect(checks.canChangeUnitStatus(role('executive'))).toBe(false)
   })

@@ -1,5 +1,5 @@
 import './options'
-import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { sanitizeLists } from './crm/listsLib'
 import { sanitizeScheduling } from './crm/schedulingLib'
@@ -12,6 +12,7 @@ import { leadSignals, loadScoring, scoreUpdate } from './rescore'
 import { CANCELLED_VISIT_STATUS, REVERT_MARK, planCustomRevert, revertBody, changeBody, isOpenTask, parseStatusRules, planFieldChanges, planFirstSource, planLeadChange, planVisitDone, sanitizeHistory, type Row, type VisitStates } from './crm/leadTriggersLib'
 
 const ALREADY_EXISTS = 6
+const ABORTED = 10
 
 async function loadRules(db: Firestore) {
   return parseStatusRules((await db.doc('shared_documents/lead_settings').get()).data())
@@ -26,8 +27,21 @@ async function loadVisitStates(db: Firestore): Promise<VisitStates> {
   return Object.fromEntries(lists.visitStatuses.map(item => [item.id, item.state]))
 }
 
+// A trigger can run late: what it would put back may have been erased since. An erase after the write it reports leaves a
+// newer eraseMark on the lead. False: there was one, or the lead was too busy to tell, and nothing was written. Giving up
+// there must not fail the trigger: the work after it matters more than this write.
+const unlessErased = (db: Firestore, leadId: string, after: Row | null, write: (tx: Transaction) => void): Promise<boolean> => db.runTransaction(async tx => {
+  if ((await tx.get(db.doc(`crm_leads/${leadId}`))).data()?.eraseMark !== after?.eraseMark) return false
+  write(tx)
+  return true
+}).catch((error: unknown) => {
+  if ((error as { code?: unknown }).code !== ABORTED) throw error
+  console.warn(`leadTriggers: lead ${leadId} was too busy, a history write was skipped`)
+  return false
+})
+
 // Firestore rules cannot check per-field edit roles, so a change to a custom value the editor may not make is put back here.
-async function revertForbiddenCustom(db: Firestore, leadId: string, before: Row | null, after: Row, at: Date, ref: { update(data: Row): Promise<unknown> }) {
+async function revertForbiddenCustom(db: Firestore, leadId: string, before: Row | null, after: Row, at: Date, ref: DocumentReference) {
   if (!before || after.updatedBy === REVERT_MARK) return
   const settings = (await db.doc('shared_documents/crm_settings').get()).data() as { doc?: { fields?: unknown } } | undefined
   const defs = sanitizeFieldDefs(settings?.doc?.fields)
@@ -36,28 +50,28 @@ async function revertForbiddenCustom(db: Firestore, leadId: string, before: Row 
   // Only plain keys can be addressed as `custom.<key>`; others cannot come from the app's forms.
   const reverts = planCustomRevert(before, after, defs, role).filter(revert => /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(revert.key))
   if (!reverts.length) return
-  await ref.update({ ...Object.fromEntries(reverts.map(revert => [`custom.${revert.key}`, revert.value === undefined ? FieldValue.delete() : revert.value])), updatedBy: REVERT_MARK })
+  if (!await unlessErased(db, leadId, after, tx => tx.update(ref, { ...Object.fromEntries(reverts.map(revert => [`custom.${revert.key}`, revert.value === undefined ? FieldValue.delete() : revert.value])), updatedBy: REVERT_MARK }))) return
   for (const revert of reverts) {
     try {
-      await db.doc(`lead_activities/cr-${leadId}-${at.getTime()}-${encodeURIComponent(revert.key).replace(/%/g, '~')}`).create({
+      await unlessErased(db, leadId, after, tx => tx.create(db.doc(`lead_activities/cr-${leadId}-${at.getTime()}-${encodeURIComponent(revert.key).replace(/%/g, '~')}`), {
         lead_id: leadId, at: at.toISOString(), kind: 'system', author_email: REVERT_MARK, author_name: 'System', body: revertBody(revert, role), meta: { revert: true, field: revert.key, by: email || 'unknown' }, edited_at: null,
-      })
+      }))
     } catch (error) {
       if ((error as { code?: unknown }).code !== ALREADY_EXISTS) throw error
     }
   }
 }
 
-async function recordHistory(db: Firestore, leadId: string, before: Row | null, after: Row | null, at: Date, ref: { update(data: Row): Promise<unknown> }) {
+async function recordHistory(db: Firestore, leadId: string, before: Row | null, after: Row | null, at: Date, ref: DocumentReference) {
   const stamp = planFirstSource(after, at)
-  if (stamp) await ref.update(stamp)
+  if (stamp) await unlessErased(db, leadId, after, tx => tx.update(ref, stamp))
   const settings = (await db.doc('shared_documents/crm_settings').get()).data() as { doc?: { history?: unknown } } | undefined
   const by = typeof after?.updatedBy === 'string' && after.updatedBy ? after.updatedBy : 'system'
   for (const change of planFieldChanges(before, after, sanitizeHistory(settings?.doc?.history).trackedFields, by, at)) {
     try {
-      await db.doc(`lead_activities/hc-${leadId}-${at.getTime()}-${encodeURIComponent(change.field).replace(/%/g, '~')}`).create({
+      await unlessErased(db, leadId, after, tx => tx.create(db.doc(`lead_activities/hc-${leadId}-${at.getTime()}-${encodeURIComponent(change.field).replace(/%/g, '~')}`), {
         lead_id: leadId, at: change.at, kind: 'system', author_email: by, author_name: by, body: changeBody(change), meta: { history: true, field: change.field, from: change.from, to: change.to, by }, edited_at: null,
-      })
+      }))
     } catch (error) {
       if ((error as { code?: unknown }).code !== ALREADY_EXISTS) throw error
     }

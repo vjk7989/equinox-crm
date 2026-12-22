@@ -38,11 +38,26 @@ export function Dialog({ title, onClose, children, footer, dirty, size, bodyClas
     return () => { if (opener && document.contains(opener)) opener.focus() }
   }, [])
 
+  // A focused button that is disabled or removed during a call drops focus to the page, where Tab and Escape no longer reach the dialog.
+  useEffect(() => {
+    const node = box.current
+    if (!node) return
+    const watch = new MutationObserver(() => {
+      const active = document.activeElement
+      // A dialog opened inside this one looks after its own focus.
+      if (!node.querySelector('[role="dialog"]') && (!active || active === document.body || (node.contains(active) && active.matches(':disabled')))) node.focus()
+    })
+    watch.observe(node, { subtree: true, childList: true, attributeFilter: ['disabled'] })
+    return () => watch.disconnect()
+  }, [])
+
   const dismiss = () => { if (backdropAction(isDirty) === 'ask') setAsking(true); else onClose() }
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape') { event.stopPropagation(); if (!busy && !asking) dismiss(); return }
     if (event.key !== 'Tab' || !box.current) return
     const items = visibleFocusables(box.current)
+    // Everything is disabled mid-call: Tab must not walk out to the page behind.
+    if (!items.length) { event.preventDefault(); return }
     const target = trapTarget(items.length, items.indexOf(document.activeElement as HTMLElement), event.shiftKey)
     if (target !== null) { event.preventDefault(); items[target]?.focus() }
   }

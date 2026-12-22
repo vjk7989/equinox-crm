@@ -2,6 +2,7 @@
 import '../options'
 import { randomUUID } from 'node:crypto'
 import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
+import { isErasedLead } from '../archived'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { sanitizeLists } from '../crm/listsLib'
 import { emailKey, phoneKey } from '../leadIntake'
@@ -35,6 +36,11 @@ const typedForms = (key: string): string[] => {
   return [key, `0${key}`, `91${key}`, `+91${key}`, `+91 ${key}`, `+91-${key}`, `+91 ${first} ${last}`, `${first} ${last}`, `${first}-${last}`]
 }
 
+async function erasedRegistration(tx: Transaction, db: Firestore, id: string): Promise<boolean> {
+  const leadId = id ? String((await tx.get(db.doc(`partner_registrations/${id}`))).data()?.leadId ?? '') : ''
+  return !!leadId && isErasedLead((await tx.get(db.doc(`crm_leads/${leadId}`))).data())
+}
+
 // The live lead for a number (main or alternate), following merges to the lead that was kept. Every query is indexed.
 async function liveLead(tx: Transaction, db: Firestore, key: string): Promise<Row | undefined> {
   const leads = db.collection('crm_leads')
@@ -49,7 +55,7 @@ async function liveLead(tx: Transaction, db: Firestore, key: string): Promise<Ro
     const lead = found.get(id) ?? ((await tx.get(db.doc(`crm_leads/${id}`))).data() as Row | undefined)
     if (!lead) continue
     const kept = String(lead.mergedInto ?? '')
-    if (kept) { if (!queue.includes(kept)) queue.push(kept) } else if (isLiveLead(lead)) live.push({ ...lead, id })
+    if (kept) { if (!queue.includes(kept)) queue.push(kept) } else if (isLiveLead(lead) && !isErasedLead(lead)) live.push({ ...lead, id })
   }
   return live.sort((a, b) => enteredAt(a).localeCompare(enteredAt(b)))[0]
 }
@@ -74,7 +80,8 @@ export async function registerCustomer(db: Firestore, partnerId: string, raw: Ro
     const lock = (await tx.get(lockRef)).data()
     const lead = await liveLead(tx, db, key)
 
-    const locked = !!lock?.protectedUntil && at < String(lock.protectedUntil)
+    // A registration whose customer was erased no longer counts: the number is registered as one never seen before.
+    const locked = !!lock?.protectedUntil && at < String(lock.protectedUntil) && !await erasedRegistration(tx, db, String(lock.registrationId ?? ''))
     // Asking again while protected is answered as the first time, and nothing is added.
     if (locked && lock.partnerId === partnerId) {
       return { status: 'registered', registrationId: String(lock.registrationId ?? ''), registeredOn: dayOf(String(lock.at)), protectedUntil: String(lock.protectedUntil), leadId: String(lead?.id ?? ''), heldBy: partnerId } satisfies RegistrationResult

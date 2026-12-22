@@ -21,6 +21,17 @@ const fake = vi.hoisted(() => {
     get: async () => ({ docs: [...docs.keys()].filter(path => path.startsWith(`${name}/`) && filters.every(([field, value]) => docs.get(path)![field] === value)).sort().map(snap) }),
   })
   const db = {
+    // Writes land together after the work, as a commit does.
+    runTransaction: async (run: (tx: unknown) => Promise<unknown>) => {
+      const later: (() => Promise<void>)[] = []
+      const out = await run({
+        get: (target: { get: () => Promise<unknown> }) => target.get(),
+        update: (target: { update: (data: Data) => Promise<void> }, data: Data) => { later.push(() => target.update(data)) },
+        create: (target: { create: (data: Data) => Promise<void> }, data: Data) => { later.push(() => target.create(data)) },
+      })
+      for (const write of later) await write()
+      return out
+    },
     doc: ref,
     collection: (name: string) => query(name),
     batch: () => {

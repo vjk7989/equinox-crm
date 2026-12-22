@@ -12,6 +12,9 @@ export type GoogleAuth = {
   error: string
   mustChangePassword: boolean
   providers: string[]
+  passwordOnly: boolean
+  /** Resolves to the message to show in the form, or '' when the login was saved. */
+  setOwnLogin: (username: string, password: string) => Promise<string>
   signIn: () => Promise<void>
   signInWithLogin: (login: string, password: string) => Promise<void>
   changePassword: (newPassword: string) => Promise<boolean>
@@ -26,6 +29,21 @@ const GOOGLE_NEEDS_PASSWORD = 'This email already has a password. Sign in with y
 const WRONG_LOGIN = 'Wrong username or password'
 const TOO_MANY = 'Too many attempts. Try again later.'
 const DISABLED = 'This account is disabled. Ask the administrator.'
+const GOOGLE_OFF = 'Google sign-in is off for this account. Use your username and password.'
+
+export function ownLoginError(caught: unknown): string {
+  const { code, message, details } = (caught ?? {}) as { code?: string; message?: string; details?: { userMessage?: boolean } }
+  if (code === 'functions/internal' && details?.userMessage && message) return message
+  if (code === 'functions/failed-precondition' || code === 'functions/invalid-argument' || code === 'functions/already-exists') return message || 'Could not set your login. Try again.'
+  if (code === 'functions/permission-denied') return 'Only an admin can set this login.'
+  if (code === 'functions/unavailable' || code === 'auth/network-request-failed') return 'Could not reach the server. Check the connection and try again.'
+  return 'Could not set your login. Try again.'
+}
+
+async function signInWithUsername(username: string, password: string) {
+  const result = await httpsCallable<{ username: string; password: string }, { token: string }>(functions, 'signInWithUsername')({ username: username.toLowerCase(), password })
+  return signInWithCustomToken(auth, result.data.token)
+}
 
 // One generic message for every credential failure so the form never reveals whether an account exists.
 function loginError(caught: unknown): string {
@@ -38,11 +56,11 @@ function loginError(caught: unknown): string {
 
 const providerIds = (user: { providerData?: { providerId: string }[] }) => (user.providerData ?? []).map(info => info.providerId)
 
-const readMustChange = async (user: { getIdTokenResult: (force?: boolean) => Promise<{ claims: Record<string, unknown> }> }, force = false) => {
+const readClaims = async (user: { getIdTokenResult: (force?: boolean) => Promise<{ claims: Record<string, unknown> }> }, force = false): Promise<Record<string, unknown>> => {
   try {
-    return (await user.getIdTokenResult(force)).claims.mustChangePassword === true
+    return (await user.getIdTokenResult(force)).claims
   } catch {
-    return false
+    return {}
   }
 }
 
@@ -67,6 +85,7 @@ export function useGoogleAuth(): GoogleAuth {
   const [error, setError] = useState('')
   const [mustChangePassword, setMustChangePassword] = useState(false)
   const [providers, setProviders] = useState<string[]>([])
+  const [passwordOnly, setPasswordOnly] = useState(false)
 
   useEffect(() => {
     let current = true
@@ -96,16 +115,19 @@ export function useGoogleAuth(): GoogleAuth {
       }
       const address = (user.email ?? '').toLowerCase()
       if (!user.emailVerified || !address) return reject('Your Google email is not verified.')
+      // Before the allowlist read: the rules refuse a blocked token, which would read as a failed check.
+      const claims = await readClaims(user)
+      if (claims.passwordOnly === true && (claims.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider === 'google.com') return reject(GOOGLE_OFF)
       try {
         const listed = address === OWNER_EMAIL || (await getDoc(doc(db, 'allowlist', address))).exists()
         if (!listed) return reject(notListed(address))
       } catch {
         return reject('Could not check the invite list. Try again.')
       }
-      const mustChange = await readMustChange(user)
       if (!current) return
       setError('')
-      setMustChangePassword(mustChange)
+      setMustChangePassword(claims.mustChangePassword === true)
+      setPasswordOnly(claims.passwordOnly === true)
       setProviders(providerIds(user))
       setEmail(address)
       setStatus('allowed')
@@ -134,15 +156,13 @@ export function useGoogleAuth(): GoogleAuth {
     try {
       let signedIn
       if (name.includes('@')) signedIn = await signInWithEmailAndPassword(auth, name.toLowerCase(), password)
-      else {
-        const result = await httpsCallable<{ username: string; password: string }, { token: string }>(functions, 'signInWithUsername')({ username: name.toLowerCase(), password })
-        signedIn = await signInWithCustomToken(auth, result.data.token)
-      }
+      else signedIn = await signInWithUsername(name, password)
       const pending = pendingGoogle
       pendingGoogle = null
       // Linking is best effort: the password sign-in already succeeded, and an already-linked provider is fine.
       // Only the account whose email conflicted may receive the Google credential.
-      if (pending && signedIn.user.email?.toLowerCase() === pending.email) {
+      // A username and password account never takes the held Google credential back.
+      if (pending && signedIn.user.email?.toLowerCase() === pending.email && (await readClaims(signedIn.user)).passwordOnly !== true) {
         await linkWithCredential(signedIn.user, pending.credential).catch(() => undefined)
         setProviders(providerIds(signedIn.user))
       }
@@ -157,21 +177,42 @@ export function useGoogleAuth(): GoogleAuth {
     try {
       await httpsCallable<{ newPassword: string }, unknown>(functions, 'changeOwnPassword')({ newPassword })
     } catch (caught) {
-      const code = (caught as { code?: string } | null)?.code
-      setError(code === 'functions/invalid-argument' ? 'Password must be at least 8 characters.' : 'Could not change the password. Try again.')
+      const { code, message } = (caught ?? {}) as { code?: string; message?: string }
+      setError(code === 'functions/invalid-argument' && message ? message : 'Could not change the password. Try again.')
       return false
     }
     // The server revokes every session on a password change, so sign in again with the new password.
     try {
       if (!address) throw new Error('no email')
       const signedIn = await signInWithEmailAndPassword(auth, address, newPassword)
-      setMustChangePassword(await readMustChange(signedIn.user, true))
+      setMustChangePassword((await readClaims(signedIn.user, true)).mustChangePassword === true)
     } catch {
       await firebaseSignOut(auth).catch(() => undefined)
       setMustChangePassword(false)
       setError('Password changed. Sign in with your new password.')
     }
     return true
+  }, [])
+
+  const setOwnLogin = useCallback(async (username: string, password: string) => {
+    setError('')
+    try {
+      await httpsCallable<{ username: string; newPassword: string }, unknown>(functions, 'setOwnLogin')({ username, newPassword: password })
+    } catch (caught) {
+      return ownLoginError(caught)
+    }
+    // The server revokes every session, so sign in again with the new login.
+    try {
+      const signedIn = await signInWithUsername(username, password)
+      await readClaims(signedIn.user, true)
+      setMustChangePassword(false)
+      setPasswordOnly(true)
+      setProviders(providerIds(signedIn.user))
+    } catch {
+      await firebaseSignOut(auth).catch(() => undefined)
+      setError('Login saved. Sign in with your username and password.')
+    }
+    return ''
   }, [])
 
   const linkGoogle = useCallback(async () => {
@@ -197,7 +238,7 @@ export function useGoogleAuth(): GoogleAuth {
     await firebaseSignOut(auth)
   }, [])
 
-  return { status, email, error, mustChangePassword, providers, signIn, signInWithLogin, changePassword, linkGoogle, signOut }
+  return { status, email, error, mustChangePassword, providers, passwordOnly, setOwnLogin, signIn, signInWithLogin, changePassword, linkGoogle, signOut }
 }
 
 export type ResetOutcome = 'sent' | 'ask-admin' | 'empty'

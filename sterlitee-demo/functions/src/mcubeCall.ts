@@ -2,7 +2,7 @@ import './options'
 import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { defineSecret } from 'firebase-functions/params'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
-import { normaliseEmail, isOwnerEmail } from './lib'
+import { googleBlocked, normaliseEmail, isOwnerEmail } from './lib'
 import { EVENT_URL, loadTelephony, placeMcubeCall, tenDigits, type FetchLike } from './mcubeLib'
 
 const MCUBE_TOKEN = defineSecret('MCUBE_TOKEN')
@@ -14,7 +14,7 @@ const LOCK_MS = 30_000
 export async function startCall(db: Firestore, request: CallableRequest<unknown>, token: string, fetchImpl?: FetchLike): Promise<{ ok: true; callId: string }> {
   const auth = request.auth?.token
   const email = normaliseEmail(auth?.email)
-  if (!auth || auth.email_verified !== true || !email) throw new HttpsError('unauthenticated', 'Sign in first')
+  if (!auth || auth.email_verified !== true || !email || googleBlocked(auth)) throw new HttpsError('unauthenticated', 'Sign in first')
   const role = isOwnerEmail(email) ? 'admin' : String((await db.doc(`allowlist/${email}`).get()).data()?.role ?? '')
   if (!CALLERS.includes(role)) throw new HttpsError('permission-denied', 'Your role cannot place calls')
   const leadId = typeof (request.data as { leadId?: unknown } | null)?.leadId === 'string' ? (request.data as { leadId: string }).leadId.trim() : ''

@@ -90,7 +90,8 @@ describe('other callables refuse gre-desk', () => {
   })
   it('the admin callables in index.ts require role admin exactly', () => {
     const index = sources.find(file => file.path === 'index.ts')!.text
-    expect(index).toMatch(/entry\.data\(\)\?\.role !== 'admin'/)
+    expect(index).toMatch(/import \{ assertAdmin \} from '\.\/hr\/auth'/)
+    expect(sources.find(file => file.path === 'hr/auth.ts')!.text).toMatch(/entry\.data\(\)\?\.role !== 'admin'/)
   })
   it('adminCreateUser accepts gre-desk as a built-in role', () => {
     expect(BUILT_IN_ROLE_IDS).toContain('gre-desk')

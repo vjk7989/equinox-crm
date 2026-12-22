@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ROLES } from '../../src/auth/roles'
-import { BUILT_IN_ROLE_IDS, MIN_PASSWORD, OWNER_EMAIL, WRONG_LOGIN, isOwnerEmail, isValidEmail, isValidUsername, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
+import { BUILT_IN_ROLE_IDS, MIN_PASSWORD, OWNER_EMAIL, WRONG_LOGIN, googleBlocked, isOwnerEmail, isValidEmail, isValidUsername, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
 const valid = { name: 'Ravi Kumar', email: 'Ravi@Sterlitee.com', username: 'Ravi.K', role: 'executive', tempPassword: 'Temp1234' }
 
@@ -118,5 +118,18 @@ describe('owner email', () => {
     expect(isOwnerEmail('info@sterlitee.co')).toBe(false)
     expect(normaliseEmail(' A@B.COM ')).toBe('a@b.com')
     expect(isValidEmail('a@b.co')).toBe(true)
+  })
+})
+
+describe('googleBlocked', () => {
+  const google = { sign_in_provider: 'google.com' }
+  it.each([
+    ['a Google token on a username and password account', { passwordOnly: true, firebase: google }, true],
+    ['the same account signed in with a custom token', { passwordOnly: true, firebase: { sign_in_provider: 'custom' } }, false],
+    ['the same account signed in with a password', { passwordOnly: true, firebase: { sign_in_provider: 'password' } }, false],
+    ['a Google account without the claim', { firebase: google }, false],
+    ['no token', undefined, false],
+  ])('%s -> %o', (_name, token, expected) => {
+    expect(googleBlocked(token)).toBe(expected)
   })
 })

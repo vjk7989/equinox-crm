@@ -3,7 +3,8 @@ export const OWNER_EMAIL = 'info@sterlitee.com'
 export const BUILT_IN_ROLE_IDS = ['admin', 'manager', 'executive', 'accounts', 'hr', 'gre-desk']
 export const MIN_PASSWORD = 8
 export const MAX_PASSWORD = 128
-const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/
+// __name__ ids are reserved by Firestore.
+const USERNAME_PATTERN = /^(?!__.*__$)[a-z0-9._-]{3,30}$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const normaliseEmail = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '')
@@ -17,6 +18,17 @@ export function passwordError(value: unknown): string {
   if (typeof value !== 'string' || value.length < MIN_PASSWORD) return `Password must be at least ${MIN_PASSWORD} characters`
   return value.length > MAX_PASSWORD ? `Password must be at most ${MAX_PASSWORD} characters` : ''
 }
+
+// The password an admin sets for their own username login is held to a higher floor than a temporary one.
+export const MIN_OWN_PASSWORD = 12
+export function ownPasswordError(value: unknown): string {
+  if (typeof value !== 'string' || value.length < MIN_OWN_PASSWORD) return `Password must be at least ${MIN_OWN_PASSWORD} characters`
+  return passwordError(value)
+}
+
+// An account that moved to username and password refuses Google tokens. firestore.rules and storage.rules repeat this.
+export const googleBlocked = (token: { passwordOnly?: unknown; firebase?: { sign_in_provider?: unknown } } | undefined): boolean =>
+  token?.passwordOnly === true && token.firebase?.sign_in_provider === 'google.com'
 
 export type CreateUserInput = { name: string; email: string; username: string; role: string; tempPassword: string }
 

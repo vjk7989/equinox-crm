@@ -261,3 +261,13 @@ describe('shared_documents/dashboard_summary', () => {
     }
   })
 })
+
+describe('username and password accounts (passwordOnly claim)', () => {
+  const signedIn = (email, provider) => env.authenticatedContext(email, { email, email_verified: true, passwordOnly: true, firebase: { sign_in_provider: provider } }).firestore()
+  it.each([OWNER, ADMIN])('refuses a Google token for %s and accepts the username sign-in', async email => {
+    await assertFails(getDoc(doc(signedIn(email, 'google.com'), 'crm_leads/mine')))
+    await assertFails(updateDoc(doc(signedIn(email, 'google.com'), 'crm_leads/mine'), { status: 'x' }))
+    await assertSucceeds(getDoc(doc(signedIn(email, 'custom'), 'crm_leads/mine')))
+    await assertSucceeds(updateDoc(doc(signedIn(email, 'custom'), 'crm_leads/mine'), { status: 'x' }))
+  })
+})

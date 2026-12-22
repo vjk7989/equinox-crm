@@ -1,7 +1,9 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function verified() { return request.auth != null && request.auth.token.email_verified == true && !('portalCustomerId' in request.auth.token); }
+    // Username and password accounts (passwordOnly claim) refuse Google tokens, as googleBlocked does in functions/src/lib.ts.
+    function verified() { return request.auth != null && request.auth.token.email_verified == true && !('portalCustomerId' in request.auth.token)
+      && (request.auth.token.get('passwordOnly', false) != true || request.auth.token.firebase.sign_in_provider != 'google.com'); }
     function email() { return request.auth.token.email.lower(); }
     function listed() {
       return verified() && (email() == 'info@sterlitee.com'

@@ -53,7 +53,7 @@ vi.mock('../firebase', () => ({ auth: fb.auth, db: { name: 'db' }, googleProvide
 const httpsCallable = vi.hoisted(() => vi.fn((_functions: unknown, name: string) => fb.callables[name] ?? (fb.callables[name] = vi.fn())))
 vi.mock('firebase/functions', () => ({ httpsCallable }))
 
-const { requestPasswordReset, useGoogleAuth } = await import('./googleAuth')
+const { ownLoginError, requestPasswordReset, useGoogleAuth } = await import('./googleAuth')
 const { OWNER_EMAIL, removeAllowlistEntry, setAllowlistEntry } = await import('./allowlist')
 
 const render = () => {
@@ -359,9 +359,9 @@ describe('mustChangePassword / changePassword (ADR-006)', () => {
 
   it('changePassword shows the length message on invalid-argument and a generic one otherwise', async () => {
     mount()
-    fb.callables.changeOwnPassword = vi.fn().mockRejectedValueOnce({ code: 'functions/invalid-argument' }).mockRejectedValueOnce({ code: 'functions/internal' })
+    fb.callables.changeOwnPassword = vi.fn().mockRejectedValueOnce({ code: 'functions/invalid-argument', message: 'Password must be at least 12 characters' }).mockRejectedValueOnce({ code: 'functions/internal' })
     await expect(render().changePassword('short')).resolves.toBe(false)
-    expect(render().error).toBe('Password must be at least 8 characters.')
+    expect(render().error).toBe('Password must be at least 12 characters')
     await expect(render().changePassword('LongEnough1')).resolves.toBe(false)
     expect(render().error).toBe('Could not change the password. Try again.')
   })
@@ -499,5 +499,46 @@ describe('requestPasswordReset (#38-40)', () => {
 
   it('an empty field asks for input', async () => {
     expect(await requestPasswordReset('   ')).toBe('empty')
+  })
+})
+
+describe('username and password accounts', () => {
+  const user = (provider: string) => ({ email: OWNER_EMAIL, emailVerified: true, providerData: [], getIdTokenResult: vi.fn(async () => ({ claims: { passwordOnly: true, firebase: { sign_in_provider: provider } } })) })
+
+  it('signs a blocked Google sign-in out with the reason', async () => {
+    mount()
+    const state = await emit(user('google.com'))
+    expect(authMocks.signOut).toHaveBeenCalled()
+    expect(state).toMatchObject({ status: 'signedOut', error: 'Google sign-in is off for this account. Use your username and password.' })
+  })
+
+  it('allows the same account signed in with a custom token', async () => {
+    mount()
+    expect(await emit(user('custom'))).toMatchObject({ status: 'allowed', passwordOnly: true })
+  })
+
+  it('setOwnLogin calls the callable and signs in again with the new username', async () => {
+    fb.callables.setOwnLogin = vi.fn().mockResolvedValue({ data: { ok: true } })
+    fb.callables.signInWithUsername = vi.fn().mockResolvedValue({ data: { token: 'tok-2' } })
+    authMocks.signInWithCustomToken.mockResolvedValue({ user: user('custom') })
+    await expect(render().setOwnLogin('boss', 'a-long-password')).resolves.toBe('')
+    expect(fb.callables.setOwnLogin).toHaveBeenCalledWith({ username: 'boss', newPassword: 'a-long-password' })
+    expect(authMocks.signInWithCustomToken).toHaveBeenCalledWith(fb.auth, 'tok-2')
+    expect(render().passwordOnly).toBe(true)
+  })
+
+  it('setOwnLogin returns the message and does not sign in again when the server refuses', async () => {
+    fb.callables.setOwnLogin = vi.fn().mockRejectedValue({ code: 'functions/failed-precondition', message: 'Sign in again, then set your login' })
+    await expect(render().setOwnLogin('boss', 'a-long-password')).resolves.toBe('Sign in again, then set your login')
+    expect(authMocks.signInWithCustomToken).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ code: 'functions/already-exists', message: 'That username is taken' }, 'That username is taken'],
+    [{ code: 'functions/permission-denied', message: 'Admins only' }, 'Only an admin can set this login.'],
+    [{ code: 'functions/unavailable' }, 'Could not reach the server. Check the connection and try again.'],
+    [{ code: 'functions/internal', message: 'internal' }, 'Could not set your login. Try again.'],
+  ])('maps %o', (caught, message) => {
+    expect(ownLoginError(caught)).toBe(message)
   })
 })

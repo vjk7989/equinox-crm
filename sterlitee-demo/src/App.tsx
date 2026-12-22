@@ -21,6 +21,7 @@ import { buildDirectory, findUser, roleForUser, type Directory } from './auth/di
 import { logAudit, logEvent } from './auth/activityLog'
 import { useSharedDocuments, type ToastAction } from './auth/useSharedDocuments'
 import { ConfirmDialog, Dialog } from './ui/Dialog'
+import { OwnLoginDialog } from './auth/OwnLoginDialog'
 import { StatTile } from './ui/StatTile'
 import { Button } from './ui/Button'
 import { leaveGuardAllows } from './leaveGuard'
@@ -229,11 +230,12 @@ function useHash() {
 const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))
 const go = (page: string) => { location.hash = '#/' + page }
 
-export default function App({ email, onSignOut, onLinkGoogle }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null }) {
+export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSetOwnLogin }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null; passwordOnly: boolean; onSetOwnLogin: (username: string, password: string) => Promise<string> }) {
   const hash = useHash()
   const { data: documents, update: updateDocument, status: syncStatus, toast, toastAction, toastKind, notify, recordsLoading } = useSharedDocuments()
   const accessData = documents.access
   const [menu, setMenu] = useState(false)
+  const [ownLogin, setOwnLogin] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [railOpen, setRailOpen] = useState(false) // tablet (601-1100px): the side menu is an icon rail that expands over the content
   const [wsOpen, setWsOpen] = useState(false)
@@ -400,6 +402,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
             <div className="nav-h">Theme</div>
             <div className="menu-mode"><ModeSwitch mode={colorMode} onModeChange={setColorMode} /></div>
             {onLinkGoogle && <button className="menu-i" onClick={() => { setMenu(false); void onLinkGoogle().then(ok => notify(ok ? 'Google account connected' : "Couldn't connect Google account")) }}><span>Connect Google account</span></button>}
+            {role.id === 'admin' && <button className="menu-i" onClick={() => { setMenu(false); setOwnLogin(true) }}><span>{passwordOnly ? 'Change username or password' : 'Set username and password'}</span></button>}
           </div>}
           <div className="me">
             <span className="av">{initials(role.person)}</span>
@@ -458,6 +461,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
     </div>
     {scheduling && <ScheduleModal initialKind={scheduling.kind} lead={scheduling.lead && { id: scheduling.lead.id, name: scheduling.lead.name, project: scheduling.lead.project, exec: scheduling.lead.exec }} staffNames={EN} lockExec={role.ownOnly ? user.name : undefined} onClose={() => { if (scheduling.kind) notify('No visit scheduled yet'); setScheduling(null) }} onSave={input => { setScheduling(null); schedule(input) }} />}
     {pending && <StatusChangeModal title={pending.kind === 'lead' ? 'Update status' : 'Update stage'} required={pending.kind === 'lead'} from={pending.kind === 'lead' ? <StatusChip value={pending.record.status} /> : <Chip v={String(pending.record.stage)} />} to={pending.kind === 'lead' ? <StatusChip value={pending.to} /> : <Chip v={pending.to} />} onSave={savePending} onCancel={closePending} lossReasons={pending.kind === 'lead' && asksLossReason(orderedStatuses.find(status => status.id === pending.to), crmSettings.lists) ? lossReasonOptions(crmSettings.lists) : undefined} competitors={competitorOptions(crmSettings.lists)} />}
+    {ownLogin && <OwnLoginDialog title={passwordOnly ? 'Change username or password' : 'Set username and password'} onSave={onSetOwnLogin} onClose={saved => { setOwnLogin(false); if (saved) notify('Username and password saved') }} />}
     <SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} />
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }

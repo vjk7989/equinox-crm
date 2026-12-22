@@ -8,7 +8,7 @@ import { sanitizeAssign } from './crm/assignLib'
 import { parseStatusRules } from './crm/leadTriggersLib'
 import { execEmailFor } from './leadIntake'
 import { sanitizeGoogleAds } from './googleAdsLib'
-import { isOwnerEmail, normaliseEmail, OWNER_EMAIL } from './lib'
+import { googleBlocked, isOwnerEmail, normaliseEmail, OWNER_EMAIL } from './lib'
 import { sanitizeWebsite } from './websiteLib'
 
 const AUTHOR = 'system:orphan-sweep'
@@ -104,7 +104,7 @@ export const orphanSweepDryRun = onCall(async request => {
   const token = request.auth?.token
   const email = normaliseEmail(token?.email)
   const db = getFirestore()
-  const allowed = !!token && token.email_verified === true && !!email && (isOwnerEmail(email) || (await db.doc(`allowlist/${email}`).get()).data()?.role === 'admin')
+  const allowed = !!token && token.email_verified === true && !!email && !googleBlocked(token) && (isOwnerEmail(email) || (await db.doc(`allowlist/${email}`).get()).data()?.role === 'admin')
   if (!allowed) throw new HttpsError('permission-denied', 'Admins only')
   const result = await plan(db)
   return { enabled: result.enabled, moves: result.moves.map(move => ({ id: move.id, to: move.to })) }

@@ -314,3 +314,42 @@ describe('whatsapp bot and email exports', () => {
     for (const name of ['mailoutbox', 'mailflush', 'wabotoninbound']) expect(names).not.toContain(name)
   })
 })
+
+describe('username and password accounts', () => {
+  const googleToken = { passwordOnly: true, firebase: { sign_in_provider: 'google.com' } }
+  const reset = { email: 'info@sterlitee.com', tempPassword: 'Secret123' }
+
+  it('only the owner may reset the owner password', async () => {
+    fake.docs.set('allowlist/boss@sterlitee.com', { role: 'admin' })
+    await expect(invoke(callables.adminResetPassword, { ...as('boss@sterlitee.com'), data: reset })).rejects.toMatchObject({ code: 'permission-denied', message: 'Only the owner can reset the owner password' })
+    expect(fake.auth.updateUser).not.toHaveBeenCalled()
+  })
+
+  it('refuses a blocked Google token on admin calls and on changeOwnPassword', async () => {
+    const token = { email: 'info@sterlitee.com', email_verified: true, ...googleToken }
+    await expect(invoke(callables.adminResetPassword, { auth: { uid: 'u1', token }, data: reset })).rejects.toMatchObject({ code: 'permission-denied' })
+    await expect(invoke(callables.changeOwnPassword, { auth: { uid: 'u1', token }, data: { newPassword: 'Secret123' } })).rejects.toMatchObject({ code: 'permission-denied' })
+    expect(fake.auth.updateUser).not.toHaveBeenCalled()
+  })
+})
+
+describe('password floor follows the target account', () => {
+  const eleven = 'x'.repeat(11)
+  const owner = { auth: { uid: 'u1', token: { email: 'info@sterlitee.com', email_verified: true } } }
+  const seed = (passwordOnly: boolean) => fake.users.set('boss@sterlitee.com', { uid: 'u1', email: 'boss@sterlitee.com', customClaims: passwordOnly ? { passwordOnly: true } : {} } as never)
+  const changes = [
+    ['changeOwnPassword', () => invoke(callables.changeOwnPassword, { auth: { uid: 'u1', token: {} }, data: { newPassword: eleven } })],
+    ['adminResetPassword', () => invoke(callables.adminResetPassword, { ...owner, data: { email: 'boss@sterlitee.com', tempPassword: eleven } })],
+  ] as const
+
+  it.each(changes)('%s needs 12 characters on a username and password account', async (_name, change) => {
+    seed(true)
+    await expect(change()).rejects.toMatchObject({ code: 'invalid-argument', message: 'Password must be at least 12 characters' })
+    expect(fake.auth.updateUser).not.toHaveBeenCalled()
+  })
+
+  it.each(changes)('%s still accepts 11 characters on other accounts', async (_name, change) => {
+    seed(false)
+    await expect(change()).resolves.toEqual({ ok: true })
+  })
+})

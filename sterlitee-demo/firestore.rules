@@ -1,9 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    // Username and password accounts (passwordOnly claim) refuse Google tokens, as googleBlocked does in functions/src/lib.ts.
+    function googleAllowed() { return request.auth.token.get('passwordOnly', false) != true || request.auth.token.firebase.sign_in_provider != 'google.com'; }
+    function verified() { return request.auth != null && request.auth.token.email_verified == true && googleAllowed(); }
     function email() { return request.auth.token.email.lower(); }
-    function owner() { return request.auth.token.email_verified == true && allowed() && email() == 'info@sterlitee.com'; }
+    function owner() { return request.auth.token.email_verified == true && allowed() && email() == 'info@sterlitee.com' && googleAllowed(); }
     // Every allowlist check also does a get() on the row, so a missing row still denies. A portal buyer (portalCustomerId claim) is never staff;
     // the claim test replaces exists() to stay under the 1000-expression limit on crm_leads updates.
     function allowed() { return !('portalCustomerId' in request.auth.token); }

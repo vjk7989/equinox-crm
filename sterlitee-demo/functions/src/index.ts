@@ -2,9 +2,10 @@ import { SERVICE_ACCOUNT } from './options'
 import { initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
-import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
+import { HttpsError, onCall } from 'firebase-functions/v2/https'
+import { assertAdmin } from './hr/auth'
 import { setAccountDisabled } from './hr/offboard'
-import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
+import { BUILT_IN_ROLE_IDS, WRONG_LOGIN, googleBlocked, isOwnerEmail, mapSignInError, normaliseEmail, normaliseUsername, ownPasswordError, parseCreateUser, passwordError, roleIdsFromAccessDoc } from './lib'
 
 // The explicit service account id lets createCustomToken sign via IAM.
 // The project's default bucket is not in FIREBASE_CONFIG, so name it (HR letters, payroll, questionnaire uploads).
@@ -15,23 +16,15 @@ const db = getFirestore()
 const WEB_API_KEY = 'AIzaSyBg0fN2ORfCNfsi9AVa0fx90ZBQ2FAZ8Ag'
 const SIGN_IN_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${WEB_API_KEY}`
 
-async function assertAdmin(request: CallableRequest<unknown>): Promise<void> {
-  const token = request.auth?.token
-  const email = normaliseEmail(token?.email)
-  if (!token || token.email_verified !== true || !email) throw new HttpsError('permission-denied', 'Admins only')
-  if (isOwnerEmail(email)) return
-  const entry = await db.doc(`allowlist/${email}`).get()
-  if (!entry.exists || entry.data()?.role !== 'admin') throw new HttpsError('permission-denied', 'Admins only')
-}
-
 const requireEmail = (data: unknown): string => {
   const email = normaliseEmail((data as { email?: unknown } | null)?.email)
   if (!email) throw new HttpsError('invalid-argument', 'Email is required')
   return email
 }
 
-const requirePassword = (value: unknown): string => {
-  const message = passwordError(value)
+// Accounts already on username and password keep the longer minimum they were set up with.
+const requirePassword = (value: unknown, claims: Record<string, unknown> | undefined): string => {
+  const message = (claims?.passwordOnly === true ? ownPasswordError : passwordError)(value)
   if (message) throw new HttpsError('invalid-argument', message)
   return value as string
 }
@@ -46,10 +39,11 @@ const findUser = async (email: string) => {
 }
 
 export const adminCreateUser = onCall(async request => {
-  await assertAdmin(request)
+  await assertAdmin(db, request)
   const parsed = parseCreateUser(request.data)
   if (!parsed.ok) throw new HttpsError('invalid-argument', parsed.error)
   const { name, email, username, role, tempPassword } = parsed.value
+  if (isOwnerEmail(email) && !isOwnerEmail(normaliseEmail(request.auth?.token?.email))) throw new HttpsError('permission-denied', 'Only the owner can create the owner account')
   const access = await db.doc('shared_documents/access').get()
   if (![...BUILT_IN_ROLE_IDS, ...roleIdsFromAccessDoc(access.data())].includes(role)) throw new HttpsError('invalid-argument', 'Unknown role')
   if (await findUser(email)) throw new HttpsError('already-exists', 'That email already has an account')
@@ -77,10 +71,11 @@ export const adminCreateUser = onCall(async request => {
 })
 
 export const adminResetPassword = onCall(async request => {
-  await assertAdmin(request)
+  await assertAdmin(db, request)
   const email = requireEmail(request.data)
-  const password = requirePassword((request.data as { tempPassword?: unknown }).tempPassword)
+  if (isOwnerEmail(email) && !isOwnerEmail(normaliseEmail(request.auth?.token?.email))) throw new HttpsError('permission-denied', 'Only the owner can reset the owner password')
   const user = await findUser(email)
+  const password = requirePassword((request.data as { tempPassword?: unknown }).tempPassword, user?.customClaims)
   if (!user) throw new HttpsError('not-found', 'No account for that email')
   await auth.updateUser(user.uid, { password })
   await auth.setCustomUserClaims(user.uid, { ...user.customClaims, mustChangePassword: true })
@@ -89,7 +84,7 @@ export const adminResetPassword = onCall(async request => {
 })
 
 export const adminSetDisabled = onCall(async request => {
-  await assertAdmin(request)
+  await assertAdmin(db, request)
   const email = requireEmail(request.data)
   if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deactivated')
   const disabled = (request.data as { disabled?: unknown }).disabled === true
@@ -98,7 +93,7 @@ export const adminSetDisabled = onCall(async request => {
 })
 
 export const adminDeleteUser = onCall(async request => {
-  await assertAdmin(request)
+  await assertAdmin(db, request)
   const email = requireEmail(request.data)
   if (isOwnerEmail(email)) throw new HttpsError('failed-precondition', 'The owner account cannot be deleted')
   const user = await findUser(email)
@@ -137,13 +132,17 @@ export const signInWithUsername = onCall(async request => {
 
 export const changeOwnPassword = onCall(async request => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first')
-  const password = requirePassword((request.data as { newPassword?: unknown } | null)?.newPassword)
+  if (googleBlocked(request.auth.token)) throw new HttpsError('permission-denied', 'Google sign-in is off for this account')
   const user = await auth.getUser(request.auth.uid)
+  // A Google token issued before the switch carries no claim, so the account record decides too.
+  if (googleBlocked({ ...user.customClaims, firebase: request.auth.token.firebase })) throw new HttpsError('permission-denied', 'Google sign-in is off for this account')
+  const password = requirePassword((request.data as { newPassword?: unknown } | null)?.newPassword, user.customClaims)
   await auth.updateUser(user.uid, { password })
   await auth.setCustomUserClaims(user.uid, { ...user.customClaims, mustChangePassword: false })
   return { ok: true }
 })
 
+export { setOwnLogin } from './ownLogin'
 export { googleAdsLead } from './googleAdsLead'
 export { websiteLead } from './websiteLead'
 export { metaLead } from './metaLead'

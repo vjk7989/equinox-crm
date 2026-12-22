@@ -36,7 +36,7 @@ function Signed({ auth, onRefused }: { auth: Auth; onRefused: (message: string) 
   if (role === 'loading' || refused) return null
   if (role === 'error') return <div role="alert" style={{ padding: 24 }}><p>Could not check your account. Check the connection and try again.</p><button onClick={() => setAttempt(attempt + 1)}>Retry</button> <button onClick={() => void auth.signOut()}>Sign out</button></div>
   if (role === 'desk') return <Suspense fallback={null}><GreDeskApp onSignOut={() => void auth.signOut()} /></Suspense>
-  return <App email={auth.email} onSignOut={auth.signOut} onLinkGoogle={auth.providers.includes('google.com') ? null : auth.linkGoogle} />
+  return <App email={auth.email} onSignOut={auth.signOut} onLinkGoogle={auth.passwordOnly || auth.providers.includes('google.com') ? null : auth.linkGoogle} passwordOnly={auth.passwordOnly} onSetOwnLogin={auth.setOwnLogin} />
 }
 
 function Root() {

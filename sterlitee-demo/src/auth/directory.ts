@@ -139,7 +139,7 @@ export function roleFromForm(form: RoleForm, id: string): StoredRole {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const MIN_PASSWORD = 8
-const USERNAME_PATTERN = /^[a-z0-9._-]{3,30}$/
+export const USERNAME_PATTERN = /^(?!__.*__$)[a-z0-9._-]{3,30}$/
 
 export function validateCredentials(form: { username: string; tempPassword: string }): Record<string, string> {
   const errors: Record<string, string> = {}

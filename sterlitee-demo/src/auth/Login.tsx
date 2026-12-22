@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
 import { Banner } from '../ui/Banner'
 import { doc, getDoc } from 'firebase/firestore'
 import { Eye, EyeOff } from 'lucide-react'
@@ -39,11 +39,11 @@ function Footer() {
   )
 }
 
-function PasswordInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function PasswordInput({ onChange, ...input }: Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'type'> & { onChange: (value: string) => void }) {
   const [shown, setShown] = useState(false)
   return (
     <span className="pw-wrap">
-      <input type={shown ? 'text' : 'password'} value={value} autoComplete="current-password" onChange={e => onChange(e.target.value)} />
+      <input autoComplete="current-password" {...input} type={shown ? 'text' : 'password'} onChange={e => onChange(e.target.value)} />
       <button type="button" className="ico pw-toggle" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={16} /> : <Eye size={16} />}</button>
     </span>
   )

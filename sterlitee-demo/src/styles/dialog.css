@@ -1,4 +1,6 @@
 .ov.top{z-index:var(--z-dialog-top)}
+/* 'top' is also the page header's class: without this '.main .top' makes a stacked dialog a 44px box inside the one below. */
+div.ov.top{position:fixed;height:auto;padding:0;border:0;flex-wrap:nowrap}
 .modal:focus{outline:none}
 .mo-h .dlg-x{min-width:44px;min-height:44px;align-items:center;justify-content:center}
 .dlg-body{grid-column:1/-1;line-height:1.5;color:var(--tx-2)}

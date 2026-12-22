@@ -9,6 +9,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const normaliseEmail = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '')
 export const normaliseUsername = (value: unknown): string => (typeof value === 'string' ? value.trim().toLowerCase() : '')
+// A stored YYYY-MM-DD as people read it, "30 Dec 2026". Read in UTC, so the day never moves.
+export const dayText = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })
 export const isOwnerEmail = (email: string): boolean => normaliseEmail(email) === OWNER_EMAIL
 
 export const isValidUsername = (username: string): boolean => USERNAME_PATTERN.test(username)

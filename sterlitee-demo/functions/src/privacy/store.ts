@@ -7,7 +7,7 @@ import type { Actor } from '../hr/auth'
 import { EARLIER_UNKNOWN } from '../crm/mergeLib'
 import { MERGE_CHILDREN } from '../mergeLeads'
 import { goneEmails } from '../tasks/access'
-import { capped, keptElsewhere, missingName, type More } from './kept'
+import { capped, keptElsewhere, missingName, type More, LEGAL, LEGAL_KEPT } from './kept'
 import { identityOn, leadShare, millis, recordShare, survivorsOf, UNSURE } from './merged'
 import { emailOf, ERASABLE, fieldsHolding, matches, personalFields, personOn, phoneKeyOf, sanitizePrivacy, tellApart, valuesAt, type PrivacySettings, type Sighting, type Told, type Who } from './privacyLib'
 
@@ -302,6 +302,11 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
   }
   merged.unsure.forEach(record => keep(record, UNSURE))
   strangers.forEach(({ id }) => keep(`crm_leads/${id}`, MERGED_IN))
+  const ofCustomer = new Set(customerIds)
+  const ofDeal = new Set(dealIds)
+  for (const collection of LEGAL) {
+    for (const { id, row } of await scan(db, collection)) if (row.restricted !== true && (linkedTo(row, ofCustomer, ofDeal) || mentions(row, who))) keep(`${collection}/${id}`, LEGAL_KEPT)
+  }
   if (who.phone) {
     // Protects the partner's commission claim, so it stays; the number is in its id.
     if ((await db.doc(`partner_keys/phone-${who.phone}`).get()).exists) keep(`partner_keys/phone-${who.phone}`, "Protects a partner's commission claim. The number is part of its ID.")
@@ -354,8 +359,38 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
   return { plan: { entries, kept: Object.keys(listed.why).sort(), why: listed.why, more: listed.more, running, unresolved: [...merged.unsure].sort(), erasedIds: [...ownCustomers, ...ownDeals].sort(), leadIds: [...leadIds].sort(), customerIds, dealIds, bookingIds, mergedBefore }, people, include }
 }
 
+// Legal registers are evidence: an erase never changes them.
+const linkedTo = (row: Row, customers: Set<string>, deals: Set<string>) => valuesAt(row, 'links').some(value => {
+  const link = value as { kind?: string; id?: string }
+  return (link.kind === 'customer' && customers.has(String(link.id))) || (link.kind === 'deal' && deals.has(String(link.id)))
+})
+
+// Whether their number or email is written anywhere in the record.
+type Reached = { phone: string; email: string }
+const mentions = (row: Row, { phone, email }: Reached) => {
+  const words = JSON.stringify(row).toLowerCase()
+  return (!!phone && words.replace(/(?<=\d)[\s\-().]+(?=\d)/g, '').includes(phone)) || (!!email && words.includes(email))
+}
+
+// Every legal hold reads the same, so a restricted record is never given away. said() is what a person is shown.
+export const LEGAL_HOLD = 'a legal record blocks it'
+export const said = (reasons: string[]) => reasons.map(why => (why === LEGAL_HOLD ? 'an admin needs to check this request first' : why)).join('; ')
+export type LegalHit = { path: string; row: Row; open: boolean }
+
+// Legal records that hold an erase: an open case linked to them, and whatever is restricted that is linked to them or names
+// their number or email (it cannot be listed as kept without saying it exists).
+export async function legalHits(db: Firestore, subjects: Subjects, who: Reached): Promise<LegalHit[]> {
+  const customers = new Set(subjects.customerIds)
+  const deals = new Set(subjects.dealIds)
+  const found = await Promise.all(LEGAL.map(async name => (await scan(db, name)).map(({ id, row }) => ({ path: `${name}/${id}`, row, open: name === 'legal_cases' && row.status !== 'closed' }))))
+  return found.flat().filter(({ row, open }) => ((open || row.restricted === true) && linkedTo(row, customers, deals)) || (row.restricted === true && mentions(row, who)))
+}
+
+// An open case holds until it is closed; anything else holds until an admin has checked it.
+export const holds = (hit: LegalHit, checked: string[] = []) => hit.open || !checked.includes(hit.path)
+
 // Why this person cannot be erased now. Read again at request, at approval and before writing.
-export async function blockers(db: Firestore, subjects: Subjects): Promise<string[]> {
+export async function blockers(db: Firestore, subjects: Subjects, who: Reached, checked?: string[]): Promise<string[]> {
   const customers = new Set(subjects.customerIds)
   const deals = new Set(subjects.dealIds)
   const bookingIds = new Set(subjects.bookingIds)
@@ -365,12 +400,6 @@ export async function blockers(db: Firestore, subjects: Subjects): Promise<strin
   bookings.forEach(booking => bookingIds.add(booking.id))
   const open = (await db.collection('crm_demands').where('status', '==', 'open').get()).docs.map(snap => snap.data() as Row)
   if (open.some(row => customers.has(String(row.customerId)) || bookingIds.has(String(row.bookingId)))) reasons.push('there is an unpaid demand')
-  const about = (row: Row) => valuesAt(row, 'links').some(value => {
-    const link = value as { kind?: string; id?: string }
-    return (link.kind === 'customer' && customers.has(String(link.id))) || (link.kind === 'deal' && deals.has(String(link.id)))
-  })
-  // One wording for both, so it never tells anyone that a restricted document exists.
-  if ((await scan(db, 'legal_cases')).some(({ row }) => row.status !== 'closed' && about(row))
-    || (await scan(db, 'legal_docs')).some(({ row }) => row.restricted === true && about(row))) reasons.push('a legal record blocks it')
+  if ((await legalHits(db, subjects, who)).some(hit => holds(hit, checked))) reasons.push(LEGAL_HOLD)
   return reasons
 }

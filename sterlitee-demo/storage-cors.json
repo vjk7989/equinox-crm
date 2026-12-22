@@ -1,0 +1,45 @@
+[
+  {
+    "origin": [
+      "https://sterlitee-questionnaire.web.app",
+      "https://sterlitee-questionnaire.firebaseapp.com"
+    ],
+    "method": [
+      "PUT"
+    ],
+    "responseHeader": [
+      "Content-Type",
+      "x-goog-content-length-range"
+    ],
+    "maxAgeSeconds": 3600
+  },
+  {
+    "origin": [
+      "https://regal-park-crm.web.app",
+      "https://regal-park-crm.firebaseapp.com"
+    ],
+    "method": [
+      "GET",
+      "HEAD"
+    ],
+    "responseHeader": [
+      "Content-Type"
+    ],
+    "maxAgeSeconds": 3600
+  },
+  {
+    "origin": [
+      "https://regal-park-crm.web.app",
+      "https://regal-park-crm.firebaseapp.com"
+    ],
+    "method": [
+      "PUT"
+    ],
+    "responseHeader": [
+      "Content-Type",
+      "x-goog-if-generation-match",
+      "x-goog-content-length-range"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]

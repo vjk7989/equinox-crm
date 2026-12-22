@@ -21,7 +21,9 @@ export function ErasePanel({ email, roleId }: { email: string; roleId: string })
   const [people, setPeople] = useState<string[]>([])
   const [chosen, setChosen] = useState<string[]>([])
   const [shared, setShared] = useState<Found['records']>([])
-  const [opened, setOpened] = useState({ id: '', times: 0 })
+  // A notification links to one request: #/privacy/<id>.
+  const [opened, setOpened] = useState(() => ({ id: decodeURIComponent((globalThis.location?.hash ?? '').match(/^#\/?privacy\/([^/]+)/)?.[1] ?? ''), times: 0 }))
+  const [waiting, setWaiting] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const { rows } = useApprovals(email, roleId)
@@ -66,17 +68,21 @@ export function ErasePanel({ email, roleId }: { email: string; roleId: string })
     } finally { if (current()) setBusy(false) }
   }
   // Another person's details make the earlier result and choice wrong.
-  const set = (patch: Partial<typeof who>) => { asked.current++; setBusy(false); setWho({ ...who, ...patch }); setFound(null); setShared([]); setPeople([]); setChosen([]); setError('') }
+  const set = (patch: Partial<typeof who>) => { asked.current++; setWaiting(''); setBusy(false); setWho({ ...who, ...patch }); setFound(null); setShared([]); setPeople([]); setChosen([]); setError('') }
   const find = () => run(async current => {
     const result = await privacyCall<Found>('privacyFind', who)
     if (current()) setFound(result)
   })
   const request = () => run(async current => {
-    const made = await privacyCall<{ id: string }>('privacyEraseRequest', { phone: who.phone, email: who.email, reason, ...(people.length ? { people: chosen } : {}) })
+    // Saved for an admin to check is not a failure: the request is there, and it is opened like any other.
+    const made = await privacyCall<{ id: string; told?: string }>('privacyEraseRequest', { phone: who.phone, email: who.email, reason, ...(people.length ? { people: chosen } : {}) })
+      .catch((failure: Error & { check?: string }) => { if (!failure.check) throw failure; return { id: failure.check, told: failure.message } })
     setOpened({ id: made.id, times: 0 })
+    setChanges(count => count + 1)
     if (!current()) return
     set({ phone: '', email: '', name: '' })
     setReason('')
+    setWaiting(made.told ?? '')
   })
   // Records are counted by the name on them.
   const nameKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -108,6 +114,7 @@ export function ErasePanel({ email, roleId }: { email: string; roleId: string })
         {people.map(name => <label className="hr-check" key={name}><input type="checkbox" checked={chosen.includes(name)} onChange={event => setChosen(event.target.checked ? [...chosen, name] : chosen.filter(other => other !== name))} />{mask(name)}{[ending(name), covers(shared, name)].filter(Boolean).map(part => ` · ${part}`).join('')}</label>)}
       </fieldset>}
       {error && <Banner tone="bad" refusal>{mask(error)}</Banner>}
+      {waiting && <Banner tone="info">{waiting}</Banner>}
       <Button variant="primary" busy={busy} disabled={(!who.phone && !who.email) || !reason.trim() || (people.length > 0 && !chosen.length)} onClick={() => { void request() }}>Ask for approval</Button>
     </Panel>
     <Panel title="Erase requests">

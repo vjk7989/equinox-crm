@@ -11,6 +11,7 @@ const KINDS: Record<string, [string, string, string]> = {
   partner_keys: ['Partner claims', 'partner claim', 'partner claims'], meta_leads: ['Meta ad leads', 'Meta ad lead', 'Meta ad leads'], questionnaire_responses: ['Questionnaires', 'questionnaire', 'questionnaires'],
   task_recurrences: ['Repeating tasks, stopped', 'repeating task', 'repeating tasks'],
   'crm_deals/negotiations': ['Negotiation notes', 'negotiation note', 'negotiation notes'],
+  legal_docs: ['Legal documents', 'legal document', 'legal documents'], legal_cases: ['Court cases', 'court case', 'court cases'], legal_obligations: ['Legal obligations', 'legal obligation', 'legal obligations'],
   wa_bot_sessions: ['WhatsApp bot chats', 'WhatsApp bot chat', 'WhatsApp bot chats'], privacy_consents: ['Consent history', 'consent record', 'consent records'],
 }
 // A kind with no entry is still said in words.

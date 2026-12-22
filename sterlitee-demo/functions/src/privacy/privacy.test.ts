@@ -327,3 +327,106 @@ describe('page access follows the privacy settings', () => {
     expect(doc('shared_documents/crm_settings').doc.permissions.privacyRoles).toEqual(['manager'])
   })
 })
+
+describe('legal records about the person', () => {
+  const linked = (extra: object = {}) => ({ title: 'Boundary', links: [{ kind: 'customer', id: 'c1' }], restricted: false, ...extra })
+  beforeEach(() => put('crm_customers/c1', { applicants: [{ name: 'Asha Rao', phone: PHONE }], phones: [PHONE] }))
+
+  it('are listed as kept with the reason, by link or by the number written in them, and left unchanged', async () => {
+    const rows: Record<string, object> = {
+      'legal_docs/d1': linked(), 'legal_cases/k1': linked({ status: 'closed' }), 'legal_obligations/o1': linked({ status: 'open' }),
+      'legal_docs/d2': { title: `Notice to 98765 43210`, links: [], restricted: false },
+      'legal_docs/d3': { title: 'Another buyer', links: [{ kind: 'customer', id: 'c2' }], restricted: false },
+    }
+    for (const [path, row] of Object.entries(rows)) put(path, row)
+    const { id, approvalId } = await ask()
+    const seen = await call(erase.privacyRequestGet, 'two@x.com', { id })
+    expect(seen.kept.filter((path: string) => path.startsWith('legal_'))).toEqual(['legal_cases/k1', 'legal_docs/d1', 'legal_docs/d2', 'legal_obligations/o1'])
+    expect(seen.keptReasons['legal_docs/d1']).toContain('kept as evidence')
+    await decide(approvalId)
+    await call(erase.privacyEraseRun, 'adm@x.com', { id })
+    for (const [path, row] of Object.entries(rows)) expect(doc(path)).toEqual(row)
+  })
+
+  it.each([['legal_docs', {}], ['legal_cases', { status: 'closed' }], ['legal_obligations', { status: 'done' }], ['legal_cases', { status: 'open', restricted: false }]])('a restricted record or open case in %s blocks the erase without saying which', async (collection, extra) => {
+    put(`${collection}/x1`, linked({ restricted: true, ...extra }))
+    await expect(ask()).rejects.toThrow('Cannot erase yet. An admin needs to check this request first.')
+  })
+})
+
+describe('a legal hold is not a dead end', () => {
+  const linked = (extra: object) => ({ title: 'Land deed', links: [{ kind: 'customer', id: 'c1' }], restricted: true, ...extra })
+  beforeEach(() => put('crm_customers/c1', { applicants: [{ name: 'Asha Rao', phone: PHONE }], phones: [PHONE] }))
+  const held = () => [...fake.current!.docs].filter(([path]) => path.startsWith('privacy_requests/')).map(([path, row]) => ({ id: path.split('/')[1], ...row as any }))
+  const get = (id: string, email = 'adm@x.com') => call(erase.privacyRequestGet, email, { id })
+  const goOn = (id: string, email = 'adm@x.com') => call(erase.privacyLegalCheck, email, { id })
+
+  it('tells each working admin once, neutrally, with a link to the request', async () => {
+    put('legal_docs/r1', linked({}))
+    put('shared_documents/access', { doc: { users: [['adm@x.com', 'admin'], ['two@x.com', 'admin'], ['gone@x.com', 'admin'], ['mgr@x.com', 'manager']].map(([email, roleId]) => ({ email, roleId, name: email, status: email === 'gone@x.com' ? 'Inactive' : 'Active' })) } })
+    const sent = () => [...fake.current!.docs].filter(([path]) => path.startsWith('notifications/privacy-check-')).map(([, row]) => row as any)
+    await expect(ask()).rejects.toMatchObject({ code: 'failed-precondition' })
+    const [{ id }] = held()
+    const first = sent()
+    expect(first.map(row => row.toEmail).filter(email => ['adm@x.com', 'two@x.com', 'gone@x.com', 'mgr@x.com'].includes(email)).sort()).toEqual(['adm@x.com', 'two@x.com'])
+    expect(first[0]).toMatchObject({ kind: 'privacy_check', requestId: id, title: 'An admin needs to check an erase request first', read: false })
+    expect(JSON.stringify(first)).not.toMatch(/Asha|98765|legal|Land deed/i)
+    await expect(ask()).rejects.toThrow()
+    expect(sent()).toEqual(first)
+  })
+
+  it('holds for a restricted record that only mentions the number or email', async () => {
+    put('legal_docs/r1', { title: 'Notice to 98765 43210', links: [], restricted: true, allowed: [] })
+    await expect(ask()).rejects.toThrow('An admin needs to check this request first')
+  })
+
+  it('saves one request for the admin, who sees the record, goes on, and it is kept', async () => {
+    put('legal_obligations/o1', linked({ status: 'done' }))
+    await expect(ask()).rejects.toThrow('An admin needs to check this request first.')
+    await expect(ask()).rejects.toThrow('An admin needs to check this request first.')
+    const [request, ...others] = held()
+    expect(others).toEqual([])
+    expect(request.status).toBe('check')
+    expect(await get(request.id)).toMatchObject({ needsAdmin: true, mayGoOn: true, legal: [{ path: 'legal_obligations/o1', title: 'Land deed', open: false, checked: false }] })
+    const { approvalId } = await goOn(request.id)
+    await decide(approvalId)
+    await call(erase.privacyEraseRun, 'adm@x.com', { id: request.id })
+    expect(doc('crm_leads/l1').name).toBe('Erased')
+    expect(doc('legal_obligations/o1')).toEqual(linked({ status: 'done' }))
+    expect(await get(request.id)).toMatchObject({ status: 'done', needsAdmin: false, legal: [{ path: 'legal_obligations/o1', checked: true }] })
+    expect(doc(`privacy_log/legal-check-${request.id}`).records).toEqual(['legal_obligations/o1'])
+  })
+
+  it('tells someone who may not see the record only that an admin must check, and lets only an admin go on', async () => {
+    put('legal_docs/r1', linked({}))
+    put('privacy_settings/main', { roles: ['manager'] })
+    put('allowlist/mgr@x.com', { role: 'manager' })
+    await expect(ask()).rejects.toThrow(/An admin needs to check/)
+    const [{ id }] = held()
+    const seen = await get(id, 'mgr@x.com')
+    expect(seen).toMatchObject({ needsAdmin: true, mayGoOn: false, legal: [] })
+    expect(JSON.stringify(seen)).not.toMatch(/legal_docs|Land deed/)
+    await expect(goOn(id, 'mgr@x.com')).rejects.toMatchObject({ code: 'permission-denied' })
+  })
+
+  it('an open case stays held, whoever asks to go on, until it is closed', async () => {
+    put('legal_cases/k1', linked({ status: 'open', restricted: false }))
+    await expect(ask()).rejects.toThrow(/An admin needs to check/)
+    const [{ id }] = held()
+    expect(await get(id)).toMatchObject({ needsAdmin: true, mayGoOn: false, legal: [{ open: true }] })
+    await expect(goOn(id)).rejects.toThrow('A case is still open')
+    put('legal_cases/k1', linked({ status: 'closed', restricted: false }))
+    expect(await get(id)).toMatchObject({ needsAdmin: true, mayGoOn: true })
+    await expect(goOn(id)).resolves.toMatchObject({ status: 'pending' })
+  })
+
+  it('a restricted record added after approval stops it until an admin checks again', async () => {
+    const { id, approvalId } = await ask()
+    await decide(approvalId)
+    put('legal_docs/r1', linked({}))
+    await expect(call(erase.privacyEraseRun, 'adm@x.com', { id })).rejects.toThrow(/an admin needs to check/)
+    await goOn(id)
+    await call(erase.privacyEraseRun, 'adm@x.com', { id })
+    expect(doc('crm_leads/l1').name).toBe('Erased')
+  })
+})

@@ -160,6 +160,9 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Legal files: opened and uploaded only through links the server signs.
+    match /legal/{path=**} { allow read, write: if false; }
+
     // Scheduled report files: written and mailed by server code only.
     match /report_files/{path=**} { allow read, write: if false; }
     match /hr/candidates/{candidateId}/{file} {

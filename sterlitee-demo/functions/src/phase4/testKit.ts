@@ -73,6 +73,15 @@ export function createFake() {
     doc: ref,
     collectionGroup: (name: string) => ({ select() { return this }, orderBy: () => paged(() => [...docs.keys()].filter(path => path.split('/').slice(-2)[0] === name).map(snap)) }),
     collection: (name: string) => ({ ...query(name, []), doc: (id?: string) => ref(`${name}/${id ?? `auto${++auto}`}`) }),
+    batch: () => {
+      const writes: (() => void)[] = []
+      return {
+        set: (r: { path: string }, data: Data) => { writes.push(() => write.set(r.path, data)) },
+        update: (r: { path: string }, data: Data) => { writes.push(() => write.update(r.path, data)) },
+        delete: (r: { path: string }) => { writes.push(() => write.delete(r.path)) },
+        commit: async () => { for (const apply of writes) apply() },
+      }
+    },
     runTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
       let wrote = false
       return work({

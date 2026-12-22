@@ -6,10 +6,13 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 import { requireActor } from '../hr/auth'
 import { registerApproval } from '../approvalRegistry'
 import { ERASE_MARK } from '../crm/leadTriggersLib'
+import { emailsWithRole } from '../crm/notifyLib'
+import { goneEmails } from '../tasks/access'
 import { submitServerApproval } from '../crmApprovals'
 import { DROP, eraseApplicants, erasePatch, erasePhone, phoneKeyOf, valuesAt } from './privacyLib'
+import { canSee, sanitizeLegalSettings, type Guarded } from '../legal/legalLib'
 import { capped, clearErasedTasks, clearLeadTasks, clearWritten, madeBy, checkRunning, missingName, moreOf, stillRunning, type Confirmed, type More } from './kept'
-import { bad, blockers, dataOf, identityOf, idOf, masked, mayUse, planFor, privacyUser, staff, text, whoOf, type Entry, type Plan, type Seeds } from './store'
+import { bad, blockers, holds, LEGAL_HOLD, legalHits, said, dataOf, identityOf, idOf, masked, mayUse, planFor, privacyUser, staff, text, whoOf, type Entry, type Plan, type Seeds } from './store'
 
 const anyStaff = async (request: CallableRequest<unknown>) => {
   const db = getFirestore()
@@ -29,7 +32,7 @@ const machine = (path: string) => /^(notifications|mail_outbox|wa_outbox|wa_stat
 // What was approved is what will be cleared or stopped. What is only listed is found again at the run.
 const digest = (plan: Plan) => createHash('sha1').update(JSON.stringify([plan.entries.filter(entry => !machine(`${entry.c}/`)), plan.mergedBefore])).digest('hex')
 const refuse = (reasons: string[]) => {
-  if (reasons.length) throw new HttpsError('failed-precondition', `Cannot erase: ${reasons.join('; ')}`)
+  if (reasons.length) throw new HttpsError('failed-precondition', `Cannot erase: ${said(reasons)}`)
 }
 
 // "3 crm_leads (name, phone)" for every collection the plan touches.
@@ -49,10 +52,12 @@ type Stored = {
   keptList?: Record<string, string[]>
   keptMore?: More[]; running?: Record<string, string>; confirmed?: Confirmed
   // stopped: a booking or block appeared during the run. incomplete: run, but some records could not be told apart.
-  status: 'pending' | 'approved' | 'running' | 'stopped' | 'incomplete' | 'done' | 'rejected' | 'stale' | 'closed'
+  status: 'check' | 'pending' | 'approved' | 'running' | 'stopped' | 'incomplete' | 'done' | 'rejected' | 'stale' | 'closed'
   stoppedWhy?: string; unresolved?: Record<string, string>
   phone: string; email: string; looked: string; reason: string; requestedBy: string
   include: string[]; leftOut: string[]; seeds?: Seeds; plan?: Plan; digest: string
+  // Legal records an admin has seen and let the erase go on past. They are kept.
+  checked?: string[]
   requestedAt: string; decidedBy?: string; decidedAt?: string; doneBy?: string; doneAt?: string
 }
 
@@ -61,6 +66,17 @@ const settled = () => ({ phone: '', email: '', include: [], leftOut: [], seeds: 
 const again = async (db: Firestore, found: Stored, seeds = found.seeds) => (await planFor(db, { phone: found.phone, email: found.email, name: '' }, found.include, seeds)).plan
 const approvalFor = (db: Firestore, id: string, requestedBy: string, looked: string, { entries, mergedBefore }: Plan) =>
   submitServerApproval(db, { type: ERASE_APPROVAL, subjectId: id, amount: 0, requestedBy, summary: `Erase personal details (${looked}). Cannot be undone.${mergedBefore.length ? ` Also erases the history of ${mergedBefore.length} lead(s) merged in earlier.` : ''} ${summaryOf(entries)}` })
+
+const sameNames = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
+
+async function tellAdmins(db: Firestore, id: string) {
+  const [access, gone] = await Promise.all([db.doc('shared_documents/access').get(), goneEmails(db)])
+  const batch = db.batch()
+  for (const toEmail of emailsWithRole(access.data(), 'admin').filter(email => !gone.has(email))) {
+    batch.set(db.doc(`notifications/privacy-check-${id}-${toEmail}`), { toEmail, kind: 'privacy_check', leadId: '', requestId: id, title: 'An admin needs to check an erase request first', at: new Date().toISOString(), read: false })
+  }
+  await batch.commit()
+}
 
 // Request: { phone?, email?, reason, people? }. Records exactly what would change and asks for approval. Changes nothing.
 // When several people share the number or email, people names the ones to include.
@@ -80,11 +96,20 @@ export const privacyEraseRequest = onCall({ memory: '1GiB', timeoutSeconds: 300 
   }
   if (!plan.entries.length) throw new HttpsError('not-found', 'No record with personal details to erase was found')
   if (plan.entries.length > MAX_ENTRIES) throw new HttpsError('failed-precondition', 'Too many records for one request')
-  refuse(await blockers(db, plan))
-  const ref = db.collection('privacy_requests').doc()
+  const reasons = await blockers(db, plan, who)
+  if (reasons.some(why => why !== LEGAL_HOLD)) refuse(reasons)
+  // A legal hold alone is not a dead end: the request is saved for an admin to check. Asking again reuses it.
+  const held = reasons.length > 0
+  const waiting = held ? (await db.collection('privacy_requests').where('status', '==', 'check').get()).docs.find(doc => doc.data().phone === who.phone && doc.data().email === who.email && sameNames(doc.data().include ?? [], include)) : undefined
+  const ref = waiting ? db.doc(`privacy_requests/${waiting.id}`) : db.collection('privacy_requests').doc()
   const leftOut = people.filter(name => !has(include, name))
   // phone and email are needed to check the plan again at decision time; they go when it is settled.
-  await ref.set({ status: 'pending', phone: who.phone, email: who.email, looked: masked(who), reason, include, leftOut, plan, digest: digest(plan), requestedBy: actor.email, requestedAt: new Date().toISOString() })
+  await ref.set({ status: held ? 'check' : 'pending', phone: who.phone, email: who.email, looked: masked(who), reason, include, leftOut, plan, digest: digest(plan), requestedBy: actor.email, requestedAt: new Date().toISOString() })
+  if (held) {
+    // Told once, when it starts waiting. No name, number or reason: an admin opens it to see.
+    if (!waiting) await tellAdmins(db, ref.id)
+    throw new HttpsError('failed-precondition', 'Cannot erase yet. An admin needs to check this request first.', { check: ref.id })
+  }
   const approval = await approvalFor(db, ref.id, actor.email, masked(who), plan)
   return { id: ref.id, approvalId: approval.id, records: plan.entries.length }
 })
@@ -124,10 +149,27 @@ export const privacyRequestGet = onCall({ memory: '1GiB', timeoutSeconds: 300 },
       : ['name', 'customer', 'customerName', 'lead', 'applicants.name', 'respondent.name'].flatMap(path => valuesAt(row, path))[0]
     return { collection: entry.c, id: entry.id, fields: entry.f, name: String(name ?? ''), ...(entry.only ? { numberOnly: true } : {}) }
   }))
+  // Which legal records hold it is told only to someone who may see them; anyone else learns that an admin must check.
+  const legalSettings = sanitizeLegalSettings((await db.doc('legal_settings/main').get()).data())
+  const hits = found.plan ? await legalHits(db, found.plan, found) : []
+  const checked = found.checked ?? []
+  const listed = new Map(hits.map(hit => [hit.path, { row: hit.row, open: hit.open }]))
+  for (const path of checked) if (!listed.has(path)) listed.set(path, { row: (await db.doc(path).get()).data() ?? {}, open: false })
+  const legal = [...listed].filter(([, { row }]) => canSee(actor, legalSettings, row as unknown as Guarded))
+    .map(([path, { row, open }]) => ({ path, title: String(row.title ?? ''), open, checked: !open && checked.includes(path) }))
+  // A saved check waits for an admin even when nothing holds it any more.
+  const needsAdmin = found.status === 'check' || (['pending', 'approved', 'stopped'].includes(found.status) && hits.some(hit => holds(hit, checked)))
+  const mayGoOn = actor.isAdmin && needsAdmin && !hits.some(hit => hit.open)
+  // The plan was saved earlier: a legal record in it is named only to someone who may see it as it is now.
   const why: Record<string, string> = found.plan?.why ?? { ...found.unresolved, ...Object.fromEntries(Object.entries(found.keptList ?? {}).flatMap(([reason, paths]) => paths.map(path => [path, reason]))) }
   // The words each still-open repeating task has now, for whoever confirms the name is out of them.
   const wording = found.status === 'incomplete' && found.running ? (await checkRunning(db, found.running, found.confirmed ?? {}, {}, '')).open : []
-  return { id, wording, status: found.status, looked: found.looked, reason: found.reason, requestedBy: found.requestedBy, records, leftOut: found.leftOut, kept: Object.keys(why), keptReasons: why, more: found.plan?.more ?? found.keptMore ?? [], recheck: found.status === 'incomplete' && !!found.running, mergedBefore: found.plan?.mergedBefore ?? [], version: found.digest, stoppedWhy: found.stoppedWhy ?? '' }
+  const kept = (await Promise.all(Object.keys(why).map(async path => {
+    if (!path.startsWith('legal_')) return path
+    const row = (await db.doc(path).get()).data()
+    return row && canSee(actor, legalSettings, row as Guarded) ? path : ''
+  }))).filter(Boolean)
+  return { legal, needsAdmin, mayGoOn, wording, id, status: found.status, looked: found.looked, reason: found.reason, requestedBy: found.requestedBy, records, leftOut: found.leftOut, kept, keptReasons: Object.fromEntries(kept.flatMap(path => (why[path] ? [[path, why[path]]] : []))), more: (found.plan?.more ?? found.keptMore ?? []).filter(group => actor.isAdmin || !group.collection.startsWith('legal_')), recheck: found.status === 'incomplete' && !!found.running, mergedBefore: found.plan?.mergedBefore ?? [], version: found.digest, stoppedWhy: found.stoppedWhy ?? '' }
 })
 
 registerApproval(ERASE_APPROVAL, [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }], {
@@ -145,7 +187,7 @@ registerApproval(ERASE_APPROVAL, [{ upTo: null, steps: [{ kind: 'role', role: 'a
     const found = (await db.doc(`privacy_requests/${approval.subjectId}`).get()).data() as Stored | undefined
     if (found?.status !== 'pending') return undefined
     const plan = await again(db, found)
-    return { seen: found.digest, digest: digest(plan), reasons: await blockers(db, plan) }
+    return { seen: found.digest, digest: digest(plan), reasons: await blockers(db, plan, found, found.checked) }
   },
   approve: async (tx, db, approval, by, id, prepared) => {
     const ref = db.doc(`privacy_requests/${approval.subjectId}`)
@@ -280,12 +322,12 @@ export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, a
   let before: Plan | undefined
   if (found.status === 'stopped') {
     const left = await again(db, found)
-    refuse(await blockers(db, left))
+    refuse(await blockers(db, left, found, found.checked))
     if (left.entries.length) return askAgain(db, id, found, left, found.seeds!)
   } else {
-    const reasons = await blockers(db, found.plan)
+    const reasons = await blockers(db, found.plan, found, found.checked)
     // Partly run already: it stops and says why.
-    if (reasons.length && found.status === 'running') return stop(db, id, actor.email, found, `Cannot erase: ${reasons.join('; ')}`)
+    if (reasons.length && found.status === 'running') return stop(db, id, actor.email, found, `Cannot erase: ${said(reasons)}`)
     refuse(reasons)
     // Before the first write the records must still be what was approved; after it they no longer match by design.
     if (found.status === 'approved' && digest(before = await again(db, found)) !== found.digest) {
@@ -337,12 +379,48 @@ export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, a
 })
 
 // Request: { id }. Gives up an approved request that cannot be run, and drops what it holds.
+// Request: { id }. An admin who has looked at the legal records lets the erase go on; they stay as they are. An open case
+// cannot be passed.
+export const privacyLegalCheck = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async request => {
+  const { db, actor } = await signedIn(request)
+  if (!actor.isAdmin) throw new HttpsError('permission-denied', 'Admins only')
+  const id = idOf(dataOf(request).id, 'Request')
+  const ref = db.doc(`privacy_requests/${id}`)
+  const found = (await ref.get()).data() as Stored | undefined
+  if (!found?.plan || !['check', 'pending', 'approved', 'stopped'].includes(found.status)) throw new HttpsError('failed-precondition', 'This request is not waiting for a check')
+  // The records may have moved while it waited.
+  const plan = await again(db, found)
+  // Both what was there when it was asked and what is there now.
+  const subjects = { ...plan, customerIds: [...found.plan.customerIds, ...plan.customerIds], dealIds: [...found.plan.dealIds, ...plan.dealIds] }
+  const hits = await legalHits(db, subjects, found)
+  if (hits.some(hit => hit.open)) throw new HttpsError('failed-precondition', 'A case is still open. Close it first.')
+  const checked = [...new Set([...found.checked ?? [], ...hits.map(hit => hit.path)])].sort()
+  await db.doc(`privacy_log/legal-check-${id}`).set({ action: 'legal-check', by: actor.email, at: new Date().toISOString(), requestId: id, records: checked })
+  if (found.status !== 'check') {
+    await ref.update({ checked })
+    return { id, status: found.status }
+  }
+  refuse(await blockers(db, plan, found, checked))
+  // Two admins at once ask for one approval.
+  const status = await db.runTransaction(async tx => {
+    const now = (await tx.get(ref)).data() as Stored
+    if (now.status === 'check') {
+      tx.update(ref, { status: 'pending', checked, plan, digest: digest(plan) })
+      return 'check'
+    }
+    return now.status
+  })
+  if (status !== 'check') return { id, status }
+  const approval = await approvalFor(db, id, found.requestedBy, found.looked, plan)
+  return { id, status: 'pending', approvalId: approval.id }
+})
+
 export const privacyEraseClose = onCall(async request => {
   const { db, actor } = await signedIn(request)
   const ref = db.doc(`privacy_requests/${idOf(dataOf(request).id, 'Request')}`)
   return db.runTransaction(async tx => {
     const found = (await tx.get(ref)).data()
-    if (found?.status !== 'approved' && found?.status !== 'stopped') throw new HttpsError('failed-precondition', 'Only an approved request that has not run, or a stopped one, can be closed')
+    if (found?.status !== 'check' && found?.status !== 'approved' && found?.status !== 'stopped') throw new HttpsError('failed-precondition', 'Only a request waiting for an admin check, an approved request that has not run, or a stopped one, can be closed')
     tx.update(ref, { status: 'closed', closedBy: actor.email, ...settled() })
     return { ok: true }
   })

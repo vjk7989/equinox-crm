@@ -1,4 +1,4 @@
-import { DEFAULT_PERMISSIONS, PAGE_LABELS, ROLES, sanitizePermissions, type PageId, type RolePermissions } from '../../auth/roles'
+import { DEFAULT_PERMISSIONS, PAGE_LABELS, ROLES, pageRolesOf, sanitizePermissions, type PageId, type RolePermissions } from '../../auth/roles'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 type Key = Exclude<keyof RolePermissions, 'landing'>
@@ -17,7 +17,7 @@ export function PermissionsSection({ settings, save, notify, roles }: SectionPro
   const { draft, setDraft, dirty } = useDraft(settings.permissions)
   const toggle = (key: Key, id: string, on: boolean) => setDraft({ ...draft, [key]: on ? [...draft[key], id] : draft[key].filter(item => item !== id) })
   const commit = () => {
-    save(current => ({ ...current, permissions: sanitizePermissions({ ...draft, privacyRoles: current.permissions.privacyRoles }) }))
+    save(current => ({ ...current, permissions: sanitizePermissions({ ...draft, ...pageRolesOf(current.permissions) }) }))
     notify('Saved')
   }
   return (

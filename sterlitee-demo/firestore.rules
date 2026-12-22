@@ -456,6 +456,13 @@ service cloud.firestore {
     match /privacy_requests/{path=**} { allow read, write: if false; }
     match /privacy_consents/{path=**} { allow read, write: if false; }
     match /privacy_log/{path=**} { allow read, write: if false; }
+    // Legal register: server code only.
+    match /legal_settings/{path=**} { allow read, write: if false; }
+    match /legal_docs/{path=**} { allow read, write: if false; }
+    match /legal_access_log/{path=**} { allow read, write: if false; }
+    match /legal_obligations/{path=**} { allow read, write: if false; }
+    match /legal_cases/{path=**} { allow read, write: if false; }
+    match /legal_reminders/{path=**} { allow read, write: if false; }
     match /export_log/{id} { allow read: if admin(); allow write: if false; }
     match /export_limits/{id} { allow read, write: if false; }
     match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && allowed() && request.auth.uid == uid) || admin(); allow write: if false; }

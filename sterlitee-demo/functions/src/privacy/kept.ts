@@ -35,6 +35,9 @@ const wholeNames = (names: unknown[]) => {
 const byHand = (what: string) => `${what} is kept, with what was written in it. Check it by hand.`
 const byLaw = (what: string) => `${what} is kept by law.`
 // Tied to the person by booking, customer or deal, or naming them.
+export const LEGAL = ['legal_docs', 'legal_cases', 'legal_obligations']
+export const LEGAL_KEPT = 'A legal record is kept as evidence, with what was written in it. Check it by hand.'
+
 const LINKED: [string, string][] = [
   ['crm_design_changes', byHand('A change request')], ['crm_service_requests', byHand('A service request')],
   ['crm_payments', byLaw('A payment record')], ['crm_receipts', byLaw('A receipt')], ['crm_demands', byLaw('A payment demand')],
@@ -179,6 +182,10 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
 
   const pass = async (name: string, reason: string, tied: (row: Row) => boolean) =>
     eachDoc(db.collection(name), (id, row) => { if (tied(row) || named(row)) list(`${name}/${id}`, reason) })
+  // A legal record linked to nobody, naming them. A restricted one would be given away by being listed.
+  for (const name of LEGAL) await eachDoc(db.collection(name), (id, row) => {
+    if (row.restricted !== true && !(row.links as unknown[] | undefined)?.length && byName(row)) list(`${name}/${id}`, LEGAL_KEPT)
+  })
   for (const [name, reason] of LINKED) {
     await eachDoc(db.collection(name), (id, row) => {
       if (own(row)) ownRecords.add(id)

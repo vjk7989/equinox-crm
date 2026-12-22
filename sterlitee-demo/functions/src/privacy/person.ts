@@ -5,6 +5,7 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 import { requireActor } from '../hr/auth'
 import { emailOf, ERASABLE, FIND_ONLY, matches, phoneKeyOf, sanitizePrivacy, valuesAt, type Rule } from './privacyLib'
 import { bad, dataOf, idOf, masked, privacyUser, scan, settingsRef, text, whoOf, withMerged, type Row } from './store'
+import { publishPageRoles } from '../pageRoles'
 
 const MAX_FOUND = 200
 
@@ -28,8 +29,7 @@ export const privacySettingsSave = onCall(async request => {
     if (data.version !== version) throw new HttpsError('aborted', 'Someone else changed these settings. Reload and try again.')
     const next = sanitizePrivacy({ ...sanitizePrivacy(stored), ...data })
     tx.set(settingsRef(db), { ...next, version: version + 1, updatedBy: actor.email, updatedAt: new Date().toISOString() })
-    // Browsers cannot read the privacy settings, so the menu learns who gets the page from the CRM settings.
-    tx.set(db.doc('shared_documents/crm_settings'), { doc: { permissions: { privacyRoles: next.roles } }, updatedAt: new Date().toISOString() }, { merge: true })
+    publishPageRoles(tx, db, 'privacyRoles', next.roles)
     return { version: version + 1 }
   })
 })

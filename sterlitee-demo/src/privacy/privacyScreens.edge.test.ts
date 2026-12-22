@@ -588,6 +588,33 @@ describe('R7.1 stopped and unfinished erases, and two people of one name', () =>
   })
 })
 
+describe('a request saved for an admin to check', () => {
+  const said = 'Cannot erase yet. An admin needs to check this request first.'
+  it('is told as information, and the list is read again and the request opened', async () => {
+    let saved = false
+    answer({
+      privacyFind: () => ({ records: [], more: false }),
+      privacyRequestList: () => ({ requests: saved ? [{ id: 'E9', status: 'check', looked: '90xxxxxx45', requestedBy: asha, requestedAt: '' }] : [] }),
+      privacyRequestGet: () => detail({ id: 'E9', status: 'check' }),
+      privacyEraseRequest: () => { saved = true; throw refusal(said, 'functions/failed-precondition', { check: 'E9' }) },
+    })
+    const page = await show(createElement(ErasePanel, { email: asha, roleId: admin.id }))
+    await page.change('Phone', '9000012345')
+    await page.change('Reason', 'Letter')
+    await page.click('Ask for approval')
+    expect(page.text()).toContain(said)
+    expect(page.all().some(host => host.props.role === 'alert')).toBe(false)
+    expect(page.text()).toContain('Waiting for an admin check')
+    expect(sent('privacyRequestGet')[0]).toMatchObject({ id: 'E9' })
+  })
+  it('opens the request a notification links to', async () => {
+    vi.stubGlobal('location', { hash: '#/privacy/E9' })
+    answer({ privacyRequestList: () => ({ requests: [] }), privacyRequestGet: () => detail({ id: 'E9', status: 'check' }) })
+    await show(createElement(ErasePanel, { email: asha, roleId: admin.id }))
+    expect(sent('privacyRequestGet')[0]).toMatchObject({ id: 'E9' })
+  })
+})
+
 describe('R7.1 the page for a role the admin adds', () => {
   it('says plainly that the role is not on the privacy list yet, without an error', async () => {
     answer({ privacySettingsGet: () => { throw refusal('Not permitted', 'functions/permission-denied') } })

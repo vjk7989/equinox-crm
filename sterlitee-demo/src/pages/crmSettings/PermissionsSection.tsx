@@ -39,7 +39,7 @@ export function PermissionsSection({ settings, save, notify, roles }: SectionPro
         {ROLES.filter(role => role.id !== 'gre-desk').map(role => (
           <label key={role.id} className="in"><span>{role.label}</span>
             <select value={draft.landing[role.id] ?? role.home} onChange={event => setDraft({ ...draft, landing: { ...draft.landing, [role.id]: event.target.value as PageId } })}>
-              {role.view.map(page => <option key={page} value={page}>{PAGE_LABELS[page]}</option>)}
+              {role.view.filter(page => page !== 'gre-desk').map(page => <option key={page} value={page}>{PAGE_LABELS[page]}</option>)}
             </select>
           </label>
         ))}

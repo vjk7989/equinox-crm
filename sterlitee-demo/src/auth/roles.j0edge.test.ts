@@ -19,11 +19,11 @@ describe('gre-desk role definition', () => {
       expect(canCreate(desk, page), page).toBe(false)
     }
   })
-  it('the desk page is not a grantable module and no other built-in role gets it', () => {
+  it('the desk page is not a grantable module and no built-in role but admin (view only) gets it', () => {
     expect(MODULES).not.toContain('gre-desk')
     expect(HR_PAGES).not.toContain('gre-desk')
     for (const role of ROLES.filter(item => item.id !== 'gre-desk')) {
-      expect(role.view, role.id).not.toContain('gre-desk')
+      if (role.id !== 'admin') expect(role.view, role.id).not.toContain('gre-desk')
       expect(role.create, role.id).not.toContain('gre-desk')
     }
   })

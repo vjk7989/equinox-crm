@@ -42,7 +42,7 @@ describe('saved lead views (#45)', () => {
 
   it('hidden views are left out and labels come from settings', () => {
     const views = { ...DEFAULT_LEAD_VIEWS, overdue: { label: 'Chase', visible: false }, 'my-leads': { label: 'Mine', visible: true } }
-    expect(visibleLeadViews(views).map(view => view.label)).toEqual(['Mine', 'New today', 'Visited this week', 'Neglected', 'Reactivation'])
+    expect(visibleLeadViews(views).map(view => view.label)).toEqual(['Mine', 'New today', 'Visited this week', 'Neglected', 'Reactivation', 'Walk-in (GRE)'])
   })
 })
 

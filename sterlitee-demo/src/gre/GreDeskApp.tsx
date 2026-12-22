@@ -9,7 +9,8 @@ import { EMPTY_PORTRAIT, type PortraitValue } from './GrePortrait'
 import { GreSteps } from './GreSteps'
 import './greDesk.css'
 
-type Props = { onSignOut: () => void }
+// onExit is set only when Admin opens the desk from the CRM: Lock desk and Back to CRM return there instead of signing out.
+type Props = { onSignOut: () => void; onExit?: () => void }
 type View = 'checkin' | 'today' | 'mine' | 'leads' | 'visits'
 type Step = 1 | 2 | 3 | 4
 
@@ -46,7 +47,7 @@ const clockText = () => {
   return `${d.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' })} · ${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
-export function GreDeskApp({ onSignOut }: Props) {
+export function GreDeskApp({ onSignOut, onExit }: Props) {
   const [config, setConfig] = useState<GreConfig | null>(null)
   const [loadError, setLoadError] = useState('')
   const [view, setView] = useState<View>('checkin')
@@ -113,7 +114,8 @@ export function GreDeskApp({ onSignOut }: Props) {
 
   const lock = () => {
     resetAll()
-    onSignOut()
+    if (onExit) onExit()
+    else onSignOut()
   }
 
   const setValue = (key: string, value: string) => {
@@ -242,6 +244,7 @@ export function GreDeskApp({ onSignOut }: Props) {
           {loadError && (
             <p className="gd-actions-gap">
               <button className="gd-btn gd-navy" type="button" onClick={loadConfig}>Try again</button>{' '}
+              {onExit && <><button className="gd-btn gd-ghost" type="button" onClick={onExit}>Back to CRM</button>{' '}</>}
               <button className="gd-btn gd-ghost" type="button" onClick={onSignOut}>Sign out</button>
             </p>
           )}
@@ -306,6 +309,7 @@ export function GreDeskApp({ onSignOut }: Props) {
           </ol>
           <div className="gd-rail-foot">
             <span className="gd-ver">GRE Welcome Desk</span>
+            {onExit && <button className="gd-lock" type="button" onClick={onExit}>Back to CRM</button>}
             <button className="gd-lock" type="button" onClick={lock}>Lock desk</button>
           </div>
         </aside>

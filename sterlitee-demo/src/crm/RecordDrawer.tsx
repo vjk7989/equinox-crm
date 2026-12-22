@@ -5,6 +5,7 @@ import { Maximize2, Trash2, X } from 'lucide-react'
 import { initials } from '../ui'
 import { useDismiss } from '../ui/useDismiss'
 import { recordHash, useRecordControls, type RecordConfig } from './recordConfig'
+import { GreBadge } from './GreBadge'
 import { RecordStatusSelect } from './RecordStatus'
 import { CommButtons, ComposeModal, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from './RecordWorkspace'
 
@@ -24,7 +25,7 @@ export function RecordDrawer({ record, config, manage, canAssign, staff, fields,
   const changeStatus = (statusId: string) => { void controls.changeStatus(record, statusId).then(() => ctl.reload()) }
   return (
     <div className="drawer" ref={panel}>
-      <div className="dr-h"><span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small></div>
+      <div className="dr-h"><span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span><div><div className="dr-t">{title}</div>{config.module === 'leads' && <GreBadge row={record} />}<small>{config.subtitle(record)}</small></div>
         <button className="ico" title="Open full page" aria-label="Open full page" onClick={() => { location.hash = recordHash(config.module, record.id) }}><Maximize2 size={15} /></button>
         <button className="ico solo" title="Close" aria-label="Close" onClick={dismiss}><X size={16} /></button></div>
       <div className="dr-comm"><CommButtons record={record} ctl={ctl} /></div>

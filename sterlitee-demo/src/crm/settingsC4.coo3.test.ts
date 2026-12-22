@@ -79,9 +79,9 @@ describe('C4 validation.phoneLength and countryCode', () => {
 })
 
 describe('C4 leadViews', () => {
-  it('exactly the 7 fixed ids, unknown ids dropped', () => {
+  it('exactly the 8 fixed ids, unknown ids dropped', () => {
     const views = sanitizeLeadViews({ 'my-leads': { label: 'Mine', visible: false }, hacked: { label: 'x', visible: true } })
-    expect(Object.keys(views).sort()).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation', 'data-issues'].sort())
+    expect(Object.keys(views).sort()).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation', 'data-issues', 'gre-desk'].sort())
     expect(views['my-leads']).toEqual({ label: 'Mine', visible: false })
     expect('hacked' in views).toBe(false)
   })

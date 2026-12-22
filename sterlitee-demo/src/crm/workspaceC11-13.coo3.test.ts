@@ -133,8 +133,8 @@ describe('C12 lead views', () => {
 
   it('labels and visibility come from settings', () => {
     const views = sanitizeLeadViews({ overdue: { label: 'Late', visible: true }, 'new-today': { visible: false } })
-    expect(visibleLeadViews(views)).toEqual([{ id: 'my-leads', label: 'My leads' }, { id: 'overdue', label: 'Late' }, { id: 'visited-week', label: 'Visited this week' }, { id: 'neglected', label: 'Neglected' }, { id: 'reactivation', label: 'Reactivation' }])
-    expect(visibleLeadViews(DEFAULT_LEAD_VIEWS)).toHaveLength(6)
+    expect(visibleLeadViews(views)).toEqual([{ id: 'my-leads', label: 'My leads' }, { id: 'overdue', label: 'Late' }, { id: 'visited-week', label: 'Visited this week' }, { id: 'neglected', label: 'Neglected' }, { id: 'reactivation', label: 'Reactivation' }, { id: 'gre-desk', label: 'Walk-in (GRE)' }])
+    expect(visibleLeadViews(DEFAULT_LEAD_VIEWS)).toHaveLength(7)
   })
 })
 

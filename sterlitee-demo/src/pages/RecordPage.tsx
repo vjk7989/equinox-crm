@@ -25,6 +25,7 @@ import { activeItems, type Lists } from '../../functions/src/crm/listsLib'
 import { dateWindow, dateWindowProblem, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, lastContactProblem, phoneProblem, useRecordControls, type DetailField, type RecordConfig } from '../crm/recordConfig'
 import { GreCheckinPanel } from '../gre/GreCheckinPanel'
 import { RecordStatusChip, RecordStatusSelect } from '../crm/RecordStatus'
+import { GreBadge } from '../crm/GreBadge'
 import { WhatsAppThread } from '../crm/WhatsAppThread'
 import { CommButtons, ComposeModal, MergeAction, PhoneLink, useStartCall, RecordComposer, RecordTimeline, RecordingPrompt, useRecordActivity } from '../crm/RecordWorkspace'
 
@@ -138,7 +139,7 @@ export function RecordPage({ record, config, canAssign, staff, onBack, convert, 
       <div className="lead-head">
         <button className="btn" aria-label={`Back to ${config.plural.toLowerCase()}`} onClick={onBack}><ArrowLeft size={14} /><span className="back-l">Back to {config.plural.toLowerCase()}</span></button>
         <span className="av lg">{initials(title.replace(/[^A-Za-z0-9 ]/g, '') || 'S')}</span>
-        <div className="lead-id"><div className="dr-t">{title}</div><small>{config.subtitle(record)}</small>{isPlaceholder(record) && <small className="muted">Placeholder — verify</small>}</div>
+        <div className="lead-id"><div className="dr-t">{title}</div>{config.module === 'leads' && <GreBadge row={record} />}<small>{config.subtitle(record)}</small>{isPlaceholder(record) && <small className="muted">Placeholder — verify</small>}</div>
         {!edit && <RecordStatusChip config={config} value={record[config.statusKey]} />}
         {deal && canAssign && edit
           ? <label className="inline-sel"><span>Assigned to</span><select value={assigneeValue(record, staff)} onChange={event => patch(assigneePatch(staff, event.target.value))}><AssigneeOptions record={record} staff={staff} /></select></label>

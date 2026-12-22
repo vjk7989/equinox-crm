@@ -104,11 +104,11 @@ describe('C4 settings: validation, lead views, site map, support, permissions', 
     expect(sanitizeValidation({ phoneLength: 2, countryCode: 'abc' })).toEqual({ phoneLength: 10, countryCode: '91' })
   })
 
-  it('lead views keep the four built-ins, clip labels and default to visible', () => {
+  it('lead views keep the built-ins, clip labels and default to visible', () => {
     expect(sanitizeLeadViews(undefined)).toEqual(DEFAULT_LEAD_VIEWS)
     const views = sanitizeLeadViews({ overdue: { label: 'x'.repeat(60), visible: false }, ghost: { label: 'no' } })
     expect(views.overdue).toEqual({ label: 'x'.repeat(40), visible: false })
-    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation', 'data-issues'])
+    expect(Object.keys(views)).toEqual(['my-leads', 'new-today', 'overdue', 'visited-week', 'neglected', 'reactivation', 'data-issues', 'gre-desk'])
   })
 
   it('site map path must be a safe Storage path', () => {

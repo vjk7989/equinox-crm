@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { FileSpreadsheet, HandCoins, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
+import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
+import { ConciergeBell, FileSpreadsheet, HandCoins, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
 import * as D from './data'
 import { inr, inrExact, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, EmptyState, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -32,6 +32,7 @@ import { SyncNotice } from './auth/SyncNotice'
 import { CrmContext, useCrm, type CrmValue } from './crm/context'
 import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
+import { GreBadge } from './crm/GreBadge'
 import { RecordDrawer, ROW_SELECTOR } from './crm/RecordDrawer'
 import { useDismiss } from './ui/useDismiss'
 import { checkInVisit } from './data/crmCollections'
@@ -176,6 +177,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'deals', label: 'Deals', icon: Handshake },
   { id: 'inventory', label: 'Inventory', icon: Building2 },
   { id: 'visits', label: 'Site Visits', icon: CalendarCheck },
+  { id: 'gre-desk', label: 'GRE Desk', icon: ConciergeBell },
   { id: 'payments', label: 'Collections', icon: Wallet },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'bookings', label: 'Bookings', icon: BookMarked },
@@ -224,6 +226,7 @@ function useHash() {
   return h
 }
 
+const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))
 const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App({ email, onSignOut, onLinkGoogle }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null }) {
@@ -290,7 +293,7 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : ['meta', 'whatsapp'].includes(page.split('/')[0]) ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
+  const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
   const financeNav = navItems(FINANCE_PAGES)
   // Finance settings live in CRM Settings, which only admin opens.
   const openFinanceSettings = (section: string) => (role.id === 'admin' ? () => go('settings/crm/' + section) : undefined)
@@ -364,6 +367,8 @@ export default function App({ email, onSignOut, onLinkGoogle }: { email: string;
   const recordConfig = isRecordModule(pageBase) ? RECORD_CONFIGS[pageBase] : undefined
   const openableRows = recordConfig ? (recordConfig.module === 'leads' && role.id === 'admin' ? everything.leads : store[recordConfig.module]) : []
   const openRecord = recordConfig && pageParam ? scopeRows(role, recordConfig.module, openableRows).find(row => row.id === decodeURIComponent(pageParam)) : undefined
+  // Admin opens the desk full-screen like the tablet; Lock desk and Back to CRM both return to the CRM.
+  if (allowed && page === 'gre-desk' && role.id === 'admin') return <Suspense fallback={null}><GreDeskApp onSignOut={signOut} onExit={() => go('dashboard')} /></Suspense>
   return (<CrmSettingsContext.Provider value={crmSettings}><CrmContext.Provider value={crm}>
     <div className={'app' + (openRecord ? ' in-record' : '')}>
       {railOpen && <div className="rail-bd" onClick={() => setRailOpen(false)} />}
@@ -621,7 +626,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
             const extras = (cfg.card ?? cfg.cols.filter(c => c.key !== cfg.titleKey && c.key !== cfg.statusKey).slice(0, 3)).filter(c => r[c.key] !== undefined && r[c.key] !== '')
             return (
               <li key={r.id} className="rc" tabIndex={0} onClick={() => openCard(r)} onKeyDown={onEnter(() => openCard(r))}>
-                <div className="rc-h"><b>{r[cfg.titleKey]}</b>{statusCol && r[statusCol.key] !== undefined && r[statusCol.key] !== '' && cell(statusCol, r)}</div>
+                <div className="rc-h"><b>{r[cfg.titleKey]}</b>{isLeads && <GreBadge row={r} />}{statusCol && r[statusCol.key] !== undefined && r[statusCol.key] !== '' && cell(statusCol, r)}</div>
                 {extras.filter(c => c.kind === 'phone').map(c => <div key={c.key} className="rc-p">{show(c, r)}</div>)}
                 <div className="rc-m">{extras.filter(c => c.kind !== 'phone').map(c => c.kind === 'chip' ? <span key={c.key}>{cell(c, r)}</span> : c.key === 'followUpDate' && dayIst(r[c.key]) !== '' && dayIst(r[c.key]) < istToday() ? <span key={c.key} className="rc-over">{c.label} {show(c, r)} · Overdue</span> : <span key={c.key}>{c.key === 'exec' || cfg.id === 'visits' ? '' : c.label + ' '}{cfg.id === 'visits' && c.key === 'when' && whenLabel(r.when) ? whenLabel(r.when) : show(c, r)}</span>)}</div>
               </li>
@@ -633,7 +638,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
         <div className="tbl-wrap">
           <table className="tbl">
             <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={list.length > 0 && list.every(r => selected.has(r.id))} onChange={() => setSelected(toggleAll(selected, list.map(r => r.id)))} /></th>{columns.map(c => <th key={c.key} style={minWidthStyle(c.w)} tabIndex={0} aria-sort={sort?.k === c.key ? (sort.d === 1 ? 'ascending' : 'descending') : undefined} onClick={() => toggleSort(c.key)} onKeyDown={onEnter(() => toggleSort(c.key))}>{c.label}{sort?.k === c.key && (sort.d === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</th>)}</tr></thead>
-            <tbody>{list.map(r => <tr key={r.id} tabIndex={0} onClick={() => setOpen(r)} onKeyDown={onEnter(() => setOpen(r))} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r[cfg.titleKey]}`} checked={selected.has(r.id)} onChange={() => setSelected(toggleId(selected, r.id))} /></td>{columns.map(c => <td key={c.key}>{isLeads && editable && c.kind === 'status' ? <span onClick={e => e.stopPropagation()}><StatusSelect value={r.status} onChange={id => void changeLeadStatus(r, id)} handOnly /></span> : cell(c, r)}</td>)}</tr>)}</tbody>
+            <tbody>{list.map(r => <tr key={r.id} tabIndex={0} onClick={() => setOpen(r)} onKeyDown={onEnter(() => setOpen(r))} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r[cfg.titleKey]}`} checked={selected.has(r.id)} onChange={() => setSelected(toggleId(selected, r.id))} /></td>{columns.map(c => <td key={c.key}>{isLeads && editable && c.kind === 'status' ? <span onClick={e => e.stopPropagation()}><StatusSelect value={r.status} onChange={id => void changeLeadStatus(r, id)} handOnly /></span> : <>{cell(c, r)}{isLeads && c.key === cfg.titleKey && <GreBadge row={r} />}</>}</td>)}</tr>)}</tbody>
           </table>
           {!list.length && emptyState}
         </div>

@@ -56,6 +56,8 @@ function parseDate(value: unknown): number | null {
   return Number.isFinite(time) ? time : null
 }
 
+// firstSource the front desk stamps on the leads it creates (functions/src/crm/greCheckinLib.ts).
+export const GRE_DESK_SOURCE = 'GRE desk'
 export const isArchived = (lead: Row) => lead.archived === 1 || lead.archived === true
 
 export function matchesLeadView(id: LeadViewId, lead: Row, ctx: LeadViewContext): boolean {
@@ -70,6 +72,7 @@ export function matchesLeadView(id: LeadViewId, lead: Row, ctx: LeadViewContext)
     case 'visited-week': return ctx.visitedLeadIds.has(String(lead.id))
     case 'neglected': return !isArchived(lead) && !ctx.isFinal(lead) && isNeglected(lead, ctx.neglectedDays, ctx.now)
     case 'data-issues': return ctx.dataIssueLeadIds?.has(String(lead.id)) === true
+    case 'gre-desk': return !isArchived(lead) && lead.firstSource === GRE_DESK_SOURCE
     case 'reactivation': return !isArchived(lead) && ctx.isReactivatable(lead)
   }
 }

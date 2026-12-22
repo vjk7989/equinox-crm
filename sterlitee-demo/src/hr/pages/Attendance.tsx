@@ -10,7 +10,7 @@ import { roleForUser, findUser } from '../../auth/directory'
 import { CORRECTION_STATUSES, buildCorrection, todayBoard, type DayRecord } from '../attendanceGrid'
 import type { HrEnv } from '../env'
 import { Empty, MonthCalendar, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, monthLabel, monthOf, shiftMonth, timeOf, todayIst } from '../hrUi'
-import { useAllRequests, useAttendance, useCollection, useEmployees, type AttendanceRecord, type EmployeeRecord, type WithId } from '../store'
+import { useAttendance, useCollection, useEmployees, useLeaveRequests, type AttendanceRecord, type EmployeeRecord, type WithId } from '../store'
 import { Banner } from '../../ui/Banner'
 import { Dialog } from '../../ui/Dialog'
 import '../../styles/hr.css'
@@ -78,7 +78,7 @@ function TodayTab({ env, people }: { env: HrEnv; people: Person[] }) {
   const today = todayIst()
   const presence = useCollection<{ email: string; firstPing: number }>('hr_presence', [where('date', '==', today)], today)
   const entered = useCollection<AttendanceRecord>('hr_attendance', [where('date', '==', today)], today)
-  const requests = useAllRequests(true)
+  const requests = useLeaveRequests()
   const leaveToday = new Set(requests.rows.filter(row => row.type === 'leave' && row.status === 'approved' && String((row.payload as any).from) <= today && String((row.payload as any).to) >= today).map(row => String((row.payload as any).empId)))
   const board = useMemo(() => todayBoard(people.map(person => ({ id: person.id, name: person.name, email: person.email })), new Map(presence.rows.map(row => [row.email.toLowerCase(), row.firstPing])), leaveToday, new Map(entered.rows.map(row => [row.empId, row.status as AttendanceStatus]))), [people, presence.rows, entered.rows, requests.rows])
   const list = (title: string, items: { id: string; name: string; note?: string }[], tone: 'good' | 'warn' | 'info' | 'mute') => (
@@ -159,7 +159,7 @@ function BulkTab({ env, people }: { env: HrEnv; people: Person[] }) {
 }
 
 function LeaveTab({ env, people }: { env: HrEnv; people: Person[] }) {
-  const requests = useAllRequests(true)
+  const requests = useLeaveRequests()
   const year = todayIst().slice(0, 4)
   const leaves = requests.rows.filter(row => row.type === 'leave').sort((a, b) => ((b as any).createdAt ?? 0) - ((a as any).createdAt ?? 0))
   const takenBy = (empId: string, typeId: string) => leaves.filter(row => row.status === 'approved' && (row.payload as any).empId === empId && (row.payload as any).leaveTypeId === typeId && String((row.payload as any).from).startsWith(year)).reduce((sum, row) => sum + (Number((row.payload as any).days) || 0), 0)

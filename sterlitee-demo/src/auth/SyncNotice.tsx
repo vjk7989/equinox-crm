@@ -4,6 +4,9 @@ import type { SyncStatus, ToastAction } from './useSharedDocuments'
 
 export const OFFLINE_TEXT = 'Offline: changes are saved on this device only'
 
+// Record changes are not kept on the device: a failed one is rolled back, and one still waiting is lost with the page.
+export const RECORDS_OFFLINE_TEXT = "Can't reach the server. Changes to records aren't being saved."
+
 export const offlineText = () => {
   const reason = getLastSyncError()
   return reason ? `${OFFLINE_TEXT} (${reason})` : OFFLINE_TEXT
@@ -18,7 +21,7 @@ export const isErrorToast = (message: string) => /^(could not|couldn't|cannot|ca
 export function SyncNotice({ status, toast, action, kind }: { status: SyncStatus; toast: string; action?: ToastAction | null; kind?: 'error' | 'success' | null }) {
   return (
     <>
-      {status.offline && <div className="sync-pill" role="status">{offlineText()}</div>}
+      {status.offline && <div className="sync-pill" role="status">{status.recordsUnsaved ? RECORDS_OFFLINE_TEXT : offlineText()}</div>}
       {toast && <div className="sync-toast" role={(kind ? kind === 'error' : isErrorToast(toast)) ? 'alert' : 'status'}><span>{toast}</span>{action && <button type="button" className="toast-act" onClick={() => { action.run() }}>{action.label}</button>}</div>}
     </>
   )

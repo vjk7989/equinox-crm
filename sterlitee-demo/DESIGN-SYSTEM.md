@@ -160,8 +160,12 @@ Shared states for every interactive component: **hover** `--hov` fill (primary: 
 
 **DataList** (new; table-to-card switch is built four times: `.tbl`+`.rc`, `.hr-table`+`.hr-cards`, `.co-table`+`.co-cards`, `.wa-table`+`.wa-cards`)
 - Props: `columns: { id; header; cell: (row) => ReactNode; align?: 'end'; sortable?: boolean }[]`, `rows`, `rowKey`, `card: (row) => ReactNode`, `onOpen?: (row) => void`, `loading?: boolean`, `error?: { message; onRetry }`, `empty: { message; action? }`, `label: string`.
-- Renders `.tbl` from 601px and the `card` list at ≤600px, and owns the loading, error and empty states. Rows with `onOpen` are focusable and open on Enter. Paginate or virtualise above 200 rows.
+- Renders `.tbl` from 601px and the `card` list at ≤600px, and owns the loading, error and empty states. Rows with `onOpen` are focusable and open on Enter.
 - Not for: the kanban board, the villa grid.
+- Paging: draws 50 rows, then "Load more (N left)", and announces the new count. Lists not built on DataList use `useVisibleRows(rows)` and `<LoadMore {...paged} />` from `ui/useVisibleRows`. Pass the full filtered list; totals, counts and CSV use that list, not `visible`.
+
+**DataListView** (exists, `ui/DataList.tsx`)
+- The stateless table and cards inside `DataList`: it draws every row it is given. Screens use `DataList`.
 
 **FilterBar** (new; `.top-r` tools, `.inv-filters`, `.cl-filters`, `.views`)
 - Props: `label?: string`, `children` (a search `Field`, `Select`s, a `Segmented`).

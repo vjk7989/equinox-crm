@@ -18,8 +18,13 @@ const ci = read('../../.github/workflows/ci.yml')
 const PREVIOUS_CRM_HOSTING = {
   public: 'dist',
   ignore: ['firebase.json', '**/.*', '**/node_modules/**'],
-  rewrites: [{ source: '**', destination: '/index.html' }],
-  headers: [{ source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] }],
+  // A missing chunk answers 404 instead of the app page.
+  rewrites: [{ source: '/assets/**', destination: '/__missing_asset__' }, { source: '**', destination: '/index.html' }],
+  headers: [
+    { source: '**', headers: [{ key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' }] },
+    { source: '**', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+    { source: '/assets/**', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+  ],
 }
 const Q_ENDPOINTS = ['qconfig', 'qload', 'qsave', 'quploadurl', 'qsubmit']
 

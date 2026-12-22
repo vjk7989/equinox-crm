@@ -1,3 +1,18 @@
+// Page styles stay in the entry bundle, in this order, whichever page chunk loads first.
+import './ui/display.css'
+import './ui/feedback.css'
+import './ui/controls.css'
+import './inventory.css'
+import './styles/crm-settings.css'
+import './styles/bookings.css'
+import './gre/greCheckin.css'
+import './styles/pages.css'
+import './styles/hr.css'
+import './styles/hr-exits.css'
+import './styles/hr-payroll.css'
+import './styles/hr-performance.css'
+import './styles/call-logs.css'
+import './styles/taxRegisters.css'
 import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
 import { ConciergeBell, FileSpreadsheet, HandCoins, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
 import * as D from './data'
@@ -20,6 +35,7 @@ import { FINANCE_PAGES, PAGE_LABELS, canCreate, canOpenMarketing, canView, isPag
 import { buildDirectory, findUser, roleForUser, type Directory } from './auth/directory'
 import { logAudit, logEvent } from './auth/activityLog'
 import { useSharedDocuments, type ToastAction } from './auth/useSharedDocuments'
+import { pageNeeds } from './data/pageNeeds'
 import { ConfirmDialog, Dialog } from './ui/Dialog'
 import { OwnLoginDialog } from './auth/OwnLoginDialog'
 import { StatTile } from './ui/StatTile'
@@ -44,10 +60,6 @@ import { resolveLegacyPage, settingsTabsFor, tabsFor } from './nav'
 import { SettingsPage } from './pages/SettingsPage'
 import { DataSection } from './pages/crmSettings/DataSection'
 import { SignInActivity, useSignInSummary } from './pages/SignInActivity'
-import { Inventory } from './pages/Inventory'
-import { UnitCostSheet } from './pages/UnitCostSheet'
-import { RatesPage } from './pages/Rates'
-import { CrmSettingsPage } from './pages/CrmSettings'
 import { buildInventoryValue } from './crm/inventoryActions'
 import type { Deal, Lead, Payment } from './data'
 import { AssigneeOptions, assigneePatch, assigneeValue, pickableStaff, type Staff } from './crm/staff'
@@ -56,39 +68,47 @@ import { updatedLabel, useDashboardSummary } from './crm/dashboardSummary'
 import { RECORD_CONFIGS, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, isRecordModule, phoneProblem, recordHash } from './crm/recordConfig'
 import { applyStageChange, applyStatusChange } from './crm/statusFlow'
 import { buildGroups, orderStatuses, groupNames, resolveStatus, DEFAULT_STATUS_ID } from './crm/leadStatuses'
-import { RecordPage } from './pages/RecordPage'
 import { CrmSettingsContext, useCrmSettings } from './crm/crmSettings'
 import { FORM_MODULES, fieldLabel, isFieldRequired, isFieldVisible, type FormModule, type FormSettings } from './crm/formSettings'
 import { DEFAULT_LISTS, activeItems, colorOf, idsWhere, labelOf, type ConfigItem, type Lists } from '../functions/src/crm/listsLib'
 import { computeKpis } from './crm/dashboardKpis'
 import { usePresence } from './hr/presence'
-import { HrRouter, hrParam, isHrPage } from './hr/HrRouter'
+import { hrParam, isHrPage } from './hr/routes'
+import { lazyPage, reloadOnStale, RetryError } from './lazyPage'
+import { LoadMore, useVisibleRows } from './ui/useVisibleRows'
 import type { HrEnv } from './hr/env'
 import { TeamCard } from './hr/TeamCard'
 import { NoticesCard } from './hr/NoticesCard'
-import { ApprovalsPage } from './pages/Approvals'
-import { Tasks } from './pages/Tasks'
-import { CallLogs } from './pages/CallLogs'
-import { MetaHub } from './pages/MetaHub'
-import { WhatsApp } from './pages/WhatsApp'
 import { ScheduleModal } from './crm/ScheduleModal'
 import { ARCHIVED_ONLY_MESSAGE, leadOwnerOption, searchLeads } from './crm/leadPick'
 import { checkCustom, CustomFieldInputs, type CustomValues } from './crm/customFieldInputs'
 import { buildScheduledRow, hasOpenVisit, scheduleNote, type ScheduleInput } from './crm/schedule'
 import { createActivity } from './auth/leadActivities'
-import { LeadStatuses } from './pages/LeadStatuses'
-import { Templates } from './pages/Templates'
-import { Bookings } from './pages/Bookings'
-import { Receivables } from './pages/Receivables'
-import { PayablesPage } from './pages/Payables'
-import { Commissions } from './pages/Commissions'
-import { BankCash } from './pages/BankCash'
-import { Profitability } from './pages/Profitability'
-import { TaxRegisters } from './pages/TaxRegisters'
-import { ServiceRequests } from './pages/ServiceRequests'
 import { AppearanceSettings, ModeSwitch, WorkspaceSettings } from './pages/Appearance'
 import { applyAppearance, useColorMode, type AppearanceDoc, type ColorMode } from './theme'
 import { AccessDenied, AdminConsole, CollectionsOverview, MyDay } from './pages/Homes'
+
+const Inventory = lazyPage(() => import('./pages/Inventory').then(m => m.Inventory), PAGE_LABELS.inventory)
+const UnitCostSheet = lazyPage(() => import('./pages/UnitCostSheet').then(m => m.UnitCostSheet), PAGE_LABELS.inventory)
+const RatesPage = lazyPage(() => import('./pages/Rates').then(m => m.RatesPage))
+const CrmSettingsPage = lazyPage(() => import('./pages/CrmSettings').then(m => m.CrmSettingsPage))
+const RecordPage = lazyPage(() => import('./pages/RecordPage').then(m => m.RecordPage), '')
+const ApprovalsPage = lazyPage(() => import('./pages/Approvals').then(m => m.ApprovalsPage), PAGE_LABELS.approvals)
+const Tasks = lazyPage(() => import('./pages/Tasks').then(m => m.Tasks), PAGE_LABELS.tasks)
+const CallLogs = lazyPage(() => import('./pages/CallLogs').then(m => m.CallLogs), PAGE_LABELS['call-logs'])
+const MetaHub = lazyPage(() => import('./pages/MetaHub').then(m => m.MetaHub), PAGE_LABELS.meta)
+const WhatsApp = lazyPage(() => import('./pages/WhatsApp').then(m => m.WhatsApp), PAGE_LABELS.whatsapp)
+const LeadStatuses = lazyPage(() => import('./pages/LeadStatuses').then(m => m.LeadStatuses))
+const Templates = lazyPage(() => import('./pages/Templates').then(m => m.Templates))
+const Bookings = lazyPage(() => import('./pages/Bookings').then(m => m.Bookings), PAGE_LABELS.bookings)
+const Receivables = lazyPage(() => import('./pages/Receivables').then(m => m.Receivables), PAGE_LABELS.receivables)
+const PayablesPage = lazyPage(() => import('./pages/Payables').then(m => m.PayablesPage), PAGE_LABELS.payables)
+const Commissions = lazyPage(() => import('./pages/Commissions').then(m => m.Commissions), PAGE_LABELS.commissions)
+const BankCash = lazyPage(() => import('./pages/BankCash').then(m => m.BankCash), PAGE_LABELS['bank-cash'])
+const Profitability = lazyPage(() => import('./pages/Profitability').then(m => m.Profitability), PAGE_LABELS.profitability)
+const TaxRegisters = lazyPage(() => import('./pages/TaxRegisters').then(m => m.TaxRegisters), PAGE_LABELS['tax-registers'])
+const ServiceRequests = lazyPage(() => import('./pages/ServiceRequests').then(m => m.ServiceRequests), PAGE_LABELS.service)
+const HrRouter = lazyPage(() => import('./hr/HrRouter').then(m => m.HrRouter))
 
 type Row = Record<string, any>
 type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void; patchMany?: (ids: string[], changes: Row) => void | Promise<void>; patchEach?: (changes: { id: string; changes: Row }[]) => void | Promise<void> }
@@ -227,12 +247,12 @@ function useHash() {
   return h
 }
 
-const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))
+const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp }), reloadOnStale))
 const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSetOwnLogin }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null; passwordOnly: boolean; onSetOwnLogin: (username: string, password: string) => Promise<string> }) {
   const hash = useHash()
-  const { data: documents, update: updateDocument, status: syncStatus, toast, toastAction, toastKind, notify, recordsLoading } = useSharedDocuments()
+  const { data: documents, update: updateDocument, status: syncStatus, toast, toastAction, toastKind, notify, need, loading, loadFailed, retry, noRole } = useSharedDocuments()
   const accessData = documents.access
   const [menu, setMenu] = useState(false)
   const [ownLogin, setOwnLogin] = useState(false)
@@ -284,7 +304,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
     void onSignOut()
   }
   const awaitingFirstSync = syncStatus.lastSynced === null
-  if (!user || !role) return <><NoAccess email={email} loading={awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} /></>
+  if (!user || !role || noRole) return <><NoAccess email={email} loading={!noRole && awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} /></>
   const page = resolveLegacyPage(hash && hash !== 'login' ? hash : role.home)
   const settingsTabs = settingsTabsFor(role)
   const staff: Staff[] = pickableStaff(directory.users)
@@ -294,6 +314,12 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const known = isPageId(page.split('/')[0])
   const allowed = known && (page.split('/')[0] === 'settings' ? settingsTabs.length > 0 : ['meta', 'whatsapp'].includes(page.split('/')[0]) ? canOpenMarketing(role, crmSettings.permissions) : canView(role, page.split('/')[0] as PageId))
   const homeLabel = PAGE_LABELS[role.home]
+  const needs = pageNeeds(page.startsWith('settings') ? `settings/${page.split('/')[1] ?? settingsTabs[0]?.id}` : page.split('/')[0])
+  need(needs)
+  const recordsLoading = loading(needs)
+  const unavailable = allowed && loadFailed?.(needs)
+  // The lists and Tasks draw their own skeleton; other pages must not read or check against rows that are not there yet.
+  const waiting = allowed && recordsLoading && !(cfg && !page.split('/')[1]) && page !== 'tasks'
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
   const workspace = [...navItems(['dashboard', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp') && n.id !== role.home) : [])]
   const financeNav = navItems(FINANCE_PAGES)
@@ -413,6 +439,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
         </div>
       </aside>
       <main className="main">
+        {unavailable ? <><TopBar title={PAGE_LABELS[pageBase as PageId]} /><div className="pad"><RetryError message="Couldn't load these records." onRetry={retry} /></div></> : waiting ? <><TopBar title={PAGE_LABELS[pageBase as PageId]} /><div className="pad"><SkeletonRows /></div></> : <>
         {!known && <EmptyState message="This page does not exist." action={{ label: `Back to ${homeLabel}`, onClick: () => go(role.home) }} />}
         {known && !allowed && <AccessDenied homeLabel={homeLabel} onHome={() => go(role.home)} />}
         {allowed && page === 'my-day' && <MyDay store={store} role={role} />}
@@ -453,6 +480,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
           {settingsTab?.id === 'activity' && <ActivityTab />}
           {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} leadImport={{ staff, importer: author, defaultStatus: orderedStatuses[0]?.id ?? DEFAULT_STATUS_ID, newId: () => newId('L-'), onImport: rows => updateDocument('leads', doc => { let next = doc; for (const row of rows) next = RECORD_STORES.leads.add(next, row); return next }) }} />}
         </SettingsPage>}
+        </>}
       </main>
       <nav className="tabbar">
         {[{ ...homeNav, label: 'Home' }, ...tabItems].map(n => <a key={n.id} href={'#/' + n.id} className={!navOpen && pageBase === n.id ? 'on' : ''} onClick={() => setNavOpen(false)}><n.icon size={20} />{n.label}</a>)}
@@ -464,6 +492,24 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
     {ownLogin && <OwnLoginDialog title={passwordOnly ? 'Change username or password' : 'Set username and password'} onSave={onSetOwnLogin} onClose={saved => { setOwnLogin(false); if (saved) notify('Username and password saved') }} />}
     <SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} />
   </CrmContext.Provider></CrmSettingsContext.Provider>)
+}
+
+// One component per column, so each keeps its own "Load more" place.
+function BoardColumn({ stage, label, color, cards, editable, onMove, onOpen }: { stage: string; label: string; color?: string; cards: Row[]; editable: boolean; onMove: (id: string, stage: string) => void; onOpen: (card: Row) => void }) {
+  const paged = useVisibleRows(cards)
+  return (
+    <div className="col" onDragOver={e => e.preventDefault()} onDrop={e => { if (editable) onMove(e.dataTransfer.getData('id'), stage) }}>
+      <div className="col-h"><Chip v={label} color={color ?? chipColor(stage)} /><span className="count">{cards.length}</span><span className="sum">{inrShort(cards.reduce((s, c) => s + c.value, 0))}</span></div>
+      {paged.visible.map(c => (
+        <div key={c.id} className="card" draggable={editable} onDragStart={e => e.dataTransfer.setData('id', c.id)} onClick={() => onOpen(c)}>
+          <div className="card-t">{c.unit}</div>
+          <div className="card-s">{c.customer}</div>
+          <div className="card-f"><b>{inrShort(c.value)}</b><span className="av sm" title={c.exec}>{initials(c.exec)}</span></div>
+        </div>
+      ))}
+      <LoadMore {...paged} />
+    </div>
+  )
 }
 
 function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tasks, visits, role, rows: liveRows, archivedRows = [], actions, startOpen, onModalClosed }: { leads: Row[]; archivedLeads?: Row[]; archivedRows?: Row[]; cfg: Cfg; staff: Staff[]; email: string; loading: boolean; tasks: Row[]; visits: Row[]; role: Role; rows: Row[]; actions: RowActions; startOpen: boolean; onModalClosed: () => void }) {
@@ -525,6 +571,8 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
     }
     return out
   }, [viewRows, q, status, sort, cfg, statuses, phone, lists.visitStatuses, filterDefs, customFilter])
+  // Table and phone cards share this; counts, totals, CSV and select all keep the full list.
+  const paged = useVisibleRows(list)
   const filtering = q !== '' || status !== '' || view !== '' || Object.values(customFilter).some(Boolean)
   const emptyState = rows.length > 0 || filtering
     ? <EmptyState message={`No ${cfg.singular.toLowerCase()} matches these filters.`} action={{ label: 'Clear filters', onClick: () => { setQ(''); setStatus(''); setView(''); setCustomFilter({}) } }} />
@@ -574,7 +622,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   return (
     <>
       <TopBar title={cfg.label} icon={<Icon size={16} />}>
-        <span className="count">{list.length}</span>
+        {!loading && <span className="count">{list.length}</span>}
         {cfg.id === 'deals' && <div className="seg"><button className={mode === 'board' ? 'on' : ''} onClick={() => setMode('board')}><LayoutGrid size={14} />Kanban</button><button className={mode === 'table' ? 'on' : ''} onClick={() => setMode('table')}><Table2 size={14} />Table</button></div>}
         <div className="search"><Search size={14} /><input placeholder="Search…" value={q} onChange={e => setQ(e.target.value)} /></div>
         {cfg.id === 'leads' && <label className="sel"><Filter size={14} /><StatusSelect value={status} allLabel="All statuses" onChange={setStatus} /></label>}
@@ -589,11 +637,11 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
           <button className="btn" aria-haspopup="menu" aria-expanded={pickColumns} onClick={() => setPickColumns(open => !open)}>Columns</button>
           {pickColumns && <div className="menu menu-down menu-cols" role="menu">{allCols.map(c => <label key={c.key} className="hr-check col-opt"><input type="checkbox" checked={columns.some(item => item.key === c.key)} disabled={keep.includes(c.key)} onChange={e => setColumn(c.key, e.target.checked)} />{c.label}</label>)}</div>}
         </div>}
-        {editable && <button className="btn pri" onClick={() => setModal(true)}><Plus size={14} />New</button>}
+        {editable && <button className="btn pri" disabled={loading} onClick={() => setModal(true)}><Plus size={14} />New</button>}
       </TopBar>
       {isLeads && <div className="views" role="group" aria-label="Saved views">
         {archivedRows.length > 0 || showArchived ? <button className={'btn' + (showArchived ? ' pri' : '')} aria-pressed={showArchived} onClick={() => { setShowArchived(!showArchived); setView(''); setSelected(new Set()) }}>Archived <span className="count">{archivedRows.length}</span></button> : null}
-        {visibleLeadViews(leadViews, role.id === 'admin').map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span></button>)}
+        {visibleLeadViews(leadViews, role.id === 'admin').map(item => <button key={item.id} className={'btn' + (view === item.id ? ' pri' : '')} aria-pressed={view === item.id} onClick={() => { setView(view === item.id ? '' : item.id); setSelected(new Set()) }}>{item.label} {!loading && <span className="count">{rows.filter(row => matchesLeadView(item.id, row, viewContext)).length}</span>}</button>)}
       </div>}
       {(isLeads || cfg.id === 'deals') && editable && selected.size > 0 && <div className="bulk" role="toolbar" aria-label="Bulk actions">
         <b>{selectedRows(list, selected).length} selected</b>
@@ -607,25 +655,13 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
       {phone && cfg.id === 'deals' && mode === 'table' && <div className="stage-chips" role="group" aria-label="Deal stage">{lists.dealStages.filter(item => item.active || viewRows.some(row => row.stage === item.id)).map(item => { const inStage = viewRows.filter(row => row.stage === item.id); return <button type="button" key={item.id} className="chip stage-chip" aria-pressed={status === item.id} onClick={() => setStatus(status === item.id ? '' : item.id)}>{item.label} <b>{inStage.length}</b><small>{inrShort(inStage.reduce((sum, row) => sum + (Number(row.value) || 0), 0))}</small></button> })}</div>}
       {loading && rows.length === 0 ? (phone || (cfg.id === 'deals' && mode === 'board') ? <SkeletonCards /> : <SkeletonRows />) : cfg.id === 'deals' && mode === 'board' ? (
         <div className="board">
-          {lists.dealStages.filter(item => item.active || list.some(r => r.stage === item.id)).map(({ id: st, label: stLabel, color: stColor }) => {
-            const cards = list.filter(r => r.stage === st)
-            return (
-              <div key={st} className="col" onDragOver={e => e.preventDefault()} onDrop={e => { if (editable) move(e.dataTransfer.getData('id'), st) }}>
-                <div className="col-h"><Chip v={stLabel} color={stColor ?? chipColor(st)} /><span className="count">{cards.length}</span><span className="sum">{inrShort(cards.reduce((s, c) => s + c.value, 0))}</span></div>
-                {cards.map(c => (
-                  <div key={c.id} className="card" draggable={editable} onDragStart={e => e.dataTransfer.setData('id', c.id)} onClick={() => setOpen(c)}>
-                    <div className="card-t">{c.unit}</div>
-                    <div className="card-s">{c.customer}</div>
-                    <div className="card-f"><b>{inrShort(c.value)}</b><span className="av sm" title={c.exec}>{initials(c.exec)}</span></div>
-                  </div>
-                ))}
-              </div>
-            )
-          })}
+          {lists.dealStages.filter(item => item.active || list.some(r => r.stage === item.id)).map(({ id: st, label: stLabel, color: stColor }) => (
+            <BoardColumn key={st} stage={st} label={stLabel} color={stColor} cards={list.filter(r => r.stage === st)} editable={editable} onMove={move} onOpen={setOpen} />
+          ))}
         </div>
       ) : phone ? (
         <ul className="rc-list">
-          {list.map(r => {
+          {paged.visible.map(r => {
             const statusCol = cfg.cols.find(c => c.key === cfg.statusKey)
             const extras = (cfg.card ?? cfg.cols.filter(c => c.key !== cfg.titleKey && c.key !== cfg.statusKey).slice(0, 3)).filter(c => r[c.key] !== undefined && r[c.key] !== '')
             return (
@@ -636,14 +672,16 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
               </li>
             )
           })}
+          <li><LoadMore {...paged} /></li>
           {!list.length && emptyState}
         </ul>
       ) : (
         <div className="tbl-wrap">
           <table className="tbl">
             <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={list.length > 0 && list.every(r => selected.has(r.id))} onChange={() => setSelected(toggleAll(selected, list.map(r => r.id)))} /></th>{columns.map(c => <th key={c.key} style={minWidthStyle(c.w)} tabIndex={0} aria-sort={sort?.k === c.key ? (sort.d === 1 ? 'ascending' : 'descending') : undefined} onClick={() => toggleSort(c.key)} onKeyDown={onEnter(() => toggleSort(c.key))}>{c.label}{sort?.k === c.key && (sort.d === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</th>)}</tr></thead>
-            <tbody>{list.map(r => <tr key={r.id} tabIndex={0} onClick={() => setOpen(r)} onKeyDown={onEnter(() => setOpen(r))} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r[cfg.titleKey]}`} checked={selected.has(r.id)} onChange={() => setSelected(toggleId(selected, r.id))} /></td>{columns.map(c => <td key={c.key}>{isLeads && editable && c.kind === 'status' ? <span onClick={e => e.stopPropagation()}><StatusSelect value={r.status} onChange={id => void changeLeadStatus(r, id)} handOnly /></span> : <>{cell(c, r)}{isLeads && c.key === cfg.titleKey && <GreBadge row={r} />}</>}</td>)}</tr>)}</tbody>
+            <tbody>{paged.visible.map(r => <tr key={r.id} tabIndex={0} onClick={() => setOpen(r)} onKeyDown={onEnter(() => setOpen(r))} className={open?.id === r.id ? 'sel-row' : ''}><td className="chk" onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r[cfg.titleKey]}`} checked={selected.has(r.id)} onChange={() => setSelected(toggleId(selected, r.id))} /></td>{columns.map(c => <td key={c.key}>{isLeads && editable && c.kind === 'status' ? <span onClick={e => e.stopPropagation()}><StatusSelect value={r.status} onChange={id => void changeLeadStatus(r, id)} handOnly /></span> : <>{cell(c, r)}{isLeads && c.key === cfg.titleKey && <GreBadge row={r} />}</>}</td>)}</tr>)}</tbody>
           </table>
+          <LoadMore {...paged} />
           {!list.length && emptyState}
         </div>
       )}
@@ -654,7 +692,8 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
         <p>{confirmText(bulk.kind, chosenIds().length, bulk.detail, cfg.id === 'deals' ? 'deal' : 'lead')}</p>{bulk.kind === 'assign' && <label className="cset-field"><span>Reason{assignment.requireReason ? ' (required)' : ''}</span><textarea aria-label="Reassignment reason" maxLength={300} value={reason} onChange={e => { reasonRef.current = e.target.value; setReason(e.target.value) }} /></label>}{bulkSave.error && <em className="err">{bulkSave.error}</em>}
       </Dialog>}
       {removal && <ConfirmDialog title={removal.title} body={removal.body} confirmLabel={removal.label} destructive onConfirm={() => { removal.run(); setRemoval(null) }} onCancel={() => setRemoval(null)} />}
-      {modal && editable && <NewModal cfg={cfg} hidden={forced} existing={rows} leads={leads} archivedLeads={archivedLeads} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
+      {/* Waits for the rows: the form checks duplicate phone and email against them. */}
+      {modal && editable && !loading && <NewModal cfg={cfg} hidden={forced} existing={rows} leads={leads} archivedLeads={archivedLeads} onClose={closeModal} onSave={row => { actions.add({ ...row, ...forcedValues, id: newId(cfg.prefix) }); closeModal() }} />}
     </>
   )
 }

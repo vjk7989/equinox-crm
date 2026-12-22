@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReactElement } from 'react'
-import { HrRouter, hrParam } from './HrRouter'
+import { HrRouter, hrParam, HR_PAGES } from './HrRouter'
 import { Employees } from './pages/Employees'
 import { Attendance } from './pages/Attendance'
 import { Recruitment } from './pages/Recruitment'
@@ -18,7 +18,8 @@ const find = (node: unknown, type: unknown): El | undefined => {
   if (Array.isArray(node)) { for (const child of node) { const hit = find(child, type); if (hit) return hit } return undefined }
   if (!node || typeof node !== 'object') return undefined
   const el = node as El
-  if (el.type === type) return el
+  // HrRouter renders each page through its lazy wrapper.
+  if (el.type === (HR_PAGES[(type as { name: string }).name as keyof typeof HR_PAGES] ?? type)) return el
   return find(el.props?.children, type)
 }
 // Route a hash the way App does and return what the HR page receives.

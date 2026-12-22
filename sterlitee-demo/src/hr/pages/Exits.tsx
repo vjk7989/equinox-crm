@@ -10,6 +10,7 @@ import { useAllRequests, useCollection } from '../store'
 import { Banner } from '../../ui/Banner'
 import { EmptyState } from '../../ui/EmptyState'
 import '../../styles/hr-exits.css'
+import { LoadMore, useVisibleRows } from '../../ui/useVisibleRows'
 
 type Asset = { id: string; name: string; returned: boolean; recovery?: number }
 type Handover = { text: string; done: boolean }
@@ -52,6 +53,8 @@ export function Exits({ settings, notify }: ExitsProps) {
   const waiting = requests.rows.filter(request => request.type === 'resignation' && request.status === 'pending')
   const rows = [...exits.rows].sort((a, b) => a.lastWorkingDay.localeCompare(b.lastWorkingDay))
   const current = rows.find(item => item.id === openId)
+  const pagedWaiting = useVisibleRows(waiting)
+  const pagedExits = useVisibleRows(rows)
   const clearances = settings.exitClearances?.length ? settings.exitClearances : DEFAULT_CLEARANCES
 
   const run = async (action: () => Promise<{ ok: boolean; error?: string }>, done: string) => {
@@ -77,14 +80,15 @@ export function Exits({ settings, notify }: ExitsProps) {
       {!!waiting.length && (
         <div className="panel">
           <h3>Resignations awaiting approval</h3>
-          <ul className="ex-list">{waiting.map(request => <li key={request.id} className="ex-row"><b>{request.employeeEmail}</b><span className="muted">{String(request.payload.reason ?? '') || 'No reason given'}</span><Chip v="Pending" color="yellow" /></li>)}</ul>
+          <ul className="ex-list">{pagedWaiting.visible.map(request => <li key={request.id} className="ex-row"><b>{request.employeeEmail}</b><span className="muted">{String(request.payload.reason ?? '') || 'No reason given'}</span><Chip v="Pending" color="yellow" /></li>)}</ul>
+          <LoadMore {...pagedWaiting} />
         </div>
       )}
       <div className="panel">
         <h3>Exits</h3>
         {exits.error && <Banner tone="bad">{exits.error}</Banner>}
         <ul className="ex-list">
-          {rows.map(exit => (
+          {pagedExits.visible.map(exit => (
             <li key={exit.id} className="ex-row">
               <button className="ex-head" aria-expanded={openId === exit.id} onClick={() => setOpenId(openId === exit.id ? '' : exit.id)}>
                 <b className="ex-name">{exit.name}</b>
@@ -97,6 +101,7 @@ export function Exits({ settings, notify }: ExitsProps) {
           ))}
           {!rows.length && !exits.loading && <EmptyState message="No exits in progress." />}
         </ul>
+        <LoadMore {...pagedExits} />
       </div>
 
       {current && (

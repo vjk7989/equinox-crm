@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { reloadOnStale } from './lazyPage'
 import { ChangePassword, Login } from './auth/Login'
 import { useGoogleAuth } from './auth/googleAuth'
 import { logEvent } from './auth/activityLog'
@@ -15,8 +16,8 @@ import './styles/crm-core.css'
 import { applyStoredTheme } from './theme'
 import { ErrorBoundary, startMonitoring } from './monitoring'
 import { isPortalHash, usePortalClaim } from './portal/portalClient'
-const PortalApp = lazy(() => import('./portal/PortalApp').then(module => ({ default: module.PortalApp })))
-const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp })))
+const PortalApp = lazy(() => import('./portal/PortalApp').then(module => ({ default: module.PortalApp }), reloadOnStale))
+const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp }), reloadOnStale))
 applyStoredTheme()
 startMonitoring()
 

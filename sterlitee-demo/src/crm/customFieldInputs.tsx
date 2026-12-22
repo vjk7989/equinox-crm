@@ -3,6 +3,7 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { activeListItems, editableDefs, validateValues, visibleDefs, type CustomValue, type FieldDef, type ValidationResult } from '../../functions/src/crm/customFieldsLib'
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
 import { storage } from '../firebase'
+import { compressImage } from '../imageCompress'
 import { itemsOfList } from './columns'
 import { CommitInput } from './fields'
 import { useCrm } from './context'
@@ -43,12 +44,13 @@ export function CustomFieldInputs({ entity, recordId, values, errors = {}, readO
   const editable = new Set(editableDefs(fields, entity, role.id).map(def => def.id))
   const upload = async (def: FieldDef, file: File | undefined) => {
     if (!file || !recordId) return
-    if (file.size > MAX_FILE_BYTES) return setUploadError('Files can be 10 MB at most')
     setUploadError('')
     setBusy(def.id)
     try {
+      const sent = await compressImage(file)
+      if (sent.size > MAX_FILE_BYTES) return setUploadError('Files can be 10 MB at most')
       const path = filePath(entity, recordId, def.id, file.name)
-      await uploadBytes(ref(storage, path), file)
+      await uploadBytes(ref(storage, path), sent)
       onChange(def.id, path)
     } catch {
       setUploadError('Upload failed. Try again')

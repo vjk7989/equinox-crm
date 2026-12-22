@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
+import { useEffect, useMemo, useState, useRef } from 'react'
+import { collection, getDocs, query, where, type QueryConstraint } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { Download, RefreshCw } from 'lucide-react'
 import { db, functions } from '../firebase'
@@ -70,23 +70,38 @@ export const columns: CsvColumn<AdSummaryRow>[] = [
   { header: 'Bookings', value: row => row.bookings }, { header: 'Cost per booking', value: row => row.costPerBooking === null ? '' : Math.round(row.costPerBooking) },
 ]
 
-const readAll = async (name: string): Promise<Row[]> => (await getDocs(collection(db, name))).docs.map(item => ({ ...item.data(), id: item.id }))
+const readAll = async (name: string, ...constraints: QueryConstraint[]): Promise<Row[]> => (await getDocs(query(collection(db, name), ...constraints))).docs.map(item => ({ ...item.data(), id: item.id }))
+
+// Only the chosen days. Leads, visits and deals are read whole because attribution follows a lead wherever it is now.
+export const readStats = (range: AdRange) => readAll('meta_ad_stats', where('date', '>=', range.from), where('date', '<=', range.to))
+
+// A cleared or half-typed date (year 0002) would otherwise read the whole collection.
+export const isDay = (value: string) => /^20\d\d-\d\d-\d\d$/.test(value)
 
 export function MetaAds() {
   const { lists } = useCrmSettings()
   const [range, setRange] = useState<AdRange>(() => defaultRange())
   const [level, setLevel] = useState<AdLevel>('campaign')
-  const [data, setData] = useState<{ stats: Row[]; leads: Row[]; visits: Row[]; deals: Row[] }>({ stats: [], leads: [], visits: [], deals: [] })
+  const [data, setData] = useState<{ period: string; stats: Row[]; leads: Row[]; visits: Row[]; deals: Row[] }>({ period: '', stats: [], leads: [], visits: [], deals: [] })
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [syncing, setSyncing] = useState(false)
   const [note, setNote] = useState('')
-  const load = useCallback(() => {
+  const [reload, setReload] = useState(0)
+  const records = useRef<Promise<Row[][]> | null>(null)
+  const load = () => { records.current = null; setReload(count => count + 1) }
+  const valid = isDay(range.from) && isDay(range.to) && range.from <= range.to
+  const period = `${range.from}_${range.to}`
+  const ready = valid && state === 'ready' && data.period === period
+  useEffect(() => {
+    if (!valid) return
+    let live = true
     setState('loading')
-    return Promise.all(['meta_ad_stats', 'crm_leads', 'crm_visits', 'crm_deals'].map(readAll))
-      .then(([stats, leads, visits, deals]) => { setData({ stats, leads, visits, deals }); setState('ready') })
-      .catch(() => setState('error'))
-  }, [])
-  useEffect(() => { void load() }, [load])
+    records.current ??= Promise.all(['crm_leads', 'crm_visits', 'crm_deals'].map(name => readAll(name)))
+    Promise.all([readStats(range), records.current])
+      .then(([stats, [leads, visits, deals]]) => { if (live) { setData({ period, stats, leads, visits, deals }); setState('ready') } })
+      .catch(() => { if (live) { records.current = null; setState('error') } })
+    return () => { live = false }
+  }, [range.from, range.to, reload])
   const rows = useMemo(
     () => summarize(data.stats as AdStat[], withVisits(data.leads, countDoneVisits(data.visits, lists)), bookingDeals(data.deals, lists), range, level).sort((a, b) => b.spend - a.spend),
     [data, lists, range, level],
@@ -97,7 +112,7 @@ export function MetaAds() {
     try {
       const result = await httpsCallable<unknown, { skipped?: unknown; fetched?: number; written?: number }>(functions, 'metaAdsSyncNow')()
       setNote(syncMessage(result.data))
-      await load()
+      load()
     } catch { setNote('Sync failed. Try again in a moment.') } finally { setSyncing(false) }
   }
   const exportCsv = () => {
@@ -112,16 +127,17 @@ export function MetaAds() {
     <div className="pad">
       <div className="cl-filters">
         <button className="btn" disabled={syncing} onClick={syncNow}><RefreshCw size={14} />{syncing ? 'Syncing…' : 'Sync now'}</button>
-        <button className="btn" disabled={!rows.length} onClick={exportCsv}><Download size={14} />CSV</button>
+        <button className="btn" disabled={!ready || !rows.length} onClick={exportCsv}><Download size={14} />CSV</button>
         <label className="in"><span>From</span><input type="date" value={range.from} onChange={event => setRange({ ...range, from: event.target.value })} /></label>
         <label className="in"><span>To</span><input type="date" value={range.to} onChange={event => setRange({ ...range, to: event.target.value })} /></label>
         <label className="in"><span>Level</span><select value={level} onChange={event => setLevel(event.target.value as AdLevel)}><option value="campaign">Campaign</option><option value="adset">Ad set</option><option value="ad">Ad</option></select></label>
       </div>
       {note && <p className="muted" role="status">{note}</p>}
-      {state === 'loading' && <SkeletonRows label="Loading ad stats" />}
-      {state === 'error' && <LoadError message="Couldn't load the ad stats." onRetry={() => void load()} />}
-      {state === 'ready' && !rows.length && <EmptyState message="No ad data in this range. Use Sync now to fetch it from Meta." />}
-      {state === 'ready' && rows.length > 0 && (
+      {!valid && <EmptyState message="Pick a start date and an end date, with the start first." />}
+      {valid && !ready && state !== 'error' && <SkeletonRows label="Loading ad stats" />}
+      {valid && state === 'error' && <LoadError message="Couldn't load the ad stats." onRetry={load} />}
+      {ready && !rows.length && <EmptyState message="No ad data in this range. Use Sync now to fetch it from Meta." />}
+      {ready && rows.length > 0 && (
         <><div className="tbl-wrap wa-table">
           <table className="tbl small">
             <thead><tr><th>Name</th><th>Spend</th><th>Meta leads</th><th>CRM leads</th><th>CPL</th><th>Site visits</th><th>Bookings</th><th>Cost per booking</th></tr></thead>

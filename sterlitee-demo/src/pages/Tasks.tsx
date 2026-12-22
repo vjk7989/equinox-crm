@@ -14,6 +14,7 @@ import { Button } from '../ui/Button'
 import { CustomFieldInputs, customValuesOf, type CustomValues } from '../crm/customFieldInputs'
 import { canCheckIn, currentPlace, feedbackCheck, feedbackDefs, isFeedback } from '../crm/visitFeedback'
 import { useSubmit } from '../crm/useSubmit'
+import { LoadMore, useVisibleRows } from '../ui/useVisibleRows'
 
 type Row = Record<string, any>
 type Filter = 'Open' | 'Done' | 'All'
@@ -56,6 +57,7 @@ export function Tasks({ tasks, visits, leads = [], staffNames = [], role, action
   const list = [...tasks.map(fromTask), ...visits.map(fromVisit)]
     .filter(item => (filter === 'All' || item.state === filter) && (!search || (item.title + item.lead + item.exec + item.notes).toLowerCase().includes(search)))
     .sort(byPriority)
+  const paged = useVisibleRows(loading ? [] : list)
   const calendarDown = role.id === 'admin' && [...tasks, ...visits].some(row => row.calSync === 'error')
   const editable = (item: Item) => item.state !== 'Cancelled' && canCreate(role, item.source === 'task' ? 'tasks' : 'visits')
   // A required list field with no active options is not asked for, so a visit never gets stuck.
@@ -96,8 +98,8 @@ export function Tasks({ tasks, visits, leads = [], staffNames = [], role, action
     <div className="pad">
       {calendarDown && <div className="note">Google Calendar isn't connected, so tasks aren't added to calendars.</div>}
       <div className="panel tasks">
-      {loading && !tasks.length && !visits.length && <SkeletonRows />}
-      {list.map(item => (
+      {loading && <SkeletonRows />}
+      {paged.visible.map(item => (
         <div key={item.source + item.id} className={'task' + (item.state === 'Done' ? ' done' : '') + (item.source === 'task' && editable(item) ? ' openable' : '')} onClick={event => { if (item.source === 'task' && editable(item) && !(event.target as HTMLElement).closest('a,button,input')) setEditing(item) }}>
           <input type="checkbox" aria-label={`Mark ${item.title} done`} checked={item.state === 'Done'} disabled={!editable(item)} onChange={() => toggle(item)} />
           <span className="tt">{item.leadId ? <a href={'#/leads/' + encodeURIComponent(item.leadId)}>{item.title}</a> : item.title}{item.notes && <small className="tnote muted" title={item.notes}>{item.notes}</small>}</span>
@@ -110,8 +112,9 @@ export function Tasks({ tasks, visits, leads = [], staffNames = [], role, action
           {item.source === 'visit' && actions.checkIn && editable(item) && canCheckIn({ when: item.start, status: String(item.row.status), checkedInAt: item.row.checkedInAt ? String(item.row.checkedInAt) : undefined }, today) && <button type="button" className="btn" disabled={checkInSave.busy} onClick={event => { event.preventDefault(); checkIn(item) }}>Check in</button>}
         </div>
       ))}
+      <LoadMore {...paged} />
       {checkInSave.error && <div className="note">{checkInSave.error}</div>}
-      {!list.length && !(loading && !tasks.length && !visits.length) && <EmptyState message="Nothing here." />}
+      {!list.length && !loading && <EmptyState message="Nothing here." />}
     </div></div>
     {feedback && <Dialog title={`Visit feedback: ${feedback.lead}`} onClose={() => setFeedback(null)} dirty={Object.keys(entered).length > 0 || Object.keys(leadEntered).length > 0}
       footer={requestClose => <><Button onClick={requestClose}>Cancel</Button><Button variant="primary" onClick={complete}>Complete visit</Button></>}>

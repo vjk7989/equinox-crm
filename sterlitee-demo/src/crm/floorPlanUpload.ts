@@ -1,5 +1,6 @@
 import { ref, uploadBytes } from 'firebase/storage'
 import { storage } from '../firebase'
+import { compressImage } from '../imageCompress'
 import type { FloorPlan } from '../../functions/src/crm/villaTypesLib'
 
 // Mirrors storage.rules for villa-types/{typeId}/{file}: admin only, these types, 15 MB at most.
@@ -43,11 +44,12 @@ export const floorPlanKind = (file: { type: string }): FloorPlan['kind'] => (fil
 
 // Uploads one file and returns the plan row to store on the type. Throws a message the admin can read.
 export async function uploadFloorPlan(typeId: string, file: File, label: string): Promise<FloorPlan> {
-  const problem = validateFloorPlan(file)
+  const sent = await compressImage(file, 2560)
+  const problem = validateFloorPlan(sent)
   if (problem) throw new Error(problem)
   const path = floorPlanPath(typeId, file.name, undefined, file.type)
   try {
-    await uploadBytes(ref(storage, path), file, { contentType: file.type })
+    await uploadBytes(ref(storage, path), sent, { contentType: file.type })
   } catch {
     throw new Error('Upload failed. Check your connection and try again')
   }

@@ -13,6 +13,7 @@ import { Banner } from '../../ui/Banner'
 import { Button } from '../../ui/Button'
 import { Select } from '../../ui/Select'
 import { SkeletonRows } from '../../ui/Skeleton'
+import { LoadMore, useVisibleRows } from '../../ui/useVisibleRows'
 
 // The bundled bank may not exist yet; a glob keeps the build working either way.
 const bundled = Object.values(import.meta.glob('../../../questionnaire/questions.json', { eager: true, import: 'default' }))[0] as QBank | undefined
@@ -96,6 +97,7 @@ function ResponsesPanel({ bank, responses, error, reload, notify }: { bank: QBan
   const rows = useMemo(() => (responses ?? [])
     .filter(row => (!moduleId || row.moduleId === moduleId) && (!status || row.status === status))
     .sort((a, b) => (toDate(b.updated)?.getTime() ?? 0) - (toDate(a.updated)?.getTime() ?? 0)), [responses, moduleId, status])
+  const paged = useVisibleRows(rows)
   const opened = (responses ?? []).find(row => row.id === openId)
   if (opened) return <ResponseDetail response={opened} bank={bank} onBack={() => setOpenId('')} reload={reload} notify={notify} />
   return (
@@ -114,7 +116,7 @@ function ResponsesPanel({ bank, responses, error, reload, notify }: { bank: QBan
         <div className="tbl-wrap cset-scroll">
           <table className="tbl">
             <thead><tr><th>Module</th><th>Respondent</th><th>Status</th><th>Last saved</th><th>Answered</th></tr></thead>
-            <tbody>{rows.map(row => {
+            <tbody>{paged.visible.map(row => {
               const module = modules.get(row.moduleId)
               const count = module ? answeredCount(module, row) : null
               return (
@@ -126,6 +128,7 @@ function ResponsesPanel({ bank, responses, error, reload, notify }: { bank: QBan
               )
             })}</tbody>
           </table>
+          <LoadMore {...paged} />
         </div>
       )}
     </>

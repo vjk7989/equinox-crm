@@ -10,6 +10,10 @@
       ],
       "rewrites": [
         {
+          "source": "/assets/**",
+          "destination": "/__missing_asset__"
+        },
+        {
           "source": "**",
           "destination": "/index.html"
         }
@@ -23,6 +27,14 @@
               "value": "same-origin-allow-popups"
             }
           ]
+        },
+        {
+          "source": "**",
+          "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+        },
+        {
+          "source": "/assets/**",
+          "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
         }
       ]
     },

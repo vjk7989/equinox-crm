@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import { addDoc, collection, deleteDoc, doc, setDoc, updateDoc } from 'firebase/firestore'
+import { useRef, useState } from 'react'
+import { addDoc, collection, deleteDoc, doc, limit, orderBy, setDoc, updateDoc } from 'firebase/firestore'
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage'
 import { Megaphone } from 'lucide-react'
 import { db, storage } from '../firebase'
 import { canCreate } from '../auth/roles'
 import { useCrm } from '../crm/context'
 import { ConfirmDialog } from '../ui/Dialog'
+import { LoadError } from '../ui/LoadError'
 import { Empty, todayIst } from './hrUi'
 import { useCollection, useDocument, useEmployees, useMyEmployee } from './store'
 import '../styles/hr.css'
@@ -14,6 +15,7 @@ type Notice = { title: string; body: string; audience: 'all' | 'department'; dep
 type Ack = { at: number; name: string }
 
 const MAX_PDF = 10 * 1024 * 1024
+const NOTICE_PAGE = 50
 const visibleTo = (notice: Notice, department: string | undefined, today: string) =>
   notice.from <= today && today <= notice.to && (notice.audience === 'all' || (Boolean(department) && notice.department === department))
 
@@ -87,18 +89,27 @@ export function NoticesCard({ notify }: { notify: (message: string) => void }) {
   const { role, user } = useCrm()
   const email = user.email.toLowerCase()
   const isHr = canCreate(role, 'hr-employees')
-  const notices = useCollection<Notice>('hr_notices', [], 'all')
+  const [pages, setPages] = useState(1)
+  const [attempt, setAttempt] = useState(0)
+  const size = pages * NOTICE_PAGE
+  // One extra row tells whether older notices exist.
+  const notices = useCollection<Notice>('hr_notices', [orderBy('createdAt', 'desc'), limit(size + 1)], `${size}:${attempt}`)
+  // A failed listen empties the rows; keep showing the ones already read.
+  const lastRows = useRef(notices.rows)
+  if (!notices.error) lastRows.current = notices.rows
+  const rows = lastRows.current
   const mine = useMyEmployee(email)
   const employees = useEmployees(isHr)
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const today = todayIst()
   const departments = [...new Set(employees.rows.map(item => item.department).filter((name): name is string => Boolean(name)))].sort()
-  const list = notices.rows.filter(notice => isHr || visibleTo(notice, mine.employee?.department, today)).sort((a, b) => b.createdAt - a.createdAt)
+  const list = rows.slice(0, size).filter(notice => isHr || visibleTo(notice, mine.employee?.department, today))
+  const older = !notices.error && rows.length > size || (notices.loading && pages > 1)
   const audienceSize = (notice: Notice) => employees.rows.filter(item => item.email && item.status !== 'exited' && (notice.audience === 'all' || item.department === notice.department)).length
   const remove = async (id: string) => { setDeleting(null); try { await deleteDoc(doc(db, 'hr_notices', id)) } catch { notify('Could not delete') } }
   const open = async (path: string) => { try { window.open(await getDownloadURL(ref(storage, path)), '_blank', 'noopener') } catch { notify('Could not open the file') } }
-  if (!isHr && !list.length) return null
+  if (!isHr && !list.length && !older && !notices.error) return null
   return (
     <div className="panel hr-notices">
       <div className="ph"><h3><Megaphone size={14} /> Notices</h3>{isHr && !creating && <button className="btn" onClick={() => setCreating(true)}>New notice</button>}</div>
@@ -117,7 +128,10 @@ export function NoticesCard({ notify }: { notify: (message: string) => void }) {
           </div>
         )
       })}
-      {isHr && !list.length && !creating && <Empty>No notices yet.</Empty>}
+      {isHr && !list.length && !creating && !notices.error && <Empty>No notices yet.</Empty>}
+      {!isHr && !list.length && older && <Empty>No recent notices for you.</Empty>}
+      {notices.error && <LoadError message="Couldn't load the notices." detail={notices.error} onRetry={() => setAttempt(attempt + 1)} />}
+      {older && <button className="btn" disabled={notices.loading} onClick={() => setPages(pages + 1)}>Load more</button>}
       {deleting && <ConfirmDialog title="Delete notice" body="This removes the notice for everyone it was sent to." confirmLabel="Delete notice" destructive onConfirm={() => void remove(deleting)} onCancel={() => setDeleting(null)} />}
     </div>
   )

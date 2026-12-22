@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { collection, doc, onSnapshot, query, where, type QueryConstraint } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import { compressImage } from '../imageCompress'
 import { sanitizeBookings, type BookingSettings, type RoleKey } from '../../functions/src/crm/bookingSettingsLib'
 import { sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { ageing, allocate, outstandingPaise, type Allocation, type LedgerRow, type Track } from '../../functions/src/crm/receiptLib'
@@ -63,13 +64,14 @@ const KYC_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
 /** Checks the file, asks for a signed link, then sends the file to it. */
 export async function uploadKyc(bookingId: string, applicant: number, docId: string, file: File): Promise<CallResult<unknown>> {
   if (!KYC_TYPES.includes(file.type)) return { ok: false, error: 'Upload a PDF, JPG or PNG' }
-  if (file.size <= 0 || file.size > MAX_KYC_BYTES) return { ok: false, error: 'File must be 10 MB or smaller' }
-  const signed = await requestKycUpload(bookingId, applicant, docId, { name: file.name, type: file.type, size: file.size })
+  const upload = await compressImage(file)
+  if (upload.size <= 0 || upload.size > MAX_KYC_BYTES) return { ok: false, error: 'File must be 10 MB or smaller' }
+  const signed = await requestKycUpload(bookingId, applicant, docId, { name: upload.name, type: upload.type, size: upload.size })
   if (!signed.ok) return signed
   const failed: CallResult<unknown> = { ok: false, error: 'The upload failed. Try again.' }
   if (!signed.data.url) return failed
   try {
-    const sent = await fetch(signed.data.url, { method: 'PUT', headers: { 'Content-Type': file.type, 'x-goog-content-length-range': `0,${file.size}` }, body: file })
+    const sent = await fetch(signed.data.url, { method: 'PUT', headers: { 'Content-Type': upload.type, 'x-goog-content-length-range': `0,${upload.size}` }, body: upload })
     return sent.ok ? signed : failed
   } catch {
     return failed

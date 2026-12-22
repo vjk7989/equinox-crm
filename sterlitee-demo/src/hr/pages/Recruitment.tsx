@@ -16,6 +16,7 @@ import { Banner } from '../../ui/Banner'
 import { SkeletonRows } from '../../ui/Skeleton'
 import { Dialog } from '../../ui/Dialog'
 import '../../styles/hr.css'
+import { LoadMore, useVisibleRows } from '../../ui/useVisibleRows'
 
 type Candidate = {
   name: string; email?: string; phone?: string; position: string; stage: string; createdAt: number; resume?: string
@@ -204,6 +205,11 @@ function CandidateCard({ env, candidate, onOffer }: { env: HrEnv; candidate: Can
   )
 }
 
+function StageColumn({ env, stage, items, onOffer }: { env: HrEnv; stage: string; items: Cand[]; onOffer: (candidate: Cand) => void }) {
+  const paged = useVisibleRows(items)
+  return <div className="hr-col"><div className="hr-row"><b>{stage}</b><Pill tone="mute">{items.length}</Pill></div>{paged.visible.map(item => <CandidateCard key={item.id} env={env} candidate={item} onOffer={() => onOffer(item)} />)}<LoadMore {...paged} /></div>
+}
+
 function Board({ env }: { env: HrEnv }) {
   const candidates = useCollection<Candidate>('hr_candidates', [], 'all')
   const [adding, setAdding] = useState(false)
@@ -221,10 +227,7 @@ function Board({ env }: { env: HrEnv }) {
       {candidates.error && <Banner tone="bad">{candidates.error}</Banner>}
       {rows.length ? (
         <div className="hr-board">
-          {columns.map(column => {
-            const items = rows.filter(item => item.stage === column)
-            return <div className="hr-col" key={column}><div className="hr-row"><b>{column}</b><Pill tone="mute">{items.length}</Pill></div>{items.map(item => <CandidateCard key={item.id} env={env} candidate={item} onOffer={() => setOffering(item)} />)}</div>
-          })}
+          {columns.map(column => <StageColumn key={column} env={env} stage={column} items={rows.filter(item => item.stage === column)} onOffer={setOffering} />)}
         </div>
       ) : candidates.loading ? <SkeletonRows rows={6} label="Loading candidates" /> : <Empty>No candidates yet.</Empty>}
       {adding && <CandidateModal env={env} onClose={() => setAdding(false)} />}
@@ -237,6 +240,7 @@ function Requisitions({ env }: { env: HrEnv }) {
   const all = useAllRequests(env.isHr)
   const mine = useMyRequests(env.user.email)
   const rows = (env.isHr ? all.rows : mine.rows).filter(row => row.type === 'requisition')
+  const paged = useVisibleRows(rows)
   const [title, setTitle] = useState('')
   const [department, setDepartment] = useState('')
   const [openings, setOpenings] = useState('1')
@@ -267,9 +271,11 @@ function Requisitions({ env }: { env: HrEnv }) {
         {error && <Banner tone="bad">{error}</Banner>}
         <button className="btn pri" disabled={busy} onClick={() => void submit()}>Submit for approval</button>
       </div>
-      {rows.length ? <div className="hr-list">{rows.map(row => (
+      {env.isHr && <p className="muted">Showing open requests and the last 12 months.</p>}
+      {rows.length ? <div className="hr-list">{paged.visible.map(row => (
         <div className="hr-card" key={row.id}><div className="hr-row"><b>{REQUEST_LABELS.requisition}</b><Pill tone={STATUS_TONE[row.status]}>{row.status}</Pill></div><span className="hr-muted">{describeRequest(row)}</span></div>
       ))}</div> : <Empty>No requisitions yet.</Empty>}
+      <LoadMore {...paged} />
     </>
   )
 }

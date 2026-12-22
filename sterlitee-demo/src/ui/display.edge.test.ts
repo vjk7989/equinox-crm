@@ -5,7 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Badge, type BadgeTone } from './Badge'
 import { Chip, chipColor } from './Chip'
-import { DataList, type DataColumn } from './DataList'
+import { DataList, DataListView, type DataColumn } from './DataList'
 import { Panel } from './Panel'
 import { StatTile } from './StatTile'
 
@@ -261,7 +261,7 @@ describe('DataList (DS-B3)', () => {
   type Props = Parameters<typeof DataList<Row>>[0]
   const base: Props = { rows: ROWS, columns: COLUMNS, rowKey: row => row.id, empty: { message: 'No buyers yet' }, label: 'Buyers' }
   const list = (props: Partial<Props> = {}) => render(h(DataList<Row>, { ...base, ...props }))
-  const tree = (props: Partial<Props> = {}) => elements(DataList<Row>({ ...base, ...props }))
+  const tree = (props: Partial<Props> = {}) => elements(DataListView<Row>({ ...base, ...props }))
   const ERROR = { message: 'Could not load', onRetry: () => {} }
 
   it('error beats loading beats empty when several are set', () => {
@@ -289,13 +289,14 @@ describe('DataList (DS-B3)', () => {
     expect(html).not.toContain('<table')
   })
 
-  it('renders 1,000 rows (table and cards) in under 5 s on a shared CI runner', () => {
+  it('draws the first 50 of 1,000 rows (table and cards) in under 5 s on a shared CI runner', () => {
     const rows = Array.from({ length: 1000 }, (_, index) => ({ id: String(index), name: 'Buyer ' + index, city: 'Hyd' }))
     const started = performance.now()
     const html = list({ rows, onOpen: () => {} })
     expect(performance.now() - started).toBeLessThan(5000)
-    expect(html.match(/<tr /g)).toHaveLength(1000)
-    expect(html.match(/class="card dl-open"/g)).toHaveLength(1000)
+    expect(html.match(/<tr /g)).toHaveLength(50)
+    expect(html.match(/class="card dl-open"/g)).toHaveLength(50)
+    expect(html).toContain('Load more (950 left)')
   })
 
   it('still renders every row with duplicate or missing keys', () => {

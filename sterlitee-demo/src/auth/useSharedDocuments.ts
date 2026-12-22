@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { DATA_SOURCE, DOCUMENT_IDS, type DocumentId } from '../config'
 import { auth } from '../firebase'
 import { RECORD_STORES, isRecordId, type RecordId, type RecordsDoc } from '../data/records'
-import { StaleRecordError, hasChanges, ownEmailOf, planChanges, subscribeRecords, subscriptionsFor, watchAccess, writePlan, type Access } from '../data/crmCollections'
+import { StaleRecordError, hasChanges, isKnownAccess, ownEmailOf, planChanges, subscribeRecords, subscriptionsFor, watchAccess, writePlan, type Access, type Subscription } from '../data/crmCollections'
 import { DOCUMENT_SPECS, type Documents } from './documents'
 import { flushQueuedEvents } from './activityLog'
 import { loadAll, saveDocument, withTimeout, type RemoteDocument, type SaveResult } from './sharedStore'
@@ -11,7 +11,8 @@ export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K
 type Pending = { [K in DocumentId]: Mutation<K>[] }
 type Target = { [K in DocumentId]: { id: K; mutation: Mutation<K> } }[DocumentId]
 
-export type SyncStatus = { offline: boolean; lastSynced: number | null }
+// recordsUnsaved: offline, and crm_* records are affected (only shared documents are kept on the device).
+export type SyncStatus = { offline: boolean; lastSynced: number | null; recordsUnsaved?: boolean }
 
 const POLL_MS = 15000
 const MAX_CONFLICT_RETRIES = 4
@@ -19,7 +20,9 @@ const TOAST_MS = 4000
 const TOAST_ACTION_MS = 8000
 // `ms` overrides how long the toast stays (default TOAST_ACTION_MS).
 export type ToastAction = { label: string; run: () => void; ms?: number }
-const SAVE_FAILED = "Couldn't sync, saved on this device"
+const SYNC_FAILED = "Couldn't sync, saved on this device"
+// Record writes are not kept on this device.
+const SAVE_FAILED = "Couldn't save. Check your connection and try again."
 const UNAVAILABLE: RemoteDocument = { ok: false }
 
 const COLLECTIONS = DATA_SOURCE === 'collections'
@@ -46,6 +49,18 @@ export function useSharedDocuments() {
   const lastServer = useRef<Partial<Record<RecordId, RecordsDoc>>>({})
   const [access, setAccess] = useState<Access | null>(null)
   const [firstSnapshot, setFirstSnapshot] = useState<Set<RecordId>>(new Set())
+  // Collections some page or write has asked for. It only grows, so each stays live until sign-out.
+  const [wanted, setWanted] = useState<Set<RecordId>>(new Set())
+  // One entry per collection asked of this role; `off` is gone once its listener has failed.
+  const opened = useRef(new Map<RecordId, { ownEmail: string | null; off?: () => void }>())
+  const [errored, setErrored] = useState<Set<RecordId>>(new Set())
+  const [accessFailed, setAccessFailed] = useState(false)
+  const [noRole, setNoRole] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt(current => current + 1), [])
+  const loaded = useRef(new Set<RecordId>())
+  const failed = useRef(new Set<RecordId>())
+  const waiters = useRef(new Map<RecordId, Array<(ok: boolean) => void>>())
   const toastTimer = useRef<ReturnType<typeof setTimeout>>()
 
   const show = useCallback(<K extends DocumentId>(id: K, next: Documents[K]) => {
@@ -77,7 +92,7 @@ export function useSharedDocuments() {
     if (!remote.ok) {
       if (mutation) {
         pending.current[id].push(mutation)
-        notify(SAVE_FAILED)
+        notify(SYNC_FAILED)
       }
       return 'failed'
     }
@@ -94,7 +109,7 @@ export function useSharedDocuments() {
     const held = pending.current[id]
     held.length = 0
     if (result !== 'saved') held.push(...mutations)
-    if (result === 'failed' && mutation) notify(SAVE_FAILED)
+    if (result === 'failed' && mutation) notify(SYNC_FAILED)
     show(id, merged)
     return result
   }, [notify, show])
@@ -118,24 +133,52 @@ export function useSharedDocuments() {
     void enqueue(() => sync(null)).catch(() => undefined)
   }, [enqueue, sync])
 
+  // Safe during render: it only sets state while something is missing.
+  const need = useCallback((ids: readonly RecordId[]) => {
+    if (COLLECTIONS && ids.some(id => !wanted.has(id))) setWanted(current => new Set([...current, ...ids]))
+  }, [wanted])
+
+  const release = useCallback((id: RecordId, ok: boolean) => {
+    waiters.current.get(id)?.forEach(done => done(ok))
+    waiters.current.delete(id)
+  }, [])
+
+  // A write is planned only against real rows: the first snapshot, or a collection this role never reads.
+  const canPlan = useCallback((id: RecordId) => loaded.current.has(id) || (accessRef.current !== null && !subscriptionsFor(accessRef.current).some(subscription => subscription.id === id)), [])
+
+  const whenLoaded = useCallback((id: RecordId) => new Promise<void>((resolve, reject) => {
+    const done = (ok: boolean) => (ok ? resolve() : reject(new Error(`${id} did not load`)))
+    if (failed.current.has(id)) return done(false)
+    waiters.current.set(id, [...(waiters.current.get(id) ?? []), done])
+    setWanted(current => (current.has(id) ? current : new Set(current).add(id)))
+  }), [])
+
   const updateRecords = useCallback((id: RecordId, mutation: Mutation<RecordId>): Promise<void> => {
-    const before = dataRef.current[id]
-    const after = mutation(before)
-    if (after === before) return Promise.resolve()
-    showRecords(id, after)
-    const plan = planChanges(id, before, after, ownEmailOf(accessRef.current), accessRef.current?.email)
-    if (!hasChanges(plan)) return Promise.resolve()
-    return enqueue(async () => {
-      try {
-        await withTimeout(writePlan(id, plan))
-      } catch (error) {
-        const server = lastServer.current[id]
-        if (alive.current && server) showRecords(id, server)
-        notify(error instanceof StaleRecordError ? 'This villa was just booked by someone else' : SAVE_FAILED, undefined, 'error')
-        throw error
-      }
+    const apply = (): Promise<void> => {
+      const before = dataRef.current[id]
+      const after = mutation(before)
+      if (after === before) return Promise.resolve()
+      showRecords(id, after)
+      const plan = planChanges(id, before, after, ownEmailOf(accessRef.current), accessRef.current?.email)
+      if (!hasChanges(plan)) return Promise.resolve()
+      return enqueue(async () => {
+        try {
+          await withTimeout(writePlan(id, plan))
+        } catch (error) {
+          const server = lastServer.current[id]
+          if (alive.current && server) showRecords(id, server)
+          notify(error instanceof StaleRecordError ? 'This villa was just booked by someone else' : SAVE_FAILED, undefined, 'error')
+          throw error
+        }
+      })
+    }
+    if (canPlan(id)) return apply()
+    return whenLoaded(id).then(apply, error => {
+      // Nothing to tell anyone after sign-out.
+      if (alive.current) notify(SAVE_FAILED, undefined, 'error')
+      throw error
     })
-  }, [enqueue, notify, showRecords])
+  }, [canPlan, enqueue, notify, showRecords, whenLoaded])
 
   const update = useCallback(<K extends DocumentId>(id: K, mutation: Mutation<K>): Promise<void> => {
     if (isCollectionId(id)) return updateRecords(id, mutation as unknown as Mutation<RecordId>)
@@ -159,7 +202,10 @@ export function useSharedDocuments() {
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('storage', onStorage)
+    const onOnline = () => { retry(); refresh() }
+    window.addEventListener('online', onOnline)
     return () => {
+      window.removeEventListener('online', onOnline)
       alive.current = false
       clearInterval(timer)
       clearTimeout(toastTimer.current)
@@ -167,40 +213,85 @@ export function useSharedDocuments() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('storage', onStorage)
     }
-  }, [refresh])
+  }, [refresh, retry])
 
   useEffect(() => {
     const email = COLLECTIONS ? auth.currentUser?.email : null
     if (!email) return
     let last = ''
     return watchAccess(email, next => {
+      setAccessFailed(false)
+      // The role read succeeded and found nothing: say so, rather than wait for a role that is not coming.
+      setNoRole(!isKnownAccess(next))
+      if (!isKnownAccess(next)) return
       const key = JSON.stringify(next)
       if (key === last) return
       last = key
       accessRef.current = next
       setAccess(next)
-    })
+    }, () => setAccessFailed(true))
   }, [])
 
-  // Re-subscribe only when the set of collections or an own-only filter changes.
-  const subscriptions = access ? subscriptionsFor(access) : []
+  // Re-subscribe only the collections that are new, whose own-only filter changed, or whose listener failed.
+  const allowed = access ? subscriptionsFor(access) : []
+  const subscriptions = allowed.filter(subscription => wanted.has(subscription.id))
   const subscriptionKey = JSON.stringify(subscriptions)
+  useEffect(() => () => {
+    opened.current.forEach(entry => entry.off?.())
+    opened.current.clear()
+    loaded.current.clear()
+    failed.current.clear()
+    waiters.current.forEach((_, id) => release(id, false))
+  }, [release])
   useEffect(() => {
-    setFirstSnapshot(new Set())
+    const next = JSON.parse(subscriptionKey) as Subscription[]
+    const without = (id: RecordId) => (previous: Set<RecordId>) => (previous.has(id) ? new Set([...previous].filter(item => item !== id)) : previous)
+    // Lost or re-filtered: the rows held so far are no longer this role's to see.
+    opened.current.forEach((entry, id) => {
+      if (next.some(subscription => subscription.id === id && subscription.ownEmail === entry.ownEmail)) return
+      entry.off?.()
+      opened.current.delete(id)
+      loaded.current.delete(id)
+      failed.current.delete(id)
+      delete lastServer.current[id]
+      showRecords(id, RECORD_STORES[id].empty)
+      setFirstSnapshot(without(id))
+      setErrored(without(id))
+    })
     const seen = (id: RecordId) => setFirstSnapshot(previous => (previous.has(id) ? previous : new Set(previous).add(id)))
-    const offs = (JSON.parse(subscriptionKey) as ReturnType<typeof subscriptionsFor>).map(subscription =>
-      subscribeRecords(subscription, recordsDoc => {
-        lastServer.current[subscription.id] = recordsDoc
-        showRecords(subscription.id, recordsDoc)
-        seen(subscription.id)
+    next.filter(subscription => !opened.current.get(subscription.id)?.off).forEach(subscription => {
+      const { id, ownEmail } = subscription
+      const entry: { ownEmail: string | null; off?: () => void } = { ownEmail }
+      opened.current.set(id, entry)
+      failed.current.delete(id)
+      entry.off = subscribeRecords(subscription, recordsDoc => {
+        lastServer.current[id] = recordsDoc
+        showRecords(id, recordsDoc)
+        loaded.current.add(id)
+        setErrored(without(id))
+        release(id, true)
+        seen(id)
         setLastSynced(Date.now())
-      }, () => { setOffline(true); seen(subscription.id) }),
-    )
-    return () => offs.forEach(off => off())
-  }, [subscriptionKey, showRecords])
+      }, () => {
+        entry.off?.()
+        entry.off = undefined
+        if (!loaded.current.has(id)) failed.current.add(id)
+        setErrored(previous => new Set(previous).add(id))
+        release(id, false)
+        seen(id)
+      })
+    })
+  }, [subscriptionKey, access, attempt, showRecords, release])
+  // A write that waited for the role, which turns out not to read that collection, goes ahead.
+  useEffect(() => {
+    waiters.current.forEach((_, id) => { if (access && canPlan(id)) release(id, true) })
+  }, [access, canPlan, release])
 
-  // True until every subscribed collection has delivered its first snapshot (never in 'shared' mode).
-  const recordsLoading = COLLECTIONS && (!access || subscriptions.some(subscription => !firstSnapshot.has(subscription.id)))
-  const status: SyncStatus = { offline, lastSynced }
-  return { data, update, status, toast, toastAction, toastKind, notify, recordsLoading }
+  // True until each of these collections has delivered its first snapshot (never in 'shared' mode).
+  const loading = (ids: readonly RecordId[]) => COLLECTIONS && ids.length > 0 && (!access || allowed.some(subscription => ids.includes(subscription.id) && !firstSnapshot.has(subscription.id)))
+  // One of these never arrived, so a page would show it as empty.
+  const loadFailed = (ids: readonly RecordId[]) => allowed.some(subscription => ids.includes(subscription.id) && errored.has(subscription.id) && !loaded.current.has(subscription.id))
+  const down = offline || accessFailed || errored.size > 0
+  const status: SyncStatus = { offline: down, lastSynced, recordsUnsaved: COLLECTIONS && down }
+  return { data, update, status, toast, toastAction, toastKind, notify, need, loading, loadFailed, retry, noRole }
 }

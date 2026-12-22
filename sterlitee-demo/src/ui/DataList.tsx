@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { EmptyState } from './EmptyState'
 import { LoadError } from './LoadError'
 import { SkeletonCards, SkeletonRows } from './Skeleton'
+import { LoadMore, useVisibleRows } from './useVisibleRows'
 import './display.css'
 
 export type DataColumn<Row> = { key: string; header: string; render: (row: Row) => ReactNode; sortable?: boolean }
@@ -21,8 +22,14 @@ type DataListProps<Row> = {
 
 const isColumn = <Row,>(col: DataColumn<Row> | undefined): col is DataColumn<Row> => !!col
 
-// Table from 601px, cards at 600px and below (display.css switches them).
-export function DataList<Row>({ rows, columns, rowKey, loading, error, empty, onOpen, sort, onSort, label }: DataListProps<Row>) {
+// Draws 50 rows at a time (useVisibleRows).
+export function DataList<Row>(props: DataListProps<Row>) {
+  const paged = useVisibleRows(props.rows)
+  return <DataListView {...props} rows={paged.visible} footer={<LoadMore {...paged} />} />
+}
+
+// Table from 601px, cards at 600px and below (display.css switches them). Holds no state.
+export function DataListView<Row>({ rows, columns, rowKey, loading, error, empty, onOpen, sort, onSort, label, footer }: DataListProps<Row> & { footer?: ReactNode }) {
   if (error) return <LoadError message={error.message} onRetry={error.onRetry} />
   if (loading) return <><div className="dl-wide"><SkeletonRows /></div><div className="dl-narrow"><SkeletonCards /></div></>
   if (!rows.length) return <EmptyState message={empty.message} action={empty.action} />
@@ -48,6 +55,7 @@ export function DataList<Row>({ rows, columns, rowKey, loading, error, empty, on
           </div>
         ))}
       </div>
+      {footer}
     </>
   )
 }

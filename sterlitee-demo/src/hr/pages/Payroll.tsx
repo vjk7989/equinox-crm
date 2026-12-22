@@ -163,6 +163,7 @@ export function Payroll({ settings, notify }: PayrollProps) {
       )}
       <div className="panel">
         <h3>Claims, advances and incentives</h3>
+        <p className="muted">Showing open requests and the last 12 months.</p>
         <ul className="pr-list">
           {queue.map(request => (
             <li key={request.id} className="pr-row pr-q">

@@ -79,7 +79,17 @@ export const useMyRequests = (email: string) => useCollection<RequestRecord>('hr
 // Requests whose current person-step is me; role steps (HR/admin) show through useAllRequests for those staff.
 export const useApprovalsForMe = (email: string) => useCollection<RequestRecord>('hr_requests', [where('approverEmails', 'array-contains', email), where('status', '==', 'pending')], email, Boolean(email))
 
-export const useAllRequests = (enabled: boolean) => useCollection<RequestRecord>('hr_requests', [], 'all', enabled)
+// Open requests of any age plus the last 12 months. Two single-field queries, so no composite index.
+export function useAllRequests(enabled: boolean): LiveRows<RequestRecord> {
+  const [since] = useState(() => new Date().setFullYear(new Date().getFullYear() - 1))
+  const open = useCollection<RequestRecord>('hr_requests', [where('status', '==', 'pending')], 'pending', enabled)
+  const recent = useCollection<RequestRecord>('hr_requests', [where('createdAt', '>=', since)], String(since), enabled)
+  const rows = useMemo(() => [...new Map([...recent.rows, ...open.rows].map(row => [row.id, row])).values()], [open.rows, recent.rows])
+  return { rows, loading: open.loading || recent.loading, error: open.error || recent.error }
+}
+
+// Every leave request: balances count a whole leave year, including leave booked long before it starts.
+export const useLeaveRequests = () => useCollection<RequestRecord>('hr_requests', [where('type', '==', 'leave')], 'leave')
 
 export type PayslipRecord = { employeeId: string; email: string; month: string; released: boolean; gross: number; net: number; paidDays: number; lopDays: number; calendarDays: number; totalDeductions: number; pdfPath?: string }
 

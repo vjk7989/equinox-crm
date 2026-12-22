@@ -4,6 +4,7 @@ import { deleteObject, ref, uploadBytes } from 'firebase/storage'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import type { SalaryStructure } from '../../../functions/src/hr/payrollLib'
 import { db, storage } from '../../firebase'
+import { compressImage } from '../../imageCompress'
 import { fmtDate } from '../../data/util'
 import { hrIssueLetter, hrSubmit, openStoredFile } from '../api'
 import { addDays, defaultStructure, expiryState, toEmployeeDoc, validateEmployee, validatePrivate, structureGross, EMPLOYEE_STATUSES, type EmployeeForm, type PrivateForm } from '../employeeForm'
@@ -220,11 +221,12 @@ function DocumentsTab({ env, employee }: { env: HrEnv; employee: EmployeeRecord 
   const documents = stored.data?.documents ?? []
   const upload = async () => {
     if (!file) return
-    if (file.size > 10 * 1024 * 1024) return env.notify('Files must be 10 MB or smaller')
     setBusy(true)
     try {
+      const sent = await compressImage(file)
+      if (sent.size > 10 * 1024 * 1024) { setBusy(false); return env.notify('Files must be 10 MB or smaller') }
       const path = `hr/${employee.id}/documents/${Date.now()}-${file.name.replace(/[^\w.-]+/g, '_')}`
-      await uploadBytes(ref(storage, path), file)
+      await uploadBytes(ref(storage, path), sent)
       await setDoc(doc(db, 'hr_private', employee.id), { documents: arrayUnion({ type, name: file.name, path, ...(expiry ? { expiry } : {}) }) }, { merge: true })
       setFile(null)
       setExpiry('')

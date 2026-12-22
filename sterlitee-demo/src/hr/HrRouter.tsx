@@ -2,20 +2,23 @@ import { PAGE_LABELS, type PageId } from '../auth/roles'
 import { TopBar } from '../ui'
 import type { HrEnv } from './env'
 import { Empty } from './hrUi'
-import { Attendance } from './pages/Attendance'
-import { Employees } from './pages/Employees'
-import { HrSettingsPage } from './pages/HrSettings'
-import { MyHr, isMyHrTab } from './pages/MyHr'
-import { Exits } from './pages/Exits'
-import { Payroll } from './pages/Payroll'
-import { Performance } from './pages/Performance'
-import { Recruitment } from './pages/Recruitment'
+import { lazyPage } from '../lazyPage'
+import { isMyHrTab } from './myHrTabs'
 import '../styles/hr.css'
 
-export const HR_ROUTES: PageId[] = ['my-hr', 'hr-employees', 'hr-recruitment', 'hr-attendance', 'hr-payroll', 'hr-performance', 'hr-exits', 'hr-settings']
-export const isHrPage = (page: string): page is PageId => (HR_ROUTES as string[]).includes(page)
-// Everything after the page segment (an employee id plus its tab, e.g. "emp1/salary").
-export const hrParam = (page: string) => page.split('/').slice(1).join('/')
+export { HR_ROUTES, hrParam, isHrPage } from './routes'
+
+export const HR_PAGES = {
+  Attendance: lazyPage(() => import('./pages/Attendance').then(m => m.Attendance)),
+  Employees: lazyPage(() => import('./pages/Employees').then(m => m.Employees)),
+  HrSettingsPage: lazyPage(() => import('./pages/HrSettings').then(m => m.HrSettingsPage)),
+  MyHr: lazyPage(() => import('./pages/MyHr').then(m => m.MyHr)),
+  Exits: lazyPage(() => import('./pages/Exits').then(m => m.Exits)),
+  Payroll: lazyPage(() => import('./pages/Payroll').then(m => m.Payroll)),
+  Performance: lazyPage(() => import('./pages/Performance').then(m => m.Performance)),
+  Recruitment: lazyPage(() => import('./pages/Recruitment').then(m => m.Recruitment)),
+}
+const { Attendance, Employees, HrSettingsPage, MyHr, Exits, Payroll, Performance, Recruitment } = HR_PAGES
 
 // page is the first hash segment, param the rest (an employee id, or a My HR tab).
 export function HrRouter({ page, param: rest, env }: { page: PageId; param: string; env: HrEnv }) {

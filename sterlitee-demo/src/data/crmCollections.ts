@@ -26,6 +26,8 @@ export function accessFrom(email: string, role: string, permissions: unknown): A
 }
 
 const isOwner = (access: Access) => access.email === OWNER_EMAIL
+// A blank role reads no lead collection, so treating it as known would pass unopened lists off as empty.
+export const isKnownAccess = (access: Access) => access.role !== '' || isOwner(access)
 const isOwnOnly = (access: Access) => !isOwner(access) && access.ownOnlyRoles.includes(access.role)
 export const ownEmailOf = (access: Access | null) => (access && isOwnOnly(access) ? access.email : null)
 
@@ -167,14 +169,25 @@ export async function fetchRole(email: string): Promise<string> {
 
 
 // Live role (allowlist) + raw crm_settings permissions; crmReadRoles is not part of the sanitised settings type.
-export function watchAccess(email: string, onAccess: (access: Access) => void): () => void {
-  let role = ''
+export function watchAccess(email: string, onAccess: (access: Access) => void, onError?: () => void): () => void {
+  let role: string | undefined
   let permissions: unknown
   let live = true
-  const emit = () => { if (live) onAccess(accessFrom(email, role, permissions)) }
-  fetchRole(email).then(value => { role = value; emit() }, emit)
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let delay = 1000
+  const emit = () => { if (live && role !== undefined) onAccess(accessFrom(email, role, permissions)) }
+  // A failed role read reports nothing: waiting writes stay waiting while it is tried again.
+  const load = () => {
+    fetchRole(email).then(value => { role = value; emit() }, () => {
+      if (!live) return
+      onError?.()
+      retry = setTimeout(load, delay)
+      delay = Math.min(delay * 2, 60000)
+    })
+  }
+  load()
   const off = onSnapshot(doc(db, 'shared_documents', 'crm_settings'), snapshot => { permissions = snapshot.data()?.doc?.permissions; emit() }, emit)
-  return () => { live = false; off() }
+  return () => { live = false; clearTimeout(retry); off() }
 }
 
 export type BookingInput = { unitId: string; bookable: string[]; unitPatch: Record<string, unknown>; dealId: string; deal: Record<string, unknown>; leadId: string; leadPatch: Record<string, unknown> }

@@ -13,6 +13,7 @@ import { Banner } from '../../ui/Banner'
 import { SkeletonRows } from '../../ui/Skeleton'
 import { Dialog } from '../../ui/Dialog'
 import '../../styles/hr.css'
+import { LoadMore, useVisibleRows } from '../../ui/useVisibleRows'
 
 type Row = WithId<EmployeeRecord>
 
@@ -122,6 +123,7 @@ function Directory({ env }: { env: HrEnv }) {
       .filter(row => (!department || row.department === department) && (!status || row.status === status) && (!entity || row.entity === entity) && (!needle || `${row.name} ${row.email ?? ''} ${row.designation ?? ''}`.toLowerCase().includes(needle)))
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [rows, query, department, status, entity])
+  const paged = useVisibleRows(shown)
   const tree = useMemo(() => {
     const ids = new Set(rows.map(row => row.id))
     const children = new Map<string, Row[]>()
@@ -152,19 +154,20 @@ function Directory({ env }: { env: HrEnv }) {
       ) : shown.length ? (
         <>
           <table className="tbl hr-table"><thead><tr><th>Name</th><th>Designation</th><th>Department</th><th>Reports to</th><th>Joined</th><th>Status</th></tr></thead>
-            <tbody>{shown.map(row => (
+            <tbody>{paged.visible.map(row => (
               <tr key={row.id} onClick={() => { location.hash = `#/hr-employees/${row.id}` }}>
                 <td><b>{row.name}</b><div className="hr-muted">{row.email ?? 'No login'}</div></td><td>{row.designation ?? ''}</td><td>{row.department ?? ''}</td><td>{managerName(row.managerEmpId)}</td><td>{fmtDate(row.joinDate)}</td><td><Pill tone={stateTone(row.status)}>{row.status}</Pill></td>
               </tr>
             ))}</tbody>
           </table>
-          <div className="hr-list hr-cards">{shown.map(row => (
+          <div className="hr-list hr-cards">{paged.visible.map(row => (
             <a className="hr-card" key={row.id} href={`#/hr-employees/${row.id}`}>
               <div className="hr-row"><b>{row.name}</b><Pill tone={stateTone(row.status)}>{row.status}</Pill></div>
               <span className="hr-muted">{[row.designation, row.department].filter(Boolean).join(' - ') || 'No role set'}</span>
               <span className="hr-muted">{row.email ?? 'No login'}</span>
             </a>
           ))}</div>
+          <LoadMore {...paged} />
         </>
       ) : live.loading ? <SkeletonRows rows={6} label="Loading employees" /> : <Empty>{rows.length ? 'No employees match these filters.' : 'No employees yet.'}</Empty>}
       {importing && <ImportModal env={env} employees={rows} onClose={() => setImporting(false)} />}

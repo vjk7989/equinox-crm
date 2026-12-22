@@ -46,7 +46,7 @@ export function classifyDeployLog(text) {
 
 // Transient Google quota failures: Cloud Functions mutation-rate 429s and the Cloud Run per-region CPU quota.
 const QUOTA_RETRY = /^\S*\s*functions: Got "Quota Exceeded" error while trying to (?:update|create) \S*\/functions\/(\w+)\./
-const QUOTA_CPU = /^Could not create or update Cloud Run service (\w+), Container Healthcheck failed\. Quota exceeded for total allowable CPU per project per region/
+const QUOTA_CPU = /^Could not create or update Cloud Run service (\w+), Container Healthcheck failed\. (?:Revision '[\w-]+' is not ready and cannot serve traffic\. )?Quota exceeded for total allowable CPU per project per region/
 const QUOTA_NOISE = [
   /^\S*\s*functions: Request to https:\/\/cloudfunctions\.googleapis\.com\/\S+ had HTTP Error: 429, .*Quota exceeded for quota metric/,
   QUOTA_RETRY,

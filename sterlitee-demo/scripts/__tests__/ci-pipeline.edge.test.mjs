@@ -150,6 +150,14 @@ describe('classifyDeployFailure: mixed logs', () => {
     expect(classifyDeployFailure(buildLog({ quota: ['qSave'], invoker: ['waRetry'], extra: [extra] })).ok).toBe(false)
   })
 
+  // Wording of the real failed deploy of 9bead592.
+  it('retries a CPU refusal that also says the revision is not ready, but not that sentence alone', () => {
+    const line = (reason) => `Could not create or update Cloud Run service sessionregister, Container Healthcheck failed. Revision 'sessionregister-00005-dum' is not ready and cannot serve traffic. ${reason}`
+    const log = (reason) => buildLog({ cpu: ['sessionRegister'] }).replace(/^Could not create .*sessionregister.*$/m, line(reason))
+    expect(classifyDeployFailure(log('Quota exceeded for total allowable CPU per project per region.'))).toMatchObject({ ok: true, retry: ['sessionRegister'], reasons: [] })
+    expect(classifyDeployFailure(log('The container failed to start.')).ok).toBe(false)
+  })
+
   it('a "failed to update" line for a function with no quota error of its own fails closed even next to quota errors', () => {
     const log = buildLog({ quota: ['qSave'], extra: [`${W}  functions:  failed to update function projects/p/locations/asia-south1/functions/qSaveV2`] })
     expect(classifyDeployFailure(log).ok).toBe(false)

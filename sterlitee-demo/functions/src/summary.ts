@@ -31,7 +31,9 @@ export async function recomputeSummary(db: Firestore, options: { reconcile?: boo
   await db.doc(SUMMARY_PATH).set({ doc: { kpis: result.kpis, stageCounts: result.stageCounts, updatedAt: now, reconciledAt: options.reconcile ? now : previous?.reconciledAt ?? '' }, updatedAt: now })
 }
 
-const onChange = (path: string) => onDocumentWritten(path, async () => recomputeSummary(getFirestore()))
+// 512MiB: each run loads every lead, deal, unit and visit. maxInstances bounds concurrent full loads during bulk writes.
+const FULL_LOAD = { memory: '512MiB', maxInstances: 5 } as const
+const onChange = (document: string) => onDocumentWritten({ document, ...FULL_LOAD }, async () => recomputeSummary(getFirestore()))
 type LeadEvent = { data?: { before: { exists: boolean; data: () => Record<string, unknown> | undefined }; after: { exists: boolean; data: () => Record<string, unknown> | undefined } } }
 
 // The nightly score job rewrites many leads; its score-only writes never change the KPIs, so skip them.
@@ -40,10 +42,9 @@ export async function leadSummaryHandler(event: LeadEvent, db: Firestore = getFi
   if (before?.exists && after?.exists && onlyScoreChanged(before.data() ?? null, after.data() ?? {})) return
   await recomputeSummary(db)
 }
-// 512MiB: each run loads every lead, deal, unit and visit. maxInstances bounds concurrent full loads during bulk writes.
-export const summaryOnLead = onDocumentWritten({ document: 'crm_leads/{id}', memory: '512MiB', maxInstances: 5 }, event => leadSummaryHandler(event as unknown as LeadEvent))
+export const summaryOnLead = onDocumentWritten({ document: 'crm_leads/{id}', ...FULL_LOAD }, event => leadSummaryHandler(event as unknown as LeadEvent))
 export const summaryOnDeal = onChange('crm_deals/{id}')
 export const summaryOnUnit = onChange('crm_units/{id}')
 export const summaryOnVisit = onChange('crm_visits/{id}')
 
-export const summaryNightly = onSchedule({ schedule: '30 2 * * *', timeZone: 'Asia/Kolkata', retryCount: 0 }, async () => recomputeSummary(getFirestore(), { reconcile: true }))
+export const summaryNightly = onSchedule({ schedule: '30 2 * * *', timeZone: 'Asia/Kolkata', retryCount: 0, memory: '512MiB' }, async () => recomputeSummary(getFirestore(), { reconcile: true }))

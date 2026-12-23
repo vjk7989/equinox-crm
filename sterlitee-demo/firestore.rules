@@ -203,7 +203,7 @@ service cloud.firestore {
     // A team member reads the task, whatever their role or team scope. Comments and history follow the task.
     function readsTask(data) { return readsRow(data) || (listed() && email() in data.get('teamEmails', [])); }
     // Written by the task and workflow callables only: a browser must not be able to skip approval or dependencies.
-    function taskServerKeys() { return ['dependsOn', 'approvalRequired', 'approvalId', 'closedBy', 'recurrenceId', 'workflowRunId', 'workflowStep', 'closePending', 'eraseMark']; }
+    function taskServerKeys() { return ['dependsOn', 'approvalRequired', 'approvalId', 'closedBy', 'recurrenceId', 'workflowRunId', 'workflowStep', 'closePending', 'eraseMark', 'unitId', 'construction']; }
     // A task that needs approval or waits on others is closed by the taskClose callable.
     function closeOk(before, after) {
       return after.get('status', '') != 'Done' || before.get('status', '') == 'Done'
@@ -476,6 +476,16 @@ service cloud.firestore {
     match /stock_levels/{path=**} { allow read, write: if false; }
     match /stock_keys/{path=**} { allow read, write: if false; }
     match /vendor_kyc/{path=**} { allow read, write: if false; }
+
+    // Construction progress: server code only.
+    match /con_settings/{path=**} { allow read, write: if false; }
+    match /con_schedules/{path=**} { allow read, write: if false; }
+    match /con_old_plans/{path=**} { allow read, write: if false; }
+    match /con_reports/{path=**} { allow read, write: if false; }
+    match /con_drawings/{path=**} { allow read, write: if false; }
+    match /con_inspections/{path=**} { allow read, write: if false; }
+    match /con_snags/{path=**} { allow read, write: if false; }
+    match /con_alerts/{path=**} { allow read, write: if false; }
     match /export_log/{id} { allow read: if admin(); allow write: if false; }
     match /export_limits/{id} { allow read, write: if false; }
     match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && allowed() && request.auth.uid == uid) || admin(); allow write: if false; }

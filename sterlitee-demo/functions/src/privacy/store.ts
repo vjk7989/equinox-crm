@@ -1,6 +1,6 @@
 // Who may use the privacy screens, and finding every record that holds one person's details.
 import { createHash } from 'node:crypto'
-import type { Firestore } from 'firebase-admin/firestore'
+import { FieldPath, type Firestore } from 'firebase-admin/firestore'
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https'
 import { maskPhone } from '../command/searchLib'
 import type { Actor } from '../hr/auth'
@@ -304,17 +304,25 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
   strangers.forEach(({ id }) => keep(`crm_leads/${id}`, MERGED_IN))
   const ofCustomer = new Set(customerIds)
   const ofDeal = new Set(dealIds)
-  // A record may give another of their numbers or emails than the one asked about.
+  // A site note may give another of their numbers or emails than the one asked about.
   const reached = distinct([
     who,
     ...leads.filter(lead => leadIds.has(lead.id)).flatMap(lead => [{ email: emailOf(own(lead, 'email')), phone: phoneKeyOf(own(lead, 'phone')) }, { email: '', phone: phoneKeyOf(own(lead, 'altPhone')) }]),
     ...[...mine.values()].flat().map(applicant => ({ email: emailOf(applicant.email), phone: phoneKeyOf(applicant.phone) })),
   ])
   const written = mentions(reached)
-  const fullNames = [...leads.filter(lead => leadIds.has(lead.id)).map(lead => own(lead, 'name')), ...[...mine.values()].flat().map(applicant => applicant.name), ...deals.map(deal => personOn(ERASABLE.crm_deals, deal.row))].map(name => String(name ?? '')).filter(Boolean)
   for (const collection of LEGAL) {
     for (const { id, row } of await scan(db, collection)) if (row.restricted !== true && (linkedTo(row, ofCustomer, ofDeal) || written(row))) keep(`${collection}/${id}`, LEGAL_KEPT)
   }
+  // A full name counts too, except in a record tied to a lead, customer, booking or deal that is not theirs.
+  const fullNames = [...leads.filter(lead => leadIds.has(lead.id)).map(lead => own(lead, 'name')), ...[...mine.values()].flat().map(applicant => applicant.name), ...deals.map(deal => personOn(ERASABLE.crm_deals, deal.row))].map(name => String(name ?? '')).filter(Boolean)
+  const byName = wholeNames(fullNames)
+  const theirIds = new Set([...leadIds, ...customerIds, ...dealIds, ...bookingIds])
+  const namesThem = (row: Row) => {
+    const tied = [row.leadId, row.customerId, row.bookingId, row.dealId].filter(Boolean)
+    return written(row) || ((!tied.length || tied.some(id => theirIds.has(String(id)))) && byName(row))
+  }
+  for (const path of await siteMentions(db, namesThem)) keep(path, SITE_KEPT)
   // A vendor, or a vendor's contact person, found by the number or email.
   for (const { id, row } of await scan(db, 'crm_vendors')) {
     if (!matches(FIND_ONLY.crm_vendors, row, { phone: who.phone, email: who.email, name: '' })) continue
@@ -379,6 +387,40 @@ const linkedTo = (row: Row, customers: Set<string>, deals: Set<string>) => value
   const link = (value ?? {}) as { kind?: string; id?: string }
   return (link.kind === 'customer' && customers.has(String(link.id))) || (link.kind === 'deal' && deals.has(String(link.id)))
 })
+
+// What site staff typed freely: listed and kept, never changed. One collection after another, a page at a time, keeping
+// only the paths that match: thousands of records with their history do not fit in the function's memory.
+const SITE = ['con_schedules', 'con_old_plans', 'con_snags', 'con_reports', 'con_drawings', 'con_inspections']
+const SITE_KEPT = 'A site record is kept, with what was written in it. Check it by hand.'
+const PAGE = 300
+async function eachRecord(db: Firestore, name: string, visit: (id: string, row: Row) => void): Promise<void> {
+  for (let after = ''; ;) {
+    const ordered = db.collection(name).orderBy(FieldPath.documentId()).limit(PAGE)
+    const page = (await (after ? ordered.startAfter(after) : ordered).get()).docs
+    for (const snap of page) visit(snap.id, snap.data() as Row)
+    if (page.length < PAGE) return
+    after = page[page.length - 1].id
+  }
+}
+async function siteMentions(db: Firestore, named: (row: Row) => boolean): Promise<string[]> {
+  const found: string[] = []
+  // Only a record the server moved history out of has any beside it (construction/store.ts marks it).
+  const older: string[] = []
+  for (const name of SITE) {
+    await eachRecord(db, name, (id, row) => {
+      if (named(row)) found.push(`${name}/${id}`)
+      else if (row.olderHistory === true) older.push(`${name}/${id}`)
+    })
+  }
+  for (let at = 0; at < older.length; at += 10) {
+    await Promise.all(older.slice(at, at + 10).map(async path => {
+      let hit = false
+      await eachRecord(db, `${path}/history`, (_, row) => { hit ||= named(row) })
+      if (hit) found.push(path)
+    }))
+  }
+  return found
+}
 
 // Every legal hold reads the same, so a restricted record is never given away. said() is what a person is shown.
 export const LEGAL_HOLD = 'a legal record blocks it'

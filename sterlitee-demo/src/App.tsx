@@ -18,7 +18,7 @@ import './styles/hr-performance.css'
 import './styles/call-logs.css'
 import './styles/taxRegisters.css'
 import { lazy, Suspense, useMemo, useRef, useState, useEffect, type ReactNode } from 'react'
-import { ShoppingCart, ConciergeBell, FileSpreadsheet, HandCoins, Megaphone, Network, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, Scale, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
+import { HardHat, ShoppingCart, ConciergeBell, FileSpreadsheet, HandCoins, Megaphone, Network, Landmark, ReceiptText, TrendingUp, MessageCircle, PhoneCall, Menu, LayoutDashboard, Users, Handshake, Building2, CalendarCheck, Briefcase, Wallet, CheckSquare, UserCog, Settings as SettingsIcon, Search, Plus, X, ArrowUp, ArrowDown, Filter, ArrowUpDown, LayoutGrid, Table2, ChevronDown, ChevronUp, LogOut, Scale, ShieldCheck, Sun, Trash2, FileText, Tags, BadgeCheck, ClipboardCheck, UserRound, Contact, UserPlus, CalendarClock, Banknote, Target, DoorOpen, SlidersHorizontal, Receipt, LifeBuoy, BookMarked } from 'lucide-react'
 import * as D from './data'
 import { inr, inrExact, inrShort, fmtDate, fmtDT, fromInput, toInputDate, toInputDateTime, validEmail, validPhone } from './data/util'
 import { Chip, EmptyState, SkeletonCards, SkeletonRows, TopBar, Logo, chipColor, initials } from './ui'
@@ -71,6 +71,8 @@ import { SignInActivity, useSignInSummary } from './pages/SignInActivity'
 import { buildInventoryValue } from './crm/inventoryActions'
 import type { Deal, Lead, Payment } from './data'
 import { AssigneeOptions, assigneePatch, assigneeValue, pickableStaff, type Staff } from './crm/staff'
+import { SignOutCheck } from './construction/SignOutCheck'
+import { clearConstructionDrafts } from './construction/drafts'
 import { NotificationBell } from './crm/NotificationBell'
 import { updatedLabel, useDashboardSummary } from './crm/dashboardSummary'
 import { RECORD_CONFIGS, digitsOnly, findDuplicateEmail, findDuplicatePhone, isBlank, isRecordModule, phoneProblem, recordHash } from './crm/recordConfig'
@@ -108,6 +110,7 @@ const ApprovalsPage = lazyPage(() => import('./pages/Approvals').then(m => m.App
 const Privacy = lazyPage(() => import('./privacy/Privacy').then(m => m.Privacy), PAGE_LABELS.privacy)
 const LegalPage = lazyPage(() => import('./legal/LegalPage').then(m => m.LegalPage), PAGE_LABELS.legal)
 const PurchasePage = lazyPage(() => import('./procurement/PurchasePage').then(m => m.PurchasePage), PAGE_LABELS.purchase)
+const ConstructionScreen = lazyPage(() => import('./construction/ConstructionScreen').then(m => m.ConstructionScreen), PAGE_LABELS.construction)
 const Tasks = lazyPage(() => import('./pages/Tasks').then(m => m.Tasks), PAGE_LABELS.tasks)
 const CallLogs = lazyPage(() => import('./pages/CallLogs').then(m => m.CallLogs), PAGE_LABELS['call-logs'])
 const MetaHub = lazyPage(() => import('./pages/MetaHub').then(m => m.MetaHub), PAGE_LABELS.meta)
@@ -245,6 +248,7 @@ const NAV: { id: PageId; label: string; icon: typeof Users }[] = [
   { id: 'privacy', label: 'Privacy', icon: ShieldCheck },
   { id: 'legal', label: 'Legal', icon: Scale },
   { id: 'purchase', label: 'Purchase', icon: ShoppingCart },
+  { id: 'construction', label: 'Construction', icon: HardHat },
   { id: 'templates', label: 'Templates', icon: FileText },
   { id: 'lead-statuses', label: 'Statuses & stages', icon: Tags },
   { id: 'rates', label: 'Rates', icon: Tags },
@@ -297,6 +301,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const [navOpen, setNavOpen] = useState(false)
   const [railOpen, setRailOpen] = useState(false) // tablet (601-1100px): the side menu is an icon rail that expands over the content
   const [wsOpen, setWsOpen] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const wsRef = useRef<HTMLDivElement>(null)
   const [newOn, setNewOn] = useState<string | null>(null)
   const [scheduling, setScheduling] = useState<{ lead?: Row; kind?: 'site_visit' } | null>(null)
@@ -344,6 +349,8 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const awaitingFirstSync = syncStatus.lastSynced === null
   // Limits wait for the admin's settings; a session call that fails signs nobody out.
   useSession(Boolean(user && role), () => (awaitingFirstSync ? null : crmSettings.security), signOut)
+  // A closed account takes its unsent site entries with it.
+  useEffect(() => { if (noRole || directory.users.some(row => row.email === email && row.status === 'Deactivated')) void clearConstructionDrafts(email).catch(() => {}) }, [noRole, email, directory])
   if (!user || !role || noRole || settingsLoading) return <><NoAccess email={email} loading={!noRole && (awaitingFirstSync || settingsLoading)} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} /></>
   const page = resolveLegacyPage(hash && hash !== 'login' ? hash : role.home)
   const settingsTabs = settingsTabsFor(role)
@@ -361,7 +368,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   // The lists and Tasks draw their own skeleton; other pages must not read or check against rows that are not there yet.
   const waiting = allowed && recordsLoading && !(cfg && !page.split('/')[1]) && page !== 'tasks'
   const navItems = (ids: PageId[]) => NAV.filter(n => ids.includes(n.id) && n.id !== role.home && canView(role, n.id))
-  const workspace = [...navItems(['dashboard', 'command', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team', 'privacy', 'legal', 'purchase']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
+  const workspace = [...navItems(['dashboard', 'command', 'leads', 'deals', 'inventory', 'visits', 'gre-desk', 'payments', 'bookings', 'receivables', 'service', 'tasks', 'call-logs', 'approvals', 'team', 'privacy', 'legal', 'purchase', 'construction']), ...(canOpenMarketing(role, crmSettings.permissions) ? NAV.filter(n => (n.id === 'meta' || n.id === 'whatsapp' || n.id === 'marketing') && n.id !== role.home) : [])]
   const financeNav = navItems(FINANCE_PAGES)
   // Finance settings live in CRM Settings, which only admin opens.
   const openFinanceSettings = (section: string) => (role.id === 'admin' ? () => go('settings/crm/' + section) : undefined)
@@ -447,7 +454,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
           {wsOpen && <div className="menu menu-down" role="menu">
             <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); go('my-hr') }}><span>My profile</span></button>
             {canView(role, 'settings') && <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); go('settings') }}><span>Settings</span></button>}
-            <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); signOut() }}><span>Sign out</span></button>
+            <button type="button" role="menuitem" className="menu-i" onClick={() => { setWsOpen(false); setLeaving(true) }}><span>Sign out</span></button>
           </div>}
         </div>
         <NotificationBell email={email} notify={notify} onOpen={() => setNavOpen(false)} />
@@ -476,9 +483,10 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
             <div><b>{role.person}</b><Chip v={role.label} /></div>
             <button className="ico" title="Theme" aria-label="Theme" onClick={() => setMenu(m => !m)}>{menu ? <ChevronDown size={14} /> : <ChevronUp size={14} />}</button>
           </div>
-          <button className="btn wide" onClick={signOut}><LogOut size={14} />Sign out</button>
+          <button className="btn wide" onClick={() => setLeaving(true)}><LogOut size={14} />Sign out</button>
         </div>
       </aside>
+      {leaving && <SignOutCheck email={email} onSignOut={signOut} onCancel={() => setLeaving(false)} />}
       <main className="main">
         <div className="global-search"><GlobalSearch /></div>
         {unavailable ? <><TopBar title={PAGE_LABELS[pageBase as PageId]} /><div className="pad"><RetryError message="Couldn't load these records." onRetry={retry} /></div></> : waiting ? <><TopBar title={PAGE_LABELS[pageBase as PageId]} /><div className="pad"><SkeletonRows /></div></> : <>
@@ -501,6 +509,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
         {allowed && pageBase === 'privacy' && <Privacy key={pageParam} email={user.email} roleId={role.id} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} />}
         {allowed && page === 'legal' && <LegalPage roleId={role.id} email={user.email} staff={staff.map(person => ({ ...person, roleId: directory.users.find(row => row.email.trim().toLowerCase() === person.email)?.roleId }))} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} />}
         {allowed && pageBase === 'purchase' && <PurchasePage notify={notify} />}
+        {allowed && pageBase === 'construction' && <ConstructionScreen email={user.email} isAdmin={role.id === 'admin'} staff={staff} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} />}
         {allowed && page === 'tasks' && <Tasks leads={store.leads} staffNames={EN} loading={Boolean(recordsLoading)} tasks={scopeRows(role, 'tasks', store.tasks)} visits={scopeRows(role, 'visits', store.visits)} email={user.email} staff={staff} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} teamTasks={store.tasks.filter(task => (task.teamEmails as unknown as string[] | undefined)?.includes(user.email.toLowerCase()))} archivedTasks={scopeRows(role, 'tasks', everything.tasks.filter(task => task.archived === 1))} role={role} actions={{ patchLead: (id, changes) => patchLead(id, changes), patchTask: (id, changes) => actionsFor('tasks').patch(id, changes), patchVisit: (id, changes) => actionsFor('visits').patch(id, changes), checkIn: (id, place) => checkInVisit(id, user.email, place), onNew: canCreate(role, 'tasks') ? () => setScheduling({}) : undefined }} />}
         {allowed && isHrPage(pageBase) && <HrRouter page={pageBase} param={hrParam(page)} env={hrEnv} />}
         {allowed && pageBase === 'bookings' && <Bookings />}

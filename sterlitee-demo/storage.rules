@@ -172,6 +172,9 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Site photos and drawings: opened and uploaded only through links the server signs.
+    match /construction/{path=**} { allow read, write: if false; }
+
     // Legal files: opened and uploaded only through links the server signs.
     match /legal/{path=**} { allow read, write: if false; }
 

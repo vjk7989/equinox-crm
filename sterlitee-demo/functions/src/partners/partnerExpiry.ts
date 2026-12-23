@@ -5,6 +5,7 @@ import { istToday } from '../crm/receiptLib'
 import { adminEmails } from './partnerStore'
 import { partnerSettings } from './partnerSettingsLib'
 import { expiryAlerts } from './partnersLib'
+import { runDelayAlerts } from '../construction/alerts'
 
 export async function runPartnerExpiry(db: Firestore, now = Date.now()): Promise<number> {
   const settings = partnerSettings((await db.doc('shared_documents/crm_settings').get()).data()?.doc?.partners)
@@ -29,5 +30,10 @@ export async function runPartnerExpiry(db: Firestore, now = Date.now()): Promise
 }
 
 export const partnerExpiryDaily = onSchedule({ schedule: '15 9 * * *', timeZone: 'Asia/Kolkata', timeoutSeconds: 300, retryCount: 0 }, async () => {
-  await runPartnerExpiry(getFirestore())
+  // The site alerts run even when the partner ones fail; that failure still fails the run.
+  try {
+    await runPartnerExpiry(getFirestore())
+  } finally {
+    await runDelayAlerts(getFirestore(), new Date())
+  }
 })

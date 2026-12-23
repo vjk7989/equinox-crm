@@ -68,7 +68,9 @@ describe('A7 workspace control', () => {
   })
 
   it('Sign out calls the shared signOut handler (logs the event and calls onSignOut)', () => {
-    expect(item('Sign out')?.onClick).toMatch(/setWsOpen\(false\);\s*signOut\(\)/)
+    // R10: the button first asks about unsent site entries; that check then calls the shared handler.
+    expect(item('Sign out')?.onClick).toMatch(/setWsOpen\(false\);\s*setLeaving\(true\)/)
+    expect(APP).toMatch(/\{leaving && <SignOutCheck email=\{email\} onSignOut=\{signOut\}/)
     const handler = APP.match(/const signOut = \(\) => \{([\s\S]*?)\n  \}/)?.[1] ?? ''
     expect(handler).toMatch(/onSignOut\(\)/)
     expect(handler).toMatch(/logEvent\('logout'/)

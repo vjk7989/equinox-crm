@@ -123,6 +123,14 @@ const PLACES: Record<string, Place> = {
   stock_keys: typed({ [`${EXEC}_k1`]: { input: JSON.stringify(['issue', called]), at } }),
   vendor_kyc: typed({ ve1: { status: 'pending', docs: [{ name: `${NAME} id.pdf` }] } }),
   procurement_settings: { none: 'Settings.' }, proc_items: { none: 'Materials.' }, stock_levels: { none: 'Quantities.' }, vendors: { none: 'Not a collection: a file folder.' },
+  // Site records: kept, and listed when a name, number or email is in them.
+  con_schedules: typed({ sch1: { notes: `${NAME} wants it early` } }),
+  con_old_plans: typed({ old1: { notes: called } }),
+  con_reports: typed({ rep1: { work: `${NAME} visited the site` } }),
+  con_drawings: typed({ drw1: { title: `Changes asked by ${NAME}` } }),
+  con_inspections: typed({ ins1: { notes: called } }),
+  con_snags: typed({ sn1: { title: `${NAME} says the tap leaks` } }),
+  con_settings: { none: 'Settings.' }, con_alerts: { none: 'Markers: stage ids and dates.' }, construction: { none: 'Not a collection: a file folder.' },
   ...Object.fromEntries(['crm_partners', 'crm_channel_partners', 'crm_commission_partners', 'partner_logins', 'partner_access_log', 'agency_claims', 'agency_contracts', 'agency_targets'].map(name => [name, { none: 'Partners and agencies: business contacts, never erased here.' }])),
   ...Object.fromEntries(['crm_vendors', 'crm_bills', 'crm_bill_keys', 'crm_bill_slots', 'crm_vendor_payments', 'crm_vendor_payment_locks', 'crm_budgets', 'crm_cash_items', 'crm_loans', 'crm_commission_payouts', 'finance_exports'].map(name => [name, { none: 'Suppliers, partners and company money.' }])),
   ...Object.fromEntries(['meta_ad_stats', 'meta_alerts', 'meta_audit', 'meta_builds', 'meta_changes', 'meta_locks', 'mkt_bill_links', 'mkt_budgets', 'mkt_campaigns', 'mkt_reallocations', 'mkt_spend', 'mkt_spend_slots'].map(name => [name, { none: 'Advertising figures and settings.' }])),
@@ -141,7 +149,11 @@ const LEAD_CHILDREN = ['crm_visits', 'crm_tasks', 'crm_deals', 'lead_activities'
 const ERASED_IN = ['crm_leads', 'crm_customers', 'crm_deals', 'crm_visits', 'crm_tasks', 'lead_activities', 'notifications', 'crm_calls', 'wa_messages', 'wa_outbox', 'mail_outbox', 'gre_checkins', 'partner_registrations', 'meta_leads', 'questionnaire_responses', 'crm_bookings', 'wa_bot_sessions', 'privacy_consents']
 const KEPT = ['crm_design_changes', 'crm_service_requests', 'crm_payments', 'crm_receipts', 'crm_demands', 'crm_refunds', 'crm_documents', 'crm_commissions', 'workflow_runs', 'work_reports', 'shared_documents', 'crm_units', 'wa_stats', 'wa_optouts']
 const LEGAL_ITEMS = ['legal_docs', 'legal_cases', 'legal_obligations']
+const SITE_ITEMS = ['con_schedules', 'con_old_plans', 'con_reports', 'con_drawings', 'con_inspections', 'con_snags']
 const VARIABLE: Record<string, { names?: string[]; by?: string[] }> = {
+  '/functions/src/construction/site.ts collection': { by: ['of'] },
+  '/functions/src/construction/site.ts ${collection}': { names: ['con_drawings', 'con_reports', 'con_snags'] },
+  '/functions/src/construction/store.ts ${path}': { names: SITE_ITEMS },
   '/functions/src/procurement/requisitions.ts COLLECTIONS[kind as keyof typeof COLLECTIONS]': { names: ['proc_items', 'requisitions', 'rfqs', 'purchase_orders', 'grns', 'stock_levels', 'stock_moves'] },
   '/functions/src/legal/documents.ts ${collection}': { names: [...LEGAL_ITEMS, 'crm_customers', 'crm_deals', 'crm_units', 'crm_partners'] },
   '/functions/src/legal/documents.ts ${path}': { names: LEGAL_ITEMS },

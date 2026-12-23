@@ -1,0 +1,20 @@
+/* Used on site, often with one hand: large targets and one column. */
+.con, .con-stack, .con .panel-body { display: flex; flex-direction: column; gap: 12px; }
+.con { max-width: 760px; }
+.con summary { min-height: 48px; padding: 12px 0; }
+.con-stack > *, .con-item { flex-shrink: 0; width: 100%; min-width: 0; }
+.pad.con > * { flex-shrink: 0; width: 100%; min-width: 0; }
+.con input:not([type='checkbox']):not([type='radio']), .con select, .con textarea { min-height: 48px; font-size: var(--fs-input); width: 100%; }
+.con button, .con .hr-check { min-height: 48px; }
+.con fieldset { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.con .ds-panel fieldset + button, .con .ds-panel > div > button { width: 100%; }
+.pad.con:focus { outline: none; }
+.con .cset-row a { display: inline-flex; align-items: center; min-height: 48px; }
+.con-row { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.con-answers { display: flex; flex-wrap: wrap; gap: 16px; }
+.con-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; }
+.con-item > span:first-child { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.con-item > span:last-child { flex-shrink: 0; white-space: nowrap; }
+.con-card { border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; overflow-wrap: anywhere; }
+.con-card summary { min-height: 48px; display: flex; flex-direction: column; justify-content: center; padding: 8px 0; }
+.con-card[open] { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }

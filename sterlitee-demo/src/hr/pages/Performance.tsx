@@ -28,7 +28,7 @@ const KPI_DEFS: KpiDef[] = [
   { key: 'leadsHandled', label: 'Leads handled', weight: 20, source: 'auto' },
   { key: 'siteVisits', label: 'Site visits completed', weight: 20, source: 'auto' },
   { key: 'bookings', label: 'Bookings', weight: 25, source: 'auto' },
-  { key: 'collections', label: 'Collections', weight: 25, source: 'auto' },
+  { key: 'collections', label: 'Collections, before GST', weight: 25, source: 'auto' },
   { key: 'followUps', label: 'Follow-ups done', weight: 10, source: 'manual' },
 ]
 const COMPETENCIES = ['Quality of work', 'Ownership', 'Communication', 'Teamwork']

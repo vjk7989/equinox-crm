@@ -8,7 +8,7 @@ import { requireActor } from './hr/auth'
 import { blankContext } from './waTriggerLib'
 import { isLapsed } from './crm/demandLib'
 import { owedPaise } from './crm/taxSnapshot'
-import { loadCollectionSettings } from './receipts'
+import { loadCollectionSettings, rowsOfBooking } from './receipts'
 
 const PORTAL_URL = 'https://regal-park-crm.web.app/#/portal'
 const CLAIM = 'portalCustomerId'
@@ -96,15 +96,21 @@ export const portalBalances = onCall(async request => {
   const db = getFirestore()
   const { finance, taxableCharges } = await loadCollectionSettings(db)
   const bookings = (await db.collection('crm_bookings').where('customerId', '==', customerId).get()).docs.filter(booking => !isLapsed(booking.data()))
-  const payments = db.collection('crm_payments')
   const balances: Record<string, number> = {}
+  const owed = new Map<string, number>()
   for (const booking of bookings) {
-    const dealId = booking.data().dealId
-    const [named, ofDeal] = await Promise.all([payments.where('bookingId', '==', booking.id).get(), dealId ? payments.where('dealId', '==', dealId).get() : null])
-    const rows = new Map([...named.docs, ...(ofDeal?.docs ?? []).filter(row => !row.data().bookingId)].map(row => [row.id, row.data()]))
+    const rows = new Map((await rowsOfBooking(db, booking.id, booking.data().dealId)).map(row => [row.id, row.data()]))
     const own = [...rows].filter(([, row]) => row.archived !== true && (!row.customerId || row.customerId === customerId))
     // No instalments means the figure is unknown, not nil: the portal shows a dash.
-    if (own.length) balances[booking.id] = own.reduce((sum, [id, row]) => sum + owedPaise({ ...row, id }, finance, taxableCharges), 0)
+    for (const [id, row] of own) owed.set(id, owedPaise({ ...row, id }, finance, taxableCharges))
+    if (own.length) balances[booking.id] = own.reduce((sum, [id]) => sum + (owed.get(id) as number), 0)
   }
-  return { balances }
+  // What is left of each open demand, as the reminder works it out: the buyer cannot read the instalments.
+  const demandsLeft: Record<string, number> = {}
+  for (const demand of (await db.collection('crm_demands').where('customerId', '==', customerId).get()).docs) {
+    const { status, amountPaise, paymentIds } = demand.data()
+    const ids = ((paymentIds ?? []) as string[]).filter(id => owed.has(id))
+    if (status === 'open' && ids.length) demandsLeft[demand.id] = Math.min(Number(amountPaise) || 0, ids.reduce((sum, id) => sum + (owed.get(id) as number), 0))
+  }
+  return Object.keys(demandsLeft).length ? { balances, demandsLeft } : { balances }
 })

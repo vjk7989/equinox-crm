@@ -45,7 +45,7 @@ export function computeMetrics({ crmName, email, range, activities, visits, deal
   const siteVisits = visits.filter(v => v.exec === crmName && v.status === 'Completed' && within(istDate(v.when), range)).length
   const bookings = deals.filter(d => d.exec === crmName && within(istDate(d.created), range)).length
   const execOfDeal = new Map(deals.map(d => [d.id, d.exec]))
-  const collections = payments.filter(p => (p.status === 'Paid' || p.status === 'Partial') && p.paidOn && within(istDate(p.paidOn), range) && execOfDeal.get(p.booking.split(' · ')[0]) === crmName).reduce((sum, p) => sum + p.paid, 0)
+  const collections = payments.filter(p => p.paidOn && within(istDate(p.paidOn), range) && execOfDeal.get(p.booking.split(' · ')[0]) === crmName).reduce((sum, p) => sum + p.paid, 0)
   return { leadsHandled, siteVisits, bookings, collections }
 }
 

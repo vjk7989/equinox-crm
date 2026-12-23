@@ -62,13 +62,15 @@ function PaymentsTab({ data }: { data: PortalData }) {
       {data.bookings.map(booking => {
         const summary = scheduleSummary(data, booking.id)
         const held = advanceHeldPaise(data, booking.id)
+        // Without the server's figure nothing says what is left, so no instalment is quoted.
+        const nextDue = data.balances?.[booking.id] === undefined ? null : summary.nextDue
         return (
           <Panel key={booking.id} title={`Booking ${booking.number ?? booking.id}`} actions={<Button disabled>Pay online</Button>}>
             <div className="stat-grid">
               <StatTile label="Agreed value, before GST" value={paise(summary.agreedPaise)} />
               <StatTile label="Paid so far, including GST" value={paise(summary.receivedPaise)} />
               <StatTile label="Balance to pay, including GST" value={data.balances?.[booking.id] === undefined ? '—' : paise(data.balances[booking.id])} note={held > 0 ? `${paise(held)} received and not yet set against an instalment` : undefined} />
-              <StatTile label="Next payment due" value={summary.nextDue ? fmtDate(summary.nextDue.dueOn) : '—'} note={summary.nextDue ? paise(summary.nextDue.amountPaise) : undefined} />
+              <StatTile label="Next payment due" value={nextDue ? fmtDate(nextDue.dueOn) : '—'} note={nextDue ? paise(nextDue.amountPaise) : undefined} />
             </div>
             <p className="portal-note">Online payment is not available yet. Please pay as per your demand letter.</p>
           </Panel>

@@ -92,20 +92,24 @@ export const paymentColumns = (labels: ExportLabels): CsvColumn<Payment>[] => {
   const tax = taxContext(labels)
   // A cancelled booking owes nothing; its rows stay in the file for the accounts.
   const owed = (payment: Payment) => (withoutLapsed([payment], bookings).length ? owedPaise(payment, tax.finance, tax.taxableCharges) / 100 : 0)
+  // A row's amount or money paid, before GST or including it, whatever its GST rule.
+  const split = (payment: Payment, value: unknown, part: 'before' | 'total') =>
+    typeof value === 'number' && Number.isFinite(value) ? scheduleAmounts({ ...payment, amount: value }, tax.finance, tax.taxableCharges)[part] / 100 : ''
   return [
   { header: 'ID', value: payment => payment.id },
   { header: 'Booking', value: payment => payment.booking },
   { header: 'Customer', value: payment => payment.customer },
   { header: 'Milestone', value: payment => (payment.kind === 'charge' ? paymentName(payment, lists.chargeTypes) : payment.milestone ? labelOf(lists.milestones, payment.milestone) : '') },
   { header: 'Due date', value: payment => payment.due },
-  { header: 'Amount', value: payment => amount(payment.amount) },
-  { header: 'Paid', value: payment => amount(payment.paid) },
+  { header: 'Amount, before GST', value: payment => split(payment, payment.amount, 'before') },
+  { header: 'Paid, before GST', value: payment => split(payment, payment.paid, 'before') },
   { header: 'Status', value: payment => payment.status },
   { header: 'Mode', value: payment => (payment.mode ? labelOf(lists.paymentModes, payment.mode) : '') },
   ...customColumns<Payment>('payments', labels),
   // Added at the end so sheets built on the earlier columns keep their order.
   { header: 'GST', value: payment => scheduleAmounts(payment, tax.finance, tax.taxableCharges).gst / 100 },
   { header: 'Balance', value: owed },
+  { header: 'Paid, including GST', value: payment => split(payment, payment.paid, 'total') },
   ]
 }
 

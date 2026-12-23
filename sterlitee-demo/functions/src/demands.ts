@@ -121,7 +121,7 @@ export async function createDemands(db: Firestore, settings: CollectionSettings,
 const sha = (value: string) => createHash('sha1').update(value).digest('hex')
 
 // One mail per offset. Reminders that fell due while nothing ran are marked sent without mailing; only the latest goes out.
-// A demand whose rows are all paid, or whose booking is cancelled or archived, is closed and sends nothing more.
+// A demand whose rows are all paid or cancelled, or whose booking is cancelled or archived, is closed and sends nothing more.
 export async function sendReminders(db: Firestore, settings: CollectionSettings, now = Date.now(), reads = runReads(db)): Promise<number> {
   const today = istToday(now)
   let queued = 0
@@ -136,7 +136,8 @@ export async function sendReminders(db: Firestore, settings: CollectionSettings,
     // GST included, as the demand itself: what is left of it after what has been paid since.
     const outstanding = Math.min(Number(demand.amountPaise) || 0, rows.reduce((sum, row) => sum + (row.exists ? owedPaise({ ...row.data(), id: row.id }, settings.finance, settings.taxableCharges) : 0), 0))
     if (outstanding <= 0) {
-      await db.doc(`crm_demands/${doc.id}`).update({ status: 'paid', paidAt: now })
+      const dropped = rows.length > 0 && rows.every(row => row.data()?.status === 'Cancelled')
+      await db.doc(`crm_demands/${doc.id}`).update(dropped ? { status: 'cancelled', closedReason: 'Instalment cancelled', closedAt: now } : { status: 'paid', paidAt: now })
       continue
     }
     if (lapsed.has(String(demand.bookingId))) {

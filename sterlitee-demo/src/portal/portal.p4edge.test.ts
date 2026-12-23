@@ -264,7 +264,7 @@ describe('U11 portal tabs and display', () => {
   })
   it('money uses Indian grouping with the rupee sign; whole rupees match inr()', () => {
     expect(portalHtml('bookings', data())).toContain(inr(42932480))
-    expect(portalHtml('payments', data())).toContain('₹5,00,000')
+    expect(portalHtml('payments', { ...data(), balances: { B1: 60000000 } })).toContain('₹5,00,000')
   })
   it('a receipt with paise shows them rather than rounding (inrExact), so money is never misstated', () => {
     expect(portalHtml('receipts', data())).toContain('₹1,00,000.50')

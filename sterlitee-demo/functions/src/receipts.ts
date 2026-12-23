@@ -1,6 +1,6 @@
 import './options'
 import { randomUUID } from 'node:crypto'
-import { FieldValue, getFirestore, type Firestore, type Transaction } from 'firebase-admin/firestore'
+import { FieldValue, getFirestore, type Firestore, type Query, type QuerySnapshot, type Transaction } from 'firebase-admin/firestore'
 import { getStorage } from 'firebase-admin/storage'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { ledgerRowOf, paymentPatch } from './crm/approvalsLib'
@@ -123,9 +123,16 @@ export async function issueDocumentPdf(db: Firestore, input: { kind: 'demand' | 
   return { documentId: ref.id, pdfPath }
 }
 
+// A booking's instalment rows. Rows made before they named their booking are found by its deal. The balance and receipts read the same ones.
+export async function rowsOfBooking(db: Firestore, bookingId: string, dealId: unknown, read: (query: Query) => Promise<QuerySnapshot> = query => query.get()) {
+  const payments = db.collection('crm_payments')
+  const [named, ofDeal] = await Promise.all([read(payments.where('bookingId', '==', bookingId)), dealId ? read(payments.where('dealId', '==', dealId)) : null])
+  return [...named.docs, ...(ofDeal?.docs ?? []).filter(row => !row.data().bookingId)]
+}
+
 // A row that names a different customer than the booking is left out, not paid.
 export async function readOpenRows(tx: Transaction, db: Firestore, bookingId: string, booking: Row) {
-  return (await tx.get(db.collection('crm_payments').where('bookingId', '==', bookingId))).docs
+  return (await rowsOfBooking(db, bookingId, booking.dealId, query => tx.get(query)))
     .filter(row => row.data().archived !== true && !isClosed(row.data()))
     .filter(row => {
       const owner = row.data().customerId

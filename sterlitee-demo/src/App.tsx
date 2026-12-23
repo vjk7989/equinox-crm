@@ -1,6 +1,6 @@
 // Page styles stay in the entry bundle, in this order, whichever page chunk loads first.
 import { useCollection } from './crm/receivablesClient'
-import { isClosed } from '../functions/src/crm/taxSnapshot'
+import { isClosed, scheduleAmounts, taxContext } from '../functions/src/crm/taxSnapshot'
 import { paymentName } from '../functions/src/crm/listsLib'
 import './ui/display.css'
 import './ui/feedback.css'
@@ -143,7 +143,9 @@ const withExecs = (cfg: Cfg, staff: Staff[]): Cfg => ({ ...cfg, fields: cfg.fiel
 const newId = (prefix: string) => prefix + (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID().replace(/-/g, '').slice(0, 12) : Date.now().toString(36) + Math.random().toString(36).slice(2, 8))
 
 // Option lists come from CRM settings; with no settings document they are the built-in lists, so nothing changes until an admin edits them.
-function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
+function buildCfgs(lists: Lists, finance?: Parameters<typeof taxContext>[0]['finance']): { cfgs: Cfg[]; deals: Cfg } {
+  const tax = taxContext({ lists, finance })
+  const beforeGst = (value: number, row: Row) => inr(scheduleAmounts({ ...row, amount: value }, tax.finance, tax.taxableCharges).before / 100)
   const cfgs: Cfg[] = [
   { id: 'leads', label: 'Leads', singular: 'Lead', kind: 'lead', prefix: 'L-', titleKey: 'name', seed: [], card: [{ key: 'phone', label: 'Phone', kind: 'phone' }, { key: 'temperature', label: 'Temperature', kind: 'chip', list: lists.temperatures }, { key: 'exec', label: 'Assigned to' }, { key: 'followUpDate', label: 'Follow-up', kind: 'date' }], statusKey: 'status', statusOpts: D.LEAD_STATUS,
     cols: [{ key: 'name', label: 'Name', w: 170 }, { key: 'phone', label: 'Phone', w: 140, kind: 'phone' }, { key: 'email', label: 'Email', w: 220 }, { key: 'source', label: 'Source', w: 130, kind: 'chip', list: lists.sources }, { key: 'partner', label: 'Channel partner', w: 190, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.channelPartners, String(v).trim()) : '–') }, { key: 'budget', label: 'Budget', w: 120, fmt: (v, row) => (row.budgetRange ? labelOf(lists.budgetRanges, row.budgetRange) : Number(v) > 0 ? inrShort(v) : '–'), hasValue: row => Boolean(row.budgetRange) || Number(row.budget) > 0 }, { key: 'config', label: 'Config', w: 90, kind: 'chip', list: lists.configs }, { key: 'project', label: 'Project', w: 170 }, { key: 'status', label: 'Status', w: 160, kind: 'status' }, { key: 'exec', label: 'Assigned to', w: 130 }, { key: 'city', label: 'City', w: 100, fmt: v => (!['', 'undefined', 'null'].includes(String(v ?? '').trim()) ? labelOf(lists.cities, String(v).trim()) : '–') }, { key: 'score', label: 'Score', w: 110, fmt: (v, row) => (typeof v === 'number' ? `${BAND_LABEL[row.scoreBand as ScoreBand] ?? ''} ${v}`.trim() : '–'), hasValue: row => typeof row.score === 'number' }, { key: 'created', label: 'Created', w: 110, kind: 'date' }],
@@ -152,7 +154,7 @@ function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
     cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
     fields: [{ key: 'lead', label: 'Lead', type: 'lead' }, listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
   { id: 'payments', label: 'Collections', singular: 'Payment', kind: 'payment', prefix: 'PM-', titleKey: 'customer', seed: [], statusKey: 'status', statusOpts: D.PAYMENT_STATUS,
-    cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones, charges: lists.chargeTypes }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'paid', label: 'Paid', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
+    cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones, charges: lists.chargeTypes }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount, before GST', w: 130, kind: 'money', fmt: beforeGst }, { key: 'paid', label: 'Paid, before GST', w: 130, kind: 'money', fmt: beforeGst }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
     fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), listSel('milestone', 'Milestone', lists.milestones), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
   ]
   const deals: Cfg = { id: 'deals', label: 'Deals', singular: 'Deal', kind: 'deal', prefix: 'D-', titleKey: 'customer', seed: [], statusKey: 'stage', statusOpts: ids(lists.dealStages), statusLabels: labelMap(lists.dealStages),
@@ -317,7 +319,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const directory = useMemo(() => buildDirectory(accessData), [accessData])
   const user = directory.users.find(u => u.email === email && u.status !== 'Deactivated') ?? null
   const crmSettings = documents.crm_settings
-  const built = useMemo(() => buildCfgs(crmSettings.lists), [crmSettings.lists])
+  const built = useMemo(() => buildCfgs(crmSettings.lists, crmSettings.finance), [crmSettings.lists, crmSettings.finance])
   // Admin-set permissions decide which built-in roles are limited to their own records.
   const role = user ? withPermissions(roleForUser(directory, user), crmSettings.permissions) : null
   const lastUser = useRef('')

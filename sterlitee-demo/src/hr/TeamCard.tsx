@@ -71,7 +71,7 @@ export function TeamCard({ store }: { store: Record<string, Row[]> }) {
         {tiles && <StatTile label="Pending approvals" value={String(pending.rows.length)} />}
         {tiles && <StatTile label="On leave today" value={String(onLeaveToday.length)} />}
       </div>
-      <span className="hr-muted">KPI covers site visits, bookings and collections against monthly targets.</span>
+      <span className="hr-muted">KPI covers site visits, bookings and collections (before GST) against monthly targets.</span>
       {tiles && outSoon.length > 0 && (
         <div className="hr-pulse"><b>Out in the next 7 days</b>{outSoon.slice(0, 8).map((item, index) => <span key={index}>{nameOf(item.email)}: {dayLabel(item.from)}{item.to !== item.from ? ` to ${dayLabel(item.to)}` : ''}{item.halfDay ? ' (half day)' : ''}</span>)}</div>
       )}

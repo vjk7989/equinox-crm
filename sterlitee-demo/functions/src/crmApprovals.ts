@@ -111,7 +111,10 @@ const OUTCOMES: Record<BuiltInApprovalType, Outcome> = {
     const closed = (await Promise.all(allocations.map(item => tx.get(db.collection('crm_demands').where('paymentIds', 'array-contains', item.rowId))))).flatMap(found => found.docs).filter(found => found.data().status === 'paid')
     const today = istToday()
     rows.forEach((row, index) => {
-      if (row.exists) tx.update(rowRefs[index], paymentPatch(ledgerRowOf(row.id, row.data() as Row), back.filter(item => item.rowId === row.id), today))
+      if (!row.exists) return
+      const patch = paymentPatch(ledgerRowOf(row.id, row.data() as Row), back.filter(item => item.rowId === row.id), today)
+      // The money comes off a cancelled instalment too, but it stays cancelled.
+      tx.update(rowRefs[index], row.data()?.status === 'Cancelled' ? { ...patch, status: 'Cancelled' } : patch)
     })
     for (const demand of new Map(closed.map(found => [found.id, found])).values()) tx.update(db.doc(`crm_demands/${demand.id}`), { status: 'open', paidAt: FieldValue.delete(), reopenedAt: Date.now() })
     const reversalRef = db.collection('crm_receipts').doc()

@@ -46,10 +46,10 @@ describe('collections export', () => {
   const cells = (line: string) => line.replace(/"/g, '').split(',')
   it('adds GST and Balance after the columns sheets already use', () => {
     const [head, line] = csv([])
-    expect(cells(head).slice(-2)).toEqual(['GST', 'Balance'])
-    expect(cells(line).slice(-2)).toEqual(['5000', '105000'])
+    expect(cells(head).slice(-4)).toEqual(['GST', 'Balance', 'Paid', ' including GST'])
+    expect(cells(line).slice(-3)).toEqual(['5000', '105000', '0'])
   })
-  it('a cancelled booking has no balance', () => expect(cells(csv([{ id: 'B-1', status: 'cancelled' }])[1]).slice(-1)).toEqual(['0']))
+  it('a cancelled booking has no balance', () => expect(cells(csv([{ id: 'B-1', status: 'cancelled' }])[1]).slice(-2, -1)).toEqual(['0']))
 })
 
 describe('collections KPI', () => {

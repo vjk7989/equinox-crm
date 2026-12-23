@@ -7,6 +7,7 @@ const live = !!process.env.FIRESTORE_EMULATOR_HOST
 const PROJECT = 'demo-regal-park'
 if (live) initializeApp({ projectId: PROJECT })
 const erase = live ? await import('../src/privacy/erase') : (null as never)
+const { runRecurrences } = live ? await import('../src/tasks/recurrence') : (null as never)
 const approvals = live ? await import('../src/crmApprovals') : (null as never)
 const { runCollectionAlerts } = live ? await import('../src/collectionAlerts') : (null as never)
 const { purgeWaStats } = live ? await import('../src/summary') : (null as never)
@@ -114,6 +115,59 @@ describe.skipIf(!live)('an erase that ends as incomplete', () => {
     expect(JSON.stringify(await call(erase.privacyRequestGet, ADMIN, { id: request.id }))).toMatch(/task_recurrences\/loose.*until someone changes it/)
     await db.doc('task_recurrences/loose').update({ title: 'Ring the office' })
     expect((await run(request.id)).status).toBe('done')
+  })
+  const stuck = async (row: object = {}) => {
+    await put('task_recurrences/loose', recurrence({ title: 'Ring Asha Rao', leadId: '', ...row }))
+    const request = await ask()
+    await approve(request)
+    expect((await run(request.id)).status).toBe('incomplete')
+    return request.id
+  }
+  it.each<[string, object]>([['its time', { time: '11:00' }], ['the people on it', { people: [SECOND] }], ['only its version', { version: 2 }]])('stays incomplete when %s changed but not its words', async (_, change) => {
+    const id = await stuck()
+    await db.doc('task_recurrences/loose').update(change)
+    expect((await run(id)).status).toBe('incomplete')
+  })
+  it('is not called done when the new wording still has the name', async () => {
+    const id = await stuck()
+    await db.doc('task_recurrences/loose').update({ title: 'Ring Asha Rao before noon' })
+    expect((await run(id)).status).toBe('incomplete')
+  })
+  it('one of two repeating tasks changed is not enough', async () => {
+    await put('task_recurrences/second', recurrence({ title: 'Mail Asha Rao', leadId: '' }))
+    const id = await stuck()
+    await db.doc('task_recurrences/loose').update({ title: 'Ring the office' })
+    expect((await run(id)).status).toBe('incomplete')
+    await db.doc('task_recurrences/second').update({ paused: true })
+    expect((await run(id)).status).toBe('done')
+  })
+  it('tasks it made with the name while the request was open are in the kept list once done', async () => {
+    const id = await stuck()
+    expect(await runRecurrences(db, new Date('2026-12-01T06:00:00Z'))).toBe(1)
+    const [made] = (await db.collection('crm_tasks').get()).docs.filter(doc => doc.id !== 't1')
+    expect(made.data().title).toBe('Ring Asha Rao')
+    await db.doc('task_recurrences/loose').update({ title: 'Ring the office' })
+    expect((await run(id)).status).toBe('done')
+    expect((await call(erase.privacyRequestGet, ADMIN, { id })).kept).toContain(`crm_tasks/${made.id}`)
+  })
+})
+
+describe.skipIf(!live)('more listed records than the list can name', () => {
+  const total = (shown: Row) => shown.kept.length + shown.more.reduce((sum: number, group: Row) => sum + group.count, 0)
+  it('520 reports: 500 named, 20 counted, and one written after the approval is counted too', async () => {
+    const writer = db.bulkWriter()
+    for (let at = 0; at < 520; at += 1) void writer.set(db.doc(`work_reports/r${1000 + at}`), { done: 'Met Asha Rao at the site' })
+    await writer.close()
+    await put('task_recurrences/loose', recurrence({ title: 'Ring Asha Rao', leadId: '' }))
+    const request = await ask()
+    const first = await call(erase.privacyRequestGet, ADMIN, { id: request.id })
+    expect(first.kept).toHaveLength(500)
+    expect(first.kept).toContain('task_recurrences/loose')
+    expect(total(first)).toBe(521)
+    await approve(request)
+    await put('work_reports/r9999', { done: 'Asha Rao came again' })
+    expect((await run(request.id)).status).toBe('incomplete')
+    expect(total(await call(erase.privacyRequestGet, ADMIN, { id: request.id }))).toBe(522)
   })
 })
 

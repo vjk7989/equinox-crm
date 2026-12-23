@@ -7,7 +7,7 @@ import { confirmSentence, fieldWords, keptGroups, mergedSentence, recordGroups, 
 import { privacyCall } from './privacyClient'
 import './privacy.css'
 
-type Request = EraseList & { id: string; status: string; reason: string; requestedBy: string; leftOut: string[]; keptReasons?: Record<string, string>; more?: { collection: string; why: string; count: number }[]; recheck?: boolean; stoppedWhy?: string }
+type Request = EraseList & { id: string; status: string; reason: string; requestedBy: string; leftOut: string[]; keptReasons?: Record<string, string>; more?: { collection: string; why: string; count: number }[]; recheck?: boolean; wording?: { path: string; title: string; notes: string; version: string; changed: boolean }[]; stoppedWhy?: string }
 
 export const ERASE_STATUS: Record<string, string> = { pending: 'Waiting for approval', approved: 'Approved, not yet erased', running: 'Erasing, not finished', stopped: 'Stopped, not finished', incomplete: 'Erased in part, check the rest by hand', done: 'Erased', rejected: 'Rejected', stale: 'Records changed, ask again', closed: 'Closed without erasing' }
 
@@ -21,6 +21,8 @@ export function EraseDetail({ id, canRun = false, onChange, onList, ticked, onTi
   const [asking, setAsking] = useState<'run' | 'close' | null>(null)
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  // Repeating task -> the version of its words the admin says no longer has the name.
+  const [sure, setSure] = useState<Record<string, string>>({})
   const head = useRef<HTMLParagraphElement>(null)
   // Retry leaves with the error it sits under, so focus moves to what it loaded.
   const retried = useRef(false)
@@ -50,11 +52,11 @@ export function EraseDetail({ id, canRun = false, onChange, onList, ticked, onTi
     try {
       if (action === 'close') await privacyCall('privacyEraseClose', { id })
       else {
-        const result = await privacyCall<{ status: string }>('privacyEraseRun', { id })
+        const result = await privacyCall<{ status: string }>('privacyEraseRun', { id, ...(found?.recheck ? { confirmed: sure } : {}) })
         // A stopped run says why in the request itself, which is read again below.
         if (result.status !== 'stopped') setNote(result.status === 'pending' ? 'More records appeared since the approval. It has been sent for approval again.'
           : result.status !== 'incomplete' ? 'The details are erased.'
-          : found?.recheck || found?.kept.some(path => path.startsWith('task_recurrences/')) ? 'Not finished. A repeating task that names this person still makes tasks, or a record could not be told apart. Change or pause the task, then check again.'
+          : found?.recheck || found?.kept.some(path => path.startsWith('task_recurrences/')) ? 'Not finished. A repeating task still needs your confirmation, or a record could not be told apart. Read its words below, change or pause it, then check again.'
           : 'Not finished: some records could not be told apart. They are listed below.')
       }
     } catch (failure) {
@@ -91,7 +93,12 @@ export function EraseDetail({ id, canRun = false, onChange, onList, ticked, onTi
       {found.leftOut.length > 0 && <p>Left alone, sharing the number or email: {found.leftOut.map(name => mask(name)).join(', ')}</p>}
       <p className="muted">Not covered: files, call recordings, Google Calendar, Telegram, mail already sent and providers’ own copies. Booking and finance records are kept on purpose. Staff alerts sent before 23 December 2026 may still name the person.</p>
     </> : found.status === 'incomplete' ? <><h4>Still to check by hand</h4>{kept}
-      {canRun && found.recheck && <><p className="muted">A repeating task listed above still makes tasks with this name. Change or pause it, then check again.</p><div className="hr-actions"><Button busy={busy} onClick={() => void act('run')}>Check again</Button></div></>}
+      {canRun && found.recheck && <><p className="muted">A repeating task listed above named this person and still makes tasks. Take the name out of it or pause it, then check again.</p>
+        {found.wording?.map(task => <div key={task.path}><p><b>{task.title}</b> <small className="muted">{task.notes} ({task.path})</small></p>
+          {task.changed ? <label className="hr-check"><input type="checkbox" checked={sure[task.path] === task.version} onChange={event => setSure(all => ({ ...all, [task.path]: event.target.checked ? task.version : '' }))} /> The name is no longer in these words</label>
+            : <p className="muted">These are still the words that named the person.</p>}
+        </div>)}
+        <div className="hr-actions"><Button busy={busy} onClick={() => void act('run')}>Check again</Button></div></>}
     </> : found.status === 'done' ? <><h4>Kept, check by hand if needed</h4>{found.kept.length ? kept : <p className="muted">Nothing that was found is kept.</p>}
       <p className="muted">The erased records are no longer listed. This list of what was kept stays with the request.</p></> : <p className="muted">The list is dropped once a request is settled.</p>}
     {canRun && ['approved', 'running', 'stopped'].includes(found.status) && <div className="hr-actions">

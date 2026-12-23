@@ -75,6 +75,24 @@ export function capped(why: Record<string, string>, first: string[]): { why: Rec
   return { why: Object.fromEntries(paths.slice(0, limit).map(path => [path, why[path]])), more: [...counts.values()] }
 }
 
+// The counted-not-named part of a kept list. Each look counted what it could see, and a record that appeared after an
+// earlier one is only in the later count, so each group takes the largest.
+export function moreOf(named: Record<string, string>, looks: ({ why: Record<string, string>; more: More[] } | undefined)[]): More[] {
+  const most = new Map<string, More>()
+  const shown = new Map<string, number>()
+  const keyOf = (path: string, why: string) => `${path.split('/')[0]} ${why}`
+  for (const [path, why] of Object.entries(named)) shown.set(keyOf(path, why), (shown.get(keyOf(path, why)) ?? 0) + 1)
+  for (const look of looks) {
+    if (!look) continue
+    const total = new Map<string, More>()
+    const add = (collection: string, why: string, count: number) => total.set(`${collection} ${why}`, { collection, why, count: (total.get(`${collection} ${why}`)?.count ?? 0) + count })
+    for (const [path, why] of Object.entries(look.why)) add(path.split('/')[0], why, 1)
+    for (const group of look.more) add(group.collection, group.why, group.count)
+    for (const [key, group] of total) if (group.count > (most.get(key)?.count ?? 0)) most.set(key, group)
+  }
+  return [...most].map(([key, group]) => ({ ...group, count: group.count - (shown.get(key) ?? 0) })).filter(group => group.count > 0)
+}
+
 const taskWords = (row: Row) => createHash('sha1').update(JSON.stringify([row.title, row.notes])).digest('hex')
 const runsOn = (row: Row) => !row.paused && !(row.endDate && String(row.endDate) < new Date().toISOString().slice(0, 10))
 
@@ -83,6 +101,45 @@ const runsOn = (row: Row) => !row.paused && !(row.endDate && String(row.endDate)
 export async function stillRunning(db: Firestore, running: Record<string, string>): Promise<string[]> {
   const rows = await Promise.all(Object.keys(running).map(async path => [path, (await db.doc(path).get()).data()] as const))
   return rows.filter(([path, row]) => !!row && runsOn(row as Row) && taskWords(row as Row) === running[path]).map(([path]) => path)
+}
+
+export type Confirmed = Record<string, { by: string; at: string }>
+
+// "Check again": the name is gone by now, so only a person can tell whether new words still have it. A repeating task is
+// settled when it has stopped, or when someone confirmed the words it has now. running then holds the confirmed words.
+export async function checkRunning(db: Firestore, running: Record<string, string>, confirmed: Confirmed, sent: Row, by: string) {
+  const rows = await Promise.all(Object.keys(running).map(async path => [path, (await db.doc(path).get()).data() as Row | undefined] as const))
+  const words = { ...running }
+  const said = { ...confirmed }
+  const open: { path: string; title: string; notes: string; version: string; changed: boolean }[] = []
+  for (const [path, row] of rows) {
+    if (!row || !runsOn(row)) continue
+    const version = taskWords(row)
+    const changed = !!said[path] || version !== words[path]
+    if (changed && sent[path] === version) {
+      said[path] = { by, at: new Date().toISOString() }
+      words[path] = version
+    }
+    if (!(said[path] && words[path] === version)) open.push({ path, title: String(row.title ?? ''), notes: String(row.notes ?? ''), version, changed })
+  }
+  return { open, running: words, confirmed: said }
+}
+
+const MADE = 'A repeating task made this with the name. Check it by hand.'
+
+// What those repeating tasks made meanwhile. One with words someone confirmed free of the name needs no look.
+export async function madeBy(db: Firestore, running: Record<string, string>, confirmed: Confirmed): Promise<Record<string, string>> {
+  const paths = Object.keys(running)
+  const ids = paths.map(path => path.split('/')[1])
+  const why: Record<string, string> = {}
+  for (let from = 0; from < ids.length; from += 30) {
+    for (const task of (await db.collection('crm_tasks').where('recurrenceId', 'in', ids.slice(from, from + 30)).get()).docs) {
+      const row = task.data() as Row
+      const source = `task_recurrences/${row.recurrenceId}`
+      if (!row.eraseMark && !(confirmed[source] && taskWords(row) === running[source])) why[`crm_tasks/${task.id}`] = MADE
+    }
+  }
+  return why
 }
 
 const STILL_MAKES = ' It goes on making tasks with this name until someone changes it.'

@@ -73,6 +73,10 @@ describe('the buyer portal balance', () => {
     fake.docs.set('crm_bookings/B3', { customerId: 'C2', status: 'confirmed' })
     expect(await balances('C1')).toEqual({ balances: { B1: owed('P1') + 100000 + 20000 } })
   })
+  it('gives no figure, not nil, for a booking with no instalments', async () => {
+    fake.docs.set('crm_bookings/B4', { customerId: 'C1', status: 'confirmed' })
+    expect((await balances('C1')).balances).not.toHaveProperty('B4')
+  })
   it('refuses anyone who is not a portal buyer', async () => {
     await expect(balances()).rejects.toThrow('Not permitted')
   })

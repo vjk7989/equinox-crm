@@ -102,8 +102,9 @@ export const portalBalances = onCall(async request => {
     const dealId = booking.data().dealId
     const [named, ofDeal] = await Promise.all([payments.where('bookingId', '==', booking.id).get(), dealId ? payments.where('dealId', '==', dealId).get() : null])
     const rows = new Map([...named.docs, ...(ofDeal?.docs ?? []).filter(row => !row.data().bookingId)].map(row => [row.id, row.data()]))
-    balances[booking.id] = [...rows].filter(([, row]) => row.archived !== true && (!row.customerId || row.customerId === customerId))
-      .reduce((sum, [id, row]) => sum + owedPaise({ ...row, id }, finance, taxableCharges), 0)
+    const own = [...rows].filter(([, row]) => row.archived !== true && (!row.customerId || row.customerId === customerId))
+    // No instalments means the figure is unknown, not nil: the portal shows a dash.
+    if (own.length) balances[booking.id] = own.reduce((sum, [id, row]) => sum + owedPaise({ ...row, id }, finance, taxableCharges), 0)
   }
   return { balances }
 })

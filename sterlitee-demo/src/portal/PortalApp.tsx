@@ -12,7 +12,7 @@ import { SkeletonRows } from '../ui/Skeleton'
 import { StatTile } from '../ui/StatTile'
 import { Tabs } from '../ui/Tabs'
 import { TopBar } from '../ui/TopBar'
-import { documentUrl, loadPortalData, loadServiceCategories, raiseServiceRequest, respondToQuote, scheduleSummary, usePortalAuth, visibleReceipts, type PortalData, type ServiceCategory } from './portalClient'
+import { advanceHeldPaise, documentUrl, loadPortalData, loadServiceCategories, raiseServiceRequest, respondToQuote, scheduleSummary, usePortalAuth, visibleReceipts, type PortalData, type ServiceCategory } from './portalClient'
 import './portal.css'
 
 type Row = Record<string, any> & { id: string }
@@ -61,12 +61,13 @@ function PaymentsTab({ data }: { data: PortalData }) {
       {data.bookings.length === 0 && <EmptyState message="No bookings are linked to your account yet." />}
       {data.bookings.map(booking => {
         const summary = scheduleSummary(data, booking.id)
+        const held = advanceHeldPaise(data, booking.id)
         return (
           <Panel key={booking.id} title={`Booking ${booking.number ?? booking.id}`} actions={<Button disabled>Pay online</Button>}>
             <div className="stat-grid">
               <StatTile label="Agreed value, before GST" value={paise(summary.agreedPaise)} />
               <StatTile label="Paid so far, including GST" value={paise(summary.receivedPaise)} />
-              <StatTile label="Balance to pay, including GST" value={data.balances?.[booking.id] === undefined ? '—' : paise(data.balances[booking.id])} />
+              <StatTile label="Balance to pay, including GST" value={data.balances?.[booking.id] === undefined ? '—' : paise(data.balances[booking.id])} note={held > 0 ? `${paise(held)} received and not yet set against an instalment` : undefined} />
               <StatTile label="Next payment due" value={summary.nextDue ? fmtDate(summary.nextDue.dueOn) : '—'} note={summary.nextDue ? paise(summary.nextDue.amountPaise) : undefined} />
             </div>
             <p className="portal-note">Online payment is not available yet. Please pay as per your demand letter.</p>

@@ -407,6 +407,12 @@ describe('the buyer balance tile', () => {
     expect(html).toContain('₹85,000')
     expect(html).not.toContain('₹80,000')
   })
+  it('says what is held as an advance under the balance', () => {
+    const held = data({ B1: 8500000 })
+    held.receipts = [{ ...held.receipts[0], advancePaise: 500000, advanceLeftPaise: 300000 }]
+    expect(portalHtml('payments', held)).toContain('₹3,000 received and not yet set against an instalment')
+    expect(portalHtml('payments', data({ B1: 8500000 }))).not.toContain('not yet set against')
+  })
   it('shows a dash, not a guess, when the server figure is missing', () => {
     expect(portalHtml('payments', data())).toContain('>—</strong>')
   })

@@ -101,6 +101,11 @@ export function scheduleSummary(data: PortalData, bookingId: string): ScheduleSu
   return { agreedPaise, receivedPaise, balancePaise: Math.max(0, agreedPaise - receivedPaise), nextDue: open[0] ? { dueOn: String(open[0].dueOn), amountPaise: Number(open[0].amountPaise) || 0 } : null }
 }
 
+// Money held as an advance: received, but not yet set against an instalment, so the balance does not allow for it.
+export const advanceHeldPaise = (data: PortalData, bookingId: string): number => data.receipts
+  .filter(receipt => receipt.bookingId === bookingId && receipt.status === 'active' && !receipt.reversalOf)
+  .reduce((sum, receipt) => sum + (Number(receipt.advanceLeftPaise ?? receipt.advancePaise) || 0), 0)
+
 export const visibleReceipts = (data: PortalData) => data.receipts.filter(receipt => receipt.opening !== true)
 
 export const documentUrl = (row: Row) =>

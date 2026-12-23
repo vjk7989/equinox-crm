@@ -1,3 +1,5 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as fake from './collection.testutil'
 
@@ -10,6 +12,11 @@ vi.mock('firebase-functions/v2/https', async () => {
   return { HttpsError, onCall: (a: unknown, b?: unknown) => b ?? a }
 })
 
+vi.mock('../../src/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {}, app: {} }))
+vi.mock('../../src/crm/receivablesClient', () => ({ useCollection: () => ({ rows: [], loading: false, failed: false, retry: () => undefined }) }))
+
+const { PAYMENTS_STORE } = await import('../../src/data/records')
+const { CollectionsOverview } = await import('../../src/pages/Homes')
 const { addCharge, applyAdvance } = await import('./charges')
 const { recordReceipt } = await import('./receipts')
 type Fn = (r: unknown) => Promise<any>
@@ -99,5 +106,23 @@ describe('applyAdvance', () => {
     fake.docs.set(`crm_receipts/${made.id}`, { ...row(`crm_receipts/${made.id}`), advanceLeftPaise: 500, status: 'cancelled' })
     await expect(advance('adm@x.com', { receiptId: made.id })).rejects.toThrow('cancelled')
     await expect(advance('exe@x.com', { receiptId: made.id })).rejects.toThrow('Not permitted')
+  })
+})
+
+describe('a charge row on the Collections screens', () => {
+  const stored = (id: string) => PAYMENTS_STORE.fromRemote({ added: [{ ...row(`crm_payments/${id}`), id, created: '2026-12-01T00:00:00Z' }] }).added as any[]
+  it('keeps the buyer, the booking and the charge name, and counts in the overview totals', async () => {
+    const made = await charge('adm@x.com', { bookingId: 'B1', chargeType: 'Legal', amount: 1500, dueOn: '2026-12-01' })
+    const rows = stored(made.id)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ customer: 'Ravi', booking: '12', milestone: 'Legal', amount: 1500, status: 'Overdue', bookingId: 'B1', execEmail: 'exe@x.com' })
+    const html = renderToStaticMarkup(createElement(CollectionsOverview, { store: { payments: rows } as never, onOpenCollections: () => undefined }))
+    expect(html).toContain('<span class="stat-label">Overdue</span><strong class="stat-value">₹1,500</strong>')
+    expect(html).toContain('Ravi')
+  })
+  it('shows the booking number when the buyer has no name', async () => {
+    fake.docs.set('crm_customers/C1', { applicants: [] })
+    const made = await charge('adm@x.com', { bookingId: 'B1', chargeType: 'Legal', amount: 5 })
+    expect(stored(made.id)[0]).toMatchObject({ customer: 'B-1' })
   })
 })

@@ -205,3 +205,16 @@ describe('email channel', () => {
     expect(candidates.map(c => [c.event, c.template.channel])).toEqual([['payment_due', 'email']])
   })
 })
+
+describe('payment reminders and cancelled bookings', () => {
+  it('sends none for a cancelled booking', async () => {
+    setup([tpl('pay', { triggers: [{ id: 'p', kind: 'payment_due', daysBefore: 3 }] })])
+    docs.set('crm_leads/L1', lead)
+    docs.set('crm_deals/D1', { customer: 'Asha Rao', phone: '9876543210', leadId: 'L1' })
+    docs.set('crm_payments/P1', { dealId: 'D1', bookingId: 'B-D1', due: '2026-12-22', status: 'Due' })
+    docs.set('crm_bookings/B-D1', { status: 'cancelled', archived: true })
+    expect(await enqueueReminders(db, NOW)).toBe(0)
+    docs.set('crm_bookings/B-D1', { status: 'confirmed' })
+    expect(await enqueueReminders(db, NOW)).toBe(1)
+  })
+})

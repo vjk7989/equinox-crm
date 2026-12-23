@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { withoutLapsed } from '../../functions/src/crm/demandLib'
 import { Badge } from '../ui/Badge'
 import { Banner } from '../ui/Banner'
 import { Button } from '../ui/Button'
@@ -138,11 +139,12 @@ export function Receivables() {
   const payments = useCollection('crm_payments', scope, () => mine)
   const receipts = useCollection('crm_receipts', scope, () => mine)
   const certs = useCollection('milestone_certs', 'all', () => [])
-  const retry = () => { payments.retry(); receipts.retry(); certs.retry() }
+  const bookings = useCollection('crm_bookings', scope, () => mine)
+  const retry = () => { payments.retry(); receipts.retry(); certs.retry(); bookings.retry() }
   if (!settings) return <Skeleton />
   return (
-    <ReceivablesView settings={settings} role={role.id} payments={payments.rows} receipts={receipts.rows} certs={certs.rows} retry={retry}
-      loading={payments.loading || receipts.loading || certs.loading} failed={payments.failed || receipts.failed || certs.failed}
+    <ReceivablesView settings={settings} role={role.id} payments={withoutLapsed(payments.rows, bookings.rows)} receipts={receipts.rows} certs={certs.rows} retry={retry}
+      loading={payments.loading || receipts.loading || certs.loading || bookings.loading} failed={payments.failed || receipts.failed || certs.failed || bookings.failed}
       onCertify={async payment => { const result = await certifyMilestone(String(payment.projectId), String(payment.rowKey)); return result.ok ? null : result.error }} />
   )
 }

@@ -1,4 +1,5 @@
 // The records behind each command centre figure, built from what the viewer may already read. The rules match functions/src/command/summary.ts.
+import { paymentName } from '../../functions/src/crm/listsLib'
 import { ledgerRowOf } from '../../functions/src/crm/approvalsLib'
 import { CLOSED_TASK_STATUSES } from '../../functions/src/crm/notifyLib'
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
@@ -74,7 +75,7 @@ export function dueItems(payments: Row[], deals: Row[], lists: Lists, tax: TaxCo
     const inRange = due !== '' && ('overdueBefore' in range ? due < range.overdueBefore : due >= range.from && due <= range.to)
     const waiting = row.needsCertification === true && !done.has(`${row.projectId}_${row.rowKey}`)
     if (balance <= 0 || !inRange || (certified !== undefined && certified === waiting)) return []
-    return [{ ...moneyItem(row, found, lists), label: String(row.milestone || 'Payment'), date: due, paise: balance, href: '#/payments' }]
+    return [{ ...moneyItem(row, found, lists), label: paymentName(row, lists.chargeTypes) || 'Payment', date: due, paise: balance, href: '#/payments' }]
   })
 }
 

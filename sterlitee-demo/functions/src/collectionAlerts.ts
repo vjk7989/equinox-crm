@@ -1,4 +1,6 @@
+import { paymentName } from './crm/listsLib'
 import './options'
+import { lapsedCheck } from './lapsed'
 import { createHash } from 'node:crypto'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
@@ -74,11 +76,12 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
   // Erased people stay named on their kept payment rows; the erase log says which customers and deals were theirs.
   const gone = new Set((await db.collection('privacy_log').get()).docs.flatMap(log => (log.data().erasedIds ?? []) as string[]))
   let created = 0
+  const lapsed = lapsedCheck(db)
   for (const item of open.docs) try {
     const row = item.data() ?? {}
     const balance = (Number(row.amount) || 0) - (Number(row.paid) || 0)
     const due = typeof row.due === 'string' ? row.due : ''
-    if (row.archived === true || balance <= 0 || !due || due >= today) continue
+    if (row.archived === true || balance <= 0 || !due || due >= today || await lapsed(row.bookingId)) continue
     // A milestone row that needs certification is not demandable, so not overdue, until it is certified.
     if (row.needsCertification === true && !(await db.doc(`milestone_certs/${row.projectId}_${row.rowKey}`).get()).exists) continue
     const owner = typeof row.execEmail === 'string' ? row.execEmail.trim().toLowerCase() : ''
@@ -91,7 +94,7 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
     created += await alertStaff(db, {
       id: `coll-overdue-${item.id}-${today}`, emails, kind: 'collection_overdue', now, sendAfter, customerId: typeof row.customerId === 'string' ? row.customerId : '',
       title: `Overdue payment: ${who}`,
-      body: `${who}: "${String(row.milestone ?? '')}" of ${pdfRupees(rupeesToPaise(balance))} was due on ${due} (${days} day${days === 1 ? '' : 's'} overdue).`,
+      body: `${who}: "${paymentName(row, settings.lists.chargeTypes)}" of ${pdfRupees(rupeesToPaise(balance))} was due on ${due} (${days} day${days === 1 ? '' : 's'} overdue).`,
       extra: { paymentId: item.id, bookingId: row.bookingId ?? '' },
     })
   } catch (error) {

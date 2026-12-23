@@ -84,3 +84,26 @@ describe('runCollectionAlerts', () => {
     expect(await mod.runCollectionAlerts(fake.current!.db as never, MORNING)).toBe(0)
   })
 })
+
+describe('cancelled bookings', () => {
+  it('raise no overdue alert, until restored', async () => {
+    const db = fake.current!.db as never
+    fake.current!.docs.set('crm_payments/D1-m1', row({ bookingId: 'B1' }))
+    for (const booking of [{ status: 'cancelled' }, { archived: true }]) {
+      fake.current!.docs.set('crm_bookings/B1', booking)
+      expect(await mod.runCollectionAlerts(db, MORNING)).toBe(0)
+    }
+    expect(outbox()).toHaveLength(0)
+    fake.current!.docs.set('crm_bookings/B1', { status: 'confirmed', archived: false })
+    expect(await mod.runCollectionAlerts(db, MORNING)).toBe(1)
+  })
+})
+
+describe('charge names in alerts', () => {
+  it('uses the admin label of the charge type as it is now', async () => {
+    fake.current!.docs.set('shared_documents/crm_settings', { doc: { lists: { chargeTypes: [{ id: 'Legal', label: 'Advocate fee', active: true }] } } })
+    fake.current!.docs.set('crm_payments/D1-m1', row({ kind: 'charge', chargeType: 'Legal', milestone: 'Legal' }))
+    await mod.runCollectionAlerts(fake.current!.db as never, MORNING)
+    expect(String(outbox()[0].body)).toContain('"Advocate fee"')
+  })
+})

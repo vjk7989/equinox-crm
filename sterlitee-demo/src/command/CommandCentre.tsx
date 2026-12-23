@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withoutLapsed } from '../../functions/src/crm/demandLib'
 import { where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { LayoutDashboard } from 'lucide-react'
@@ -74,7 +75,7 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
 
   const today = summary?.today ?? ''
   const nameOf = (address: string) => staff.find(person => person.email === address)?.name ?? address
-  const due = (title: string, range: DueRange, certified?: boolean): Figure => ({ title, needs: ['payments', 'certs'], build: found => (found.tax ? dueItems(found.payments, found.store.deals, lists, found.tax, found.certs, range, certified) : []) })
+  const due = (title: string, range: DueRange, certified?: boolean): Figure => ({ title, needs: ['payments', 'certs', 'bookings'], build: found => (found.tax ? dueItems(withoutLapsed(found.payments, found.bookings), found.store.deals, lists, found.tax, found.certs, range, certified) : []) })
   const liveLeads = (leads: Row[]) => leads.filter(lead => !isArchived(lead) && resolveStatus(lead.status, statuses).status?.isFinal !== true)
   const exceptionFigure = (id: string): Figure | undefined => {
     if (id === 'overdue-collections') return due(EXCEPTIONS[id], { overdueBefore: addDays(today, -command.overdueDays) })

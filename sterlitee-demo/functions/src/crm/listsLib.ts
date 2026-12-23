@@ -316,3 +316,11 @@ export function newCustomId(taken: Iterable<string> = [], random: () => number =
     if (!used.has(id)) return id
   }
 }
+
+// The name shown for a payment row. A charge is named as the admin labels its type now; the id only once the type is removed.
+export function paymentName(row: object, chargeTypes: readonly { id: string; label: string }[]): string {
+  const { kind, chargeType, milestone } = row as { kind?: unknown; chargeType?: unknown; milestone?: unknown }
+  if (kind !== 'charge') return String(milestone ?? '')
+  const id = String(chargeType ?? milestone ?? '')
+  return chargeTypes.find(item => item.id === id)?.label ?? id
+}

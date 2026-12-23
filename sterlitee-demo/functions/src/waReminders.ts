@@ -1,4 +1,5 @@
 import './options'
+import { lapsedCheck } from './lapsed'
 import { getFirestore, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { dealContext, leadContext, reminderCandidates, type PaymentInput, type Row, type VisitInput } from './waTriggerLib'
@@ -39,7 +40,9 @@ export async function enqueueReminders(db: Firestore, now = Date.now()): Promise
     const lead = leadId ? (await db.doc(`crm_leads/${leadId}`).get()).data() : undefined
     return { visit, lead: lead ? { ...lead, id: leadId } : null }
   }))
-  const unpaid = await unpaidPayments(db, now)
+  const lapsed = lapsedCheck(db)
+  const unpaid: QueryDocumentSnapshot[] = []
+  for (const doc of await unpaidPayments(db, now)) if (!(await lapsed(doc.data().bookingId))) unpaid.push(doc)
   const payments: PaymentInput[] = await Promise.all(unpaid.map(async doc => {
     const payment: Row = { ...doc.data(), id: doc.id }
     if (typeof payment.dealId === 'string' && payment.dealId) {

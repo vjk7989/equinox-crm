@@ -94,3 +94,31 @@ describe('demandDaily', () => {
     expect(demands()[0][1].reminders).toHaveLength(4)
   })
 })
+
+describe('a cancelled or archived booking owes nothing', () => {
+  const booking = (over: Record<string, unknown>) => fake.docs.set('crm_bookings/B1', { ...fake.docs.get('crm_bookings/B1'), ...over })
+  for (const [name, over] of [['cancelled', { status: 'cancelled' }], ['archived', { archived: true }]] as const) {
+    it(`${name}: no new demand and no reminder, payment rows untouched`, async () => {
+      booking(over)
+      expect(await runDemandDaily(fake.db, at('2026-12-20'))).toEqual({ demands: 0, reminders: 0 })
+      expect(demands()).toHaveLength(0)
+      expect(mails()).toHaveLength(0)
+      expect(fake.docs.get('crm_payments/P1')).toMatchObject({ status: 'Due', amount: 100000, paid: 0 })
+    })
+    it(`${name}: the open demand is closed with a reason and reminds no more`, async () => {
+      await runDemandDaily(fake.db, at('2026-12-20'))
+      booking(over)
+      expect(await runDemandDaily(fake.db, at('2026-12-22'))).toEqual({ demands: 0, reminders: 0 })
+      expect(mails()).toHaveLength(1)
+      expect(demands()[0][1]).toMatchObject({ status: 'cancelled', closedReason: 'Booking cancelled', closedAt: at('2026-12-22') })
+    })
+  }
+  it('a restored booking is demanded again', async () => {
+    await runDemandDaily(fake.db, at('2026-12-20'))
+    booking({ status: 'cancelled', archived: true })
+    await runDemandDaily(fake.db, at('2026-12-21'))
+    booking({ status: 'confirmed', archived: false })
+    expect(await runDemandDaily(fake.db, at('2026-12-22'))).toMatchObject({ demands: 1 })
+    expect(demands().map(([, demand]) => demand.status)).toEqual(['cancelled', 'open'])
+  })
+})

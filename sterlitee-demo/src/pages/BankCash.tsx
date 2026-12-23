@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { withoutLapsed } from '../../functions/src/crm/demandLib'
 import { Banner } from '../ui/Banner'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -22,6 +23,7 @@ export function BankCash({ onOpenSettings, canAct = true }: { onOpenSettings?: (
   const lines = useBankLines(accountId)
   const [tab, setTab] = useState<'reconcile' | 'cash'>('reconcile')
   const payments = useCollection('crm_payments', 'all', () => [])
+  const bookings = useCollection('crm_bookings', 'all', () => [])
   const certs = useCollection('milestone_certs', 'all', () => [])
   const bills = useCollection('crm_bills', 'all', () => [])
   const loans = useCollection('crm_loans', 'all', () => [])
@@ -39,7 +41,7 @@ export function BankCash({ onOpenSettings, canAct = true }: { onOpenSettings?: (
     if (result.ok) setNotice(`${result.data.suggested} of ${result.data.lines} unmatched lines have a suggestion.`); else setProblem(result.error)
   }
   const setUp = accounts.length > 0 && hasFormats
-  const cash = [payments, certs, bills, loans, items]
+  const cash = [payments, bookings, certs, bills, loans, items]
   return (
     <div>
       <h2>Bank and cash</h2>
@@ -59,7 +61,7 @@ export function BankCash({ onOpenSettings, canAct = true }: { onOpenSettings?: (
       </div>
       <ReconcilePanel lines={lines.rows} loading={lines.loading} failed={lines.failed} retry={lines.retry} canAct={canAct} onChanged={setNotice} />
       </>)}
-      {tab === 'cash' && <CashFlowPanel accounts={finance.bankAccounts} payments={payments.rows} certs={certs.rows} bills={bills.rows} loans={loans.rows} items={items.rows} entities={entities.filter(entity => !entity.archived)} loading={cash.some(live => live.loading)} failed={cash.some(live => live.failed)} retry={() => cash.forEach(live => live.retry())} canAct={canAct} onChanged={setNotice} />}
+      {tab === 'cash' && <CashFlowPanel accounts={finance.bankAccounts} payments={withoutLapsed(payments.rows, bookings.rows)} certs={certs.rows} bills={bills.rows} loans={loans.rows} items={items.rows} entities={entities.filter(entity => !entity.archived)} loading={cash.some(live => live.loading)} failed={cash.some(live => live.failed)} retry={() => cash.forEach(live => live.retry())} canAct={canAct} onChanged={setNotice} />}
       {importing && <BankImportDialog accounts={finance.bankAccounts} formats={finance.bankFormats} accountId={accountId} onClose={() => setImporting(false)} onDone={message => { setImporting(false); setNotice(message) }} />}
     </div>
   )

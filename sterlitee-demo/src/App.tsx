@@ -1,4 +1,5 @@
 // Page styles stay in the entry bundle, in this order, whichever page chunk loads first.
+import { paymentName } from '../functions/src/crm/listsLib'
 import './ui/display.css'
 import './ui/feedback.css'
 import './ui/controls.css'
@@ -123,7 +124,7 @@ const HrRouter = lazyPage(() => import('./hr/HrRouter').then(m => m.HrRouter))
 
 type Row = Record<string, any>
 type RowActions = { add: (row: Row) => void; patch: (id: string, changes: Row) => void; remove: (id: string) => void; patchMany?: (ids: string[], changes: Row) => void | Promise<void>; patchEach?: (changes: { id: string; changes: Row }[]) => void | Promise<void> }
-type Col = { key: string; label: string; hasValue?: (row: Row) => boolean; w?: number; list?: readonly ConfigItem[]; kind?: 'chip' | 'tags' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
+type Col = { key: string; label: string; charges?: Lists['chargeTypes']; hasValue?: (row: Row) => boolean; w?: number; list?: readonly ConfigItem[]; kind?: 'chip' | 'tags' | 'status' | 'money' | 'date' | 'datetime' | 'text' | 'num' | 'phone'; fmt?: (v: any, row: Row) => string }
 type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' | 'date' | 'datetime' | 'leadStatus' | 'lead'; options?: readonly string[]; labels?: Record<string, string>; def?: any; optional?: boolean }
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; statusLabels?: Record<string, string>; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
 
@@ -149,7 +150,7 @@ function buildCfgs(lists: Lists): { cfgs: Cfg[]; deals: Cfg } {
     cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
     fields: [{ key: 'lead', label: 'Lead', type: 'lead' }, listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
   { id: 'payments', label: 'Collections', singular: 'Payment', kind: 'payment', prefix: 'PM-', titleKey: 'customer', seed: [], statusKey: 'status', statusOpts: D.PAYMENT_STATUS,
-    cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'paid', label: 'Paid', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
+    cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones, charges: lists.chargeTypes }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'paid', label: 'Paid', w: 130, kind: 'money', fmt: v => inr(v) }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
     fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), listSel('milestone', 'Milestone', lists.milestones), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
   ]
   const deals: Cfg = { id: 'deals', label: 'Deals', singular: 'Deal', kind: 'deal', prefix: 'D-', titleKey: 'customer', seed: [], statusKey: 'stage', statusOpts: ids(lists.dealStages), statusLabels: labelMap(lists.dealStages),
@@ -180,6 +181,7 @@ function cell(c: Col, row: Row) {
   if (c.kind === 'chip') {
     if (isBlank(row[c.key])) return <span className="muted">–</span>
     const id = String(row[c.key])
+    if (c.charges && row.kind === 'charge') return <Chip v={paymentName(row, c.charges)} />
     // Admin-chosen colours win; otherwise the colour a status always had, keyed by its id so renaming a label does not change it.
     return <Chip v={labelOf(c.list ?? [], id)} color={c.list ? colorOf(c.list, id) ?? chipColor(id) : undefined} />
   }
@@ -590,7 +592,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
     let out = viewRows.filter(r => matchesCustomFilters(r, filterDefs, customFilter) && (!status || (cfg.id === 'leads' ? resolveStatus(r.status, statuses).id : r[cfg.statusKey!]) === status) && (!s || Object.values(r).some(v => String(v).toLowerCase().includes(s))))
     if (sort) {
       const column = cfg.cols.find(c => c.key === sort.k)
-      const value = (row: Row) => (sort.k === 'score' ? scoreRank(row) : column?.kind === 'chip' && column.list && !isBlank(row[sort.k]) ? labelOf(column.list, row[sort.k]) : row[sort.k])
+      const value = (row: Row) => (sort.k === 'score' ? scoreRank(row) : column?.charges && row.kind === 'charge' ? paymentName(row, column.charges) : column?.kind === 'chip' && column.list && !isBlank(row[sort.k]) ? labelOf(column.list, row[sort.k]) : row[sort.k])
       out = sortRows(out, sort, value, sort.k === 'budget' || column?.kind === 'money' || column?.kind === 'num')
     }
     if (!sort && phone && cfg.id === 'visits') {

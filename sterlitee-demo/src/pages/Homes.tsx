@@ -1,4 +1,8 @@
+import { useCrmSettings } from '../crm/crmSettings'
+import { paymentName } from '../../functions/src/crm/listsLib'
 import { useState, type ReactNode } from 'react'
+import { useCollection } from '../crm/receivablesClient'
+import { withoutLapsed } from '../../functions/src/crm/demandLib'
 import { Check, X, ShieldCheck, Sun, Wallet, Briefcase, Plus, ShieldAlert, Lock, Pencil, Trash2, Clock } from 'lucide-react'
 import * as D from '../data'
 import { inr, inrShort, fmtDate, fmtDT, fmtStamp } from '../data/util'
@@ -148,21 +152,26 @@ export function MyDay({ store, role }: { store: Store; role: Role }) {
 }
 
 export function CollectionsOverview({ store, onOpenCollections }: { store: Store; onOpenCollections: () => void }) {
-  const sum = (status: string, key: 'amount' | 'paid') => store.payments.filter(p => p.status === status).reduce((s, p) => s + p[key], 0)
-  const overdue = store.payments.filter(p => p.status === 'Overdue').sort((a, b) => a.due.localeCompare(b.due))
+  const bookings = useCollection('crm_bookings', 'all', () => [])
+  const { chargeTypes } = useCrmSettings().lists
+  // Money already received stays counted; a cancelled booking's instalments are no longer due.
+  const payments = [...store.payments.filter(p => p.status === 'Paid'), ...withoutLapsed(store.payments.filter(p => p.status !== 'Paid'), bookings.rows)]
+  const sum = (status: string, key: 'amount' | 'paid') => payments.filter(p => p.status === status).reduce((s, p) => s + p[key], 0)
+  const overdue = payments.filter(p => p.status === 'Overdue').sort((a, b) => a.due.localeCompare(b.due))
   const today = istToday()
   const daysLate = (due: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(due)) / 86_400_000)) || 0
   const overdueTotal = sum('Overdue', 'amount')
-  const cards = [['Collected', inr(sum('Paid', 'paid')), 'received to date'], ['Due', inr(sum('Due', 'amount')), `${store.payments.filter(p => p.status === 'Due').length} upcoming milestones`], ['Overdue', inr(overdueTotal), `${overdue.length} milestones past due`]]
+  const cards = [['Collected', inr(sum('Paid', 'paid')), 'received to date'], ['Due', inr(sum('Due', 'amount')), `${payments.filter(p => p.status === 'Due').length} upcoming milestones`], ['Overdue', inr(overdueTotal), `${overdue.length} milestones past due`]]
   return (<>
     <TopBar title="Collections Overview" icon={<Wallet size={16} />}><button className="btn" onClick={onOpenCollections}>All collections</button></TopBar>
     <div className="pad">
+      {bookings.failed && <Banner tone="warn">Cancelled bookings could not be checked, so Due and Overdue may include money nobody owes.</Banner>}
       <div className="kpis stat-grid">{cards.map(c => <StatTile key={c[0]} label={c[0]} value={c[1]} note={c[2]} />)}</div>
       <div className="panel"><h3>Overdue payments</h3>
         <div className="co-table"><div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Amount</th></tr></thead>
-          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={p.milestone} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table></div></div>
+          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={paymentName(p, chargeTypes)} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.amount)}</td></tr>)}</tbody></table></div></div>
         {overdue.length > 0 && <div className="co-cards">
-          {overdue.map(p => <button type="button" className="mem co-card" key={p.id} onClick={onOpenCollections}><div><b>{p.customer}</b><small>{p.milestone} · {p.booking}</small></div><span className="co-amt"><b>{inr(p.amount)}</b><small>{daysLate(p.due)} {daysLate(p.due) === 1 ? 'day' : 'days'} overdue</small></span></button>)}
+          {overdue.map(p => <button type="button" className="mem co-card" key={p.id} onClick={onOpenCollections}><div><b>{p.customer}</b><small>{paymentName(p, chargeTypes)} · {p.booking}</small></div><span className="co-amt"><b>{inr(p.amount)}</b><small>{daysLate(p.due)} {daysLate(p.due) === 1 ? 'day' : 'days'} overdue</small></span></button>)}
           <div className="mem co-total"><div><b>Total overdue</b></div><span className="co-amt"><b>{inr(overdueTotal)}</b></span></div>
         </div>}
         {!overdue.length && <EmptyState message="Nothing overdue." />}</div>

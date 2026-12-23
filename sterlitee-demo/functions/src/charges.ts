@@ -43,8 +43,13 @@ export const addCharge = onCall(async request => {
   if (booking.status === 'cancelled') throw new HttpsError('failed-precondition', 'The booking is cancelled')
   const resolved = resolveTags(settings, { projectId: booking.projectId, unitId: booking.unitId })
   if (!resolved.ok) throw new HttpsError('failed-precondition', resolved.error)
+  // The Collections screens drop a row with no customer, so it carries the same names as a deal's instalments.
+  const [customer, unit] = await Promise.all([db.doc(`crm_customers/${String(booking.customerId || '-')}`).get(), db.doc(`crm_units/${String(booking.unitId || '-')}`).get()])
+  const applicants = (customer.data()?.applicants ?? []) as { name?: string }[]
   const ref = db.collection('crm_payments').doc()
   await ref.set({
+    dealId: String(booking.dealId ?? ''), booking: text(unit.data()?.unitNo, 40) || String(booking.dealId ?? ''), customer: text(applicants[0]?.name, 120) || String(booking.number || bookingId),
+    execEmail: String(booking.execEmail ?? ''),
     kind: 'charge', chargeType: chargeType.id, milestone: chargeType.id, bookingId, customerId: booking.customerId ?? null, ...resolved.tags, ...(track ? { track } : {}),
     due: dueOn, amount: amountPaise / 100, paid: 0, paidPaise: 0, status: dueOn < today ? 'Overdue' : 'Due', note: text(data.note, 300),
     createdBy: actor.email, created: FieldValue.serverTimestamp(), archived: false,

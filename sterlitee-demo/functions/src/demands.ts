@@ -5,6 +5,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { ledgerRowOf } from './crm/approvalsLib'
 import { dueReminders, planDemand, type DemandRow } from './crm/demandLib'
+import { lapsedCheck } from './lapsed'
 import { entityOfProject } from './crm/entityLib'
 import { formatDateIst } from './crm/documentLib'
 import { pdfRupees } from './crm/moneyLib'
@@ -91,8 +92,10 @@ export async function createDemands(db: Firestore, settings: CollectionSettings,
   const byId = new Map<string, { row: Row; ledgerBalance: number }>()
   const rows: DemandRow[] = []
   const certified: string[] = []
+  const lapsed = lapsedCheck(db)
   for (const doc of open) {
     const row = doc.data() as Row
+    if (await lapsed(row.bookingId)) continue
     const ledger = ledgerRowOf(doc.id, row)
     const balancePaise = Math.max(0, ledger.amountPaise - (ledger.paidPaise ?? 0))
     const key = text(row.rowKey, 200)
@@ -117,10 +120,11 @@ export async function createDemands(db: Firestore, settings: CollectionSettings,
 const sha = (value: string) => createHash('sha1').update(value).digest('hex')
 
 // One mail per offset. Reminders that fell due while nothing ran are marked sent without mailing; only the latest goes out.
-// A demand whose rows are all paid is closed and sends nothing more.
+// A demand whose rows are all paid, or whose booking is cancelled or archived, is closed and sends nothing more.
 export async function sendReminders(db: Firestore, settings: CollectionSettings, now = Date.now()): Promise<number> {
   const today = istToday(now)
   let queued = 0
+  const lapsed = lapsedCheck(db)
   for (const doc of (await db.collection('crm_demands').where('status', '==', 'open').get()).docs) {
     const demand = doc.data() as Row
     const paymentIds = (demand.paymentIds ?? []) as string[]
@@ -132,6 +136,10 @@ export async function sendReminders(db: Firestore, settings: CollectionSettings,
     }, 0))
     if (outstanding <= 0) {
       await db.doc(`crm_demands/${doc.id}`).update({ status: 'paid', paidAt: now })
+      continue
+    }
+    if (await lapsed(demand.bookingId)) {
+      await db.doc(`crm_demands/${doc.id}`).update({ status: 'cancelled', closedReason: 'Booking cancelled', closedAt: now })
       continue
     }
     const sent = (demand.reminders ?? []) as string[]

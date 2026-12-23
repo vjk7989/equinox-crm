@@ -1,4 +1,6 @@
+import { paymentName } from '../../../functions/src/crm/listsLib'
 import { useState } from 'react'
+import { isLapsed } from '../../../functions/src/crm/demandLib'
 import { where } from 'firebase/firestore'
 import { Badge } from '../../ui/Badge'
 import { Banner } from '../../ui/Banner'
@@ -22,7 +24,9 @@ export const totalsOf = (payments: Row[], tax?: TaxContext) => payments.filter(p
   return { billed: sum.billed + row.billed, received: sum.received + row.received, balance: sum.balance + row.balance }
 }, { billed: 0, received: 0, balance: 0 })
 
-export function CollectionsView({ booking, settings, role: person, payments, receipts, loading, failed, retry }: ViewProps) {
+export function CollectionsView({ booking, settings, role: person, payments: rows, receipts, loading, failed, retry }: ViewProps) {
+  // Named once here, for the schedule and both receipt dialogs.
+  const payments = rows.map(payment => ({ ...payment, milestone: paymentName(payment, settings.lists.chargeTypes) || payment.id }))
   const [recording, setRecording] = useState(false)
   const [cancelling, setCancelling] = useState<Row | null>(null)
   const [reason, setReason] = useState('')
@@ -34,7 +38,9 @@ export function CollectionsView({ booking, settings, role: person, payments, rec
   const role = person.id
   const canRecord = mayDo(role, 'recordReceipt', settings.bookings)
   const tax = taxContextOf(settings)
+  const lapsed = isLapsed(booking)
   const totals = totalsOf(payments, tax)
+  if (lapsed) totals.balance = 0
   const advanceLeft = receipts.reduce((sum, receipt) => sum + advanceLeftOf(receipt), 0)
 
   const sendCancel = async () => {
@@ -62,10 +68,10 @@ export function CollectionsView({ booking, settings, role: person, payments, rec
     } }] : []),
   ]
   const schedule: DataColumn<Row>[] = [
-    { key: 'milestone', header: 'Milestone', render: payment => String(payment.milestone ?? payment.id) },
+    { key: 'milestone', header: 'Milestone', render: payment => String(payment.milestone) },
     { key: 'due', header: 'Due', render: payment => String(payment.due ?? '') },
     { key: 'amount', header: 'Amount', render: payment => inr(grossRow(payment, tax).billed / 100) },
-    { key: 'balance', header: 'Balance', render: payment => inr(grossRow(payment, tax).balance / 100) },
+    { key: 'balance', header: 'Balance', render: payment => inr((lapsed ? 0 : grossRow(payment, tax).balance) / 100) },
   ]
 
   return (

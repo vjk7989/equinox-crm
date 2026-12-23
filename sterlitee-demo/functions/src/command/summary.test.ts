@@ -119,3 +119,15 @@ describe('command summary', () => {
     expect(sanitizeCommand({ windows: [0, 'x'], cacheMinutes: 0, blocks: { people: [] } })).toMatchObject({ windows: [30, 60, 90], cacheMinutes: 15, blocks: { people: [] } })
   })
 })
+
+describe('command summary and cancelled bookings', () => {
+  it('counts no dues for a cancelled or archived booking; money received stays', async () => {
+    set('crm_bookings/B-arch', { archived: true })
+    set('crm_payments/P1', { amount: 1000, paid: 200, due: '2026-12-01', bookingId: 'B-D3' })
+    set('crm_payments/P2', { amount: 500, due: '2027-01-10', bookingId: 'B-arch' })
+    const out = await run('admin')
+    expect(out.collections).toMatchObject({ overduePaise: 0, overdueCount: 0 })
+    expect(out.collections.windows[0]).toMatchObject({ collectedPaise: 700, duePaise: 0 })
+    expect(out.exceptions[0]).toEqual({ id: 'overdue-collections', count: 0, paise: 0 })
+  })
+})

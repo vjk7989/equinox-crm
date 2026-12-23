@@ -1,5 +1,6 @@
 // Server totals for the command centre (R6.1). Every block holds only what the caller's role and team scope may already read.
 import '../options'
+import { withoutLapsed } from '../crm/demandLib'
 import { createHash } from 'node:crypto'
 import { getFirestore, type Firestore, type Query } from 'firebase-admin/firestore'
 import { onCall } from 'firebase-functions/v2/https'
@@ -97,7 +98,9 @@ export async function buildSummary(db: Firestore, actor: Actor, now = new Date()
   const due = once(async (): Promise<ForecastRow[]> => {
     if (paymentScope === 'none') return []
     const payments = db.collection('crm_payments')
-    const [rows, certs] = await Promise.all([read(paymentScope === 'own' ? payments.where('execEmail', '==', email) : payments), read(db.collection('milestone_certs'))])
+    const [all, certs, off, archived] = await Promise.all([read(paymentScope === 'own' ? payments.where('execEmail', '==', email) : payments), read(db.collection('milestone_certs')),
+      cancelled(), read(db.collection('crm_bookings').where('archived', '==', true))])
+    const rows = withoutLapsed(all, [...off, ...archived])
     const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
     const tax = sanitizeFinance(doc.finance)
     const taxable = lists.chargeTypes.filter(item => item.taxable).map(item => item.id)

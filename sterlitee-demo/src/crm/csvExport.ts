@@ -1,3 +1,4 @@
+import { paymentName } from '../../functions/src/crm/listsLib'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 import type { ExportDatasetId } from './crmSettings'
@@ -89,7 +90,7 @@ export const paymentColumns = (labels: ExportLabels): CsvColumn<Payment>[] => {
   { header: 'ID', value: payment => payment.id },
   { header: 'Booking', value: payment => payment.booking },
   { header: 'Customer', value: payment => payment.customer },
-  { header: 'Milestone', value: payment => (payment.milestone ? labelOf(lists.milestones, payment.milestone) : '') },
+  { header: 'Milestone', value: payment => (payment.kind === 'charge' ? paymentName(payment, lists.chargeTypes) : payment.milestone ? labelOf(lists.milestones, payment.milestone) : '') },
   { header: 'Due date', value: payment => payment.due },
   { header: 'Amount', value: payment => amount(payment.amount) },
   { header: 'Paid', value: payment => amount(payment.paid) },

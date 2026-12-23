@@ -44,9 +44,9 @@ const documentsWith = (loaded: readonly string[], roleId = 'admin') => ({
   ...Object.fromEntries(RECORD_IDS.map(id => [id, loaded.includes(id) ? RECORD_STORES[id].fromRemote({ added: ROWS[id] }) : RECORD_STORES[id].empty])),
 })
 
-const render = (hash: string, options: { rows?: readonly string[]; loaded?: readonly string[]; roleId?: string } = {}) => new Promise<string>((resolve, reject) => {
+const render = (hash: string, options: { rows?: readonly string[]; loaded?: readonly string[]; roleId?: string; documents?: object } = {}) => new Promise<string>((resolve, reject) => {
   const loaded = options.loaded ?? RECORD_IDS
-  state.documents = documentsWith(options.rows ?? loaded, options.roleId)
+  state.documents = { ...documentsWith(options.rows ?? loaded, options.roleId), ...options.documents }
   state.loaded = new Set(loaded)
   state.needed = []
   vi.stubGlobal('location', { hash: '#/' + hash, reload: () => undefined })
@@ -139,4 +139,19 @@ describe('R1.2 long lists', () => {
     expect(html).toContain('LeadPerson60')
     expect(html).not.toContain('not found')
   }, 60000)
+})
+
+describe('a charge row is named by the admin label of its type', () => {
+  const charge = { id: 'C1', booking: 'D1', customer: 'ChargePerson', kind: 'charge', chargeType: 'Legal', milestone: 'Legal', due: '2026-01-01', amount: 5000, paid: 0, status: 'Overdue' }
+  const settings = DOCUMENT_SPECS.crm_settings.empty
+  const typed = (id: string, label: string) => ({ crm_settings: { ...settings, lists: { ...settings.lists, chargeTypes: [{ id, label, active: true, taxable: true }] } } })
+  const named = typed('Legal', 'Advocate fee')
+  beforeAll(() => { ROWS.payments.push(charge) })
+  afterAll(() => { ROWS.payments.pop() })
+  it.each([['payments', 'accounts'], ['collections-overview', 'accounts']])('%s', async (hash, roleId) => {
+    expect(visible(await render(hash, { roleId, documents: named }))).toContain('Advocate fee')
+  })
+  it('a removed type shows its id', async () => {
+    expect(visible(await render('payments', { roleId: 'accounts', documents: typed('Other', 'Other') }))).toContain('Legal')
+  })
 })

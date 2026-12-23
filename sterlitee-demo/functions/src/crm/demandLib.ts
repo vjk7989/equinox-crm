@@ -54,3 +54,11 @@ export function dueReminders(demandId: string, dueOn: string, offsets: ReminderO
     .map((r) => ({ ...r, key: reminderKey(demandId, r.offset) }))
     .filter((r) => !sent.has(r.key))
 }
+
+// A cancelled or archived booking owes nothing, as the booking stands now; its rows stay for the accounts.
+export const isLapsed = (booking: { status?: unknown; archived?: unknown } | undefined) => booking?.status === 'cancelled' || booking?.archived === true
+
+export function withoutLapsed<T extends object>(payments: T[], bookings: Record<string, unknown>[]): T[] {
+  const off = new Set(bookings.filter(isLapsed).map(booking => booking.id))
+  return payments.filter(payment => !off.has((payment as { bookingId?: unknown }).bookingId))
+}

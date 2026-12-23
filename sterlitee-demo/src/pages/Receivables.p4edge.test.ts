@@ -301,13 +301,15 @@ describe('U8 executive filtering', () => {
 
   const OWN = [{ field: 'execEmail', op: '==', value: 'ravi@sterlitee.com' }]
 
-  it('executives query payments and receipts by execEmail == and do not load bookings', () => {
+  it('executives query payments and receipts by execEmail == and bookings in the same scope', () => {
     run()
     expect(live.calls.find(item => item.name === 'crm_payments')!.constraints()).toEqual(OWN)
     expect(receiptCalls()).toHaveLength(1)
     expect(receiptCalls()[0].constraints()).toEqual(OWN)
     expect(receiptCalls()[0].enabled).not.toBe(false)
-    expect(live.calls.some(item => item.name === 'crm_bookings')).toBe(false)
+    const bookings = live.calls.find(item => item.name === 'crm_bookings')!
+    expect(bookings.constraints()).toEqual(OWN)
+    expect(bookings.key).toBe(live.calls.find(item => item.name === 'crm_payments')!.key)
   })
 
   it('manager and accounts query receipts and payments unfiltered', () => {
@@ -317,7 +319,7 @@ describe('U8 executive filtering', () => {
       run()
       expect(receiptCalls()[0].constraints()).toEqual([])
       expect(live.calls.find(item => item.name === 'crm_payments')!.constraints()).toEqual([])
-      expect(live.calls.some(item => item.name === 'crm_bookings')).toBe(false)
+      expect(live.calls.find(item => item.name === 'crm_bookings')!.constraints()).toEqual([])
     }
   })
 

@@ -189,8 +189,8 @@ describe('the list of requests', () => {
     put('partner_keys/phone-9876543210', { phoneKey: PHONE })
     const { id } = await ask()
     const shown = await call(erase.privacyRequestGet, 'two@x.com', { id })
-    expect(shown.kept).toEqual(['partner_keys/phone-9876543210'])
-    expect(shown.keptReasons).toEqual({ 'partner_keys/phone-9876543210': expect.stringContaining('commission') })
+    expect(shown.kept).toEqual(['partner_keys/phone-9876543210', 'wa_optouts/9876543210'])
+    expect(shown.keptReasons).toEqual({ 'partner_keys/phone-9876543210': expect.stringContaining('commission'), 'wa_optouts/9876543210': expect.stringContaining('no message is ever sent') })
   })
 })
 

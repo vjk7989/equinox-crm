@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildInterviewTask, checkInterview, interviewTitle, offerState, type InterviewInput } from './interviews'
+import { ROLES, type PageId } from '../auth/roles'
+import { buildInterviewTask, checkInterview, interviewSaved, interviewTaskWrite, interviewTitle, offerState, type InterviewInput } from './interviews'
 
 const NOW = Date.parse('2026-12-17T04:00:00.000Z')
 const INPUT: InterviewInput = { round: 'Technical round', start: '2026-12-18T05:00:00.000Z', minutes: 45, interviewerName: 'Priya', crmName: 'Priya' }
@@ -94,5 +95,30 @@ describe('offerState', () => {
     [{ status: 'withdrawn' }, 'none'],
   ])('%j on 2026-12-17 -> %s', (offer, state) => {
     expect(offerState(offer, '2026-12-17')).toBe(state)
+  })
+})
+
+describe('interviewTaskWrite', () => {
+  const built = buildInterviewTask({ name: 'Asha Rao', position: 'Sales Executive' }, INPUT, HIDE, NOW) as Record<string, string | number>
+
+  it('gives the task to the interviewer by sign-in address, with the same text', () => {
+    expect(interviewTaskWrite(built, [{ name: 'Priya', email: 'Priya@sterlitee.com' }], 'Hr@sterlitee.com')).toEqual({
+      docId: built.id,
+      fields: { title: 'Interview with Asha Rao (Technical round)', kind: 'meeting', leadId: '', lead: '', exec: 'Priya', execEmail: 'priya@sterlitee.com', teamEmails: ['priya@sterlitee.com'], updatedBy: 'hr@sterlitee.com', start: INPUT.start, end: '2026-12-18T05:45:00.000Z', status: 'Open', notes: '', calSync: '' },
+    })
+  })
+
+  it('writes nothing for an interviewer with no sign-in', () => {
+    expect(interviewTaskWrite(built, [{ name: 'Kiran', email: 'kiran@sterlitee.com' }], 'hr@sterlitee.com')).toBeNull()
+  })
+})
+
+describe('interviewSaved', () => {
+  it('asks to tell an interviewer whose role has no Tasks or My Day page', () => {
+    const custom = (id: string, view: PageId[]) => ({ id, label: id, person: '', email: '', description: '', home: view[0], view, create: [], ownOnly: false, builtIn: false })
+    const roles = [...ROLES, custom('panel', ['hr-recruitment']), custom('site', ['tasks'])]
+    const say = (roleId: string) => interviewSaved('Priya', 'priya@sterlitee.com', { roles, users: [{ name: 'Priya', email: 'Priya@sterlitee.com', roleId, status: 'Active', builtIn: false }] })
+    for (const roleId of ['admin', 'manager', 'executive', 'site']) expect(say(roleId), roleId).toBe("Interview scheduled and added to the interviewer's calendar")
+    for (const roleId of ['hr', 'accounts', 'panel']) expect(say(roleId), roleId).toBe('Interview saved. Priya has no task list in the CRM, so please tell them yourself.')
   })
 })

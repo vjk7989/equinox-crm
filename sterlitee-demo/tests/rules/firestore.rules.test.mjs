@@ -97,11 +97,13 @@ describe('verified but not allowlisted', () => {
 })
 
 describe('listed member', () => {
-  it('reads and writes the leads document', async () => {
+  it('reads and writes an ordinary document, not the old record arrays', async () => {
     const db = verified(MEMBER)
-    await assertSucceeds(getDoc(doc(db, 'shared_documents', 'leads')))
-    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'leads'), { version: 2 }))
-    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'inventory'), { version: 1 }))
+    await assertSucceeds(getDoc(doc(db, 'shared_documents', 'appearance')))
+    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'appearance'), { version: 2 }))
+    await assertFails(getDoc(doc(db, 'shared_documents', 'leads')))
+    await assertFails(setDoc(doc(db, 'shared_documents', 'leads'), { version: 2 }))
+    await assertFails(setDoc(doc(db, 'shared_documents', 'inventory'), { version: 1 }))
   })
 
   it('reads but cannot write the access document', async () => {
@@ -127,8 +129,8 @@ describe('listed member', () => {
 
   it('works with a mixed-case token email', async () => {
     const db = verified('Member@Example.COM')
-    await assertSucceeds(getDoc(doc(db, 'shared_documents', 'leads')))
-    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'leads'), { version: 3 }))
+    await assertSucceeds(getDoc(doc(db, 'shared_documents', 'appearance')))
+    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'appearance'), { version: 3 }))
     await assertSucceeds(getDoc(doc(db, 'allowlist', MEMBER)))
   })
 })
@@ -299,10 +301,10 @@ describe('shared_documents/rates (admin-only write)', () => {
     await assertSucceeds(setDoc(doc(verified(OWNER), 'shared_documents', 'rates'), { version: 3 }))
   })
 
-  it('look-alike ids are not admin-only: listed member writes leads, inventory and "rates2"', async () => {
+  it('look-alike ids are not admin-only: listed member writes "leads2", "inventory2" and "rates2"', async () => {
     const db = verified(MEMBER)
-    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'leads'), { version: 5 }))
-    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'inventory'), { version: 5 }))
+    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'leads2'), { version: 5 }))
+    await assertSucceeds(setDoc(doc(db, 'shared_documents', 'inventory2'), { version: 5 }))
     await assertSucceeds(setDoc(doc(db, 'shared_documents', 'rates2'), { version: 1 }))
   })
 

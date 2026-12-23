@@ -44,14 +44,17 @@ service cloud.firestore {
     function managesRow(data) { return listed() && data.managerEmail == email(); }
 
     match /shared_documents/{id} {
-      allow read: if listed();
+      allow read: if listed() && (!oldRecords(id) || admin());
       allow write: if listed()
         && id != 'dashboard_summary'
+        && (!oldRecords(id) || admin())
         && (!(id in ['access', 'rates', 'crm_settings', 'lead_import', 'questionnaire']) || admin())
         && (id != 'hr_settings' || hrStaff())
         && (!(id in ['lead_settings', 'templates']) || admin() || myRole() in settingsRoles(id))
         && (id != 'crm_settings' || teamScopeReady());
     }
+    // The arrays records lived in before they moved to crm_*. They still hold people, whoever's they are now.
+    function oldRecords(id) { return id in ['leads', 'deals', 'visits', 'tasks', 'payments', 'inventory', 'cp_empanelments']; }
     // Team-only roles see only stamped rows, so the setting stays off until the visibleTo backfill (m20) has written its marker.
     function teamScopeReady() {
       return request.resource == null || request.resource.data.get('doc', {}).get('security', {}).get('teamOnlyRoles', []).size() == 0
@@ -200,16 +203,21 @@ service cloud.firestore {
     // A team member reads the task, whatever their role or team scope. Comments and history follow the task.
     function readsTask(data) { return readsRow(data) || (listed() && email() in data.get('teamEmails', [])); }
     // Written by the task and workflow callables only: a browser must not be able to skip approval or dependencies.
-    function taskServerKeys() { return ['dependsOn', 'approvalRequired', 'approvalId', 'closedBy', 'recurrenceId', 'workflowRunId', 'workflowStep', 'closePending']; }
+    function taskServerKeys() { return ['dependsOn', 'approvalRequired', 'approvalId', 'closedBy', 'recurrenceId', 'workflowRunId', 'workflowStep', 'closePending', 'eraseMark']; }
     // A task that needs approval or waits on others is closed by the taskClose callable.
     function closeOk(before, after) {
       return after.get('status', '') != 'Done' || before.get('status', '') == 'Done'
         || (before.get('approvalRequired', false) != true && before.get('dependsOn', []).size() == 0);
     }
+    // Whoever writes hr_candidates may also give an interviewer the interview, and nothing else.
+    function interviewOk(data) {
+      return hrStaff() && data.keys().hasOnly(['title', 'kind', 'leadId', 'lead', 'exec', 'execEmail', 'teamEmails', 'start', 'end', 'status', 'notes', 'calSync', 'created', 'updatedBy'])
+        && data.kind == 'meeting' && data.leadId == '' && data.lead == '' && data.teamEmails == [data.execEmail] && data.updatedBy == email();
+    }
     match /crm_tasks/{id} {
       allow read: if readsTask(resource.data);
-      allow create: if crmWriter() && createOk(request.resource.data) && ownsTarget(request.resource.data)
-        && !request.resource.data.keys().hasAny(taskServerKeys());
+      allow create: if (crmWriter() && ownsTarget(request.resource.data) || interviewOk(request.resource.data))
+        && createOk(request.resource.data) && !request.resource.data.keys().hasAny(taskServerKeys());
       allow update: if crmWriter() && ownsTarget(resource.data) && ownsTarget(request.resource.data) && teamWrites(resource.data) && updateOk(resource.data, request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(taskServerKeys()) && closeOk(resource.data, request.resource.data);
       // Tasks are archived, never deleted.

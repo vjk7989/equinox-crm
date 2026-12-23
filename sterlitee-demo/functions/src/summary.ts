@@ -1,5 +1,5 @@
 import './options'
-import { getFirestore, type Firestore } from 'firebase-admin/firestore'
+import { FieldPath, getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { sanitizeLists } from './crm/listsLib'
@@ -7,6 +7,7 @@ import { isArchivedLead } from './archived'
 import { isFinalLeadFor } from './crm/finalStatuses'
 import { onlyScoreChanged } from './crm/scoringLib'
 import { computeKpis, sanitizeDashboard } from './crm/summaryLib'
+import { istDate } from './googleAdsLib'
 
 const SUMMARY_PATH = 'shared_documents/dashboard_summary'
 
@@ -47,4 +48,13 @@ export const summaryOnDeal = onChange('crm_deals/{id}')
 export const summaryOnUnit = onChange('crm_units/{id}')
 export const summaryOnVisit = onChange('crm_visits/{id}')
 
-export const summaryNightly = onSchedule({ schedule: '30 2 * * *', timeZone: 'Asia/Kolkata', retryCount: 0, memory: '512MiB' }, async () => recomputeSummary(getFirestore(), { reconcile: true }))
+// Each day of wa_stats holds the numbers messaged that day; the sending limit reads today's only.
+export async function purgeWaStats(db: Firestore, now = new Date()): Promise<void> {
+  const old = await db.collection('wa_stats').where(FieldPath.documentId(), '<', istDate(new Date(now.getTime() - 7 * 86_400_000))).get()
+  await Promise.all(old.docs.map(day => day.ref.delete()))
+}
+
+export const summaryNightly = onSchedule({ schedule: '30 2 * * *', timeZone: 'Asia/Kolkata', retryCount: 0, memory: '512MiB' }, async () => {
+  await purgeWaStats(getFirestore())
+  await recomputeSummary(getFirestore(), { reconcile: true })
+})

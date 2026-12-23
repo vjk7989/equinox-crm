@@ -9,10 +9,14 @@ const KINDS: Record<string, [string, string, string]> = {
   wa_messages: ['WhatsApp messages', 'WhatsApp message', 'WhatsApp messages'], wa_outbox: ['Queued WhatsApp', 'queued WhatsApp', 'queued WhatsApps'], mail_outbox: ['Queued email', 'queued email', 'queued emails'],
   gre_checkins: ['Front desk visits', 'front desk visit', 'front desk visits'], partner_registrations: ['Partner registrations', 'partner registration', 'partner registrations'],
   partner_keys: ['Partner claims', 'partner claim', 'partner claims'], meta_leads: ['Meta ad leads', 'Meta ad lead', 'Meta ad leads'], questionnaire_responses: ['Questionnaires', 'questionnaire', 'questionnaires'],
+  task_recurrences: ['Repeating tasks, stopped', 'repeating task', 'repeating tasks'],
+  'crm_deals/negotiations': ['Negotiation notes', 'negotiation note', 'negotiation notes'],
   wa_bot_sessions: ['WhatsApp bot chats', 'WhatsApp bot chat', 'WhatsApp bot chats'], privacy_consents: ['Consent history', 'consent record', 'consent records'],
 }
 // A kind with no entry is still said in words.
-const kind = (collection: string): [string, string, string] => {
+const kind = (path: string): [string, string, string] => {
+  // A record under another is "parent/id/child"; its kind is the two names.
+  const collection = path.replace(/\/[^/]+\//, '/')
   if (KINDS[collection]) return KINDS[collection]
   const words = collection.replace(/^crm_/, '').replace(/_/g, ' ')
   return [words.charAt(0).toUpperCase() + words.slice(1), `${words} record`, `${words} records`]
@@ -46,7 +50,7 @@ export function mergedSentence(merged: { name: string; on: string }[]): string {
 }
 
 // These ids hold the phone number itself, so they are counted but never shown.
-const NUMBERED = new Set(['partner_keys', 'wa_bot_sessions'])
+const NUMBERED = new Set(['partner_keys', 'wa_bot_sessions', 'wa_optouts'])
 
 const FIELDS: Record<string, string> = {
   phoneKey: 'phone', altPhone: 'alternate phone', altPhoneKey: 'alternate phone', emailKey: 'email', custom: 'extra fields', lossReason: 'reason lost',

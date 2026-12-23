@@ -7,6 +7,7 @@ import type { Actor } from '../hr/auth'
 import { EARLIER_UNKNOWN } from '../crm/mergeLib'
 import { MERGE_CHILDREN } from '../mergeLeads'
 import { goneEmails } from '../tasks/access'
+import { keptElsewhere } from './kept'
 import { identityOn, leadShare, millis, recordShare, survivorsOf, UNSURE } from './merged'
 import { emailOf, ERASABLE, fieldsHolding, matches, personalFields, personOn, phoneKeyOf, sanitizePrivacy, tellApart, valuesAt, type PrivacySettings, type Sighting, type Told, type Who } from './privacyLib'
 
@@ -18,7 +19,7 @@ export type Found = { id: string; row: Row }
 export type Entry = { c: string; id: string; f: string[]; who?: string[]; only?: true; drop?: true; part?: true }
 export type Subjects = { customerIds: string[]; dealIds: string[]; bookingIds: string[] }
 // why: the plain reason for each kept record, by the same name as in kept.
-export type Plan = Subjects & { entries: Entry[]; kept: string[]; why: Record<string, string>; leadIds: string[]; unresolved: string[]; mergedBefore: MergedBefore[] }
+export type Plan = Subjects & { entries: Entry[]; kept: string[]; why: Record<string, string>; leadIds: string[]; unresolved: string[]; erasedIds: string[]; mergedBefore: MergedBefore[] }
 // A lead merged in without a note of what it brought. name and on are '' when not known.
 export type MergedBefore = { id: string; name: string; on: string }
 // Records already taken into an approved plan stay the person's after their number has gone.
@@ -97,7 +98,9 @@ const key = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ')
 // chosen: who to include (a name, or a name with what tells two of that name apart) when several people share the number or email. Without it, include is everyone only if there is just one.
 export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?: Seeds): Promise<Planned> {
   const rows = new Map<string, Found[]>()
-  for (const [c, spec] of Object.entries(ERASABLE)) if (!spec.link || spec.phones || spec.emails) rows.set(c, await scan(db, c))
+  const searched = Object.entries(ERASABLE).filter(([, spec]) => !spec.link || spec.phones || spec.emails).map(([c]) => c)
+  const scanned = await Promise.all(searched.map(c => scan(db, c)))
+  searched.forEach((c, at) => rows.set(c, scanned[at]))
   const leads = rows.get('crm_leads')!
   const customers = rows.get('crm_customers')!
   const leadIdOf = (c: string, row: Row) => String((ERASABLE[c].link && row[ERASABLE[c].link!]) ?? '')
@@ -315,6 +318,12 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
       else if (!entries.some(entry => entry.c === 'privacy_consents' && entry.id === snap.id)) entries.push({ c: 'privacy_consents', id: snap.id, f: ['phoneKey', 'email', 'proof'] })
     }
   }
+  // A customer is theirs when it came from their lead or they are its first applicant.
+  const ownCustomers = customers.filter(({ id, row }) => leadIds.has(String(row.leadId ?? '')) || !!mine.get(id)?.includes(((row.applicants ?? []) as Row[])[0])).map(({ id }) => id)
+  const ownDeals = deals.map(deal => deal.id)
+  const elsewhere = await keptElsewhere(db, { who, leads: leads.filter(lead => leadIds.has(lead.id)), applicants: [...mine.values()].flat(), bookings, leadIds, customerIds, dealIds, ownCustomers, ownDeals, erasing: entries, why })
+  for (const [record, reason] of elsewhere.kept) keep(record, reason)
+  entries.push(...elsewhere.cleared)
   // Nothing says which history such a merge brought, so it goes with the lead it is on now. A person has to accept that.
   const byId = new Map(leads.map(lead => [lead.id, lead]))
   const endOf = (lead: Found) => {
@@ -336,7 +345,7 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
       return { id, name: name === 'Erased' ? '' : name, on: Number.isNaN(at) ? '' : new Date(at).toISOString() }
     }).sort((a, b) => a.id.localeCompare(b.id))
   entries.sort((a, b) => `${a.c}/${a.id}`.localeCompare(`${b.c}/${b.id}`))
-  return { plan: { entries, kept: Object.keys(why).sort(), why, unresolved: [...merged.unsure].sort(), leadIds: [...leadIds].sort(), customerIds, dealIds, bookingIds, mergedBefore }, people, include }
+  return { plan: { entries, kept: Object.keys(why).sort(), why, unresolved: [...merged.unsure, ...elsewhere.open].sort(), erasedIds: [...ownCustomers, ...ownDeals].sort(), leadIds: [...leadIds].sort(), customerIds, dealIds, bookingIds, mergedBefore }, people, include }
 }
 
 // Why this person cannot be erased now. Read again at request, at approval and before writing.

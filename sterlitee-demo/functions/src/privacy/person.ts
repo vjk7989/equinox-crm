@@ -43,14 +43,19 @@ export const privacyFind = onCall(async request => {
   if (!who.phone && !who.email && !who.name) throw bad('Give a phone number, email or name')
   const found: { collection: string; id: string; name: string }[] = []
   const leadIds = new Set<string>()
+  // A service request holds no name or number of its own: it is the person's by their customer record or booking.
+  const theirs = new Set<string>()
   for (const [collection, spec] of Object.entries({ ...ERASABLE, ...FIND_ONLY })) {
     if (!spec.phones && !spec.emails && !spec.names) continue
     const rows = await scan(db, collection)
+    if (collection === 'crm_service_requests') for (const booking of await scan(db, 'crm_bookings')) if (theirs.has(String(booking.row.customerId))) theirs.add(booking.id)
     // crm_leads comes first, so every later collection sees the whole set.
     if (collection === 'crm_leads') withMerged(rows, new Set(rows.filter(({ row }) => matches(spec, row, who, true)).map(lead => lead.id))).forEach(id => leadIds.add(id))
     for (const { id, row } of rows) {
       const lead = collection === 'crm_leads' ? id : String((spec.link && row[spec.link]) ?? '')
-      if (!matches(spec, row, who, true) && !leadIds.has(lead)) continue
+      const booked = collection === 'crm_service_requests' && (theirs.has(String(row.customerId)) || theirs.has(String(row.bookingId)))
+      if (!matches(spec, row, who, true) && !leadIds.has(lead) && !booked) continue
+      if (collection === 'crm_customers') theirs.add(id)
       found.push({ collection, id, name: String((spec.names ?? []).flatMap(path => valuesAt(row, path))[0] ?? '') })
     }
   }

@@ -1,3 +1,5 @@
+import type { Directory } from '../auth/directory'
+import { canView } from '../auth/roles'
 import type { HrSettings } from './settings'
 
 export type InterviewInput = { round: string; start: string; minutes: number; interviewerName: string; crmName: string }
@@ -6,7 +8,7 @@ export type OfferState = OfferStatus | 'expired' | 'none'
 
 export const OFFER_STATUSES: OfferStatus[] = ['sent', 'accepted', 'declined']
 
-// Title carries name and (optionally) position only: no phone, email or resume ever reach the shared tasks document or the calendar.
+// Title carries name and (optionally) position only: no phone, email or resume ever reach the task or the calendar.
 // Reads "Meeting: Interview with <name> (<position>, <round>)" once the calendar adds its kind prefix.
 export function interviewTitle(name: string, position: string, round: string, showPosition: boolean): string {
   const detail = [showPosition ? position.trim() : '', round.trim()].filter(Boolean).join(', ')
@@ -32,6 +34,20 @@ export function buildInterviewTask(candidate: { name: string; position: string }
     id: 'T-' + now, title: interviewTitle(candidate.name, candidate.position, input.round, settings.interviews.showPosition), kind: 'meeting', leadId: '', lead: '', exec: input.crmName.trim(),
     start: new Date(input.start).toISOString(), end: checked.end, status: 'Open', notes: '', calSync: '',
   }
+}
+
+// The row for crm_tasks. It goes to the interviewer by sign-in address, which is what shows it in their Tasks and My Day.
+export function interviewTaskWrite({ id, ...fields }: Record<string, string | number>, users: { name: string; email: string }[], by: string) {
+  const email = users.find(user => user.name === fields.exec)?.email.toLowerCase()
+  // teamEmails lets an interviewer whose role reads no CRM tasks read this one.
+  return email ? { docId: String(id), fields: { ...fields, execEmail: email, teamEmails: [email], updatedBy: by.toLowerCase() } } : null
+}
+
+// A role with neither page never sees the task, so whoever scheduled it has to say so.
+export function interviewSaved(name: string, email: string, { users, roles }: Directory): string {
+  const roleId = users.find(user => user.email.toLowerCase() === email)?.roleId
+  const role = roles.find(item => item.id === roleId)
+  return role && (canView(role, 'tasks') || canView(role, 'my-day')) ? 'Interview scheduled and added to the interviewer\'s calendar' : `Interview saved. ${name} has no task list in the CRM, so please tell them yourself.`
 }
 
 // 'sent' turns into 'expired' once the reply date has passed without an answer.

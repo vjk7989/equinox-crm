@@ -1,14 +1,13 @@
 import { useState } from 'react'
-import { addDoc, arrayUnion, collection, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
+import { addDoc, arrayUnion, collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { ref, uploadBytes } from 'firebase/storage'
 import { Plus } from 'lucide-react'
 import { db, storage } from '../../firebase'
 import { fmtDate } from '../../data/util'
 import { hrIssueLetter, hrSubmit, openStoredFile } from '../api'
-import { saveDocument } from '../../auth/sharedStore'
-import { TASKS_STORE } from '../../data/records'
+import { writePlan } from '../../data/crmCollections'
 import { newEmployeeId } from '../employeeForm'
-import { buildInterviewTask, offerState, OFFER_STATUSES, type InterviewInput, type OfferStatus } from '../interviews'
+import { buildInterviewTask, interviewSaved, interviewTaskWrite, offerState, OFFER_STATUSES, type InterviewInput, type OfferStatus } from '../interviews'
 import type { HrEnv } from '../env'
 import { Empty, Pill, REQUEST_LABELS, STATUS_TONE, Tabs, describeRequest, todayIst } from '../hrUi'
 import { useAllRequests, useCollection, useEmployees, useMyRequests, type WithId } from '../store'
@@ -106,19 +105,6 @@ function OfferModal({ env, candidate, onClose }: { env: HrEnv; candidate: Cand; 
   )
 }
 
-// The shared tasks document is edited by many people, so the write is retried against the version it was read at.
-async function appendTask(row: Record<string, string | number>): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const snapshot = await getDoc(doc(db, 'shared_documents', 'tasks'))
-    const data = snapshot.exists() ? (snapshot.data() as { doc?: unknown; updatedAt?: unknown }) : null
-    const next = TASKS_STORE.add(TASKS_STORE.fromRemote(data?.doc), row)
-    const result = await saveDocument('tasks', TASKS_STORE.toRemote(next), data ? String(data.updatedAt ?? '') : '')
-    if (result === 'saved') return true
-    if (result === 'failed') return false
-  }
-  return false
-}
-
 function InterviewModal({ env, candidate, onClose }: { env: HrEnv; candidate: Cand; onClose: () => void }) {
   const interviewers = (useEmployees().rows).filter(row => row.crmName && row.status !== 'exited')
   const [round, setRound] = useState('')
@@ -133,15 +119,21 @@ function InterviewModal({ env, candidate, onClose }: { env: HrEnv; candidate: Ca
     const built = env.settings.interviews.addToCalendar ? buildInterviewTask(candidate, input, env.settings) : null
     if (built && 'error' in built) return setError(String(built.error))
     if (!built && (!round.trim() || !start)) return setError('Name the round and choose a time')
+    const task = built && !('error' in built) ? interviewTaskWrite(built, env.directory.users, env.user.email) : null
+    if (built && !task) return setError('The interviewer needs a CRM user so the interview reaches their calendar')
     setBusy(true)
     setError('')
-    if (built && !(await appendTask(built))) {
-      setBusy(false)
-      return setError('Could not add the interview to the task list. Try again.')
+    if (task) {
+      try {
+        await writePlan('tasks', { creates: [{ ...task, fields: { ...task.fields, created: serverTimestamp() } }], updates: [], deletes: [] })
+      } catch {
+        setBusy(false)
+        return setError('Could not add the interview to the task list. Try again.')
+      }
     }
     try {
       await updateDoc(doc(db, 'hr_candidates', candidate.id), { interviews: arrayUnion({ round: round.trim(), start: new Date(start).toISOString(), minutes: Number(minutes), interviewer: person?.name ?? '', ...(built && !('error' in built) ? { taskId: String(built.id) } : {}) }) })
-      env.notify(built ? 'Interview scheduled and added to the interviewer\'s calendar' : 'Interview recorded')
+      env.notify(task ? interviewSaved(person?.name ?? '', String(task.fields.execEmail), env.directory) : 'Interview recorded')
       onClose()
     } catch {
       setError('Could not save the interview')

@@ -61,7 +61,9 @@ export async function recordLeadPartner(db: Firestore, leadId: string, before: R
     return before ? 'partner_added' : null
   })
   if (!flag) return
-  const name = String(after.name ?? leadId)
+  // The event carries the name as it was; after an erase the alert goes without it.
+  const erasedSince = (await db.doc(`crm_leads/${leadId}`).get()).data()?.eraseMark !== after.eraseMark
+  const name = String((erasedSince ? '' : after.name) || leadId)
   const title = flag === 'partner_added' ? `Channel partner added to ${name}` : flag === 'partner_pending' ? `Channel partner on ${name} is waiting for an attribution request` : `Channel partner changed without approval on ${name}`
   await tellAdmins(db, flag, leadId, written, title, at)
 }

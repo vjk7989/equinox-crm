@@ -13,6 +13,7 @@ vi.mock('./options', () => ({}))
 vi.mock('firebase-admin/firestore', () => ({
   getFirestore: () => ({
     doc: (path: string) => ({
+      get: async () => ({ data: () => fake.docs.get(path) }),
       set: async (data: Record<string, unknown>) => { fake.docs.set(path, data); fake.sets.push(path) },
       create: async (data: Record<string, unknown>) => {
         if (fake.docs.has(path)) throw Object.assign(new Error('ALREADY_EXISTS'), { code: 6 })

@@ -3,7 +3,7 @@ import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/f
 import { registerApprovalType, type Approval, type ApprovalBand } from './crm/approvalsLib'
 
 // Runs inside the decide transaction, before anything else is written: do every read first. A returned text is shown to the approver.
-export type Outcome = (tx: Transaction, db: Firestore, approval: Approval, by: string, id: string) => Promise<void | string>
+export type Outcome = (tx: Transaction, db: Firestore, approval: Approval, by: string, id: string, prepared?: unknown) => Promise<void | string>
 
 export type ApprovalHandler = {
   // Where the subject lives; a request needs the document to exist.
@@ -12,6 +12,8 @@ export type ApprovalHandler = {
   // Runs before any approval step is taken and may refuse it, from what the caller sent. Reads only.
   check?: (tx: Transaction, db: Firestore, approval: Approval, input: Record<string, unknown>) => Promise<void>
   reject?: Outcome
+  // Runs before the decide transaction, for reads too long to hold one open. What it returns is passed to approve.
+  prepare?: (db: Firestore, approval: Approval) => Promise<unknown>
   // Runs inside the transaction that raises the request, or finds it already open: writes only.
   submit?: (tx: Transaction, subject: DocumentReference) => void
   // Raised by server code only, never by the browser.

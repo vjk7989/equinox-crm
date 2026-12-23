@@ -8,8 +8,10 @@ import { CLOSED_TASK_STATUSES, DUE_WINDOW_MS, planAssignment, planDueTasks } fro
 const ALREADY_EXISTS = 6
 
 export const notifyLeadAssigned = onDocumentWritten('crm_leads/{leadId}', async event => {
-  const plan = planAssignment((event.data?.before.data() as Record<string, unknown> | undefined) ?? null, (event.data?.after.data() as Record<string, unknown> | undefined) ?? null, event.params.leadId, new Date(event.time))
-  if (plan) await getFirestore().doc(`notifications/${plan.id}`).set(plan.data)
+  const after = (event.data?.after.data() as Record<string, unknown> | undefined) ?? null
+  const plan = planAssignment((event.data?.before.data() as Record<string, unknown> | undefined) ?? null, after, event.params.leadId, new Date(event.time))
+  // The event carries the name as it was. An erase since then means it is not to be written again.
+  if (plan && (await getFirestore().doc(`crm_leads/${event.params.leadId}`).get()).data()?.eraseMark === after?.eraseMark) await getFirestore().doc(`notifications/${plan.id}`).set(plan.data)
 })
 
 export const notifyTasksDue = onSchedule({ schedule: 'every 15 minutes', timeZone: 'Asia/Kolkata', retryCount: 0 }, async () => {

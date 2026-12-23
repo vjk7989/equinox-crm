@@ -8,6 +8,7 @@ import { registerApproval } from '../approvalRegistry'
 import { ERASE_MARK } from '../crm/leadTriggersLib'
 import { submitServerApproval } from '../crmApprovals'
 import { DROP, eraseApplicants, erasePatch, erasePhone, phoneKeyOf, valuesAt } from './privacyLib'
+import { clearErasedTasks, clearLeadTasks, clearWritten } from './kept'
 import { bad, blockers, dataOf, identityOf, idOf, masked, mayUse, planFor, privacyUser, staff, text, whoOf, type Entry, type Plan, type Seeds } from './store'
 
 const anyStaff = async (request: CallableRequest<unknown>) => {
@@ -23,7 +24,11 @@ export const ERASE_APPROVAL = 'privacy-erase'
 const MAX_ENTRIES = 3000
 const CHUNK = 100
 
-const digest = (plan: Plan) => createHash('sha1').update(JSON.stringify(plan)).digest('hex')
+// Alerts, mail and sending counts are written by the machine at any hour: the run clears or lists what it finds, and they
+// do not count as a change to what was approved.
+const machine = (path: string) => /^(notifications|mail_outbox|wa_outbox|wa_stats)\//.test(path)
+const digest = (plan: Plan) => createHash('sha1').update(JSON.stringify({ ...plan, entries: plan.entries.filter(entry => !machine(`${entry.c}/`)),
+  kept: plan.kept.filter(path => !machine(path)), why: Object.fromEntries(Object.entries(plan.why).filter(([path]) => !machine(path)).sort()) })).digest('hex')
 const refuse = (reasons: string[]) => {
   if (reasons.length) throw new HttpsError('failed-precondition', `Cannot erase: ${reasons.join('; ')}`)
 }
@@ -32,15 +37,17 @@ const refuse = (reasons: string[]) => {
 function summaryOf(entries: Entry[]): string {
   const by = new Map<string, { count: number; fields: Set<string> }>()
   for (const entry of entries) {
-    const group = by.get(entry.c) ?? { count: 0, fields: new Set<string>() }
+    const kind = entry.c.replace(/\/[^/]+\//, '/')
+    const group = by.get(kind) ?? { count: 0, fields: new Set<string>() }
     group.count += 1
     entry.f.forEach(field => group.fields.add(field))
-    by.set(entry.c, group)
+    by.set(kind, group)
   }
   return [...by].map(([name, group]) => `${name.replace(/^crm_/, '').replace(/_/g, ' ')}: ${group.count} (${[...group.fields].join(', ')})`).join('; ')
 }
 
 type Stored = {
+  keptList?: Record<string, string[]>
   // stopped: a booking or block appeared during the run. incomplete: run, but some records could not be told apart.
   status: 'pending' | 'approved' | 'running' | 'stopped' | 'incomplete' | 'done' | 'rejected' | 'stale' | 'closed'
   stoppedWhy?: string; unresolved?: Record<string, string>
@@ -117,7 +124,8 @@ export const privacyRequestGet = onCall({ memory: '1GiB', timeoutSeconds: 300 },
       : ['name', 'customer', 'customerName', 'lead', 'applicants.name', 'respondent.name'].flatMap(path => valuesAt(row, path))[0]
     return { collection: entry.c, id: entry.id, fields: entry.f, name: String(name ?? ''), ...(entry.only ? { numberOnly: true } : {}) }
   }))
-  return { id, status: found.status, looked: found.looked, reason: found.reason, requestedBy: found.requestedBy, records, leftOut: found.leftOut, kept: found.plan?.kept ?? Object.keys(found.unresolved ?? {}), keptReasons: found.plan?.why ?? found.unresolved ?? {}, mergedBefore: found.plan?.mergedBefore ?? [], version: found.digest, stoppedWhy: found.stoppedWhy ?? '' }
+  const why: Record<string, string> = found.plan?.why ?? { ...found.unresolved, ...Object.fromEntries(Object.entries(found.keptList ?? {}).flatMap(([reason, paths]) => paths.map(path => [path, reason]))) }
+  return { id, status: found.status, looked: found.looked, reason: found.reason, requestedBy: found.requestedBy, records, leftOut: found.leftOut, kept: Object.keys(why), keptReasons: why, mergedBefore: found.plan?.mergedBefore ?? [], version: found.digest, stoppedWhy: found.stoppedWhy ?? '' }
 })
 
 registerApproval(ERASE_APPROVAL, [{ upTo: null, steps: [{ kind: 'role', role: 'admin' }] }], {
@@ -130,15 +138,23 @@ registerApproval(ERASE_APPROVAL, [{ upTo: null, steps: [{ kind: 'role', role: 'a
     if (found?.status === 'pending' && input.listSeen !== found.digest) throw new HttpsError('failed-precondition', 'Approve from the card, with the list to be erased on screen. If it is, press Refresh and read it again.')
     if (found?.plan?.mergedBefore.length && input.historyAccepted !== true) throw new HttpsError('failed-precondition', 'Leads were merged into this one earlier and their history will be erased too. Tick the box that accepts this, then approve.')
   },
-  approve: async (tx, db, approval, by, id) => {
+  // Planning reads the whole database, far longer than a transaction may stay open.
+  prepare: async (db, approval) => {
+    const found = (await db.doc(`privacy_requests/${approval.subjectId}`).get()).data() as Stored | undefined
+    if (found?.status !== 'pending') return undefined
+    const plan = await again(db, found)
+    return { seen: found.digest, digest: digest(plan), reasons: await blockers(db, plan) }
+  },
+  approve: async (tx, db, approval, by, id, prepared) => {
     const ref = db.doc(`privacy_requests/${approval.subjectId}`)
     const found = (await tx.get(ref)).data() as Stored | undefined
     if (!found || found.status !== 'pending') throw new HttpsError('failed-precondition', 'This request has already been settled')
     const settings = (await tx.get(db.doc('privacy_settings/main'))).data()
     if (by === found.requestedBy && settings?.selfApprove !== true) throw new HttpsError('permission-denied', 'Someone else must approve an erase request')
-    const plan = await again(db, found)
-    if (digest(plan) !== found.digest) throw new HttpsError('failed-precondition', 'The records have changed since the request. Reject it and ask again.')
-    refuse(await blockers(db, plan))
+    const planned = prepared as { seen: string; digest: string; reasons: string[] } | undefined
+    if (planned?.seen !== found.digest) throw new HttpsError('failed-precondition', 'This request changed while it was being checked. Try again.')
+    if (planned.digest !== found.digest) throw new HttpsError('failed-precondition', 'The records have changed since the request. Reject it and ask again.')
+    refuse(planned.reasons)
     tx.update(ref, { status: 'approved', approvalId: id, decidedBy: by, decidedAt: new Date().toISOString() })
   },
   reject: async (tx, db, approval, by, id) => {
@@ -174,11 +190,15 @@ async function eraseChunk(db: Firestore, entries: Entry[], phone: string, plan: 
         : entry.only ? erasePhone(row, entry.f, phone) : erasePatch(row, entry.f)
       if (entry.who && JSON.stringify(patch.applicants) === JSON.stringify(row.applicants)) return
       for (const key of Object.keys(patch)) if (patch[key] === DROP) patch[key] = FieldValue.delete()
+      // It would make a new task with the name and number after "done".
+      if (entry.c === 'task_recurrences' && !row.paused) patch.paused = true
       if (!Object.keys(patch).length) return
       // A queued message must not go out to an empty address.
       if (!entry.only && row.status === 'queued' && (entry.c === 'wa_outbox' || entry.c === 'mail_outbox')) patch.status = 'cancelled'
       // The lead triggers neither restore nor log what an erase takes out.
       if (entry.c === 'crm_leads') Object.assign(patch, { updatedBy: ERASE_MARK, eraseMark: new Date().toISOString(), ...(entry.only || entry.part ? {} : { erasedAt: new Date().toISOString() }) })
+      // The task history trigger skips a write that carries the mark.
+      if (entry.c === 'crm_tasks') Object.assign(patch, { updatedBy: ERASE_MARK, eraseMark: new Date().toISOString() })
       if (entry.c === 'privacy_consents' && !row.withdrawnAt) patch.withdrawnAt = new Date().toISOString()
       tx.update(ref, patch)
     })
@@ -215,6 +235,8 @@ export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, a
   if (!found) throw new HttpsError('not-found', 'Request not found')
   if (found.status === 'done' || found.status === 'incomplete') return { id, status: found.status }
   if ((found.status !== 'approved' && found.status !== 'running' && found.status !== 'stopped') || !found.plan) throw new HttpsError('failed-precondition', 'This request is not approved')
+  // Only a run that has already written has anything half done; a refusal of a new one changes nothing.
+  if (found.status !== 'approved') await clearErasedTasks(db, found.plan.entries)
   if (found.status === 'stopped') {
     const left = await again(db, found)
     refuse(await blockers(db, left))
@@ -234,26 +256,39 @@ export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, a
   const { plan } = found
   const { entries } = plan
   if (found.status !== 'stopped') {
-    for (let from = 0; from < entries.length; from += CHUNK) if (!await eraseChunk(db, entries.slice(from, from + CHUNK), found.phone, plan)) return stop(db, id, actor.email, found, BOOKED)
+    for (let from = 0; from < entries.length; from += CHUNK) {
+      const chunk = entries.slice(from, from + CHUNK)
+      if (!await eraseChunk(db, chunk, found.phone, plan)) return stop(db, id, actor.email, found, BOOKED)
+      await clearWritten(db, chunk)
+    }
+    await clearLeadTasks(db, plan)
   }
 
   // Done only when nothing of the person's is left. What appeared since the approval needs its own approval.
   const seeds: Seeds = { leadIds: plan.leadIds, customerIds: plan.customerIds, dealIds: plan.dealIds }
   const left = await again(db, found, seeds)
-  if (left.entries.some(entry => !covered(entry, entries))) return askAgain(db, id, found, left, seeds)
-  if (left.entries.length) throw new HttpsError('aborted', 'Some records still hold details. Run it again.')
+  const late = left.entries.filter(entry => machine(`${entry.c}/`))
+  for (let from = 0; from < late.length; from += CHUNK) if (!await eraseChunk(db, late.slice(from, from + CHUNK), found.phone, plan)) return stop(db, id, actor.email, found, BOOKED)
+  const decided = left.entries.filter(entry => !machine(`${entry.c}/`))
+  if (decided.some(entry => !covered(entry, entries))) return askAgain(db, id, found, left, seeds)
+  if (decided.length) throw new HttpsError('aborted', 'Some records still hold details. Run it again.')
   // What could not be told apart at approval is still unsettled, whatever a fresh look can still recognise.
   const unresolved = Object.fromEntries([...new Set([...plan.unresolved, ...left.unresolved])].map(record => [record, plan.why[record] ?? left.why[record]]))
   const status = Object.keys(unresolved).length ? 'incomplete' : 'done'
+  // What a person still has to check by hand stays readable: paths and reasons, without the number or email.
+  const unnamed = (path: string) => [found.phone, found.email].filter(Boolean).reduce((out, value) => out.split(value).join('(removed)'), path)
+  const keptList: Record<string, string[]> = {}
+  for (const [path, reason] of Object.entries({ ...plan.why, ...left.why })) (keptList[reason] ??= []).push(unnamed(path))
+  const records = entries.length + late.length
   const closed = await db.runTransaction(async tx => {
     if (await bookedSince(tx, db, left)) return false
-    tx.update(ref, { status, ...settled(), ...(status === 'done' ? {} : { unresolved }), stoppedWhy: FieldValue.delete(), summary: summaryOf(entries), doneBy: actor.email, doneAt: new Date().toISOString() })
+    tx.update(ref, { status, ...settled(), ...(status === 'done' ? {} : { unresolved }), keptList, stoppedWhy: FieldValue.delete(), summary: summaryOf(entries), doneBy: actor.email, doneAt: new Date().toISOString() })
+    // One id per request: two runs at once are one erase. erasedIds: no alert names these again.
+    tx.set(db.doc(`privacy_log/erase-${id}`), { action: status === 'done' ? 'erase' : 'erase-incomplete', by: actor.email, at: new Date().toISOString(), requestId: id, looked: found.looked, records, erasedIds: plan.erasedIds ?? [] })
     return true
   })
   if (!closed) return stop(db, id, actor.email, found, BOOKED)
-  // One id per request: two runs at once are one erase.
-  await db.doc(`privacy_log/erase-${id}`).set({ action: status === 'done' ? 'erase' : 'erase-incomplete', by: actor.email, at: new Date().toISOString(), requestId: id, looked: found.looked, records: entries.length })
-  return { id, status, records: entries.length, ...(status === 'done' ? {} : { unresolved: Object.keys(unresolved).length }) }
+  return { id, status, records, ...(status === 'done' ? {} : { unresolved: Object.keys(unresolved).length }) }
 })
 
 // Request: { id }. Gives up an approved request that cannot be run, and drops what it holds.

@@ -46,7 +46,7 @@ export async function alertStaff(db: Firestore, alert: StaffAlert): Promise<numb
   for (const email of alert.emails) {
     const key = `${alert.id}:${email}`
     try {
-      await db.doc(`notifications/${alert.id}-${sha1(email).slice(0, 12)}`).create({ toEmail: email, kind: alert.kind, leadId: '', title: alert.title, at: new Date(alert.now).toISOString(), read: false, ...alert.extra })
+      await db.doc(`notifications/${alert.id}-${sha1(email).slice(0, 12)}`).create({ toEmail: email, kind: alert.kind, leadId: '', customerId: alert.customerId ?? '', title: alert.title, at: new Date(alert.now).toISOString(), read: false, ...alert.extra })
       created += 1
     } catch (error) {
       if (!isExists(error)) throw error
@@ -71,8 +71,10 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
   const extra = resolveRecipients(access, settings.bookings.overdueRecipients)
   const sendAfter = quietSendAfter(now, settings.quietHours)
   const open = await db.collection('crm_payments').where('status', '!=', 'Paid').get()
+  // Erased people stay named on their kept payment rows; the erase log says which customers and deals were theirs.
+  const gone = new Set((await db.collection('privacy_log').get()).docs.flatMap(log => (log.data().erasedIds ?? []) as string[]))
   let created = 0
-  for (const item of open.docs) {
+  for (const item of open.docs) try {
     const row = item.data() ?? {}
     const balance = (Number(row.amount) || 0) - (Number(row.paid) || 0)
     const due = typeof row.due === 'string' ? row.due : ''
@@ -83,6 +85,8 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
     const emails = [...new Set([...(owner && !inactive.has(owner) ? [owner] : []), ...extra])]
     if (!emails.length) continue
     const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / 86_400_000)
+    const booking = gone.size && row.bookingId ? (await db.doc(`crm_bookings/${row.bookingId}`).get()).data() : undefined
+    if (gone.has(String(row.customerId || booking?.customerId)) || gone.has(String(row.dealId || booking?.dealId))) continue
     const who = String(row.customer || row.booking || item.id)
     created += await alertStaff(db, {
       id: `coll-overdue-${item.id}-${today}`, emails, kind: 'collection_overdue', now, sendAfter, customerId: typeof row.customerId === 'string' ? row.customerId : '',
@@ -90,6 +94,9 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
       body: `${who}: "${String(row.milestone ?? '')}" of ${pdfRupees(rupeesToPaise(balance))} was due on ${due} (${days} day${days === 1 ? '' : 's'} overdue).`,
       extra: { paymentId: item.id, bookingId: row.bookingId ?? '' },
     })
+  } catch (error) {
+    // One bad payment must not cost everyone else their alerts.
+    console.error('overdue alert failed', item.id, error)
   }
   return created
 }

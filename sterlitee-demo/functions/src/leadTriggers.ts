@@ -91,7 +91,8 @@ export const leadStatusTriggers = onDocumentWritten('crm_leads/{leadId}', async 
   // Archived leads get no new follow-up tasks.
   if (plan.task && !isArchivedLead(after)) {
     try {
-      await db.doc(`crm_tasks/${plan.task.id}`).create({ ...plan.task.data, created: FieldValue.serverTimestamp() })
+      // The title carries the name as it was; an erase since then means no task. Not a transaction: a busy lead must not lose it.
+      if ((await db.doc(`crm_leads/${event.params.leadId}`).get()).data()?.eraseMark === after?.eraseMark) await db.doc(`crm_tasks/${plan.task.id}`).create({ ...plan.task.data, created: FieldValue.serverTimestamp() })
     } catch (error) {
       if ((error as { code?: unknown }).code !== ALREADY_EXISTS) throw error
     }

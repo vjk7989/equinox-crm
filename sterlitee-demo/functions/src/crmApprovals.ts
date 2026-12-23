@@ -268,6 +268,13 @@ export const crmApprovalDecide = onCall({ memory: '1GiB', timeoutSeconds: 300 },
   const settings = await loadSettings(db)
   const now = Date.now()
 
+  // Read for either answer, so that neither gains on the other when two arrive together. A long check runs only for
+  // someone who may take this step.
+  const early = (await db.doc(`approvals/${id}`).get()).data() as Approval | undefined
+  const prepare = early && decision === 'approve' ? registeredApproval(early.type)?.prepare : undefined
+  const step = prepare && decide(early!, { email: who.email, role: who.role }, decision, note, undefined, settings.selfApprove, now, settings.adminOverride)
+  const prepared = step?.ok && step.approval.status === 'approved' ? await prepare!(db, step.approval) : undefined
+
   return db.runTransaction(async tx => {
     const ref = db.doc(`approvals/${id}`)
     const snap = await tx.get(ref)
@@ -280,7 +287,7 @@ export const crmApprovalDecide = onCall({ memory: '1GiB', timeoutSeconds: 300 },
     if (decision !== 'reject') await handler.check?.(tx, db, next, data)
     const recipients = next.status === 'pending' ? await pendingRecipients(tx, db, next) : { emails: [], fallback: false }
     if (recipients.fallback) next.log = next.log.map((entry, index) => (index === next.log.length - 1 ? ({ ...entry, notifyFallback: true } as LogEntry) : entry))
-    const outcome = next.status === 'approved' ? await handler.approve(tx, db, next, who.email, id) : undefined
+    const outcome = next.status === 'approved' ? await handler.approve(tx, db, next, who.email, id, prepared) : undefined
     if (next.status === 'rejected') await handler.reject?.(tx, db, next, who.email, id)
     tx.update(ref, { steps: next.steps, status: next.status, amount: next.amount, approverEmails: next.approverEmails, approverRoles: next.approverRoles, log: next.log, updated: FieldValue.serverTimestamp() })
     if (next.status === 'pending') notify(tx, db, id, next, recipients.emails, now, 'approval_pending')

@@ -72,6 +72,7 @@ const fake = vi.hoisted(() => {
   const db: any = {
     doc: ref,
     collection: (name: string) => ({ ...query(name), doc: (id?: string) => ref(`${name}/${id ?? `auto${++hooks.auto}`}`) }),
+    collectionGroup: (name: string) => ({ select() { return this }, orderBy: () => ({ limit: () => ({ get: async () => ({ docs: [...docs.keys()].filter(path => path.split('/').slice(-2)[0] === name).map(snap) }) }) }) }),
     batch: () => { const writes: (() => void)[] = []; return { ...writer(writes), commit: async () => commit(writes) } },
     runTransaction: async (work: (tx: unknown) => Promise<unknown>) => {
       for (let attempt = 0; attempt < 20; attempt += 1) {

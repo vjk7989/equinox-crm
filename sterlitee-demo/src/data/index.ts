@@ -20,10 +20,10 @@ export interface Deal { id: string; unit: string; unitId: string; customer: stri
 export const VISIT_STATUS = ids(DEFAULT_LISTS.visitStatuses)
 export interface Visit { id: string; when: string; lead: string; project: string; exec: string; status: string; feedback: string; leadId?: string; end?: string; calSync?: string }
 export interface Partner { id: string; firm: string; contact: string; rera: string; city: string; leads: number; bookings: number; commission: number }
-export const PAYMENT_STATUS = ['Paid','Due','Overdue'] as const
+export const PAYMENT_STATUS = ['Paid','Due','Overdue','Partial','Cancelled'] as const
 export const PAYMENT_MODES = ids(DEFAULT_LISTS.paymentModes)
 export const MILESTONES = ids(DEFAULT_LISTS.milestones)
-export interface Payment { id: string; booking: string; customer: string; milestone: string; due: string; amount: number; paid: number; status: string; mode: string; bookingId?: string; kind?: string; chargeType?: string }
+export interface Payment { id: string; booking: string; customer: string; milestone: string; due: string; amount: number; paid: number; status: string; mode: string; bookingId?: string; kind?: string; chargeType?: string; track?: string; rowKey?: string; dealId?: string }
 export const TASK_KINDS = ['call','meeting','task'] as const
 export const TASK_STATUS = ['Open','Done','Cancelled'] as const
 export interface Task { id: string; title: string; kind: string; leadId?: string; lead?: string; exec: string; start: string; end?: string; status: string; notes?: string; calSync?: string; teamEmails?: string[]; priority?: string; departmentId?: string; projectId?: string; archived?: number; approvalRequired?: number; dependsOn?: string[]; approvalId?: string; closedBy?: string; recurrenceId?: string; workflowRunId?: string; workflowStep?: number; closePending?: number; visibleTo?: string[] }

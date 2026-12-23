@@ -1,3 +1,6 @@
+import { owedPaise, scheduleAmounts, taxContext } from '../../functions/src/crm/taxSnapshot'
+import { withoutLapsed } from '../../functions/src/crm/demandLib'
+import type { FinanceSettings } from '../../functions/src/crm/financeSettingsLib'
 import { paymentName } from '../../functions/src/crm/listsLib'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
@@ -13,7 +16,7 @@ import { resolveStatus, statusName, type LeadStatus } from './leadStatuses'
 export type CsvColumn<TRow> = { header: string; value: (row: TRow) => unknown }
 export type ExportKind = 'leads' | 'deals' | 'payments' | 'call-logs' | 'units'
 // fields and role: the admin's custom fields, filtered to what this role may see (a hidden field is never exported).
-export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string; maskPhones?: boolean }
+export type ExportLabels = { lists: Lists; statuses: LeadStatus[]; fields?: FieldDef[]; role?: string; maskPhones?: boolean; finance?: FinanceSettings; bookings?: Record<string, unknown>[] }
 
 // Spreadsheet apps run cells starting with these as formulas.
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/
@@ -85,7 +88,10 @@ export const dealColumns = (labels: ExportLabels): CsvColumn<Deal>[] => {
 }
 
 export const paymentColumns = (labels: ExportLabels): CsvColumn<Payment>[] => {
-  const { lists } = labels
+  const { lists, bookings = [] } = labels
+  const tax = taxContext(labels)
+  // A cancelled booking owes nothing; its rows stay in the file for the accounts.
+  const owed = (payment: Payment) => (withoutLapsed([payment], bookings).length ? owedPaise(payment, tax.finance, tax.taxableCharges) / 100 : 0)
   return [
   { header: 'ID', value: payment => payment.id },
   { header: 'Booking', value: payment => payment.booking },
@@ -97,6 +103,9 @@ export const paymentColumns = (labels: ExportLabels): CsvColumn<Payment>[] => {
   { header: 'Status', value: payment => payment.status },
   { header: 'Mode', value: payment => (payment.mode ? labelOf(lists.paymentModes, payment.mode) : '') },
   ...customColumns<Payment>('payments', labels),
+  // Added at the end so sheets built on the earlier columns keep their order.
+  { header: 'GST', value: payment => scheduleAmounts(payment, tax.finance, tax.taxableCharges).gst / 100 },
+  { header: 'Balance', value: owed },
   ]
 }
 

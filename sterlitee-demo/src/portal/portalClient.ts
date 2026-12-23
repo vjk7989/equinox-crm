@@ -6,7 +6,7 @@ import { DEFAULT_LISTS } from '../../functions/src/crm/listsLib'
 import { app, auth, db, functions } from '../firebase'
 
 type Row = Record<string, any> & { id: string }
-export type PortalData = { bookings: Row[]; receipts: Row[]; demands: Row[]; documents: Row[]; services: Row[]; designChanges: Row[] }
+export type PortalData = { bookings: Row[]; receipts: Row[]; demands: Row[]; documents: Row[]; services: Row[]; designChanges: Row[]; balances?: Record<string, number> }
 export type PortalAuth =
   | { status: 'loading' }
   | { status: 'signedOut' }
@@ -82,12 +82,14 @@ const rowsOf = async (name: string, ...filters: ReturnType<typeof where>[]): Pro
 // Every query carries the customerId filter (and documents the visible/active filters) so the security rules can prove it.
 export async function loadPortalData(customerId: string): Promise<PortalData> {
   const own = where('customerId', '==', customerId)
-  const [bookings, receipts, demands, documents, services, designChanges] = await Promise.all([
+  const [bookings, receipts, demands, documents, services, designChanges, balances] = await Promise.all([
     rowsOf('crm_bookings', own), rowsOf('crm_receipts', own), rowsOf('crm_demands', own),
     rowsOf('crm_documents', own, where('portalVisible', '==', true), where('archived', '==', false)),
     rowsOf('crm_service_requests', own), rowsOf('crm_design_changes', own),
+    // Worked out by the server. Without it the tile shows a dash; the rest of the portal still loads.
+    call('portalBalances', {}).then(data => (data as { balances?: Record<string, number> }).balances, () => undefined),
   ])
-  return { bookings, receipts, demands, documents, services, designChanges }
+  return { bookings, receipts, demands, documents, services, designChanges, balances }
 }
 
 export type ScheduleSummary = { agreedPaise: number; receivedPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number } | null }

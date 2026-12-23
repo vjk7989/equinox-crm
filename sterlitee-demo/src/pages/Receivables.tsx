@@ -26,11 +26,12 @@ const TABS: { id: TabId; label: string }[] = [
 const rupees = (paise: number) => inr(paise / 100)
 
 export type ReceivablesViewProps = {
+  cancelled?: Row[]
   settings: PanelSettings; role: string; payments: Row[]; receipts: Row[]; certs: Row[]; loading?: boolean; failed?: boolean; retry?: () => void
   today?: string; initialTab?: TabId; onCertify?: (payment: Row) => Promise<string | null>
 }
 
-export function ReceivablesView({ settings, role, payments, receipts, certs, loading, failed, retry, today = istDate(), initialTab = 'receipts', onCertify }: ReceivablesViewProps) {
+export function ReceivablesView({ settings, role, payments, cancelled = [], receipts, certs, loading, failed, retry, today = istDate(), initialTab = 'receipts', onCertify }: ReceivablesViewProps) {
   const [tab, setTab] = useState<TabId>(initialTab)
   const [period, setPeriod] = useState<'week' | 'month'>('week')
   const [notice, setNotice] = useState('')
@@ -63,6 +64,9 @@ export function ReceivablesView({ settings, role, payments, receipts, certs, loa
   const forecast = (period === 'week' ? forecastByWeek : forecastByMonth)(forecastInput, today)
   const owners = overdueByOwner(forecastInput, today)
   const sides = atsVsAtb(payments, taxContextOf(settings))
+  // Money received on a cancelled booking is still money received.
+  const kept = atsVsAtb(cancelled, taxContextOf(settings))
+  const owed = (side: 'ats' | 'atb') => payments.filter(payment => payment.archived !== true && (payment.track === 'atb') === (side === 'atb')).reduce((sum, payment) => sum + balanceOf(payment, taxContextOf(settings)), 0)
   const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
   const milestones = payments.filter(payment => payment.needsCertification === true && payment.archived !== true)
 
@@ -89,6 +93,7 @@ export function ReceivablesView({ settings, role, payments, receipts, certs, loa
           <DataList label="Receipts register" rows={rows} columns={receiptColumns} rowKey={receipt => receipt.id} loading={loading} error={error$} empty={{ message: 'No receipts yet.' }} />
         </>
       )}
+      {(tab === 'ageing' || tab === 'forecast') && <p className="muted">Amounts include GST.</p>}
       {tab === 'ageing' && <DataList label="Ageing" rows={buckets.some(bucket => bucket.total > 0) ? buckets : []} columns={ageingColumns} rowKey={bucket => bucket.label} loading={loading} error={error$} empty={{ message: 'Nothing is overdue.' }} />}
       {tab === 'forecast' && (
         <>
@@ -107,10 +112,10 @@ export function ReceivablesView({ settings, role, payments, receipts, certs, loa
       )}
       {tab === 'atsatb' && (loading ? <Skeleton /> : (
         <div className="stat-grid">
-          <StatTile label="ATS billed" value={rupees(sides.ats.billed)} note={`${rupees(sides.ats.received)} received`} />
-          <StatTile label="ATB billed" value={rupees(sides.atb.billed)} note={`${rupees(sides.atb.received)} received`} />
-          <StatTile label="ATS balance" value={rupees(sides.ats.billed - sides.ats.received)} />
-          <StatTile label="ATB balance" value={rupees(sides.atb.billed - sides.atb.received)} />
+          <StatTile label="ATS billed" value={rupees(sides.ats.billed)} note={`${rupees(sides.ats.received + kept.ats.received)} received, including GST`} />
+          <StatTile label="ATB billed" value={rupees(sides.atb.billed)} note={`${rupees(sides.atb.received + kept.atb.received)} received, including GST`} />
+          <StatTile label="ATS balance" value={rupees(owed('ats'))} note="including GST" />
+          <StatTile label="ATB balance" value={rupees(owed('atb'))} note="including GST" />
         </div>
       ))}
       {tab === 'milestones' && (
@@ -140,10 +145,12 @@ export function Receivables() {
   const receipts = useCollection('crm_receipts', scope, () => mine)
   const certs = useCollection('milestone_certs', 'all', () => [])
   const bookings = useCollection('crm_bookings', scope, () => mine)
+  const live = withoutLapsed(payments.rows, bookings.rows)
+  const stillLive = new Set(live)
   const retry = () => { payments.retry(); receipts.retry(); certs.retry(); bookings.retry() }
   if (!settings) return <Skeleton />
   return (
-    <ReceivablesView settings={settings} role={role.id} payments={withoutLapsed(payments.rows, bookings.rows)} receipts={receipts.rows} certs={certs.rows} retry={retry}
+    <ReceivablesView settings={settings} role={role.id} payments={live} cancelled={payments.rows.filter(row => !stillLive.has(row))} receipts={receipts.rows} certs={certs.rows} retry={retry}
       loading={payments.loading || receipts.loading || certs.loading || bookings.loading} failed={payments.failed || receipts.failed || certs.failed || bookings.failed}
       onCertify={async payment => { const result = await certifyMilestone(String(payment.projectId), String(payment.rowKey)); return result.ok ? null : result.error }} />
   )

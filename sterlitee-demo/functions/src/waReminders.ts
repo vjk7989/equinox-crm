@@ -1,5 +1,6 @@
 import './options'
-import { lapsedCheck } from './lapsed'
+import { isClosed } from './crm/taxSnapshot'
+import { bookingPaths, runReads } from './lapsed'
 import { getFirestore, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { dealContext, leadContext, reminderCandidates, type PaymentInput, type Row, type VisitInput } from './waTriggerLib'
@@ -23,7 +24,7 @@ async function unpaidPayments(db: Firestore, now: number) {
   for (let scanned = 0; scanned < MAX_SCANNED; scanned += LIMIT) {
     const base = db.collection('crm_payments').where('due', '>=', istDate(now - (PAYMENT_WINDOW_DAYS + 1) * DAY_MS)).where('due', '<=', `${istDate(now + PAYMENT_WINDOW_DAYS * DAY_MS)}\uf8ff`).limit(LIMIT)
     const page = await (last ? base.startAfter(last) : base).get()
-    unpaid.push(...page.docs.filter(doc => doc.data().status !== 'Paid'))
+    unpaid.push(...page.docs.filter(doc => !isClosed(doc.data())))
     if (page.docs.length < LIMIT) break
     last = page.docs[page.docs.length - 1]
   }
@@ -40,9 +41,11 @@ export async function enqueueReminders(db: Firestore, now = Date.now()): Promise
     const lead = leadId ? (await db.doc(`crm_leads/${leadId}`).get()).data() : undefined
     return { visit, lead: lead ? { ...lead, id: leadId } : null }
   }))
-  const lapsed = lapsedCheck(db)
+  const reads = runReads(db)
+  const found = await unpaidPayments(db, now)
+  await reads.prime(bookingPaths(found.map(doc => doc.data())))
   const unpaid: QueryDocumentSnapshot[] = []
-  for (const doc of await unpaidPayments(db, now)) if (!(await lapsed(doc.data().bookingId))) unpaid.push(doc)
+  for (const doc of found) if (!(await reads.lapsed(doc.data()))) unpaid.push(doc)
   const payments: PaymentInput[] = await Promise.all(unpaid.map(async doc => {
     const payment: Row = { ...doc.data(), id: doc.id }
     if (typeof payment.dealId === 'string' && payment.dealId) {

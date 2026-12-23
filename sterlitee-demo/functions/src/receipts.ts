@@ -10,7 +10,7 @@ import { entityOfProject, sanitizeEntities, sanitizeProjectMeta, type Entity, ty
 import { sanitizeFinance, type FinanceSettings } from './crm/financeSettingsLib'
 import { sanitizeLists } from './crm/listsLib'
 import { toPaise } from './crm/moneyLib'
-import { grossLedger, rowEffect, ruleOfRow, snapshotTax, withTaxable } from './crm/taxSnapshot'
+import { grossLedger, isClosed, rowEffect, ruleOfRow, snapshotTax, withTaxable } from './crm/taxSnapshot'
 import { allocate, istToday, trackSplit, type Allocation, type Track } from './crm/receiptLib'
 import { submitServerApproval } from './crmApprovals'
 import { renderLetter } from './hr/pdf'
@@ -126,7 +126,7 @@ export async function issueDocumentPdf(db: Firestore, input: { kind: 'demand' | 
 // A row that names a different customer than the booking is left out, not paid.
 export async function readOpenRows(tx: Transaction, db: Firestore, bookingId: string, booking: Row) {
   return (await tx.get(db.collection('crm_payments').where('bookingId', '==', bookingId))).docs
-    .filter(row => row.data().archived !== true)
+    .filter(row => row.data().archived !== true && !isClosed(row.data()))
     .filter(row => {
       const owner = row.data().customerId
       const mismatch = !!owner && !!booking.customerId && owner !== booking.customerId

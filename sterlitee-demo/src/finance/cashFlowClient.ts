@@ -1,6 +1,6 @@
 import { cashForecast, emiSchedule, type CashForecast, type EmiRow, type OutflowItem } from '../../functions/src/crm/cashFlowLib'
 import { toPaise } from '../../functions/src/crm/moneyLib'
-import { callFn, forecastRows, useCollection, type Row } from '../crm/receivablesClient'
+import { callFn, forecastRows, useCollection, type Row, type TaxContext } from '../crm/receivablesClient'
 
 export { useCollection, type Row } from '../crm/receivablesClient'
 
@@ -40,10 +40,10 @@ export function outflowsOf(input: { bills: Row[]; loans: Row[]; items: Row[]; to
   return out
 }
 
-export function forecastOf(input: { today: string; horizonMonths: number; openingPaise: number; payments: Row[]; certs: Row[]; bills: Row[]; loans: Row[]; items: Row[] }): CashForecast {
+export function forecastOf(input: { today: string; horizonMonths: number; openingPaise: number; payments: Row[]; certs: Row[]; bills: Row[]; loans: Row[]; items: Row[]; tax?: TaxContext }): CashForecast {
   return cashForecast({
     today: input.today, horizonMonths: input.horizonMonths, openingPaise: input.openingPaise,
-    receivables: forecastRows(input.payments, input.certs), outflows: outflowsOf(input),
+    receivables: forecastRows(input.payments, input.certs, input.tax), outflows: outflowsOf(input),
   })
 }
 

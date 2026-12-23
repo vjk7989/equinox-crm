@@ -7,9 +7,9 @@ import { LeadImportPanel, type LeadImportProps } from './LeadImportPanel'
 type Kind = 'leads' | 'deals' | 'payments'
 export type DataSectionProps = ExportLabels & { isAdmin: boolean; leads: Lead[]; deals: Deal[]; payments: Payment[]; notify: (message: string) => void; leadImport?: Omit<LeadImportProps, 'leads' | 'notify'> }
 
-export function DataSection({ isAdmin, leads, deals, payments, lists, statuses, notify, leadImport }: DataSectionProps) {
+export function DataSection({ isAdmin, leads, deals, payments, lists, statuses, finance, bookings, notify, leadImport }: DataSectionProps) {
   if (!isAdmin) return null
-  const labels = { lists, statuses }
+  const labels = { lists, statuses, finance, bookings }
   // exportPermit logs the export and supplies the watermark line; without it there is no file.
   const run = (kind: Kind) => {
     const csv = kind === 'leads' ? toCsv(leadColumns(labels), leads) : kind === 'deals' ? toCsv(dealColumns(labels), deals) : toCsv(paymentColumns(labels), payments)

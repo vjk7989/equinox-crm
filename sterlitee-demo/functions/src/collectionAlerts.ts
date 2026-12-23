@@ -1,6 +1,8 @@
 import { paymentName } from './crm/listsLib'
 import './options'
-import { lapsedCheck } from './lapsed'
+import { bookingPaths, runReads } from './lapsed'
+import { owedPaise } from './crm/taxSnapshot'
+import { loadCollectionSettings } from './receipts'
 import { createHash } from 'node:crypto'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
@@ -40,7 +42,7 @@ export function resolveRecipients(accessDoc: unknown, entries: readonly string[]
   return [...out]
 }
 
-export type StaffAlert = { id: string; emails: string[]; title: string; body: string; kind: string; extra?: Record<string, unknown>; customerId?: string; now: number; sendAfter: number }
+export type StaffAlert = { id: string; emails: string[]; title: string; body: string; kind: string; extra?: Record<string, unknown>; customerId?: string; dues?: string[]; now: number; sendAfter: number }
 
 // One in-app notification and one email per recipient. Ids derive from alert.id, so a repeat creates nothing. Returns notifications created.
 export async function alertStaff(db: Firestore, alert: StaffAlert): Promise<number> {
@@ -55,7 +57,7 @@ export async function alertStaff(db: Firestore, alert: StaffAlert): Promise<numb
     }
     try {
       // sendAfter holds the email until quiet hours end; the in-app note is passive and goes at once.
-      await db.doc(`mail_outbox/${sha1(`mail:${key}`)}`).create({ leadId: '', customerId: alert.customerId ?? '', staff: true, to: email, category: 'utility', subject: alert.title, body: alert.body, context: {}, dedupeKey: key, status: 'queued', sendAfter: alert.sendAfter, createdAt: alert.now })
+      await db.doc(`mail_outbox/${sha1(`mail:${key}`)}`).create({ leadId: '', customerId: alert.customerId ?? '', staff: true, to: email, category: 'utility', subject: alert.title, body: alert.body, context: {}, ...(alert.dues ? { dues: alert.dues } : {}), dedupeKey: key, status: 'queued', sendAfter: alert.sendAfter, createdAt: alert.now })
     } catch (error) {
       if (!isExists(error)) throw error
     }
@@ -76,26 +78,29 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
   // Erased people stay named on their kept payment rows; the erase log says which customers and deals were theirs.
   const gone = new Set((await db.collection('privacy_log').get()).docs.flatMap(log => (log.data().erasedIds ?? []) as string[]))
   let created = 0
-  const lapsed = lapsedCheck(db)
+  const { finance, taxableCharges } = await loadCollectionSettings(db)
+  const reads = runReads(db)
+  // Only a warm-up: a row that cannot be read fails in its own turn below.
+  await reads.prime(bookingPaths(open.docs.map(item => item.data()))).catch(() => {})
   for (const item of open.docs) try {
     const row = item.data() ?? {}
-    const balance = (Number(row.amount) || 0) - (Number(row.paid) || 0)
+    const balancePaise = owedPaise({ ...row, id: item.id }, finance, taxableCharges)
     const due = typeof row.due === 'string' ? row.due : ''
-    if (row.archived === true || balance <= 0 || !due || due >= today || await lapsed(row.bookingId)) continue
+    if (row.archived === true || balancePaise <= 0 || !due || due >= today || await reads.lapsed(row)) continue
     // A milestone row that needs certification is not demandable, so not overdue, until it is certified.
-    if (row.needsCertification === true && !(await db.doc(`milestone_certs/${row.projectId}_${row.rowKey}`).get()).exists) continue
+    if (row.needsCertification === true && !(await reads.get(`milestone_certs/${row.projectId}_${row.rowKey}`)).exists) continue
     const owner = typeof row.execEmail === 'string' ? row.execEmail.trim().toLowerCase() : ''
     const emails = [...new Set([...(owner && !inactive.has(owner) ? [owner] : []), ...extra])]
     if (!emails.length) continue
     const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${due}T00:00:00Z`)) / 86_400_000)
-    const booking = gone.size && row.bookingId ? (await db.doc(`crm_bookings/${row.bookingId}`).get()).data() : undefined
+    const booking = gone.size && row.bookingId ? (await reads.get(`crm_bookings/${row.bookingId}`)).data() : undefined
     if (gone.has(String(row.customerId || booking?.customerId)) || gone.has(String(row.dealId || booking?.dealId))) continue
     const who = String(row.customer || row.booking || item.id)
     created += await alertStaff(db, {
       id: `coll-overdue-${item.id}-${today}`, emails, kind: 'collection_overdue', now, sendAfter, customerId: typeof row.customerId === 'string' ? row.customerId : '',
       title: `Overdue payment: ${who}`,
-      body: `${who}: "${paymentName(row, settings.lists.chargeTypes)}" of ${pdfRupees(rupeesToPaise(balance))} was due on ${due} (${days} day${days === 1 ? '' : 's'} overdue).`,
-      extra: { paymentId: item.id, bookingId: row.bookingId ?? '' },
+      body: `${who}: "${paymentName(row, settings.lists.chargeTypes)}" of ${pdfRupees(balancePaise)} including GST was due on ${due} (${days} day${days === 1 ? '' : 's'} overdue).`,
+      dues: [item.id], extra: { paymentId: item.id, bookingId: row.bookingId ?? '' },
     })
   } catch (error) {
     // One bad payment must not cost everyone else their alerts.

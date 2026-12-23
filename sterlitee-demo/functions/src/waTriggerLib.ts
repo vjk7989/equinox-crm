@@ -22,7 +22,7 @@ export type TemplateLite = {
 export type TriggerEvent = 'new_lead' | 'lead_status' | 'deal_stage' | 'site_visit_scheduled' | 'cp_registration' | 'site_visit_reminder' | 'payment_due' | 'payment_overdue' | 'missed_call'
 export type Context = { name: string; phone: string; project: string; config: string; budget: number; exec: string; city: string; siteVisitDate: string; unit: string; value: number }
 export type OutboxItem = { id: string; data: Record<string, unknown> }
-export type Candidate = { dedupeKey: string; template: TemplateLite; event: TriggerEvent; leadId: string; context: Context }
+export type Candidate = { dedupeKey: string; template: TemplateLite; event: TriggerEvent; leadId: string; context: Context; dues?: string[] }
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 86_400_000
@@ -170,13 +170,13 @@ function headerOf(template: TemplateLite, brand?: Brand): { header?: Record<stri
 }
 
 export function buildOutbox(candidate: Candidate, now: number, brand?: Brand): OutboxItem {
-  const { template, event, leadId, context, dedupeKey } = candidate
+  const { template, event, leadId, context, dedupeKey, dues } = candidate
   const { header, missing } = headerOf(template, brand)
   const buttons = (Array.isArray(template.buttons) ? template.buttons : []).flatMap((button, index) => (button?.type === 'quick_reply' && typeof button.value === 'string' && button.value.trim() ? [{ index, payload: `n:${button.value.trim()}` }] : []))
   return {
     id: outboxId(dedupeKey),
     data: {
-      leadId, category: categoryOf(template, event),
+      leadId, category: categoryOf(template, event), ...(dues ? { dues } : {}),
       template: { name: String(template.api?.name), language: template.api?.language || 'en', params: templateParams(template.body, context), ...(header ? { header } : {}), ...(buttons.length ? { buttons } : {}) },
       body: renderBody(template.body, context), dedupeKey, status: missing ? 'held' : 'queued', ...(missing ? { reason: missing } : {}), sendAfter: 0, createdAt: now,
     },
@@ -187,8 +187,8 @@ export function buildOutbox(candidate: Candidate, now: number, brand?: Brand): O
 export const mailOutboxId = (dedupeKey: string) => createHash('sha1').update(`mail:${dedupeKey}`).digest('hex')
 
 export function buildMailOutbox(candidate: Candidate, now: number): OutboxItem {
-  const { template, event, leadId, context, dedupeKey } = candidate
-  return { id: mailOutboxId(dedupeKey), data: { leadId, category: categoryOf(template, event), subject: template.subject ?? '', body: template.body, context, dedupeKey, status: 'queued', sendAfter: 0, createdAt: now } }
+  const { template, event, leadId, context, dedupeKey, dues } = candidate
+  return { id: mailOutboxId(dedupeKey), data: { ...(dues ? { dues } : {}), leadId, category: categoryOf(template, event), subject: template.subject ?? '', body: template.body, context, dedupeKey, status: 'queued', sendAfter: 0, createdAt: now } }
 }
 
 export type VisitInput = { visit: Row; lead: Row | null }
@@ -221,7 +221,7 @@ export function reminderCandidates(input: ReminderInput): Candidate[] {
           const overdue = trigger.onOverdue === true && days < 0 && days >= -OVERDUE_WINDOW_DAYS
           if (!dueSoon && !overdue) continue
           const event: TriggerEvent = overdue && !dueSoon ? 'payment_overdue' : 'payment_due'
-          candidates.push({ dedupeKey: dedupeKeyOf(event, text(payment.id), template.id, `${day}:${trigger.id}`), template, event, leadId: payer.leadId, context: payer.context })
+          candidates.push({ dedupeKey: dedupeKeyOf(event, text(payment.id), template.id, `${day}:${trigger.id}`), template, event, leadId: payer.leadId, context: payer.context, dues: [text(payment.id)] })
         }
       }
     }

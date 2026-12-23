@@ -64,9 +64,9 @@ function PaymentsTab({ data }: { data: PortalData }) {
         return (
           <Panel key={booking.id} title={`Booking ${booking.number ?? booking.id}`} actions={<Button disabled>Pay online</Button>}>
             <div className="stat-grid">
-              <StatTile label="Agreed value" value={paise(summary.agreedPaise)} />
-              <StatTile label="Received" value={paise(summary.receivedPaise)} />
-              <StatTile label="Balance" value={paise(summary.balancePaise)} />
+              <StatTile label="Agreed value, before GST" value={paise(summary.agreedPaise)} />
+              <StatTile label="Paid so far, including GST" value={paise(summary.receivedPaise)} />
+              <StatTile label="Balance to pay, including GST" value={data.balances?.[booking.id] === undefined ? '—' : paise(data.balances[booking.id])} />
               <StatTile label="Next payment due" value={summary.nextDue ? fmtDate(summary.nextDue.dueOn) : '—'} note={summary.nextDue ? paise(summary.nextDue.amountPaise) : undefined} />
             </div>
             <p className="portal-note">Online payment is not available yet. Please pay as per your demand letter.</p>

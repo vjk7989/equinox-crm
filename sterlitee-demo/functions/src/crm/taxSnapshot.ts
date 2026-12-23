@@ -1,6 +1,6 @@
 // The GST stored on a receipt or demand when it is made. Pure; later rate changes never touch it.
 import { ledgerRowOf } from './approvalsLib'
-import type { FinanceSettings } from './financeSettingsLib'
+import { sanitizeFinance, type FinanceSettings } from './financeSettingsLib'
 import { outstandingPaise, type Allocation, type LedgerRow } from './receiptLib'
 import { gstOnTaxable, splitInclusive, splitTotal, taxForAllocations, type TaxLine, type TaxRow, type TaxRule } from './taxLib'
 
@@ -33,6 +33,32 @@ export function grossLedger(ledger: LedgerRow[], rules: Map<string, TaxRule>): L
     if (!rule || rule.mode !== 'exclusive') return row
     return { ...row, amountPaise: grossOf(outstandingPaise(row), rule), paidPaise: 0 }
   })
+}
+
+// The two settings an instalment's GST comes from, as the screens hold them.
+export const taxContext = (settings: { finance?: FinanceSettings; lists?: { chargeTypes?: { id: string; taxable?: boolean }[] } }) => ({
+  finance: settings.finance ?? sanitizeFinance(undefined), taxableCharges: (settings.lists?.chargeTypes ?? []).filter(item => item.taxable).map(item => item.id),
+})
+
+// One instalment as the schedule shows it: before GST, the GST, and the total.
+export function scheduleAmounts(row: object, finance: FinanceSettings, taxableCharges: string[]): { before: number; gst: number; total: number } {
+  const data = row as Record<string, unknown>
+  const amount = ledgerRowOf('', data).amountPaise
+  const rule = ruleOfRow(data, finance, taxableCharges)
+  if (rule.mode === 'inclusive') { const gst = splitInclusive(amount, rule.rateBp ?? 0).taxPaise; return { before: amount - gst, gst, total: amount } }
+  const total = grossOf(amount, rule)
+  return { before: amount, gst: total - amount, total }
+}
+
+// The statuses a row is closed with. Anything else, an unknown status included, is still open.
+export const isClosed = (row: object): boolean => ['Paid', 'Cancelled'].includes(String((row as { status?: unknown }).status))
+
+// What the buyer still has to pay on one instalment, GST included. Every screen shows it, demands and reminders ask for it, and a receipt accepts it.
+export function owedPaise(row: object, finance: FinanceSettings, taxableCharges: string[]): number {
+  if (isClosed(row)) return 0
+  const data = row as Record<string, unknown>
+  const ledger = ledgerRowOf(String(data.id ?? ''), data)
+  return outstandingPaise(grossLedger([ledger], new Map([[ledger.id, ruleOfRow(data, finance, taxableCharges)]]))[0])
 }
 
 // Maps gross allocations back to taxable for exclusive rows. Paying the whole gross clears the row exactly; any rounding paisa stays in the GST.

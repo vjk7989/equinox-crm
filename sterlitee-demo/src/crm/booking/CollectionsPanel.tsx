@@ -1,3 +1,4 @@
+import { scheduleAmounts } from '../../../functions/src/crm/taxSnapshot'
 import { paymentName } from '../../../functions/src/crm/listsLib'
 import { useState } from 'react'
 import { isLapsed } from '../../../functions/src/crm/demandLib'
@@ -18,6 +19,8 @@ import type { BookingPanelProps } from './bookingClient'
 export type CollectionsPanelProps = BookingPanelProps
 type ViewProps = CollectionsPanelProps & { payments: Row[]; receipts: Row[]; loading?: boolean; failed?: boolean; retry?: () => void }
 
+const TOTAL = '__total__'
+
 // With `tax`, rows stored before GST count as what the buyer owes (row plus GST).
 export const totalsOf = (payments: Row[], tax?: TaxContext) => payments.filter(payment => payment.archived !== true).reduce((sum, payment) => {
   const row = grossRow(payment, tax)
@@ -26,7 +29,7 @@ export const totalsOf = (payments: Row[], tax?: TaxContext) => payments.filter(p
 
 export function CollectionsView({ booking, settings, role: person, payments: rows, receipts, loading, failed, retry }: ViewProps) {
   // Named once here, for the schedule and both receipt dialogs.
-  const payments = rows.map(payment => ({ ...payment, milestone: paymentName(payment, settings.lists.chargeTypes) || payment.id }))
+  const payments: Row[] = rows.map(payment => ({ ...payment, milestone: paymentName(payment, settings.lists.chargeTypes) || payment.id }))
   const [recording, setRecording] = useState(false)
   const [cancelling, setCancelling] = useState<Row | null>(null)
   const [reason, setReason] = useState('')
@@ -68,22 +71,28 @@ export function CollectionsView({ booking, settings, role: person, payments: row
     } }] : []),
   ]
   const schedule: DataColumn<Row>[] = [
-    { key: 'milestone', header: 'Milestone', render: payment => String(payment.milestone) },
+    { key: 'milestone', header: 'Milestone', render: payment => (payment.id === TOTAL ? <b>Total</b> : String(payment.milestone)) },
     { key: 'due', header: 'Due', render: payment => String(payment.due ?? '') },
-    { key: 'amount', header: 'Amount', render: payment => inr(grossRow(payment, tax).billed / 100) },
-    { key: 'balance', header: 'Balance', render: payment => inr((lapsed ? 0 : grossRow(payment, tax).balance) / 100) },
+    { key: 'amount', header: 'Amount before GST', render: payment => inr(amountsOf(payment).before / 100) },
+    { key: 'gst', header: 'GST', render: payment => inr(amountsOf(payment).gst / 100) },
+    { key: 'total', header: 'Total', render: payment => inr(amountsOf(payment).total / 100) },
+    { key: 'balance', header: 'Balance, incl. GST', render: payment => inr((lapsed ? 0 : payment.id === TOTAL ? totals.balance : grossRow(payment, tax).balance) / 100) },
   ]
+  const sumOf = payments.filter(payment => payment.archived !== true).map(payment => scheduleAmounts(payment, tax.finance, tax.taxableCharges))
+    .reduce((sum, row) => ({ before: sum.before + row.before, gst: sum.gst + row.gst, total: sum.total + row.total }), { before: 0, gst: 0, total: 0 })
+  const amountsOf = (payment: Row) => (payment.id === TOTAL ? sumOf : scheduleAmounts(payment, tax.finance, tax.taxableCharges))
+  const shown: Row[] = payments.length ? [...payments, { id: TOTAL, milestone: 'Total' }] : []
 
   return (
     <Panel title="Collections" actions={canRecord && <><Button size="sm" onClick={() => setCharging(true)}>Add charge</Button><Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button></>}>
       {notice && <Banner tone="good">{notice}</Banner>}
       <div className="stat-grid">
-        <StatTile label="Billed" value={inr(totals.billed / 100)} />
-        <StatTile label="Received" value={inr(totals.received / 100)} />
-        <StatTile label="Balance" value={inr(totals.balance / 100)} tone={totals.balance > 0 ? 'bad' : undefined} />
+        <StatTile label="Billed" value={inr(totals.billed / 100)} note="including GST" />
+        <StatTile label="Received" value={inr(totals.received / 100)} note="including GST" />
+        <StatTile label="Balance" value={inr(totals.balance / 100)} tone={totals.balance > 0 ? 'bad' : undefined} note="including GST" />
         {advanceLeft > 0 && <StatTile label="Advance left" value={inr(advanceLeft / 100)} />}
       </div>
-      <DataList label="Payment schedule" rows={payments} columns={schedule} rowKey={payment => payment.id} loading={loading} error={failed ? { message: 'Could not load the schedule', onRetry: retry ?? (() => undefined) } : undefined} empty={{ message: 'No payment schedule yet.' }} />
+      <DataList label="Payment schedule" rows={shown} columns={schedule} rowKey={payment => payment.id} loading={loading} error={failed ? { message: 'Could not load the schedule', onRetry: retry ?? (() => undefined) } : undefined} empty={{ message: 'No payment schedule yet.' }} />
       <DataList label="Receipts" rows={receipts} columns={columns} rowKey={receipt => receipt.id} loading={loading} empty={{ message: 'No receipts yet.' }} />
       {recording && <ReceiptDialog booking={booking} payments={payments} settings={settings} onClose={() => setRecording(false)} onDone={number => { setRecording(false); setNotice(`Receipt ${number} recorded`) }} />}
       {charging && <ChargeDialog booking={booking} settings={settings} onClose={() => setCharging(false)} onDone={() => { setCharging(false); setNotice('Charge added') }} />}

@@ -1,1 +1,1 @@
-export { portalInvite, portalRevoke } from '../portal'
+export { portalBalances, portalInvite, portalRevoke } from '../portal'

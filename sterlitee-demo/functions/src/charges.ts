@@ -40,7 +40,7 @@ export const addCharge = onCall(async request => {
   if (!chargeType) throw new HttpsError('invalid-argument', 'Choose a charge type from the list')
   const booking = (await db.doc(`crm_bookings/${bookingId}`).get()).data() as Row | undefined
   if (!booking) throw new HttpsError('not-found', 'Booking not found')
-  if (booking.status === 'cancelled') throw new HttpsError('failed-precondition', 'The booking is cancelled')
+  if (booking.status === 'cancelled' || booking.archived === true) throw new HttpsError('failed-precondition', 'The booking is cancelled')
   const resolved = resolveTags(settings, { projectId: booking.projectId, unitId: booking.unitId })
   if (!resolved.ok) throw new HttpsError('failed-precondition', resolved.error)
   // The Collections screens drop a row with no customer, so it carries the same names as a deal's instalments.

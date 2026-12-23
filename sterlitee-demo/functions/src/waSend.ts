@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { nothingDue } from './lapsed'
 import { type Firestore } from 'firebase-admin/firestore'
 import { isArchivedLead } from './archived'
 import { GraphError, graph } from './graphClient'
@@ -11,6 +12,7 @@ import { sanitizeWhatsApp, type WhatsAppSettings } from './waSettings'
 export type OutboxStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'held'
 export type TemplateHeader = { type: 'document'; link: string; filename: string } | { type: 'image'; link: string } | { type: 'location'; latitude: number; longitude: number; name: string; address: string }
 export type Outbox = {
+  dues?: string[] // payment rows the message asks for; nothing is sent once none of them is owed
   leadId: string
   category?: 'marketing' | 'utility' | 'service' // defaults to 'service'
   ignoreOptOut?: boolean // the STOP confirmation reply: skips the opt-out hold
@@ -252,6 +254,8 @@ async function processOne(db: Firestore, id: string, env: WaEnv): Promise<Outbox
 
   if (!item.template && !item.text && !item.interactive && !item.media) return settle('failed', 'empty_message')
   if (!validPayload(item)) return settle('failed', 'invalid_payload')
+
+  if (await nothingDue(db, item.dues)) return settle('held', 'nothing_due')
 
   if (!item.reserved) {
     const outcome = await reserve(db, id, item, to, settings, now)

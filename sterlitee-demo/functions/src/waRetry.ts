@@ -5,7 +5,7 @@ import { requireActor } from './hr/auth'
 import { mayRunAdSync } from './metaAdsLib'
 import { outboxId } from './waTriggerLib'
 
-const COPIED = ['leadId', 'category', 'template', 'text', 'body', 'to', 'jobId'] as const
+const COPIED = ['leadId', 'category', 'template', 'text', 'body', 'to', 'jobId', 'dues'] as const
 
 // Re-queues a failed send as a new outbox doc. Held items are never retried: opt-out and consent holds are intentional.
 // The new id comes from the dedupeKey, so a double click (or a race) lands on the same doc.

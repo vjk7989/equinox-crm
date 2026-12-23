@@ -5,15 +5,13 @@ import { createHash } from 'node:crypto'
 import { getFirestore, type Firestore, type Query } from 'firebase-admin/firestore'
 import { onCall } from 'firebase-functions/v2/https'
 import { isArchivedLead } from '../archived'
-import { ledgerRowOf } from '../crm/approvalsLib'
 import type { ForecastRow } from '../crm/collectionForecastLib'
 import { sanitizeFinance } from '../crm/financeSettingsLib'
 import { isFinalLeadFor } from '../crm/finalStatuses'
 import { idsWhere, sanitizeLists } from '../crm/listsLib'
 import { CLOSED_TASK_STATUSES, startMs } from '../crm/notifyLib'
-import { outstandingPaise } from '../crm/receiptLib'
 import { computeKpis, sanitizeDashboard } from '../crm/summaryLib'
-import { grossLedger, ruleOfRow } from '../crm/taxSnapshot'
+import { owedPaise } from '../crm/taxSnapshot'
 import { buildReport } from '../marketing/mktLib'
 import { assertMarketing, loadReportInput, type LoadedRows } from '../marketing/store'
 import { mayRunAdSync } from '../metaAdsLib'
@@ -108,7 +106,7 @@ export async function buildSummary(db: Firestore, actor: Actor, now = new Date()
       id: row.id,
       dueOn: typeof row.due === 'string' ? row.due.slice(0, 10) : '',
       // What the buyer still owes, GST included, as on the receivables page.
-      balancePaise: outstandingPaise(grossLedger([ledgerRowOf(row.id, row)], new Map([[row.id, ruleOfRow(row, tax, taxable)]]))[0]),
+      balancePaise: owedPaise(row, tax, taxable),
       needsCertification: row.needsCertification === true,
       certified: certified.has(`${row.projectId}_${row.rowKey}`),
       ownerEmail: typeof row.execEmail === 'string' ? row.execEmail : '',

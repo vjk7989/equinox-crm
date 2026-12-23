@@ -1,3 +1,4 @@
+import { isClosed, owedPaise, type taxContext } from '../../functions/src/crm/taxSnapshot'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 import { dateWindow } from './recordConfig'
@@ -9,11 +10,12 @@ export const MAX_REFERENCE = 60
 export const TDS_MODE = 'TDS (26QB)'
 /** What is still to be received on a milestone. */
 const rupees = (value: number) => Math.round(value * 100) / 100
-export const balanceOf = (row: Row): number => Math.max(0, rupees((Number(row.amount) || 0) - (Number(row.paid) || 0)))
+export const balanceOf = (row: Row, tax?: ReturnType<typeof taxContext>): number => (isClosed(row) ? 0
+  : tax ? owedPaise(row, tax.finance, tax.taxableCharges) / 100 : Math.max(0, rupees((Number(row.amount) || 0) - (Number(row.paid) || 0))))
 
 /** First problem with the entered payment, or '' when it can be reviewed. */
-export function paymentProblem(row: Row, input: PaymentInput, now = new Date()): string {
-  const balance = balanceOf(row)
+export function paymentProblem(row: Row, input: PaymentInput, now = new Date(), tax?: ReturnType<typeof taxContext>): string {
+  const balance = balanceOf(row, tax)
   if (!Number.isFinite(input.amount) || input.amount < 0.01) return 'Enter the amount received'
   if (Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-6) return 'Amount can have at most two decimals'
   if (Math.round(input.amount * 100) > Math.round(balance * 100)) return `Amount is more than the balance due (${balance.toLocaleString('en-IN', { maximumFractionDigits: 2 })})`

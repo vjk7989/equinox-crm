@@ -13,7 +13,7 @@ vi.mock('firebase-functions/v2/https', async () => {
 })
 
 vi.mock('../../src/firebase', () => ({ db: {}, functions: {}, auth: {}, storage: {}, app: {} }))
-vi.mock('../../src/crm/receivablesClient', () => ({ useCollection: () => ({ rows: [], loading: false, failed: false, retry: () => undefined }) }))
+vi.mock('../../src/crm/receivablesClient', async importOriginal => ({ ...(await importOriginal<object>()), useCollection: () => ({ rows: [], loading: false, failed: false, retry: () => undefined }) }))
 
 const { PAYMENTS_STORE } = await import('../../src/data/records')
 const { CollectionsOverview } = await import('../../src/pages/Homes')
@@ -117,7 +117,7 @@ describe('a charge row on the Collections screens', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ customer: 'Ravi', booking: '12', milestone: 'Legal', amount: 1500, status: 'Overdue', bookingId: 'B1', execEmail: 'exe@x.com' })
     const html = renderToStaticMarkup(createElement(CollectionsOverview, { store: { payments: rows } as never, onOpenCollections: () => undefined }))
-    expect(html).toContain('<span class="stat-label">Overdue</span><strong class="stat-value">₹1,500</strong>')
+    expect(html).toContain('<span class="stat-label">Overdue</span><strong class="stat-value">₹1,770</strong>')
     expect(html).toContain('Ravi')
   })
   it('shows the booking number when the buyer has no name', async () => {

@@ -1,11 +1,9 @@
 // The records behind each command centre figure, built from what the viewer may already read. The rules match functions/src/command/summary.ts.
 import { paymentName } from '../../functions/src/crm/listsLib'
-import { ledgerRowOf } from '../../functions/src/crm/approvalsLib'
 import { CLOSED_TASK_STATUSES } from '../../functions/src/crm/notifyLib'
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
-import { outstandingPaise } from '../../functions/src/crm/receiptLib'
 import { computeKpis } from '../../functions/src/crm/summaryLib'
-import { grossLedger, ruleOfRow } from '../../functions/src/crm/taxSnapshot'
+import { owedPaise } from '../../functions/src/crm/taxSnapshot'
 import { addDays, istDate, msOf } from '../../functions/src/command/commandLib'
 import type { TaxContext } from '../crm/receivablesClient'
 import type { DashboardSettings } from '../crm/dashboardSettings'
@@ -71,7 +69,7 @@ export function dueItems(payments: Row[], deals: Row[], lists: Lists, tax: TaxCo
   const done = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
   return payments.filter(row => row.archived !== true).flatMap(row => {
     const due = typeof row.due === 'string' ? row.due.slice(0, 10) : ''
-    const balance = outstandingPaise(grossLedger([ledgerRowOf(row.id, row)], new Map([[row.id, ruleOfRow(row, tax.finance, tax.taxableCharges)]]))[0])
+    const balance = owedPaise(row, tax.finance, tax.taxableCharges)
     const inRange = due !== '' && ('overdueBefore' in range ? due < range.overdueBefore : due >= range.from && due <= range.to)
     const waiting = row.needsCertification === true && !done.has(`${row.projectId}_${row.rowKey}`)
     if (balance <= 0 || !inRange || (certified !== undefined && certified === waiting)) return []

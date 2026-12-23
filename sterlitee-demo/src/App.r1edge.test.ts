@@ -16,6 +16,13 @@ vi.mock('./auth/useSharedDocuments', () => ({
   }),
 }))
 
+// The collections overview shows no dues until the cancelled bookings are loaded.
+vi.mock('./crm/receivablesClient', async importOriginal => {
+  const actual = await importOriginal<typeof import('./crm/receivablesClient')>()
+  const loaded = { rows: [], loading: false, failed: false, retry: () => undefined }
+  return { ...actual, useCollection: (...args: Parameters<typeof actual.useCollection>) => (args[0] === 'crm_bookings' ? loaded : actual.useCollection(...args)) }
+})
+
 import App from './App'
 import { PAGE_LABELS, ROLES } from './auth/roles'
 import { DOCUMENT_SPECS } from './auth/documents'

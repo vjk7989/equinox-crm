@@ -6,6 +6,9 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { isOwnerEmail, isValidEmail, normaliseEmail } from './lib'
 import { requireActor } from './hr/auth'
 import { blankContext } from './waTriggerLib'
+import { isLapsed } from './crm/demandLib'
+import { owedPaise } from './crm/taxSnapshot'
+import { loadCollectionSettings } from './receipts'
 
 const PORTAL_URL = 'https://regal-park-crm.web.app/#/portal'
 const CLAIM = 'portalCustomerId'
@@ -84,4 +87,23 @@ export const portalRevoke = onCall(async request => {
   await release(uid, customerId)
   await customerRef.update({ portal: { ...portal, active: false, revokedAt: Date.now(), revokedBy: actor.email } })
   return { ok: true }
+})
+
+// What the signed-in buyer still has to pay on each live booking, GST included, over every open instalment. Buyers cannot read the instalments.
+export const portalBalances = onCall(async request => {
+  const customerId = request.auth?.token?.[CLAIM]
+  if (typeof customerId !== 'string' || !customerId) throw new HttpsError('permission-denied', 'Not permitted')
+  const db = getFirestore()
+  const { finance, taxableCharges } = await loadCollectionSettings(db)
+  const bookings = (await db.collection('crm_bookings').where('customerId', '==', customerId).get()).docs.filter(booking => !isLapsed(booking.data()))
+  const payments = db.collection('crm_payments')
+  const balances: Record<string, number> = {}
+  for (const booking of bookings) {
+    const dealId = booking.data().dealId
+    const [named, ofDeal] = await Promise.all([payments.where('bookingId', '==', booking.id).get(), dealId ? payments.where('dealId', '==', dealId).get() : null])
+    const rows = new Map([...named.docs, ...(ofDeal?.docs ?? []).filter(row => !row.data().bookingId)].map(row => [row.id, row.data()]))
+    balances[booking.id] = [...rows].filter(([, row]) => row.archived !== true && (!row.customerId || row.customerId === customerId))
+      .reduce((sum, [id, row]) => sum + owedPaise({ ...row, id }, finance, taxableCharges), 0)
+  }
+  return { balances }
 })

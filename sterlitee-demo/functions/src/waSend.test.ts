@@ -306,3 +306,16 @@ describe('flushDue', () => {
     expect(await flushDue(db, env)).toBe(1)
   })
 })
+
+describe('a queued payment reminder is checked again as it goes out', () => {
+  it('drops it when the booking was cancelled or the instalment paid since, and sends it otherwise', async () => {
+    const row = { bookingId: 'B1', amount: 1000, paid: 0, status: 'Due' }
+    for (const [id, payment, booking] of [['gone', row, { status: 'cancelled' }], ['paid', { ...row, paid: 1000, status: 'Paid' }, { status: 'confirmed' }], ['owed', row, { status: 'confirmed' }]] as const) {
+      docs.set('crm_payments/P1', payment); docs.set('crm_bookings/B1', booking)
+      outbox(id, { dues: ['P1'] })
+      expect(await processOutbox(db, id, env)).toBe(id === 'owed' ? 'sent' : 'held')
+      if (id !== 'owed') expect(get(`wa_outbox/${id}`).reason).toBe('nothing_due')
+    }
+    expect(sends()).toHaveLength(1)
+  })
+})

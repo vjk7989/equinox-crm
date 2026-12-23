@@ -25,6 +25,8 @@ vi.mock('./crm/context', async importOriginal => {
 })
 vi.mock('./crm/crmSettings', async importOriginal => ({ ...(await importOriginal<typeof import('./crm/crmSettings')>()), useCrmSettings: () => ({ lists: { ownerParties: [] }, telephony: { enabled: false } }) }))
 vi.mock('./crm/approvalsClient', async importOriginal => ({ ...(await importOriginal<typeof import('./crm/approvalsClient')>()), useApprovals: () => hoisted.approvals }))
+// The overview shows no dues until the cancelled bookings are loaded.
+vi.mock('./crm/receivablesClient', async importOriginal => ({ ...(await importOriginal<typeof import('./crm/receivablesClient')>()), useCollection: () => ({ rows: [], loading: false, failed: false, retry: () => undefined }) }))
 // MetaHub's tabs are stubbed so only the hub's own routing is under test.
 vi.mock('./pages/Meta', () => ({ Meta: () => 'TAB=leads' }))
 vi.mock('./pages/MetaCampaigns', () => ({ MetaCampaigns: () => 'TAB=campaigns' }))
@@ -472,8 +474,13 @@ describe('B12 Collections overview', () => {
   const tile = (html: string) => html.match(/<span class="stat-label">Overdue<\/span><strong class="stat-value">([^<]+)<\/strong>/)?.[1]
   const total = (html: string) => html.match(/Total overdue<\/b><\/div><span class="co-amt"><b>([^<]+)<\/b>/)?.[1]
   it('the total row equals the Overdue tile', () => {
-    const html = render([pay('1', 150000, '2026-12-01'), pay('2', 250000, '2026-12-10'), pay('3', 999999, '2026-12-01', 'Due')])
+    const html = render([pay('1', 150000, '2026-12-01'), pay('2', 250000, '2026-12-10'), pay('3', 999999, '2027-01-01', 'Due')])
     expect(tile(html)).toBe('₹4,00,000')
+    expect(total(html)).toBe(tile(html))
+  })
+  it('a row still marked Due whose date has passed is overdue', () => {
+    const html = render([pay('1', 150000, '2026-12-01'), pay('2', 250000, '2026-12-10'), pay('3', 999999, '2026-12-01', 'Due')])
+    expect(tile(html)).toBe('₹13,99,999')
     expect(total(html)).toBe(tile(html))
   })
   it('rounding: tile and total are rounded from the same sum', () => {
@@ -494,7 +501,11 @@ describe('B12 Collections overview', () => {
     expect(tile(html)).toBe('₹0')
   })
   it('days overdue counted from today (IST)', () => expect(render([pay('1', 1, '2026-12-10')])).toContain('10 days overdue'))
-  it('a due date in the future (stale status) reads 0, never negative', () => expect(render([pay('1', 1, '2026-12-25')])).toContain('0 days overdue'))
+  it('a due date in the future (stale status) is not overdue', () => {
+    const html = render([pay('1', 1, '2026-12-25')])
+    expect(html).not.toContain('co-cards')
+    expect(html).toContain('Nothing overdue.')
+  })
   // BUG: Homes.tsx:159 always prints "days", so a payment due yesterday reads "1 days overdue".
   it('one day late reads "1 day overdue"', () => {
     expect(render([pay('1', 1, '2026-12-19')])).toContain('>1 day overdue<')

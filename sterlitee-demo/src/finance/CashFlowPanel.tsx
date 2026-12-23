@@ -1,3 +1,4 @@
+import { taxContext } from '../../functions/src/crm/taxSnapshot'
 import { useState } from 'react'
 import { Badge } from '../ui/Badge'
 import { Banner } from '../ui/Banner'
@@ -54,7 +55,7 @@ export function CashFlowPanel(props: CashFlowPanelProps) {
   const fromAccounts = openingFromAccounts(accounts)
   const opening = typed ?? (fromAccounts ? signedRupees(fromAccounts.paise) : '')
   const openingPaise = opening.trim() ? signedRupeesToPaise(opening) : 0
-  const forecast = forecastOf({ today, horizonMonths: Number(horizon), openingPaise: openingPaise ?? 0, payments, certs, bills, loans, items })
+  const forecast = forecastOf({ today, horizonMonths: Number(horizon), openingPaise: openingPaise ?? 0, payments, certs, bills, loans, items, tax: taxContext(settings) })
   const error$ = failed && retry ? { message: 'Could not load cash flow data', onRetry: retry } : undefined
   const done = (message: string) => { setEditLoan(null); setDetail(null); setEditItem(null); onChanged?.(message) }
   const archive = async (work: () => Promise<{ ok: true } | { ok: false; error: string }>, message: string) => {
@@ -88,6 +89,7 @@ export function CashFlowPanel(props: CashFlowPanelProps) {
   ]
   return (
     <div>
+      <p className="muted">Money expected from buyers includes GST.</p>
       <Panel title="Cash flow forecast" actions={<Segmented label="Months ahead" value={horizon} onChange={setHorizon} options={[{ id: '6', label: '6 months' }, { id: '12', label: '12 months' }]} />}>
         {entities.length > 1 && <Select label="Company" value={company} options={[{ value: '', label: 'All companies' }, ...entities.map(entity => ({ value: entity.id, label: entity.name }))]} onChange={value => { setCompany(value); setTyped(null) }} />}
         <Field label="Opening balance (₹)" hint={typed === null && fromAccounts ? `From bank accounts, as of ${fromAccounts.asOf}. Type to change it for this view.` : 'Bank and cash in hand today'} error={openingPaise === null ? 'Enter a valid amount' : undefined}><input inputMode="decimal" value={opening} onChange={event => setTyped(event.target.value)} /></Field>

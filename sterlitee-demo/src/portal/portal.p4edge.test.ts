@@ -398,3 +398,16 @@ describe('U11 portal.css', () => {
     }
   })
 })
+
+describe('the buyer balance tile', () => {
+  const data = (balances?: Data['balances']): Data => ({ ...empty(), bookings: [{ id: 'B1', agreedValuePaise: 10000000 }], receipts: [{ id: 'R1', bookingId: 'B1', status: 'active', amountPaise: 2000000 }], ...(balances ? { balances } : {}) })
+  it('shows the server figure with GST and names the other two plainly', () => {
+    const html = portalHtml('payments', data({ B1: 8500000 }))
+    for (const label of ['Agreed value, before GST', 'Paid so far, including GST', 'Balance to pay, including GST']) expect(html).toContain(label)
+    expect(html).toContain('₹85,000')
+    expect(html).not.toContain('₹80,000')
+  })
+  it('shows a dash, not a guess, when the server figure is missing', () => {
+    expect(portalHtml('payments', data())).toContain('>—</strong>')
+  })
+})

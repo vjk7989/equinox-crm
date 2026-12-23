@@ -122,12 +122,12 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
             {summary.sales.map(row => <StatTile key={row.days} label={`Bookings, last ${row.days} days`} value={row.bookings} note={short(row.valuePaise)} onClick={() => setFigure({ title: `Bookings, last ${row.days} days`, needs: ['bookings'], build: found => salesItems(found.store.deals, found.bookings, lists, dashboard, today, row.days) })} />)}
           </div></Panel>}
           {summary.collections && <Panel title="Collections"><div className="stat-grid">
-            <StatTile label="Overdue now" tone={summary.collections.overduePaise ? 'bad' : undefined} value={short(summary.collections.overduePaise)} note={`${summary.collections.overdueCount} payments`} onClick={() => setFigure(due('Overdue now', { overdueBefore: today }))} />
+            <StatTile label="Overdue now" tone={summary.collections.overduePaise ? 'bad' : undefined} value={short(summary.collections.overduePaise)} note={`${summary.collections.overdueCount} payments, including GST`} onClick={() => setFigure(due('Overdue now', { overdueBefore: today }))} />
             {summary.collections.windows.map(row => <StatTile key={'in' + row.days} label={`Collected, last ${row.days} days`} value={short(row.collectedPaise)} onClick={() => setFigure({ title: `Collected, last ${row.days} days`, needs: ['receipts'], build: found => receiptItems(found.receipts, found.store.deals, lists, today, row.days) })} />)}
             {summary.collections.windows.flatMap(row => {
               const range = { from: today, to: addDays(today, row.days - 1) }
               return [
-                <StatTile key={'due' + row.days} label={`Due in ${row.days} days`} value={short(row.duePaise)} onClick={() => setFigure(due(`Due in ${row.days} days`, range))} />,
+                <StatTile key={'due' + row.days} label={`Due in ${row.days} days`} value={short(row.duePaise)} note="including GST" onClick={() => setFigure(due(`Due in ${row.days} days`, range))} />,
                 <StatTile key={'wait' + row.days} label={`Awaiting certification, ${row.days} days`} value={short(row.uncertifiedPaise)} onClick={() => setFigure(due(`Awaiting certification, ${row.days} days`, range, false))} />,
               ]
             })}

@@ -1,4 +1,5 @@
 import { type Firestore } from 'firebase-admin/firestore'
+import { nothingDue } from './lapsed'
 import { getStorage } from 'firebase-admin/storage'
 import { isArchivedLead } from './archived'
 import { CalendarError } from './calendarApi'
@@ -13,6 +14,7 @@ export type MailStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'held'
 export type MailItem = {
   leadId?: string // optional when to is set with customerId (customer mail) or staff (staff alerts)
   staff?: boolean
+  dues?: string[] // payment rows the mail asks for; nothing is sent once none of them is owed
   customerId?: string
   attachment?: { path: string; filename: string; contentType?: string } // a file in Storage, attached at send time; a PDF unless it says
   report?: ReportRef // a scheduled report: the recipient's access is checked again before it goes
@@ -112,6 +114,8 @@ export async function processMail(db: Firestore, id: string, env: MailEnv = {}):
   if (lead.emailOptOut === true || (await db.doc(`mail_optouts/${emailKey(to)}`).get()).exists) return settle('held', 'opted_out')
   // The file may have waited days for the daily cap or a retry.
   if (item.report && !(await mayStillReceive(db, to, item.report, now))) return settle('failed', 'access_lost')
+
+  if (await nothingDue(db, item.dues)) return settle('held', 'nothing_due')
 
   if (!item.reserved) {
     const outcome = await reserve(db, id, item, settings, now)

@@ -1,3 +1,4 @@
+import { taxContext } from '../../functions/src/crm/taxSnapshot'
 import { useRef, useState } from 'react'
 import { activeItems, labelOf, paymentName, type ConfigItem } from '../../functions/src/crm/listsLib'
 import { useCrmSettings } from './crmSettings'
@@ -13,9 +14,11 @@ type Row = Record<string, any>
 // Two steps: enter what was received, then review it. Nothing is sent until the review is confirmed; the server then issues the receipt.
 export function RecordPaymentDialog({ row, modes, onRecorded, onClose }: { row: Row; modes: ConfigItem[]; onRecorded: (input: PaymentInput, receiptNumber: string) => void; onClose: () => void }) {
   const choices = activeItems(modes)
-  const name = paymentName(row, useCrmSettings().lists.chargeTypes)
+  const settings = useCrmSettings()
+  const name = paymentName(row, settings.lists.chargeTypes)
+  const tax = taxContext(settings)
   const today = dateWindow().min
-  const balance = balanceOf(row)
+  const balance = balanceOf(row, tax)
   const [amount, setAmount] = useState(String(balance))
   const [mode, setMode] = useState(modes.some(item => item.id === row.mode) && choices.some(item => item.id === row.mode) ? String(row.mode) : choices[0]?.id ?? '')
   const [reference, setReference] = useState('')
@@ -25,7 +28,7 @@ export function RecordPaymentDialog({ row, modes, onRecorded, onClose }: { row: 
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
   const input: PaymentInput = { amount: Number(amount), mode, reference, date }
-  const next = () => { const problem = paymentProblem(row, input); setError(problem); if (!problem) setReview(true) }
+  const next = () => { const problem = paymentProblem(row, input, undefined, tax); setError(problem); if (!problem) setReview(true) }
   const submit = async () => {
     if (inFlight.current) return
     inFlight.current = true
@@ -57,7 +60,7 @@ export function RecordPaymentDialog({ row, modes, onRecorded, onClose }: { row: 
         <dt>Date received</dt><dd>{fmtDate(`${date}T12:00:00+05:30`)}</dd>
         <dt>Balance after</dt><dd>{left > 0 ? `${inr(left)} stays due` : 'Fully paid'}</dd>
       </dl>{error && <Banner tone="bad">{error}</Banner>}</> : <>
-        <div className="dlg-body">{String(row.customer ?? '')} · {name} · balance due {inr(balance)}</div>
+        <div className="dlg-body">{String(row.customer ?? '')} · {name} · balance due {inr(balance)}, including GST</div>
         <label className="in"><span>Amount received (₹)</span><input type="number" inputMode="decimal" min={1} max={balance} value={amount} onChange={event => { setAmount(event.target.value); setError('') }} /></label>
         <label className="in"><span>Payment mode</span><select value={mode} onChange={event => setMode(event.target.value)}>{choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <label className="in"><span>Reference no. (UTR or cheque no., optional)</span><input maxLength={MAX_REFERENCE} value={reference} onChange={event => setReference(event.target.value)} /></label>

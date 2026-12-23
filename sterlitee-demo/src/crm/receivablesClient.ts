@@ -7,7 +7,7 @@ import { sanitizeBookings, type BookingSettings, type RoleKey } from '../../func
 import { sanitizeLists, type Lists } from '../../functions/src/crm/listsLib'
 import { ageing, allocate, outstandingPaise, type Allocation, type LedgerRow, type Track } from '../../functions/src/crm/receiptLib'
 import { sanitizeFinance, type FinanceSettings } from '../../functions/src/crm/financeSettingsLib'
-import { grossLedger, ruleOfRow, snapshotTax, withTaxable, type TaxSnapshot } from '../../functions/src/crm/taxSnapshot'
+import { grossLedger, isClosed, owedPaise, ruleOfRow, snapshotTax, taxContext, withTaxable, type TaxSnapshot } from '../../functions/src/crm/taxSnapshot'
 import { toPaise } from '../../functions/src/crm/moneyLib'
 import { refundPolicyOf, refundQuote, type RefundQuote } from '../../functions/src/crm/refundLib'
 import type { TaxRule } from '../../functions/src/crm/taxLib'
@@ -31,7 +31,7 @@ export function settingsOf(doc: Record<string, any> | undefined): PanelSettings 
   const lists = sanitizeLists(doc?.lists)
   return { lists, bookings: sanitizeBookings(doc?.bookings), finance: sanitizeFinance(doc?.finance), taxableCharges: lists.chargeTypes.filter(item => item.taxable).map(item => item.id) }
 }
-export const taxContextOf = (settings: PanelSettings): TaxContext => ({ finance: settings.finance ?? sanitizeFinance(undefined), taxableCharges: settings.taxableCharges ?? settings.lists.chargeTypes.filter(item => item.taxable).map(item => item.id) })
+export const taxContextOf = (settings: PanelSettings): TaxContext => ({ ...taxContext(settings), ...(settings.taxableCharges ? { taxableCharges: settings.taxableCharges } : {}) })
 
 // ---- callables ----
 export type CallResult<T = Record<string, any>> = { ok: true; data: T } | { ok: false; error: string }
@@ -110,7 +110,8 @@ const rulesOf = (payments: Row[], tax: TaxContext) => new Map<string, TaxRule>(p
 /** What the buyer must still pay on a row. With `tax`, a row stored before GST ("added on top") shows its balance plus GST. */
 export function balanceOf(payment: Row, tax?: TaxContext): number {
   const row = paymentLedger(payment)
-  return tax ? outstandingPaise(grossLedger([row], rulesOf([payment], tax))[0]) : outstandingPaise(row)
+  if (isClosed(payment)) return 0
+  return tax ? owedPaise(payment, tax.finance, tax.taxableCharges) : outstandingPaise(row)
 }
 /** Billed, received and balance of one row as the buyer sees them (gross with `tax`); billed less received is always the balance. */
 export function grossRow(payment: Row, tax?: TaxContext) {
@@ -119,7 +120,8 @@ export function grossRow(payment: Row, tax?: TaxContext) {
   const onTop = !!tax && rulesOf([payment], tax).get(payment.id)?.mode === 'exclusive'
   if (!onTop) return { billed: row.amountPaise, received: row.paidPaise ?? 0, balance }
   const billed = grossLedger([{ ...row, paidPaise: 0 }], rulesOf([payment], tax))[0].amountPaise
-  return { billed, received: Math.max(0, billed - balance), balance }
+  // Received comes from what was paid, not from the status: a closed row owes nothing whatever it says was paid.
+  return { billed, received: Math.max(0, billed - outstandingPaise(grossLedger([row], rulesOf([payment], tax))[0])), balance }
 }
 export const isOpening = (receipt: Row) => receipt.opening === true
 export const receiptLabel = (receipt: Row) => (isOpening(receipt) ? `${text(receipt.number)} (Opening balance)` : text(receipt.number))
@@ -146,7 +148,7 @@ export const manualPayload = (targets: Allocation[]) => targets.map(item => ({ r
 export type PreviewOptions = { track?: Track; targets?: Allocation[]; tax?: TaxContext }
 /** What a receipt of this amount would settle, in the order the admin chose. With `tax`, amounts are gross and `gst` is the split of the cash. */
 export function previewAllocation(amountPaise: number, payments: Row[], bookings: BookingSettings, options: PreviewOptions = {}) {
-  const open = payments.filter(payment => payment.archived !== true)
+  const open = payments.filter(payment => payment.archived !== true && !isClosed(payment))
   const amount = Math.max(0, Math.round(amountPaise))
   const ledger = open.map(paymentLedger)
   const rules = options.tax ? rulesOf(open, options.tax) : undefined
@@ -185,7 +187,7 @@ export function forecastRows(payments: Row[], certs: Row[], tax?: TaxContext): F
 }
 
 export function ageingOf(payments: Row[], bookings: BookingSettings, today: string, tax?: TaxContext) {
-  const open = payments.filter(payment => payment.archived !== true && payment.due)
+  const open = payments.filter(payment => payment.archived !== true && payment.due && !isClosed(payment))
   const ledger = open.map(payment => ({ ...paymentLedger(payment), dueOn: text(payment.due).slice(0, 10) }))
   return ageing(tax ? grossLedger(ledger, rulesOf(open, tax)) : ledger, today, bookings.ageingBuckets)
 }

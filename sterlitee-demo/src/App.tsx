@@ -1,4 +1,6 @@
 // Page styles stay in the entry bundle, in this order, whichever page chunk loads first.
+import { useCollection } from './crm/receivablesClient'
+import { isClosed } from '../functions/src/crm/taxSnapshot'
 import { paymentName } from '../functions/src/crm/listsLib'
 import './ui/display.css'
 import './ui/feedback.css'
@@ -63,7 +65,7 @@ import { asksLossReason, competitorOptions, lossReasonOptions, type LossChoice }
 import { DashboardReports } from './crm/DashboardReports'
 import { resolveLegacyPage, settingsTabsFor, tabsFor } from './nav'
 import { SettingsPage } from './pages/SettingsPage'
-import { DataSection } from './pages/crmSettings/DataSection'
+import { DataSection, type DataSectionProps } from './pages/crmSettings/DataSection'
 import { SignInActivity, useSignInSummary } from './pages/SignInActivity'
 import { buildInventoryValue } from './crm/inventoryActions'
 import type { Deal, Lead, Payment } from './data'
@@ -269,6 +271,12 @@ function useHash() {
 
 const GreDeskApp = lazy(() => import('./gre/GreDeskApp').then(module => ({ default: module.GreDeskApp }), reloadOnStale))
 const go = (page: string) => { location.hash = '#/' + page }
+
+// The payments export needs the cancelled bookings to say what is still owed.
+function DataTab(props: DataSectionProps) {
+  const bookings = useCollection('crm_bookings', 'all', () => [], props.isAdmin)
+  return <DataSection {...props} bookings={bookings.rows} />
+}
 
 export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSetOwnLogin }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null; passwordOnly: boolean; onSetOwnLogin: (username: string, password: string) => Promise<string> }) {
   const hash = useHash()
@@ -507,7 +515,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
           {settingsTab?.id === 'crm' && <CrmSettingsPage section={settingsSub ?? ''} onSection={id => go('settings/crm/' + id)} settings={crmSettings} save={change => updateDocument('crm_settings', change)} notify={notify} canManageMarketing={canOpenMarketing(role, crmSettings.permissions)} isAdmin={role.id === 'admin'} roles={directory.roles.map(item => ({ id: item.id, label: item.label }))} people={directory.users.filter(u => u.status !== 'Deactivated' && u.roleId !== 'gre-desk').map(u => ({ email: u.email.trim().toLowerCase(), name: u.name }))} leadStatuses={orderedStatuses.map(item => ({ id: item.id, label: item.label }))} rates={inventory.rates} saveRates={inventory.saveRates} />}
           {settingsTab?.id === 'appearance' && <Settings directory={directory} appearance={documents.appearance} onAppearanceChange={changes => updateDocument('appearance', doc => ({ ...doc, ...changes }))} mode={colorMode} onModeChange={setColorMode} />}
           {settingsTab?.id === 'activity' && <ActivityTab />}
-          {settingsTab?.id === 'data' && <DataSection isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} leadImport={{ staff, importer: author, defaultStatus: orderedStatuses[0]?.id ?? DEFAULT_STATUS_ID, newId: () => newId('L-'), onImport: rows => updateDocument('leads', doc => { let next = doc; for (const row of rows) next = RECORD_STORES.leads.add(next, row); return next }) }} />}
+          {settingsTab?.id === 'data' && <DataTab finance={crmSettings.finance} isAdmin={role.id === 'admin'} leads={store.leads as Lead[]} deals={store.deals as Deal[]} payments={store.payments as Payment[]} lists={crmSettings.lists} statuses={orderedStatuses} notify={notify} leadImport={{ staff, importer: author, defaultStatus: orderedStatuses[0]?.id ?? DEFAULT_STATUS_ID, newId: () => newId('L-'), onImport: rows => updateDocument('leads', doc => { let next = doc; for (const row of rows) next = RECORD_STORES.leads.add(next, row); return next }) }} />}
         </SettingsPage>}
         </>}
       </main>
@@ -757,7 +765,7 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
     <CommitInput key={'w' + row.when} label={named('when', 'Date & time')} type={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? 'date' : 'datetime-local'} value={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? toInputDate(row.when) : toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
     {shown('feedback') && <CommitInput key={'f' + row.feedback} label={named('feedback', 'Feedback')} maxLength={120} value={row.feedback === '—' ? '' : String(row.feedback ?? '')} onCommit={value => { if (!value.trim() && mustFill('feedback')) return; patch({ feedback: value.trim() }) }} />}
   </> : cfg.id === 'payments' ? <>
-    {row.status !== 'Paid' && <>
+    {!isClosed(row) && <>
       <button className="btn pri" onClick={() => setPaying(true)}><Wallet size={14} />Record payment</button>
     </>}
     <CommitInput key={'d' + row.due} label={named('due', 'Due date')} type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso }) }} />

@@ -76,7 +76,11 @@ describe('records outside the lead', () => {
 
   it('reads past the first page', async () => {
     for (let at = 0; at < 650; at += 1) put(`crm_design_changes/x${String(at).padStart(4, '0')}`, booking)
-    expect((await plan()).kept.filter(path => path.startsWith('crm_design_changes/'))).toHaveLength(650)
+    const found = await plan()
+    const [group] = keptGroups(found.kept, found.why, found.more).filter(one => one.label === keptGroups(['crm_design_changes/x'])[0].label)
+    expect(group.count).toBe(650)
+    expect(found.kept.length).toBe(500)
+    expect(group.rest).toBeGreaterThan(0)
   })
 
   it('clears the words of a staff alert tied to them, and lists one that only names them', async () => {
@@ -122,7 +126,7 @@ describe('what holds no accounts', () => {
     expect(found.entries.filter(entry => entry.c !== 'crm_leads')).toEqual([])
     expect(found.why['task_recurrences/r2']).toContain('goes on making tasks with this name')
     expect(found.why['task_recurrences/r3']).not.toContain('goes on')
-    expect(found.unresolved).toEqual(['task_recurrences/r2'])
+    expect(Object.keys(found.running)).toEqual(['task_recurrences/r2'])
   })
 
   it.each<[string, object, RegExp]>([

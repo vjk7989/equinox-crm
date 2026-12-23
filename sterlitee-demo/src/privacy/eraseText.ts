@@ -62,7 +62,7 @@ const FIELDS: Record<string, string> = {
 export const fieldWords = (fields: string[]) => [...new Set(fields.map(field => FIELDS[field] ?? field.replace(/([A-Z])/g, ' $1').toLowerCase()))].join(', ')
 
 // The server lists what stays as "collection/id", with a plain reason for each. Grouped by kind and reason.
-export function keptGroups(kept: string[], reasons: Record<string, string> = {}) {
+export function keptGroups(kept: string[], reasons: Record<string, string> = {}, more: { collection: string; why: string; count: number }[] = []) {
   const found = new Map<string, { collection: string; why: string; ids: string[] }>()
   for (const path of kept) {
     const [collection, id] = path.split('/')
@@ -71,7 +71,10 @@ export function keptGroups(kept: string[], reasons: Record<string, string> = {})
     group.ids.push(id)
     found.set(`${collection} ${why}`, group)
   }
-  return [...found.values()].map(({ collection, why, ids }) => ({ label: kindOf(collection), why, count: ids.length, ids: NUMBERED.has(collection) ? [] : ids }))
+  // Past a few hundred records the server counts instead of naming.
+  const rest = new Map(more.map(group => [`${group.collection} ${group.why}`, group]))
+  for (const [key, { collection, why }] of rest) if (!found.has(key)) found.set(key, { collection, why, ids: [] })
+  return [...found].map(([key, { collection, why, ids }]) => ({ label: kindOf(collection), why, count: ids.length + (rest.get(key)?.count ?? 0), ids: NUMBERED.has(collection) ? [] : ids, ...(rest.has(key) ? { rest: rest.get(key)!.count } : {}) }))
 }
 
 export function recordGroups(records: EraseRecord[]) {

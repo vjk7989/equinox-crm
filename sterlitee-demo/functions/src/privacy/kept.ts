@@ -1,5 +1,6 @@
 // The records outside the lead's own that an erase has to answer for. What is tied to the person by an id is cleared;
 // what is only found by text may be someone else's, so it is listed for a person to check.
+import { createHash } from 'node:crypto'
 import { FieldPath, FieldValue, type Firestore, type Query } from 'firebase-admin/firestore'
 import { emailOf, personalFields, phoneKeyOf, valuesAt } from './privacyLib'
 import type { Entry, Found, Plan, Row } from './store'
@@ -51,14 +52,43 @@ export type Theirs = {
   leadIds: Set<string>; customerIds: string[]; dealIds: string[]
   // Customers and deals that are this person's own, not just ones they appear on.
   ownCustomers: string[]; ownDeals: string[]
+  // Per customer, their names as they head a missing-papers line; a name another applicant shares is left out.
+  missing: Map<string, string[]>
   // What the plan already erases, and what it already keeps with a reason of its own.
   erasing: Entry[]; why: Record<string, string>
 }
 
+export type More = { collection: string; why: string; count: number }
+// The request is one document, 1 MiB at most: so many records are named, the rest are counted by group. What the run
+// has to leave alone or watch comes first and is never counted away.
+const MAX_LISTED = 500
+export function capped(why: Record<string, string>, first: string[]): { why: Record<string, string>; more: More[] } {
+  const urgent = new Set(first)
+  const paths = Object.keys(why).sort((a, b) => Number(urgent.has(b)) - Number(urgent.has(a)) || a.localeCompare(b))
+  const limit = Math.max(MAX_LISTED, urgent.size)
+  const counts = new Map<string, More>()
+  for (const path of paths.slice(limit)) {
+    const collection = path.split('/')[0]
+    const group = counts.get(`${collection} ${why[path]}`) ?? { collection, why: why[path], count: 0 }
+    counts.set(`${collection} ${why[path]}`, { ...group, count: group.count + 1 })
+  }
+  return { why: Object.fromEntries(paths.slice(0, limit).map(path => [path, why[path]])), more: [...counts.values()] }
+}
+
+const taskWords = (row: Row) => createHash('sha1').update(JSON.stringify([row.title, row.notes])).digest('hex')
+const runsOn = (row: Row) => !row.paused && !(row.endDate && String(row.endDate) < new Date().toISOString().slice(0, 10))
+
+// Of the repeating tasks found naming the person (path -> hash of its words then), those that still do: running, and
+// its words not changed since.
+export async function stillRunning(db: Firestore, running: Record<string, string>): Promise<string[]> {
+  const rows = await Promise.all(Object.keys(running).map(async path => [path, (await db.doc(path).get()).data()] as const))
+  return rows.filter(([path, row]) => !!row && runsOn(row as Row) && taskWords(row as Row) === running[path]).map(([path]) => path)
+}
+
 const STILL_MAKES = ' It goes on making tasks with this name until someone changes it.'
 
-// open: what is listed and will go on writing the person down, so the erase cannot be called complete.
-export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ kept: [string, string][]; cleared: Entry[]; open: string[] }> {
+// running: what is listed and will go on writing the person down, so the erase cannot be called complete.
+export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ kept: [string, string][]; cleared: Entry[]; running: Record<string, string> }> {
   const { leadIds, why } = theirs
   const reached = [
     theirs.who,
@@ -66,7 +96,6 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
     ...theirs.applicants.map(applicant => ({ email: emailOf(applicant.email), phone: phoneKeyOf(applicant.phone) })),
   ]
   const byName = wholeNames([...theirs.leads.map(({ row }) => row.name), ...theirs.applicants.map(applicant => applicant.name)])
-  const named = (row: unknown) => mentions(row as Row, reached) || byName(row)
   const customers = new Set(theirs.customerIds)
   const deals = new Set(theirs.dealIds)
   const bookings = new Set(theirs.bookings.map(booking => booking.id))
@@ -76,6 +105,14 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
   const ownDeals = new Set(theirs.ownDeals)
   const ownBookings = new Set(theirs.bookings.filter(({ row }) => ownCustomers.has(String(row.customerId)) || ownDeals.has(String(row.dealId))).map(booking => booking.id))
   const own = (row: Row) => ownBookings.has(String(row.bookingId)) || ownCustomers.has(String(row.customerId))
+  // Their number or email counts anywhere. A name alone does not in a record tied to someone else's lead, customer,
+  // booking or deal.
+  const mine = new Set([...leadIds, ...customers, ...deals, ...bookings])
+  const another = (row: Row) => {
+    const ids = [row.leadId, row.lead_id, row.customerId, row.bookingId, row.dealId, row.subjectId].filter(Boolean)
+    return ids.length ? !ids.some(id => mine.has(String(id))) : !!row.match
+  }
+  const named = (row: Row, theirsElsewhere = another(row)) => mentions(row, reached) || (!theirsElsewhere && byName(row))
   const erasing = new Set(theirs.erasing.map(entry => `${entry.c}/${entry.id}`))
   const kept = new Map<string, string>()
   const list = (path: string, reason: string) => { if (!erasing.has(path) && !why[path]) kept.set(path, reason) }
@@ -88,8 +125,9 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
   for (const [name, reason] of LINKED) {
     await eachDoc(db.collection(name), (id, row) => {
       if (own(row)) ownRecords.add(id)
-      // The missing-papers line names the applicants.
-      if (name === 'crm_documents' && own(row) && Array.isArray(row.kycMissing) && row.kycMissing.length) cleared.push({ c: name, id, f: ['kycMissing'] })
+      // A missing-papers line starts with the applicant's name: only theirs goes, whoever else shares the document.
+      const names = name === 'crm_documents' ? theirs.missing.get(String(row.customerId ?? theirs.bookings.find(booking => booking.id === row.bookingId)?.row.customerId)) : undefined
+      if (names && Array.isArray(row.kycMissing) && row.kycMissing.some(line => names.includes(missingName(line)))) cleared.push({ c: name, id, f: ['kycMissing'], who: names })
       if (linked(row) || named(row)) list(`${name}/${id}`, reason)
     })
   }
@@ -97,7 +135,7 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
     ...MENTIONED.map(([name, reason]) => pass(name, reason, () => false)),
     pass('unit_events', byHand('A villa history entry'), row => units.has(String(row.unitId))),
     pass('attribution_log', byHand('A partner change'), row => leadIds.has(String(row.leadId))),
-    eachDoc(db.collection('user_views'), (id, row) => { if (named(row.views)) list(`user_views/${id}`, byHand('A saved search')) }),
+    eachDoc(db.collection('user_views'), (id, row) => { if (named(row)) list(`user_views/${id}`, byHand('A saved search')) }),
   ])
   await eachDoc(db.collection('crm_bank_lines'), (id, row) => {
     if (kept.has(String(row.match)) || named(row)) list(`crm_bank_lines/${id}`, byLaw('A bank statement line'))
@@ -105,13 +143,15 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
 
   // Tasks of their leads are erased, with the history and comments under them. Any other task is only listed.
   const theirTasks = new Set(theirs.erasing.filter(entry => entry.c === 'crm_tasks').map(entry => entry.id))
+  const otherTasks = new Set<string>()
   await eachDoc(db.collection('crm_tasks').select('leadId', 'lead', 'title', 'notes'), (id, row) => {
-    if (leadIds.has(String(row.leadId ?? ''))) theirTasks.add(id)
-    else if (named(row)) list(`crm_tasks/${id}`, byHand('A task'))
+    if (leadIds.has(String(row.leadId ?? ''))) { theirTasks.add(id); return }
+    if (another(row)) otherTasks.add(id)
+    if (named(row)) list(`crm_tasks/${id}`, byHand('A task'))
   })
   const under = (name: string, field: string) => eachDoc(db.collectionGroup(name).select(field), (_, row, path) => {
     const [collection, taskId] = path.split('/')
-    if (collection === 'crm_tasks' && !theirTasks.has(taskId) && named(row)) list(`crm_tasks/${taskId}`, byHand('A task'))
+    if (collection === 'crm_tasks' && !theirTasks.has(taskId) && named(row, otherTasks.has(taskId))) list(`crm_tasks/${taskId}`, byHand('A task'))
   })
   await Promise.all([under('history', 'changes'), under('comments', 'text')])
 
@@ -120,17 +160,15 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
     await eachDoc(db.collection(`crm_deals/${dealId}/negotiations`), (id, row) => { if (row.note) cleared.push({ c: `crm_deals/${dealId}/negotiations`, id, f: ['note'] }) })
   }
 
-  const open: string[] = []
-  const today = new Date().toISOString().slice(0, 10)
+  const running: Record<string, string> = {}
   await eachDoc(db.collection('task_recurrences'), (id, row) => {
     const path = `task_recurrences/${id}`
     const f = personalFields({ personal: ['title', 'notes'] }, row)
     if (leadIds.has(String(row.leadId)) || ownCustomers.has(String(row.customerId))) {
       if (f.length || !row.paused) cleared.push({ c: 'task_recurrences', id, f })
     } else if (named(row)) {
-      const running = !row.paused && !(row.endDate && String(row.endDate) < today)
-      list(path, byHand('A repeating task') + (running ? STILL_MAKES : ''))
-      if (running && kept.has(path)) open.push(path)
+      list(path, byHand('A repeating task') + (runsOn(row) ? STILL_MAKES : ''))
+      if (runsOn(row) && kept.has(path)) running[path] = taskWords(row)
     }
   })
 
@@ -155,8 +193,10 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
     const f = personalFields({ personal: fields }, row)
     if (tied && theirMail) { if (f.length) cleared.push({ c, id, f }) } else if (named(row)) list(path, byHand('A staff alert'))
   })))
-  return { kept: [...kept], cleared, open }
+  return { kept: [...kept], cleared, running }
 }
+
+export const missingName = (line: unknown) => String(line).split(':')[0].trim().toLowerCase()
 
 // Takes their words out of the history and comments under a task. Safe to run again.
 async function clearTask(db: Firestore, taskId: string): Promise<void> {

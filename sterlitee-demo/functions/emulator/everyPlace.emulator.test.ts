@@ -3,7 +3,7 @@
 // customer it can hold. Every write is seen, and the real triggers run on it as Firestore would run them.
 // Lives in functions/emulator. Run from sterlitee-demo:
 //   npx firebase emulators:exec --only firestore --project demo-regal-park "npx vitest run --config vitest.emulator.config.mjs everyPlace"
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import net from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,6 +21,8 @@ const code = (rows: Record<string, Row>): Place => ({ by: 'code', rows })
 const typed = (rows: Record<string, Row>): Place => ({ by: 'typed', rows })
 const called = `Call ${NAME} on 98765 43210`
 const PLACES: Record<string, Place> = {
+  // Read by the erase, written only by the legal module. Once that is here, say what of a customer they hold.
+  ...(existsSync(fileURLToPath(new URL('../src/legal', import.meta.url))) ? {} : Object.fromEntries(['legal_cases', 'legal_docs'].map(name => [name, { none: 'Nothing writes it here.' }]))),
   crm_leads: code({ l1: { name: NAME, phone: `+91 ${PHONE}`, phoneKey: PHONE, altPhone: '', email: 'Zubaida.Q@Y.com', city: 'Pune', status: 'interested', exec: 'Exec', execEmail: EXEC, project: PROJECT, remarks: called, custom: { spouse: NAME }, created: at, updatedBy: ADMIN } }),
   crm_customers: code({
     c1: { applicants: [{ name: NAME, phone: PHONE, email: EMAIL, pan: 'ABCDE1234F', address: 'Pune' }], phones: [PHONE], pans: ['ABCDE1234F'], leadId: 'l1', dealIds: ['d2'], execEmail: EXEC, archived: false },
@@ -116,6 +118,104 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? (/^(node_modules|__tests__)$/.test(entry.name) ? [] : sources(`${dir}/${entry.name}`))
     : /\.tsx?$/.test(entry.name) && !/test/i.test(entry.name) ? [`${dir}/${entry.name}`] : [])
 }
+// A call whose collection name is not written out. Listed by file and expression: the names it can stand for, or the
+// function that hands it on, whose calls are then read instead. Anything not listed fails, so a new collection cannot hide behind a variable.
+const LEAD_CHILDREN = ['crm_visits', 'crm_tasks', 'crm_deals', 'lead_activities']
+const ERASED_IN = ['crm_leads', 'crm_customers', 'crm_deals', 'crm_visits', 'crm_tasks', 'lead_activities', 'notifications', 'crm_calls', 'wa_messages', 'wa_outbox', 'mail_outbox', 'gre_checkins', 'partner_registrations', 'meta_leads', 'questionnaire_responses', 'crm_bookings', 'wa_bot_sessions', 'privacy_consents']
+const KEPT = ['crm_design_changes', 'crm_service_requests', 'crm_payments', 'crm_receipts', 'crm_demands', 'crm_refunds', 'crm_documents', 'crm_commissions', 'workflow_runs', 'work_reports', 'shared_documents', 'crm_units', 'wa_stats', 'wa_optouts']
+const VARIABLE: Record<string, { names?: string[]; by?: string[] }> = {
+  '/functions/src/calendarSync.ts COLLECTIONS.tasks': { names: ['crm_tasks'] },
+  '/functions/src/calendarSync.ts COLLECTIONS.visits': { names: ['crm_visits'] },
+  '/functions/src/calendarSync.ts ${COLLECTIONS[name]}': { names: ['crm_tasks', 'crm_visits'] },
+  '/functions/src/command/search.ts kind.collection': { names: ['crm_leads', 'crm_deals', 'crm_tasks', 'crm_customers', 'crm_units', 'crm_partners'] },
+  '/functions/src/command/summary.ts name': { by: ['crmRows'] },
+  '/functions/src/crm/teamScopeLib.ts name': { names: ['crm_leads', 'crm_deals', 'crm_visits', 'crm_tasks'] },
+  '/functions/src/execRestamp.ts collection': { names: ['crm_payments', 'crm_receipts', 'crm_demands', 'crm_documents', 'crm_design_changes'] },
+  '/functions/src/finance/bankImport.ts source.collection': { names: ['crm_receipts', 'crm_vendor_payments', 'crm_refunds', 'crm_commission_payouts'] },
+  '/functions/src/finance/financeExport.ts collection': { by: ['entityDocs'] },
+  '/functions/src/finance/financeExport.ts ${collection}': { by: ['namesOf'] },
+  '/functions/src/hr/offboard.ts name': { names: ['crm_leads', 'crm_deals', 'crm_visits', 'crm_tasks'] },
+  '/functions/src/mergeLeads.ts collection': { names: LEAD_CHILDREN },
+  '/functions/src/numbering.ts COUNTERS': { names: ['number_counters'] },
+  '/functions/src/partners/portal.ts name': { by: ['rowsWhere'] },
+  '/functions/src/partners/records.ts name': { by: ['of'], names: ['partner_logins', 'agency_contracts', 'agency_targets', 'agency_claims'] },
+  '/functions/src/crmApprovals.ts ${SUBJECT_COLLECTION[builtIn]}': { names: ['crm_deals', 'crm_units', 'meta_changes', 'crm_receipts', 'crm_vendor_payments', 'crm_refunds', 'crm_commission_payouts', 'crm_bills', 'mkt_reallocations', 'attribution_log', 'crm_partners', 'privacy_requests', 'crm_tasks', 'workflow_runs'] },
+  '/functions/src/crmApprovals.ts ${handlerOf(type).collection}': { names: ['crm_deals', 'crm_units', 'meta_changes', 'crm_receipts', 'crm_vendor_payments', 'crm_refunds', 'crm_commission_payouts', 'crm_bills', 'mkt_reallocations', 'attribution_log', 'crm_partners', 'privacy_requests', 'crm_tasks', 'workflow_runs'] },
+  '/functions/src/crmApprovals.ts ${collection}': { by: ['financeOutcome'] },
+  '/functions/src/crmDocuments.ts ${collection}': { by: ['refOf'] },
+  '/functions/src/privacy/erase.ts name': { names: ['crm_deals', 'crm_bookings'] },
+  '/functions/src/privacy/erase.ts ${entry.c}': { names: ERASED_IN },
+  '/functions/src/privacy/kept.ts name': { by: ['under', 'pass'], names: KEPT },
+  '/functions/src/privacy/kept.ts c': { names: ['notifications', 'mail_outbox'] },
+  '/functions/src/privacy/store.ts name': { by: ['scan', 'linked'], names: ERASED_IN },
+  "/functions/src/waTriggers.ts ${email ? 'mail_outbox' : 'wa_outbox'}": { names: ['mail_outbox', 'wa_outbox'] },
+  '/src/crm/booking/documentsClient.ts collectionName': { by: ['useBookingRows'] },
+  '/src/crm/receivablesClient.ts name': { by: ['useCollection'] },
+  '/src/data/crmCollections.ts COLLECTION_OF[subscription.id]': { names: ['crm_leads', 'crm_deals', 'crm_visits', 'crm_tasks', 'crm_payments', 'crm_units'] },
+  '/src/hr/store.ts path': { by: ['useCollection'] },
+  '/src/pages/MetaAds.tsx name': { by: ['readAll'], names: ['crm_leads', 'crm_visits', 'crm_deals'] },
+  '/src/pages/MetaAlerts.tsx name': { by: ['useFeed'] },
+  '/src/portal/portalClient.ts name': { by: ['rowsOf'] },
+}
+// Calls of those functions that pass a listed variable on.
+const HANDED_ON = ['/functions/src/privacy/person.ts scan(collection)', '/functions/src/partners/records.ts of(name)', '/functions/src/privacy/store.ts scan(c)', '/functions/src/privacy/store.ts linked(c)', '/functions/src/privacy/kept.ts pass(name)', '/src/pages/MetaAds.tsx readAll(name)']
+// Words in the listed files that look like a collection and are not one.
+const NOT_COLLECTIONS = ['lead_id', 'lead_status', 'lead_settings', 'crm_settings']
+// The arguments of a call, from just after its bracket.
+function argsOf(text: string, from: number): string[] {
+  const out = ['']
+  let depth = 0
+  let quote = ''
+  for (let at = from; at < text.length; at += 1) {
+    const char = text[at]
+    if (quote) { if (char === '\\') { out[out.length - 1] += char + text[at += 1]; continue } if (char === quote) quote = '' }
+    else if ('\'"`'.includes(char)) quote = char
+    else if ('([{'.includes(char)) depth += 1
+    else if (')]}'.includes(char)) { if (!depth) break; depth -= 1 }
+    else if (char === ',' && !depth) { out.push(''); continue }
+    out[out.length - 1] += char
+  }
+  return out.map(part => part.trim())
+}
+const plainName = (argument = '') => argument.match(/^['"`]([a-z][a-z0-9_]*)(?=['"`/])/)?.[1]
+const code$ = (text: string) => text.replace(/(^|\s)\/\/[^\n]*/g, '$1')
+/** Every collection or collectionGroup call, and every path that starts with a variable, whose name cannot be read off the call. */
+function variableNames(files: [string, string][]): { at: string; file: string }[] {
+  const out: { at: string; file: string }[] = []
+  for (const [file, raw] of files) {
+    const text = code$(raw)
+    for (const match of text.matchAll(/(\.)?\b(collection|collectionGroup|doc)(?:<[^>(]*>)?\(/g)) {
+      const parts = argsOf(text, match.index! + match[0].length)
+      const name = match[1] ? parts[0] : parts[1]
+      if (!name || plainName(name)) continue
+      const path = name.match(/^`(\$\{(?:[^{}]|\{[^{}]*\})*\})/)?.[1]
+      if (match[2] === 'doc' && !path) continue
+      out.push({ at: `${file} ${path ?? name}`, file })
+    }
+  }
+  return out
+}
+/** The names handed to a function that passes them on. A name that is itself a variable there comes back as not read. */
+function handedTo(by: string, files: [string, string][]): { names: Map<string, string>; unread: string[] } {
+  const names = new Map<string, string>()
+  const unread: string[] = []
+  for (const [file, raw] of files) {
+    const text = code$(raw)
+    for (const match of text.matchAll(new RegExp(`(?<![\\w.]|function )${by}(?:<(?:[^<>()]|<[^<>]*>)*>)?\\(`, 'g'))) {
+      const parts = argsOf(text, match.index! + match[0].length)
+      const name = parts[0] === 'db' || parts[0] === 'tx' ? parts[1] : parts[0]
+      if (plainName(name)) names.set(plainName(name)!, file)
+      else if (!/^\w+: /.test(name ?? '')) unread.push(`${file} ${by}(${name})`)
+    }
+  }
+  return { names, unread }
+}
+const FILES: [string, string][] = [...sources(`${ROOT}/functions/src`), ...sources(`${ROOT}/src`)].map(file => [`/${file.slice(ROOT.length).replace(/^[\/]+/, '')}`, readFileSync(file, 'utf8')])
+// An exported function is called from anywhere, any other only in its own file.
+const callers = (at: string, by: string) => {
+  const own = FILES.filter(([file]) => at.startsWith(`${file} `))
+  return own.some(([, text]) => new RegExp(`export (?:async )?(?:function|const) ${by}\\b`).test(text)) ? FILES : own
+}
 function named(): Map<string, string> {
   const found = new Map<string, string>()
   const note = (name: string, where: string) => { if (!found.has(name)) found.set(name, where) }
@@ -141,8 +241,17 @@ function named(): Map<string, string> {
     for (const match of text.matchAll(new RegExp(`collectionGroup\\(\\s*(?:\\w+(?:\\.\\w+)*,\\s*)?['"\`](${within})['"\`]`, 'g'))) groups.set(match[1], file.slice(ROOT.length))
     for (const match of text.matchAll(new RegExp(`collection\\(\\w+, '(${within})', \\w+, '(${within})'`, 'g'))) note(`${match[1]}/${match[2]}`, file.slice(ROOT.length))
   }
-  // A collection group is the same name under any parent, so it is known once a parent is. One nobody has placed is still reported.
-  for (const [name, where] of groups) if (![...found.keys()].some(path => path === name || path.endsWith(`/${name}`))) note(name, where)
+  // A name under any parent (a collection group) is known once a parent is. One nobody has placed is still reported.
+  const known = (name: string, where: string) => { if (![...found.keys()].some(path => path.endsWith(`/${name}`))) note(name, where) }
+  for (const [name, where] of groups) known(name, where)
+  // A list the variable runs over can grow: whatever is quoted like a collection in such a file counts as one.
+  for (const [file, text] of FILES) if (Object.keys(VARIABLE).some(at => at.startsWith(`${file} `))) {
+    for (const [, name] of text.matchAll(/'((?:crm|hr|wa|mail|lead|meta|mkt|partner|agency|privacy|user|task|work|workflow|shared|unit|attribution|gre|questionnaire|con|legal|purchase|vendor|stock)_[a-z_]+)'/g)) if (!NOT_COLLECTIONS.includes(name)) note(name, file)
+  }
+  for (const [at, { names = [], by = [] }] of Object.entries(VARIABLE)) {
+    for (const name of names) note(name, 'VARIABLE')
+    for (const one of by) for (const [name, where] of handedTo(one, callers(at, one)).names) known(name, where)
+  }
   return found
 }
 describe('collections a customer could be written into', () => {
@@ -150,6 +259,23 @@ describe('collections a customer could be written into', () => {
     const found = named()
     expect(found.size).toBeGreaterThan(100)
     expect([...found].filter(([name]) => !(name in PLACES)).map(([name, where]) => `${name} (${where}): add it to PLACES in everyPlace.emulator.test.ts`)).toEqual([])
+  })
+  it('every call that gets its collection from a variable is listed with the names it can have', () => {
+    const calls = [...new Set(variableNames(FILES).map(call => call.at))]
+    expect(calls.filter(at => !VARIABLE[at])).toEqual([])
+    // A line for a call that is gone would let a later one through unread.
+    expect(Object.keys(VARIABLE).filter(at => !calls.includes(at))).toEqual([])
+    const unread = Object.entries(VARIABLE).flatMap(([at, { by = [] }]) => by.flatMap(one => handedTo(one, callers(at, one)).unread))
+    expect([...new Set(unread)].filter(call => !HANDED_ON.includes(call))).toEqual([])
+  })
+  it('sees a name behind a variable, a wrapper and a template', () => {
+    const file = (text: string): [string, string][] => [['/x.ts', text]]
+    for (const text of ['db.collection(name).get()', 'db.collectionGroup(kind).get()', 'query(collection(db, NAMES[0]))', 'db.collection<Row>(name)', 'db.doc(`${name}/${id}`)', 'db.collection(`${prefix}_new`)', 'tx.get(db.collection(\n  name,\n))']) {
+      expect(variableNames(file(text)), text).toHaveLength(1)
+    }
+    for (const text of ["db.collection('crm_leads')", "collection(db, 'crm_leads', id, 'x')", '// db.collection(name)', 'db.doc(`crm_leads/${id}`)']) expect(variableNames(file(text)), text).toEqual([])
+    expect([...handedTo('under', file("under('history', 'changes'); under(other, 'x')")).names.keys()]).toEqual(['history'])
+    expect(handedTo('under', file('under(other, 1)')).unread).toEqual(['/x.ts under(other)'])
   })
 })
 

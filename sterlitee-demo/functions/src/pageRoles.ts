@@ -2,5 +2,5 @@
 // them (src/auth/roles.ts, ROLE_LIST_PAGES). updatedAt moves so a tab holding the old settings cannot save over the list.
 import type { Firestore, Transaction } from 'firebase-admin/firestore'
 
-export const publishPageRoles = (tx: Transaction, db: Firestore, field: 'privacyRoles' | 'legalRoles', roles: string[]) =>
+export const publishPageRoles = (tx: Transaction, db: Firestore, field: 'privacyRoles' | 'legalRoles' | 'purchaseRoles', roles: string[]) =>
   tx.set(db.doc('shared_documents/crm_settings'), { doc: { permissions: { [field]: roles } }, updatedAt: new Date().toISOString() }, { merge: true })

@@ -36,5 +36,7 @@
 .wa-tick{margin-left:6px}.wa-tick.read{color:var(--info)}.wa-tick.failed{color:var(--bad)}
 .wa-resume{margin-left:8px}
 .wa-reply{width:100%}
+.pay-dup{display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:280px;white-space:normal;overflow-wrap:anywhere}
+.pad:focus{outline:none}
 .pay-filters .ds-filters-row{flex-wrap:wrap;overflow-x:visible}
 .pay-filters .ds-filters-row>*{flex:1 1 140px;min-width:0}

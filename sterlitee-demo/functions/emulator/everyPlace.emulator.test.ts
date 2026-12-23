@@ -112,6 +112,17 @@ const PLACES: Record<string, Place> = {
   legal_obligations: typed({ lo1: { title: called, status: 'open', dueDate: '2099-01-01', links: [], restricted: false } }),
   legal_settings: { none: 'Settings.' }, legal_access_log: { none: 'Staff and record ids.' }, legal_reminders: { none: 'Record ids, dates and staff.' },
   legal: { none: 'Not a collection: a file folder.' }, privacy_check: { none: 'Not a collection: a notification kind.' }, legal_reminder: { none: 'Not a collection: a notification kind.' },
+  // Purchase papers: kept, and listed when a name, number or email is in them.
+  requisitions: typed({ q1: { purpose: `Tiles asked for by ${NAME}`, status: 'approved' } }),
+  rfqs: typed({ f1: { notes: called, status: 'sent' } }),
+  quotes: typed({ u1: { notes: `Deliver to ${NAME}` } }),
+  purchase_orders: typed({ po1: { notes: called, status: 'draft' } }),
+  'purchase_orders/versions': typed({ 'po1/1': { notes: `Site contact ${NAME}`, revision: 1 } }),
+  grns: typed({ g1: { notes: `Received by ${NAME}`, status: 'inspected' } }),
+  stock_moves: typed({ sm1: { note: `${NAME}: two bags`, kind: 'issue' } }),
+  stock_keys: typed({ [`${EXEC}_k1`]: { input: JSON.stringify(['issue', called]), at } }),
+  vendor_kyc: typed({ ve1: { status: 'pending', docs: [{ name: `${NAME} id.pdf` }] } }),
+  procurement_settings: { none: 'Settings.' }, proc_items: { none: 'Materials.' }, stock_levels: { none: 'Quantities.' }, vendors: { none: 'Not a collection: a file folder.' },
   ...Object.fromEntries(['crm_partners', 'crm_channel_partners', 'crm_commission_partners', 'partner_logins', 'partner_access_log', 'agency_claims', 'agency_contracts', 'agency_targets'].map(name => [name, { none: 'Partners and agencies: business contacts, never erased here.' }])),
   ...Object.fromEntries(['crm_vendors', 'crm_bills', 'crm_bill_keys', 'crm_bill_slots', 'crm_vendor_payments', 'crm_vendor_payment_locks', 'crm_budgets', 'crm_cash_items', 'crm_loans', 'crm_commission_payouts', 'finance_exports'].map(name => [name, { none: 'Suppliers, partners and company money.' }])),
   ...Object.fromEntries(['meta_ad_stats', 'meta_alerts', 'meta_audit', 'meta_builds', 'meta_changes', 'meta_locks', 'mkt_bill_links', 'mkt_budgets', 'mkt_campaigns', 'mkt_reallocations', 'mkt_spend', 'mkt_spend_slots'].map(name => [name, { none: 'Advertising figures and settings.' }])),
@@ -131,6 +142,7 @@ const ERASED_IN = ['crm_leads', 'crm_customers', 'crm_deals', 'crm_visits', 'crm
 const KEPT = ['crm_design_changes', 'crm_service_requests', 'crm_payments', 'crm_receipts', 'crm_demands', 'crm_refunds', 'crm_documents', 'crm_commissions', 'workflow_runs', 'work_reports', 'shared_documents', 'crm_units', 'wa_stats', 'wa_optouts']
 const LEGAL_ITEMS = ['legal_docs', 'legal_cases', 'legal_obligations']
 const VARIABLE: Record<string, { names?: string[]; by?: string[] }> = {
+  '/functions/src/procurement/requisitions.ts COLLECTIONS[kind as keyof typeof COLLECTIONS]': { names: ['proc_items', 'requisitions', 'rfqs', 'purchase_orders', 'grns', 'stock_levels', 'stock_moves'] },
   '/functions/src/legal/documents.ts ${collection}': { names: [...LEGAL_ITEMS, 'crm_customers', 'crm_deals', 'crm_units', 'crm_partners'] },
   '/functions/src/legal/documents.ts ${path}': { names: LEGAL_ITEMS },
   '/functions/src/legal/registers.ts collection': { names: LEGAL_ITEMS },

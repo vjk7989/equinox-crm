@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 import { collection, onSnapshot, query, where, type Query } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+// Registers the procurement approval types, so they are listed and shown in rupees.
+import '../../functions/src/procurement/procLib'
 import type { Approval, ApprovalLogEntry, ApprovalStepState, ApprovalType, Approver } from '../../functions/src/crm/approvalsLib'
 
 export type ApprovalPayload = { ownerParty: string; ownerSharePct?: number }
 export type ApprovalRow = Approval & { id: string; payload?: ApprovalPayload }
 
 // Names for the three built-in approval kinds; the kinds themselves are fixed by the server.
-export const APPROVAL_LABELS: Record<ApprovalType, string> = { discount: 'Discount', 'restriction-lift': 'Lift villa restriction', 'owner-transfer': 'Change villa owner', 'mkt-reallocation': 'Marketing budget move', 'meta-budget': 'Meta budget / spend', 'receipt-cancel': 'Cancel receipt', 'vendor-payment': 'Vendor payment', refund: 'Customer refund', 'commission-payout': 'Commission payout', 'over-budget': 'Over budget', partner: 'New partner', attribution: 'Customer partner change', 'task-close': 'Close task', 'workflow-step': 'Workflow step', 'privacy-erase': 'Erase personal details' }
+export const APPROVAL_LABELS: Record<ApprovalType, string> = { requisition: 'Purchase requisition', 'purchase-order': 'Purchase order', 'bill-release': 'Release held bill', 'vendor-kyc': 'Vendor KYC', discount: 'Discount', 'restriction-lift': 'Lift villa restriction', 'owner-transfer': 'Change villa owner', 'mkt-reallocation': 'Marketing budget move', 'meta-budget': 'Meta budget / spend', 'receipt-cancel': 'Cancel receipt', 'vendor-payment': 'Vendor payment', refund: 'Customer refund', 'commission-payout': 'Commission payout', 'over-budget': 'Over budget', partner: 'New partner', attribution: 'Customer partner change', 'task-close': 'Close task', 'workflow-step': 'Workflow step', 'privacy-erase': 'Erase personal details' }
 export const approvalLabel = (type: string) => (Object.prototype.hasOwnProperty.call(APPROVAL_LABELS, type) ? APPROVAL_LABELS[type as ApprovalType] : type)
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')

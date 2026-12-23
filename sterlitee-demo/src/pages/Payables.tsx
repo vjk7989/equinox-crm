@@ -4,7 +4,7 @@ import { useCrm } from '../crm/context'
 import { useCrmSettings } from '../crm/crmSettings'
 import { fmtDate, inrExact } from '../data/util'
 import { istDate } from '../../functions/src/crm/moneyLib'
-import { BillCancelDialog, BillDialog } from '../finance/BillDialog'
+import { BillCancelDialog, BillDialog, DuplicateMark } from '../finance/BillDialog'
 import { BudgetPanel } from '../finance/BudgetPanel'
 import { VendorDialog } from '../finance/VendorDialog'
 import { VendorPaymentRecordDialog, VendorPaymentRequestDialog, VendorPaymentReverseDialog } from '../finance/VendorPaymentDialog'
@@ -12,6 +12,8 @@ import { archiveVendor, billStatusOf, blankVendor, canCancelBill, canRecordPayme
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/Dialog'
+import { Banner } from '../ui/Banner'
+import { useKeptFocus } from '../ui/useKeptFocus'
 import { EmptyState } from '../ui/EmptyState'
 import { FilterBar } from '../ui/FilterBar'
 import { DataList } from '../ui/DataList'
@@ -35,6 +37,8 @@ export function PayablesPage() {
   const [filters, setFilters] = useState<BillFilters>(NO_FILTERS)
   const [vendorFilter, setVendorFilter] = useState<'live' | 'archived' | 'all'>('live')
   const [billOpen, setBillOpen] = useState(false)
+  const [billWarning, setBillWarning] = useState('')
+  const page = useKeptFocus<HTMLDivElement>()
   const [vendorEdit, setVendorEdit] = useState<VendorDraft | null>(null)
   const [archiving, setArchiving] = useState<Row | null>(null)
   const [busy, setBusy] = useState(false)
@@ -86,7 +90,8 @@ export function PayablesPage() {
         {canRecord && tab === 'bills' && <Button variant="primary" onClick={() => setBillOpen(true)}>Record bill</Button>}
         {canRecord && tab === 'vendors' && <Button variant="primary" onClick={() => setVendorEdit(blankVendor())}>Add vendor</Button>}
       </TopBar>
-      <div className="pad">
+      <div ref={page} className="pad" tabIndex={-1}>
+      {billWarning && <Banner tone="warn" refusal action={{ label: 'Close', onClick: () => setBillWarning('') }}>{billWarning}</Banner>}
       <Tabs label="Payables" tabs={[{ id: 'bills', label: 'Bills' }, { id: 'vendors', label: 'Vendors' }, { id: 'ageing', label: 'Ageing' }, { id: 'payments', label: 'Payments' }, { id: 'budget', label: 'Budget' }]} active={tab} onChange={setTab} />
       {tab === 'bills' && (
         <>
@@ -106,7 +111,7 @@ export function PayablesPage() {
               { key: 'date', header: 'Bill date', render: row => fmtDate(String(row.billDate)) },
               { key: 'due', header: 'Due', render: row => fmtDate(String(row.dueOn)) },
               { key: 'net', header: 'Net payable', render: row => <span className="num">{rupees(row.netPayablePaise)}</span> },
-              { key: 'status', header: 'Status', render: row => { const status = billStatusOf(row); return <><Badge tone={status.tone}>{status.label}</Badge>{row.overBudget && <Badge tone="warn">Over budget</Badge>}</> } },
+              { key: 'status', header: 'Status', render: row => { const status = billStatusOf(row); return <><Badge tone={status.tone}>{status.label}</Badge>{row.overBudget && <Badge tone="warn">Over budget</Badge>}<DuplicateMark bill={row} /></> } },
               { key: 'actions', header: 'Actions', render: row => (canRecord && canCancelBill(row) ? <Button size="sm" onClick={() => setCancelling(row)}>Cancel</Button> : null) },
             ]}
           />
@@ -181,7 +186,7 @@ export function PayablesPage() {
       </div>
       {billOpen && (
         <BillDialog settings={context} vendors={vendorsLive.rows} bills={billsLive.rows} budgets={budgetsLive.rows} units={unitsLive.rows} projects={lists.projects.filter(project => project.active && settings.projectMeta[project.id]?.archived !== true).map(({ id, label }) => ({ id, label }))}
-          departments={activeOf(lists.departments)} heads={activeOf(lists.expenseHeads)} tdsSections={tdsSections} onClose={() => setBillOpen(false)} onDone={done} />
+          departments={activeOf(lists.departments)} heads={activeOf(lists.expenseHeads)} tdsSections={tdsSections} onClose={() => setBillOpen(false)} onDone={(message, stays) => { if (!stays) return done(message); setBillOpen(false); setBillWarning(message) }} />
       )}
       {vendorEdit && <VendorDialog initial={vendorEdit} vendors={vendorsLive.rows} kinds={activeOf(lists.vendorKinds)} tdsSections={vendorTdsIds(settings.finance).map(id => ({ id, label: tdsSections.find(section => section.id === id)?.label ?? '' }))} onClose={() => setVendorEdit(null)} onDone={done} />}
       {cancelling && <BillCancelDialog bill={cancelling} onClose={() => setCancelling(null)} onDone={done} />}

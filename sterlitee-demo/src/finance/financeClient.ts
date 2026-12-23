@@ -101,7 +101,7 @@ export function billPreview(draft: BillDraft, ctx: { today: string; settings: Fi
   return { errors: [], bill, duplicate, budget }
 }
 
-export const createBill = (draft: BillDraft) => callFinance<{ id: string; number: string; status: string }>('billCreate', {
+export const createBill = (draft: BillDraft) => callFinance<{ id: string; number: string; status: string; holdReason?: string; warning?: string }>('billCreate', {
   kind: draft.kind, vendorId: draft.vendorId, vendorBillNo: draft.vendorBillNo.trim(), billDate: draft.billDate, projectId: draft.projectId, ...(draft.unitId ? { unitId: draft.unitId } : {}), departmentId: draft.departmentId, headId: draft.headId,
   taxable: draft.taxable.trim(), gstRateBp: draft.gstPercent.trim() === '' ? 0 : percentToBp(draft.gstPercent) ?? 0, ...(draft.tds === 'vendor' ? {} : { tdsSection: draft.tds }),
 })
@@ -159,7 +159,7 @@ export function payableLines(bills: Row[], payments: Row[], vendorId: string): P
     if (payment.vendorId !== vendorId || (payment.status !== 'requested' && payment.status !== 'approved')) continue
     for (const line of (payment.allocations ?? []) as { billId: string; amountPaise: number }[]) held.set(line.billId, (held.get(line.billId) ?? 0) + num(line.amountPaise))
   }
-  return bills.filter(bill => bill.vendorId === vendorId && (bill.status === 'open' || bill.status === 'part-paid'))
+  return bills.filter(bill => bill.vendorId === vendorId && (bill.status === 'open' || bill.status === 'part-paid') && bill.hold !== true)
     .map(bill => {
       const outstandingPaise = num(bill.netPayablePaise) - num(bill.paidPaise), heldPaise = held.get(bill.id) ?? 0
       return { bill, outstandingPaise, heldPaise, availablePaise: outstandingPaise - heldPaise }

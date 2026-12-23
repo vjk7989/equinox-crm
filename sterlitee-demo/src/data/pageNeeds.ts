@@ -12,7 +12,7 @@ const NEEDS: Record<string, RecordId[]> = {
   'hr-performance': ['visits', 'deals', 'payments'],
   'settings/users': LEAD_PAGES, 'settings/statuses': LEAD_PAGES,
   'settings/templates': [], 'settings/rates': [], 'settings/crm': [], 'settings/appearance': [], 'settings/activity': [],
-  approvals: [], privacy: [], legal: [], 'call-logs': [], meta: [], 'gre-desk': [],
+  approvals: [], privacy: [], legal: [], purchase: [], 'call-logs': [], meta: [], 'gre-desk': [],
   'my-hr': [], 'hr-employees': [], 'hr-recruitment': [], 'hr-attendance': [], 'hr-payroll': [], 'hr-exits': [], 'hr-settings': [],
   bookings: [], receivables: [], service: [], payables: [], commissions: [], 'bank-cash': [], profitability: [], 'tax-registers': [],
 }

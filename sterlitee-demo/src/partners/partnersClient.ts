@@ -125,7 +125,7 @@ export const saveTarget = (data: Target & { partnerId: string }) => call('agency
 export const saveStaff = (partnerId: string, staff: StaffPerson[]) => call('agencyStaffSave', { partnerId, staff })
 export const rejectClaim = (id: string, reason: string) => call('agencyClaimReject', { id, reason })
 export type ClaimBill = { id: string; projectId: string; departmentId: string; headId: string; gstRateBp: number; tdsSection?: string }
-export const billClaim = (data: ClaimBill) => call<{ number: string; billStatus: string }>('agencyClaimBill', data)
+export const billClaim = (data: ClaimBill) => call<{ number: string; billStatus: string; holdReason?: string; warning?: string }>('agencyClaimBill', data)
 export const terminateAgency = (id: string, reason: string) => call('agencyTerminate', { id, reason })
 
 // ---- ranking ----

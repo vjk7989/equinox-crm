@@ -10,7 +10,9 @@ export const FINANCE_APPROVAL_TYPES: ApprovalType[] = ['vendor-payment', 'refund
 
 export type Approver = { kind: 'role'; role: string } | { kind: 'person'; email: string }
 // upTo null = no upper bound. Bands are matched in ascending upTo order (null last).
-export type ApprovalBand = { upTo: number | null; steps: Approver[] }
+// A band may name a project, a company (entityId) or a category; it then applies only to subjects that carry it.
+export type ApprovalBand = { upTo: number | null; steps: Approver[]; projectId?: string; entityId?: string; categoryId?: string }
+const BAND_NAMES = ['projectId', 'entityId', 'categoryId'] as const
 export type ApprovalSettings = {
   chains: Record<ApprovalType, ApprovalBand[]>
   // role -> largest discount the role may apply without approval; null = unlimited; a missing role = 0.
@@ -90,7 +92,10 @@ function sanitizeBands(raw: unknown): ApprovalBand[] {
     const upTo = item.upTo === null || item.upTo === undefined ? null : typeof item.upTo === 'number' && Number.isFinite(item.upTo) && item.upTo >= 0 ? item.upTo : undefined
     if (upTo === undefined) continue
     const steps = item.steps.map(sanitizeApprover).filter((step): step is Approver => !!step)
-    if (steps.length) bands.push({ upTo, steps })
+    const named = BAND_NAMES.filter(key => item[key] !== undefined && item[key] !== null && item[key] !== '')
+    // A band with an unreadable name is dropped: without the name it would apply to everything.
+    if (named.some(key => typeof item[key] !== 'string')) continue
+    if (steps.length) bands.push({ upTo, steps, ...Object.fromEntries(named.map(key => [key, item[key] as string])) })
   }
   return bands.sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity))
 }
@@ -125,19 +130,33 @@ export function needsApproval(amount: number, role: string, limits: Record<strin
 
 const sameApprover = (a: Approver, b: Approver) => (a.kind === 'person' && b.kind === 'person' ? a.email === b.email : a.kind === 'role' && b.kind === 'role' && a.role === b.role)
 
-// The band whose upTo covers the amount (the last band when none does). Person steps naming the requester are dropped unless
+// Project outranks category, which outranks company; a band naming nothing ranks 0.
+const rankOf = (band: ApprovalBand) => (band.projectId ? 4 : 0) + (band.categoryId ? 2 : 0) + (band.entityId ? 1 : 0)
+
+// The closest named band that matches and covers the amount; otherwise, among the bands naming nothing, the one whose
+// upTo covers the amount (the last band when none does). A subject with several categories needs each one's approvers. Person steps naming the requester are dropped unless
 // selfApprove is on; an emptied chain falls back to an admin step. Repeated approvers collapse to one step.
-export function buildSteps(type: ApprovalType, amount: number, settings: ApprovalSettings, requester: Requester): ApprovalStepState[] {
+export function buildSteps(type: ApprovalType, amount: number, settings: ApprovalSettings, requester: Requester, subject: Record<string, unknown> = {}): ApprovalStepState[] {
   const configured = own(settings.chains, type)
-  const bands = [...(Array.isArray(configured) && configured.length ? configured : DEFAULT_APPROVALS.chains[type])].sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity))
-  const band = bands.find(item => item.upTo === null || amount <= item.upTo) ?? bands[bands.length - 1]
+  const all = Array.isArray(configured) ? configured : []
+  const general = all.filter(band => !rankOf(band))
+  const bands = [...(general.length ? general : DEFAULT_APPROVALS.chains[type])].sort((a, b) => (a.upTo ?? Infinity) - (b.upTo ?? Infinity))
+  // A subject may ask to be banded on more than its own amount (an order, on all orders of its requisition); never on less.
+  const banded = typeof subject.bandAmount === 'number' && subject.bandAmount > amount ? subject.bandAmount : amount
+  const covers = (item: ApprovalBand) => item.upTo === null || banded <= item.upTo
+  const named = all.filter(rankOf).sort((a, b) => rankOf(b) - rankOf(a) || (a.upTo ?? Infinity) - (b.upTo ?? Infinity))
+  const categories: unknown[] = Array.isArray(subject.categoryIds) && subject.categoryIds.length ? subject.categoryIds : [subject.categoryId]
   const me = lower(requester.email)
+  // An admin step stands in per category, so none is left without an approver because the requester was its only one.
+  const chosen = categories.flatMap((category): Approver[] => {
+    const band = named.find(item => (!item.projectId || item.projectId === subject.projectId)
+      && (!item.entityId || item.entityId === subject.entityId) && (!item.categoryId || item.categoryId === category) && covers(item))
+      ?? bands.find(covers) ?? bands[bands.length - 1]
+    const others = band.steps.filter(step => settings.selfApprove || step.kind !== 'person' || step.email !== me)
+    return others.length ? others : [{ kind: 'role', role: 'admin' }]
+  })
   const approvers: Approver[] = []
-  for (const step of band.steps) {
-    if (!settings.selfApprove && step.kind === 'person' && step.email === me) continue
-    if (!approvers.some(existing => sameApprover(existing, step))) approvers.push({ ...step })
-  }
-  if (!approvers.length) approvers.push({ kind: 'role', role: 'admin' })
+  for (const step of chosen) if (!approvers.some(existing => sameApprover(existing, step))) approvers.push({ ...step })
   return approvers.map(approver => ({ approver, status: 'pending' as const }))
 }
 

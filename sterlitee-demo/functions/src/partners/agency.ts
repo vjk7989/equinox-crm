@@ -130,6 +130,9 @@ export const agencyClaimBill = onCall(async request => {
     return !DEAD_BILL.includes(String(bill.status)) && String(bill.vendorBillNo ?? '').trim().toLowerCase() === String(claim.invoiceNo).trim().toLowerCase() && bill.billDate === claim.invoiceDate && bill.taxablePaise === claim.amountPaise
   })
   const link = (billId: string) => ref.update({ status: 'billed', billId })
+  // What staff should be told about the bill just made: a hold, or that it repeats another.
+  type Flags = { hold?: boolean; holdReason?: string; warning?: string }
+  const flags = ({ hold, holdReason, warning }: Flags) => ({ ...(hold ? { hold, holdReason } : {}), ...(warning ? { warning } : {}) })
 
   await ref.update({ billRequestedBy: request.auth?.token.email ?? '' })
   // Status check and claim on the billing in one step, so a rejection or a second click cannot slip between them.
@@ -139,7 +142,7 @@ export const agencyClaimBill = onCall(async request => {
     const dead = claim.status === 'billed' && DEAD_BILL.includes(String(oldBill?.status))
     if (claim.status !== 'submitted' && claim.status !== 'billing' && !dead) throw new HttpsError('failed-precondition', 'This claim cannot be billed')
     const made = billOf(await tx.get(vendorBills), claim)
-    if (made) return { id: made.id, number: String(made.data().number), status: String(made.data().status) }
+    if (made) return { id: made.id, number: String(made.data().number), status: String(made.data().status), hold: made.data().hold === true, holdReason: String(made.data().holdReason ?? ''), warning: String(made.data().duplicateNote ?? '') }
     // An attempt that died without a bill is taken over once it cannot still be running.
     if (claim.status === 'billing' && Date.now() - Number(claim.billingAt ?? 0) < BILLING_STALE_MS) throw new HttpsError('failed-precondition', 'This claim is being billed. Try again in a few minutes.')
     tx.update(ref, { status: 'billing', billingAt: Date.now() })
@@ -147,10 +150,12 @@ export const agencyClaimBill = onCall(async request => {
   })
   if (found) {
     await link(found.id)
-    return { id, billId: found.id, number: found.number, billStatus: found.status }
+    return { id, billId: found.id, number: found.number, billStatus: found.status, ...flags(found) }
   }
   const claim = first
-  const bill = await billCreate.run({ ...request, data: {
+  // Server-only mark: a claim's bill never needs a purchase order.
+  const fromClaim = { ...request, fromClaim: true }
+  const bill = await billCreate.run({ ...fromClaim, data: {
     kind: 'bill', vendorId: partner.vendorId, vendorBillNo: claim.invoiceNo, billDate: claim.invoiceDate, taxable: (Number(claim.amountPaise) / 100).toFixed(2),
     projectId: data.projectId, entityId: data.entityId, departmentId: data.departmentId, headId: data.headId, gstRateBp: data.gstRateBp, tdsSection: data.tdsSection,
   } }).catch(async (error: unknown) => {
@@ -161,9 +166,9 @@ export const agencyClaimBill = onCall(async request => {
       if ((await tx.get(ref)).data()?.status === 'billing') tx.update(ref, { status: 'submitted' })
     })
     throw error
-  }) as { id: string; number: string; status: string }
+  }) as { id: string; number: string; status: string } & Flags
   await link(bill.id)
-  return { id, billId: bill.id, number: bill.number, billStatus: bill.status }
+  return { id, billId: bill.id, number: bill.number, billStatus: bill.status, ...flags(bill) }
 })
 
 // Ends contracts and every login at once. Running it again only repeats the login closing.

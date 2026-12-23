@@ -131,7 +131,11 @@ function BillClaimDialog({ claim, onClose, onDone }: { claim: Claim; onClose: ()
   )
   const create = async () => {
     const result = await billClaim({ id: claim.id, projectId: form.projectId, departmentId: form.departmentId, headId: form.headId, gstRateBp: gstRateBp ?? 0, ...(form.tdsSection ? { tdsSection: form.tdsSection } : {}) })
-    if (result.ok) made.current = result.data.billStatus === 'pending-approval' ? `Bill ${result.data.number} recorded. It is over budget and waits for approval.` : `Bill ${result.data.number} recorded.`
+    if (result.ok) {
+      const { number, billStatus, holdReason, warning } = result.data
+      const note = holdReason ? ` It is on hold and cannot be paid: ${holdReason}.` : warning ? ` Check it: ${warning}.` : ''
+      made.current = `Bill ${number} recorded.${billStatus === 'pending-approval' ? ' It is over budget and waits for approval.' : ''}${note}`
+    }
     return result
   }
   return (

@@ -121,9 +121,9 @@ const STAFF = [...ROLES.map(({ id }) => id).filter(id => !['admin', 'gre-desk'].
 const plain = (value: unknown) => (Array.isArray(value) ? value : [])
 
 describe('which pages the lists give', () => {
-  it('are Privacy and Legal, each with a label, and nobody but admin has them by role', () => {
-    expect(ROLE_LIST_PAGES).toEqual({ privacyRoles: 'privacy', legalRoles: 'legal' })
-    expect(LISTS.map(([, page]) => PAGE_LABELS[page])).toEqual(['Privacy', 'Legal'])
+  it('are Privacy, Legal and Purchase, each with a label, and nobody but admin has them by role', () => {
+    expect(ROLE_LIST_PAGES).toEqual({ privacyRoles: 'privacy', legalRoles: 'legal', purchaseRoles: 'purchase' })
+    expect(LISTS.map(([, page]) => PAGE_LABELS[page])).toEqual(['Privacy', 'Legal', 'Purchase'])
     for (const id of [...STAFF, 'gre-desk', 'admin']) for (const [, page] of LISTS) expect(canView(given(id), page), `${id} ${page}`).toBe(id === 'admin')
   })
   it.each(LISTS)('%s opens its own page only, for any role, to look at and nothing else', (key, page) => {
@@ -138,7 +138,7 @@ describe('which pages the lists give', () => {
     const both = given('accounts', { privacyRoles: ['accounts', 'accounts'], legalRoles: ['accounts'] })
     expect(both.view.filter(page => page === 'privacy' || page === 'legal')).toEqual(['privacy', 'legal'])
     expect(canView(given('accounts', { privacyRoles: [], legalRoles: ['accounts'] }), 'legal')).toBe(true)
-    expect(canView(given('accounts', { privacyRoles: ['accounts'], legalRoles: [] }), 'legal')).toBe(false)
+    expect(canView(given('accounts', { privacyRoles: ['accounts'], legalRoles: [], purchaseRoles: [] }), 'legal')).toBe(false)
   })
   it.each([[undefined], [null], ['manager'], [{ manager: true }], [[7, null, ['manager']]], [['Manager', '__proto__']]])('a broken legal list %j opens nothing and leaves the privacy list alone', list => {
     const who = given('manager', { privacyRoles: ['manager'], legalRoles: list })
@@ -152,7 +152,7 @@ describe('which pages the lists give', () => {
   it('settings stored before R8, with a privacy list only, read as before', () => {
     const { legalRoles: _none, ...before } = DEFAULT_PERMISSIONS
     const now = read({ permissions: { ...before, privacyRoles: ['manager', 'admin'] } }).permissions
-    expect(pageRolesOf(now)).toEqual({ privacyRoles: ['manager'], legalRoles: [] })
+    expect(pageRolesOf(now)).toEqual({ privacyRoles: ['manager'], legalRoles: [], purchaseRoles: [] })
     expect(sanitizePermissions(now)).toEqual(now)
   })
 })
@@ -199,7 +199,7 @@ describe('a save from an open Permissions tab', () => {
     page.all().find(host => host.type === 'button' && /[Rr]eset/.test(String(host.children[0])))!.props.onClick()
     await page.flush()
     await submit()
-    expect(pageRolesOf(write(save.mock.calls[0][0](read(store.row.doc))).permissions as never)).toEqual({ privacyRoles: ['hr'], legalRoles: [] })
+    expect(pageRolesOf(write(save.mock.calls[0][0](read(store.row.doc))).permissions as never)).toEqual({ privacyRoles: ['hr'], legalRoles: [], purchaseRoles: [] })
   })
   it('that never heard of the legal list keeps the newest one', async () => {
     const old = read(store.row.doc) as any

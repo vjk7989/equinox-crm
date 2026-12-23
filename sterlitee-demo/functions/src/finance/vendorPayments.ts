@@ -57,6 +57,7 @@ export const vendorPaymentRequest = onCall(async request => {
       const bill = snaps[index].data() as Row | undefined
       if (!bill || bill.vendorId !== vendorId) throw new HttpsError('invalid-argument', 'A bill does not belong to this vendor')
       if (bill.status !== 'open' && bill.status !== 'part-paid') throw new HttpsError('failed-precondition', 'Only open bills can be paid')
+      if (bill.hold === true) throw new HttpsError('failed-precondition', 'A bill is on hold and cannot be paid')
       if (line.amountPaise > outstanding(bill) - (held.get(line.billId) ?? 0)) throw new HttpsError('invalid-argument', 'An amount is more than the bill still owes')
       bills.push(bill)
     })
@@ -99,6 +100,7 @@ export const vendorPaymentRecord = onCall(async request => {
     lines.forEach((line, index) => {
       const bill = bills[index]
       if (!bill || bill.status === 'cancelled' || line.amountPaise > outstanding(bill)) throw new HttpsError('failed-precondition', 'A bill changed since the request; request the payment again')
+      if (bill.hold === true) throw new HttpsError('failed-precondition', 'A bill is on hold and cannot be paid')
     })
     const assigned = await nextNumber(tx, entity(String(payment.entityId)), 'payment', paidOn, payment.projectId ? String(payment.projectId) : undefined)
     lines.forEach((line, index) => {

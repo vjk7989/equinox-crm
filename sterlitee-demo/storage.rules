@@ -160,6 +160,18 @@ service firebase.storage {
       allow update, delete: if false;
     }
 
+    // Vendor KYC files: admins and the roles that buy.
+    function vendorDesk() {
+      return crmAdmin() || (listed()
+        && firestore.exists(/databases/(default)/documents/procurement_settings/main)
+        && crmRole() in firestore.get(/databases/(default)/documents/procurement_settings/main).data.get('buyRoles', []));
+    }
+    match /vendors/{vendorId}/{file} {
+      allow read: if vendorDesk();
+      allow create: if resource == null && vendorDesk() && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType in ['application/pdf', 'image/jpeg', 'image/png'];
+      allow update, delete: if false;
+    }
+
     // Legal files: opened and uploaded only through links the server signs.
     match /legal/{path=**} { allow read, write: if false; }
 

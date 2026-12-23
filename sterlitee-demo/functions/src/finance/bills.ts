@@ -4,10 +4,12 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { resolveTags } from '../crm/entityLib'
 import { budgetDocId, overBudgetCheck, periodKey, type Budget, type BudgetBill } from '../crm/budgetLib'
 import { fyOf, toPaise } from '../crm/moneyLib'
-import { isDuplicateBill, parseBillInput, type BillVendor } from '../crm/payablesLib'
+import { isDuplicateBill, isInterState, parseBillInput, type BillVendor } from '../crm/payablesLib'
 import { istToday } from '../crm/receiptLib'
 import { submitServerApproval } from '../crmApprovals'
 import { nextNumber } from '../numbering'
+import { holdWords, matchBill, readClaim, receiptIds } from '../procurement/matchLib'
+import { sanitizeProcSettings } from '../procurement/procLib'
 import { loadFinanceContext, requireFinance } from './financeAccess'
 
 type Row = Record<string, unknown>
@@ -49,6 +51,12 @@ export const billCreate = onCall(async request => {
   })
   if (!parsed.ok) throw new HttpsError('invalid-argument', parsed.errors.join('; '))
   const bill = parsed.bill
+  // A bill may name a purchase order and its goods receipts; agency claims are raised from the claim and never need one.
+  const poId = text(data.poId, 200)
+  const grnIds = receiptIds(data.grnIds)
+  if (poId.includes('/') || (grnIds.length && !poId)) throw new HttpsError('invalid-argument', 'Choose the purchase order of these goods receipts')
+  const procurement = sanitizeProcSettings((await db.doc('procurement_settings/main').get()).data())
+  if (!poId && (request as { fromClaim?: boolean }).fromClaim !== true && procurement.poRequiredKinds.includes(bill.kind)) throw new HttpsError('failed-precondition', `A purchase order is needed for this ${bill.kind}`)
   const key = { entityId: bill.entityId, projectId: bill.projectId, departmentId: bill.departmentId, headId: bill.headId }
   const policy = finance.budget
   const period = periodKey(bill.billDate, policy.period)
@@ -71,14 +79,27 @@ export const billCreate = onCall(async request => {
     const bills = slotBills.docs.map(doc => ({ ...(doc.data() as BudgetBill), id: doc.id })).filter(item => SPENDING(item.status))
     const check = overBudgetCheck(budgetSnap.docs.map(doc => doc.data() as Budget), bills, { ...key, billDate: bill.billDate, taxablePaise: bill.taxablePaise }, policy.period, policy.overBudget)
     if (check.result === 'block') throw new HttpsError('failed-precondition', 'This bill is over budget and over-budget bills are blocked')
+    const claim = poId ? await readClaim(tx, db, poId, grnIds) : null
+    const match = claim && matchBill(ref.id, bill, claim.order, claim.receipts, isInterState(vendor.state, finance.tax.homeState), procurement)
+    // Same vendor, date and total as a live bill: warned about, and held if the admin asks for that.
+    const twin = sameVendor.docs.find(doc => SPENDING(doc.data().status) && doc.data().billDate === bill.billDate && doc.data().totalPaise === bill.totalPaise)
+    const duplicateHold = !!twin && procurement.holdDuplicates
+    const warning = twin ? `Bill ${String(twin.data().number)} from this vendor has the same date and total` : ''
+    const holdReason = holdWords(match?.reasons ?? [], duplicateHold ? warning : '')
+    const checked = {
+      ...(match ? { poId, grnIds, matchStatus: match.reasons.length ? 'mismatch' : 'matched', matchReasons: match.reasons } : {}),
+      ...(twin ? { duplicateOf: twin.id, duplicateHold, duplicateNote: warning } : {}),
+      ...(holdReason ? { hold: true, holdReason } : {}),
+    }
     const assigned = await nextNumber(tx, entity, 'bill', bill.billDate, bill.projectId)
     const overBudget = check.result === 'ok' ? null : { mode: check.result, budgetPaise: check.budgetPaise, afterPaise: check.afterPaise, periodKey: period }
-    tx.set(ref, { ...bill, ...(unitId ? { unitId } : {}), number: assigned, series: 'bill', paidPaise: 0, status: check.result === 'approval' ? 'pending-approval' : 'open', overBudget, archived: false, createdBy: actor.email, created: FieldValue.serverTimestamp() })
+    tx.set(ref, { ...bill, ...(unitId ? { unitId } : {}), number: assigned, series: 'bill', paidPaise: 0, status: check.result === 'approval' ? 'pending-approval' : 'open', overBudget, ...checked, archived: false, createdBy: actor.email, created: FieldValue.serverTimestamp() })
     if (numberKey) tx.set(numberRef, { billId: ref.id, vendorId, active: true })
     tx.set(slotRef, { count: (Number(slotSnap.data()?.count) || 0) + 1, lastBillId: ref.id })
-    return { number: assigned, check, overBudget }
+    for (const receipt of match?.free ?? []) tx.update(db.doc(`grns/${receipt.id}`), { billId: ref.id })
+    return { number: assigned, check, overBudget, checked, warning }
   })
-  const { number, check, overBudget } = result
+  const { number, check, overBudget, checked, warning } = result
   const needsApproval = check.result === 'approval'
   if (needsApproval) {
     await submitServerApproval(db, { type: 'over-budget', subjectId: ref.id, amount: bill.taxablePaise, requestedBy: actor.email, summary: `Bill ${number} is over budget by ${check.afterPaise - check.budgetPaise} paise (${bill.vendorBillNo || 'expense'})` })
@@ -87,7 +108,7 @@ export const billCreate = onCall(async request => {
     const people = policy.notify.length ? (await db.collection('allowlist').where('role', 'in', policy.notify).get()).docs.map(doc => doc.id) : []
     for (const email of people) await db.doc(`notifications/over-budget-${ref.id}-${email}`).set({ toEmail: email, kind: 'over_budget', leadId: '', title: `Bill ${number} is over budget`, at: new Date().toISOString(), read: false })
   }
-  return { id: ref.id, number, status: needsApproval ? 'pending-approval' : 'open', overBudget }
+  return { id: ref.id, number, status: needsApproval ? 'pending-approval' : 'open', overBudget, ...checked, ...(warning ? { warning } : {}) }
 })
 
 export const billCancel = onCall(async request => {
@@ -97,16 +118,30 @@ export const billCancel = onCall(async request => {
   const id = text(data.id, 200)
   const reason = text(data.reason, 500)
   if (!reason) throw new HttpsError('invalid-argument', 'Give a reason')
+  if (!id || id.includes('/')) throw new HttpsError('not-found', 'Bill not found')
   const ref = db.doc(`crm_bills/${id}`)
-  const snap = id ? await ref.get() : null
-  if (!snap?.exists) throw new HttpsError('not-found', 'Bill not found')
-  const bill = snap.data() as Row
-  if (bill.status === 'cancelled') throw new HttpsError('failed-precondition', 'The bill is already cancelled')
-  const payments = await db.collection('crm_vendor_payments').where('vendorId', '==', bill.vendorId).where('status', 'in', ACTIVE_PAYMENT).get()
-  const paying = payments.docs.some(doc => ((doc.data().allocations ?? []) as { rowId?: string; billId?: string }[]).some(row => (row.billId ?? row.rowId) === id))
-  if (paying || Number(bill.paidPaise) > 0) throw new HttpsError('failed-precondition', 'The bill has active payments; reverse them first')
-  const numberKey = String(bill.vendorBillNo ?? '').trim().toLowerCase()
-  if (numberKey) await db.doc(`crm_bill_keys/${String(bill.vendorId)}_${encodeURIComponent(numberKey)}`).set({ billId: id, vendorId: bill.vendorId, active: false })
-  await ref.update({ status: 'cancelled', cancelReason: reason, cancelledBy: actor.email, cancelledAt: FieldValue.serverTimestamp() })
+  // One transaction: the bill, its number and its goods receipts are released together.
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref)
+    if (!snap.exists) throw new HttpsError('not-found', 'Bill not found')
+    const bill = snap.data() as Row
+    if (bill.status === 'cancelled') throw new HttpsError('failed-precondition', 'The bill is already cancelled')
+    const payments = await tx.get(db.collection('crm_vendor_payments').where('vendorId', '==', bill.vendorId).where('status', 'in', ACTIVE_PAYMENT))
+    const paying = payments.docs.some(doc => ((doc.data().allocations ?? []) as { rowId?: string; billId?: string }[]).some(row => (row.billId ?? row.rowId) === id))
+    if (paying || Number(bill.paidPaise) > 0) throw new HttpsError('failed-precondition', 'The bill has active payments; reverse them first')
+    const receipts = bill.poId ? (await tx.get(db.collection('grns').where('billId', '==', id))).docs : []
+    // A receipt also named by another live bill passes to it (a released one first), so a third cannot claim the goods.
+    const others = receipts.length
+      ? (await tx.get(db.collection('crm_bills').where('poId', '==', bill.poId))).docs.filter(doc => doc.id !== id && SPENDING(doc.data().status))
+          .sort((a, b) => Number(!!b.data().releasedBy) - Number(!!a.data().releasedBy))
+      : []
+    const numberKey = String(bill.vendorBillNo ?? '').trim().toLowerCase()
+    if (numberKey) tx.set(db.doc(`crm_bill_keys/${String(bill.vendorId)}_${encodeURIComponent(numberKey)}`), { billId: id, vendorId: bill.vendorId, active: false })
+    tx.update(ref, { status: 'cancelled', cancelReason: reason, cancelledBy: actor.email, cancelledAt: FieldValue.serverTimestamp() })
+    for (const receipt of receipts) {
+      const heir = others.find(doc => ((doc.data().grnIds ?? []) as string[]).includes(receipt.id))
+      tx.update(db.doc(`grns/${receipt.id}`), { billId: heir?.id ?? '' })
+    }
+  })
   return { id }
 })

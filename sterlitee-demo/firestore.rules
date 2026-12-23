@@ -463,6 +463,19 @@ service cloud.firestore {
     match /legal_obligations/{path=**} { allow read, write: if false; }
     match /legal_cases/{path=**} { allow read, write: if false; }
     match /legal_reminders/{path=**} { allow read, write: if false; }
+
+    // Purchasing: server code only.
+    match /procurement_settings/{path=**} { allow read, write: if false; }
+    match /proc_items/{path=**} { allow read, write: if false; }
+    match /requisitions/{path=**} { allow read, write: if false; }
+    match /rfqs/{path=**} { allow read, write: if false; }
+    match /quotes/{path=**} { allow read, write: if false; }
+    match /purchase_orders/{path=**} { allow read, write: if false; }
+    match /grns/{path=**} { allow read, write: if false; }
+    match /stock_moves/{path=**} { allow read, write: if false; }
+    match /stock_levels/{path=**} { allow read, write: if false; }
+    match /stock_keys/{path=**} { allow read, write: if false; }
+    match /vendor_kyc/{path=**} { allow read, write: if false; }
     match /export_log/{id} { allow read: if admin(); allow write: if false; }
     match /export_limits/{id} { allow read, write: if false; }
     match /user_sessions/{uid}/devices/{deviceId} { allow read: if (verified() && allowed() && request.auth.uid == uid) || admin(); allow write: if false; }

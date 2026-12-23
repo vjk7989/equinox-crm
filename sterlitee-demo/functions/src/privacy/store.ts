@@ -9,7 +9,7 @@ import { MERGE_CHILDREN } from '../mergeLeads'
 import { goneEmails } from '../tasks/access'
 import { capped, distinct, keptElsewhere, mentions, missingName, type More, type Reached, LEGAL, LEGAL_KEPT, wholeNames } from './kept'
 import { identityOn, leadShare, millis, recordShare, survivorsOf, UNSURE } from './merged'
-import { emailOf, ERASABLE, fieldsHolding, matches, personalFields, personOn, phoneKeyOf, sanitizePrivacy, tellApart, valuesAt, type PrivacySettings, type Sighting, type Told, type Who } from './privacyLib'
+import { FIND_ONLY, emailOf, ERASABLE, fieldsHolding, matches, personalFields, personOn, phoneKeyOf, sanitizePrivacy, tellApart, valuesAt, type PrivacySettings, type Sighting, type Told, type Who } from './privacyLib'
 
 export type Row = Record<string, unknown>
 export type Found = { id: string; row: Row }
@@ -315,6 +315,12 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
   for (const collection of LEGAL) {
     for (const { id, row } of await scan(db, collection)) if (row.restricted !== true && (linkedTo(row, ofCustomer, ofDeal) || written(row))) keep(`${collection}/${id}`, LEGAL_KEPT)
   }
+  // A vendor, or a vendor's contact person, found by the number or email.
+  for (const { id, row } of await scan(db, 'crm_vendors')) {
+    if (!matches(FIND_ONLY.crm_vendors, row, { phone: who.phone, email: who.email, name: '' })) continue
+    keep(`crm_vendors/${id}`, VENDOR_KEPT)
+    if ((await db.doc(`vendor_kyc/${id}`).get()).exists) keep(`vendor_kyc/${id}`, VENDOR_KEPT)
+  }
   if (who.phone) {
     // Protects the partner's commission claim, so it stays; the number is in its id.
     if ((await db.doc(`partner_keys/phone-${who.phone}`).get()).exists) keep(`partner_keys/phone-${who.phone}`, "Protects a partner's commission claim. The number is part of its ID.")
@@ -368,6 +374,7 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
 }
 
 // Legal registers are evidence: an erase never changes them.
+const VENDOR_KEPT = 'A tax and purchase record.'
 const linkedTo = (row: Row, customers: Set<string>, deals: Set<string>) => valuesAt(row, 'links').some(value => {
   const link = (value ?? {}) as { kind?: string; id?: string }
   return (link.kind === 'customer' && customers.has(String(link.id))) || (link.kind === 'deal' && deals.has(String(link.id)))

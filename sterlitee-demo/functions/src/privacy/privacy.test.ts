@@ -376,6 +376,20 @@ describe('legal records about the person', () => {
   })
 })
 
+describe('vendors and their contact people', () => {
+  it('are listed as kept tax and purchase records, by the number or email, and left unchanged', async () => {
+    const vendor = { name: 'Rao Traders', contact: { name: 'Asha', phone: `+91 ${PHONE}`, email: 'a@y.com' } }
+    put('crm_vendors/v1', vendor)
+    put('vendor_kyc/v1', { status: 'approved' })
+    put('crm_vendors/v2', { name: 'Other', contact: { phone: '9000000000' } })
+    const { id } = await ask()
+    const seen = await call(erase.privacyRequestGet, 'adm@x.com', { id })
+    expect(seen.kept.filter((path: string) => /vendor/.test(path))).toEqual(['crm_vendors/v1', 'vendor_kyc/v1'])
+    expect(seen.keptReasons['crm_vendors/v1']).toBe('A tax and purchase record.')
+    expect(doc('crm_vendors/v1')).toEqual(vendor)
+  })
+})
+
 describe('a legal hold is not a dead end', () => {
   const linked = (extra: object) => ({ title: 'Land deed', links: [{ kind: 'customer', id: 'c1' }], restricted: true, ...extra })
   beforeEach(() => put('crm_customers/c1', { applicants: [{ name: 'Asha Rao', phone: PHONE }], phones: [PHONE] }))

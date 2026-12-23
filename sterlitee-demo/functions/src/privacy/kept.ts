@@ -62,6 +62,8 @@ const LINKED: [string, string][] = [
 const MENTIONED: [string, string][] = [
   ['workflow_runs', byHand('A workflow')], ['work_reports', byHand('A work report')], ['shared_documents', byHand('An older shared copy')],
   ['crm_units', byHand('A villa record')],
+  // Purchase papers: a number or email in them is found, and so is a name typed into one.
+  ...['requisitions', 'rfqs', 'quotes', 'purchase_orders', 'grns', 'stock_moves', 'stock_keys', 'crm_vendors', 'vendor_kyc'].map((name): [string, string] => [name, byHand('A purchase record')]),
   ['wa_stats', 'The day\'s sending count is kept for the sending limit. It holds the number only.'],
   ['wa_optouts', 'Kept so that no message is ever sent to this number again.'],
 ]
@@ -218,6 +220,11 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
     pass('attribution_log', byHand('A partner change'), row => leadIds.has(String(row.leadId))),
     eachDoc(db.collection('user_views'), (id, row) => { if (named(row)) list(`user_views/${id}`, byHand('A saved search')) }),
   ])
+  // An older version of an order keeps the words the newest one dropped.
+  await eachDoc(db.collectionGroup('versions'), (_, row, path) => {
+    const [collection, id] = path.split('/')
+    if (collection === 'purchase_orders' && named(row)) list(`${collection}/${id}`, byHand('A purchase record'))
+  })
   await eachDoc(db.collection('crm_bank_lines'), (id, row) => {
     if (kept.has(String(row.match)) || named(row)) list(`crm_bank_lines/${id}`, byLaw('A bank statement line'))
   })

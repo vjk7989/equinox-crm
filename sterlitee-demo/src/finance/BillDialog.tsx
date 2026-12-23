@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Badge } from '../ui/Badge'
 import { Banner } from '../ui/Banner'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -8,6 +9,17 @@ import { istDate } from '../../functions/src/crm/moneyLib'
 import { billPreview, blankBill, cancelBill, cleanReason, createBill, villasOf, type BillDraft, type FinanceContext, type Row } from './financeClient'
 
 const rupees = (paise: number) => inrExact(paise / 100)
+
+// What to say once a bill is saved. A warning is worded as it is for an agency claim's bill, and stays.
+export function billSaved({ number, status, holdReason, warning }: { number: string; status: string; holdReason?: string; warning?: string }) {
+  const note = !warning ? '' : holdReason ? ` It is on hold and cannot be paid: ${holdReason}.` : ` Check it: ${warning}.`
+  return { message: `Bill ${number} recorded.${status === 'pending-approval' ? ' It is over budget and waits for approval.' : ''}${note}`, stays: !!warning }
+}
+
+// The server's note on a bill with the same vendor, date and total as another. It only warns.
+export const DuplicateMark = ({ bill }: { bill: Row }) => (bill.duplicateNote
+  ? <span className="pay-dup"><Badge tone="warn">Possible duplicate</Badge><small className="muted">{String(bill.duplicateNote)}</small></span>
+  : null)
 
 type Props = {
   settings: FinanceContext
@@ -20,7 +32,8 @@ type Props = {
   heads: { id: string; label: string }[]
   tdsSections: { id: string; label: string }[]
   onClose: () => void
-  onDone: (message: string) => void
+  // `stays`: the message must be read, so it is not left to a toast.
+  onDone: (message: string, stays: boolean) => void
 }
 
 export function BillDialog({ settings, vendors, bills, budgets, units, projects, departments, heads, tdsSections, onClose, onDone }: Props) {
@@ -39,7 +52,8 @@ export function BillDialog({ settings, vendors, bills, budgets, units, projects,
     const result = await createBill(draft)
     setBusy(false)
     if (!result.ok) { setError(result.error); return }
-    onDone(result.data.status === 'pending-approval' ? `Bill ${result.data.number} recorded. It is over budget and waits for approval.` : `Bill ${result.data.number} recorded.`)
+    const saved = billSaved(result.data)
+    onDone(saved.message, saved.stays)
   }
   return (
     <Dialog title="Record a bill or expense" size="wide" onClose={onClose} busy={busy} footer={requestClose => (
@@ -131,6 +145,7 @@ export function BillCancelDialog({ bill, onClose, onDone }: { bill: Row; onClose
       </>
     )}>
       {error && <Banner tone="bad">{error}</Banner>}
+      <DuplicateMark bill={bill} />
       <p>{String(bill.number ?? 'This bill')} for {rupees(Number(bill.netPayablePaise) || 0)} stops counting as spend and as owed. It cannot be cancelled while a payment is held or recorded against it.</p>
       <Field label="Reason" required><input value={reason} maxLength={500} onChange={event => setReason(event.target.value)} /></Field>
     </Dialog>

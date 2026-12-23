@@ -221,7 +221,7 @@ async function createApproval(db: Firestore, who: { email: string; role?: string
     const previous = existing.filter(row => row.status === 'approved').sort((a, b) => b.at - a.at)[0]
     const ref = db.collection('approvals').doc()
     const auto = type === 'discount' && !needsApproval(amount, who.role ?? '', settings.discountLimits)
-    const steps = auto ? [] : buildSteps(type, amount, settings, { email: who.email, role: who.role })
+    const steps = auto ? [] : buildSteps(type, amount, settings, { email: who.email, role: who.role }, found.data())
     const first = steps[0]?.approver
     const approval: Approval = {
       type, subjectId, amount, requestedAmount: amount, steps, approverEmails: first?.kind === 'person' ? [first.email] : [], approverRoles: first?.kind === 'role' ? [first.role] : [],

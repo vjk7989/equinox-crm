@@ -38,7 +38,7 @@ vi.mock('./options', () => ({}))
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => '__ts' } }))
 vi.mock('firebase-functions/v2/https', async () => {
   class HttpsError extends Error { constructor(public code: string, message: string) { super(message) } }
-  return { HttpsError, onCall: (h: unknown) => h }
+  return { HttpsError, onCall: (a: unknown, b?: unknown) => b ?? a }
 })
 
 const { crmApprovalSubmit, crmApprovalDecide } = await import('./crmApprovals')

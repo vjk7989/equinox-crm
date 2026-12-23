@@ -64,7 +64,7 @@ vi.mock('./options', () => ({}))
 vi.mock('firebase-admin/firestore', () => ({ getFirestore: () => fake.db, FieldValue: { serverTimestamp: () => `__ts${++fake.state.clock}`, delete: () => '__delete' } }))
 vi.mock('firebase-functions/v2/https', async () => {
   class HttpsError extends Error { constructor(public code: string, message: string) { super(message) } }
-  return { HttpsError, onCall: (h: unknown) => h }
+  return { HttpsError, onCall: (a: unknown, b?: unknown) => b ?? a }
 })
 vi.mock('firebase-functions/v2/firestore', () => ({ onDocumentUpdated: (_p: string, h: (e: unknown) => Promise<unknown>) => (fake.state.handlers.history = h) }))
 vi.mock('firebase-functions/v2/scheduler', () => ({ onSchedule: (_o: unknown, h: (e: unknown) => Promise<unknown>) => (fake.state.handlers.expire = h) }))

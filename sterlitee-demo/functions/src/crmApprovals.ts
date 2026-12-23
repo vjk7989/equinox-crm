@@ -256,7 +256,7 @@ export const crmApprovalSubmit = onCall(async request => {
   return createApproval(db, who, { type, subjectId, amount, note, payload }, settings)
 })
 
-export const crmApprovalDecide = onCall(async request => {
+export const crmApprovalDecide = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async request => {
   const db = getFirestore()
   const who = await requireActor(db, request)
   const data = (request.data ?? {}) as Row

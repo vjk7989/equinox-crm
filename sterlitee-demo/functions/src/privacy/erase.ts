@@ -57,7 +57,7 @@ const approvalFor = (db: Firestore, id: string, requestedBy: string, looked: str
 
 // Request: { phone?, email?, reason, people? }. Records exactly what would change and asks for approval. Changes nothing.
 // When several people share the number or email, people names the ones to include.
-export const privacyEraseRequest = onCall(async request => {
+export const privacyEraseRequest = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async request => {
   const { db, actor } = await signedIn(request)
   const data = dataOf(request)
   const who = whoOf(data)
@@ -103,7 +103,7 @@ export const privacyRequestList = onCall(async request => {
 })
 
 // The exact list, for whoever asks or decides: each record, the fields that change and its current name, and who is left out.
-export const privacyRequestGet = onCall(async request => {
+export const privacyRequestGet = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async request => {
   const { db, actor, settings } = await anyStaff(request)
   const id = idOf(dataOf(request).id, 'Request')
   const found = (await db.doc(`privacy_requests/${id}`).get()).data() as Stored | undefined
@@ -207,7 +207,7 @@ async function stop(db: Firestore, id: string, by: string, found: Stored, reason
 }
 
 // Request: { id }. Carries out an approved request.
-export const privacyEraseRun = onCall(async request => {
+export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, async request => {
   const { db, actor } = await signedIn(request)
   const id = idOf(dataOf(request).id, 'Request')
   const ref = db.doc(`privacy_requests/${id}`)

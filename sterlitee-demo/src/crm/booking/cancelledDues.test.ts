@@ -61,6 +61,10 @@ describe('payments on a cancelled booking, and the figures that explain it', () 
     expect(dialog).not.toContain('(owes')
   })
   it('a live booking still offers it', () => expect(view({ id: 'B-1', status: 'confirmed' })).toContain('Record receipt'))
+  it('Add charge goes the same way as Record receipt', () => {
+    for (const state of [{ status: 'cancelled' }, { archived: true }]) expect(view({ id: 'B-1', ...state })).not.toContain('Add charge')
+    expect(view({ id: 'B-1', status: 'confirmed' })).toContain('Add charge')
+  })
   it('ATS vs ATB says how much of the money received sits on cancelled bookings', () => {
     const render = (cancelled: object[]) => renderToStaticMarkup(h(ReceivablesView, { settings: DEFAULT_CRM_SETTINGS, role: 'accounts', payments: [], cancelled: cancelled as never, receipts: [], certs: [], loading: false, failed: false, initialTab: 'atsatb' }))
     expect(render([row('P1', 'B-gone', 'Partial', 500, 200)])).toContain('received, including GST<br/>of which ₹200 on cancelled bookings')

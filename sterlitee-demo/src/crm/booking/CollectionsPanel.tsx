@@ -84,7 +84,7 @@ export function CollectionsView({ booking, settings, role: person, payments: row
   const shown: Row[] = payments.length ? [...payments, { id: TOTAL, milestone: 'Total' }] : []
 
   return (
-    <Panel title="Collections" actions={canRecord && <><Button size="sm" onClick={() => setCharging(true)}>Add charge</Button>{!lapsed && <Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button>}</>}>
+    <Panel title="Collections" actions={canRecord && !lapsed && <><Button size="sm" onClick={() => setCharging(true)}>Add charge</Button><Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button></>}>
       {notice && <Banner tone="good">{notice}</Banner>}
       <div className="stat-grid">
         <StatTile label="Billed" value={inr(totals.billed / 100)} note="including GST" />

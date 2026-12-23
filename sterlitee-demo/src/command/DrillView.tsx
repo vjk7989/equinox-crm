@@ -18,7 +18,7 @@ export function DrillView({ title, gst, items, loading, failed, onClose }: { tit
   const total = shown.reduce((sum, item) => sum + (item.paise ?? 0), 0)
   const amountHeader = gst ? `Amount, ${gst}` : 'Amount'
   return (<>
-    <div className="hr-actions cc-trail">
+    <div className="cc-trail">
       <Button size="sm" onClick={onClose}>Back to figures</Button>
       <Button size="sm" disabled={!path.length} onClick={() => setPath([])}>Company</Button>
       {path.map((key, index) => <Button size="sm" key={index} disabled={index === path.length - 1} onClick={() => setPath(path.slice(0, index + 1))}>{name(key)}</Button>)}

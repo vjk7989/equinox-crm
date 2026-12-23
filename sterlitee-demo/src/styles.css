@@ -27,7 +27,7 @@ button,input,select{font:inherit;color:inherit}
 .chk{width:34px;text-align:center}.num{font-variant-numeric:tabular-nums}
 .tbl.small td,.tbl.small th{cursor:default}
 .empty{padding:40px;text-align:center;color:var(--mut)}
-.chip{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-sm);padding:1px 8px;font-size:var(--fs-sm);min-height:20px;max-width:100%;overflow-wrap:anywhere;background:var(--mute-bg)}.chip i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-sm);padding:1px 8px;font-size:var(--fs-sm);min-height:20px;max-width:100%;overflow-wrap:break-word;background:var(--mute-bg)}.chip i{width:6px;height:6px;border-radius:50%;background:currentColor}
 .c-blue{background:var(--cat-blue-bg);color:var(--cat-blue)}.c-purple{background:var(--cat-purple-bg);color:var(--cat-purple)}.c-orange{background:var(--cat-orange-bg);color:var(--cat-orange)}.c-turquoise{background:var(--cat-turquoise-bg);color:var(--cat-turquoise)}.c-yellow{background:var(--cat-yellow-bg);color:var(--cat-yellow)}.c-green{background:var(--cat-green-bg);color:var(--cat-green)}.c-red{background:var(--cat-red-bg);color:var(--cat-red)}.c-pink{background:var(--cat-pink-bg);color:var(--cat-pink)}.c-gray{background:var(--cat-gray-bg);color:var(--cat-gray)}
 .board{flex:1;display:flex;gap:10px;padding:12px;overflow:auto;align-items:flex-start;background:var(--canvas)}
 .col{width:min(256px,85vw);flex-shrink:0;background:var(--side);border-radius:8px;padding:8px;min-height:200px}
@@ -231,5 +231,5 @@ button,input,select{font:inherit;color:inherit}
 .gs-hit{display:flex;flex-direction:column;justify-content:center;min-height:44px;padding:4px 0;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none}.gs-hit:hover b,.gs-hit:focus-visible b{text-decoration:underline}
 .fun.cc-spend b{width:auto;white-space:nowrap}
 /* Long names wrap instead of spilling: the drill-down trail and the chips on a phone card. */
-.cc-trail .ds-btn,.cc-trail .ds-btn.ds-sm{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
-.rc-m>span{min-width:0;max-width:100%}
+.cc-trail{display:flex;flex-wrap:wrap;gap:8px}.cc-trail .ds-btn,.cc-trail .ds-btn.ds-sm{max-width:100%;height:auto;white-space:normal;overflow-wrap:break-word}
+.rc-m>span{min-width:0;max-width:100%}.rc-h .chip{flex:none}

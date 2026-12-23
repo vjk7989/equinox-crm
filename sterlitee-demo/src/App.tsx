@@ -580,7 +580,6 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   const [showArchived, setShowArchived] = useState(false)
   const baseRows = showArchived ? archivedRows : liveRows
   const bookings = useCollection('crm_bookings', `${role.id}|${email}`, () => ownerFilter(role.id, email), cfg.id === 'payments')
-  const bookingsKnown = !bookings.loading && !bookings.failed
   // A text, so the rows keep their identity until a booking is cancelled or restored.
   const lapsedIds = bookings.rows.filter(booking => isLapsed(booking as Record<string, unknown>)).map(booking => String(booking.id)).join('\n')
   const rows = useMemo(() => {
@@ -754,7 +753,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
         </div>
       )}
       {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{c.kind === 'phone' && open[c.key] ? <PhoneText value={(rows.find(r => r.id === open.id) ?? open)[c.key]} revealFor={`${cfg.id} ${open.id}`} /> : cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={cfg.id === 'leads' ? (role.id === 'admin' ? () => setRemoval({ title: 'Archive this lead?', body: 'It will be hidden from lists but kept in the database; admin can restore it any time.', label: 'Archive lead', run: () => { void actions.patch(open.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: email }); logAudit('record_archived', `lead ${open.id} ${open.name}`); setOpen(null) } }) : undefined) : () => setRemoval({ title: `Delete ${cfg.singular.toLowerCase()}?`, body: `"${open[cfg.titleKey]}" will be deleted. This cannot be undone.`, label: `Delete ${cfg.singular.toLowerCase()}`, run: () => { actions.remove(open.id); setOpen(null) } })} onClose={() => setOpen(null)} />}
-      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} canPay={bookingsKnown} notify={notify} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
+      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} bookings={bookings} notify={notify} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {bulk && <Dialog title="Confirm" onClose={() => setBulk(null)} busy={bulkSave.busy} dirty={false}
         footer={requestClose => <><Button disabled={bulkSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={bulkSave.busy} disabled={bulk.kind === 'assign' && reasonError(assignment, reason) !== ''} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.error ? 'Retry' : 'Confirm'}</Button></>}>
         <p>{confirmText(bulk.kind, chosenIds().length, bulk.detail, cfg.id === 'deals' ? 'deal' : 'lead')}</p>{bulk.kind === 'assign' && <label className="cset-field"><span>Reason{assignment.requireReason ? ' (required)' : ''}</span><textarea aria-label="Reassignment reason" maxLength={300} value={reason} onChange={e => { reasonRef.current = e.target.value; setReason(e.target.value) }} /></label>}{bulkSave.error && <em className="err">{bulkSave.error}</em>}
@@ -766,11 +765,13 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   )
 }
 
-function Drawer({ canPay, notify, cfg, staff, row, manage, canAssign, actions, onClose }: { canPay: boolean; notify: (message: string, action?: ToastAction) => void; cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
+export function Drawer({ bookings, notify, cfg, staff, row, manage, canAssign, actions, onClose }: { bookings: { loading: boolean; failed: boolean }; notify: (message: string, action?: ToastAction) => void; cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
   const { lists, forms } = useCrmSettings()
   const masked = usePhoneMasked()
   const panel = useRef<HTMLDivElement>(null)
   const dismiss = useDismiss(panel, onClose, { ignore: ROW_SELECTOR })
+  // Why a payment row has no payment button yet.
+  const bookingCheck = bookings.failed ? 'Could not check this booking. Reload to try again.' : bookings.loading ? 'Checking this booking' : ''
   // The drawer follows the same form rules as the New form; modules without form settings (inventory) are left alone.
   const formModule = (FORM_MODULES as readonly string[]).includes(cfg.id) ? (cfg.id as FormModule) : null
   const shown = (key: string) => !formModule || isFieldVisible(forms, formModule, key)
@@ -793,9 +794,8 @@ function Drawer({ canPay, notify, cfg, staff, row, manage, canAssign, actions, o
     <CommitInput key={'w' + row.when} label={named('when', 'Date & time')} type={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? 'date' : 'datetime-local'} value={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? toInputDate(row.when) : toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
     {shown('feedback') && <CommitInput key={'f' + row.feedback} label={named('feedback', 'Feedback')} maxLength={120} value={row.feedback === '—' ? '' : String(row.feedback ?? '')} onCommit={value => { if (!value.trim() && mustFill('feedback')) return; patch({ feedback: value.trim() }) }} />}
   </> : cfg.id === 'payments' ? <>
-    {canPay && !isClosed(row) && row.status !== LAPSED_STATUS && <>
-      <button className="btn pri" onClick={() => setPaying(true)}><Wallet size={14} />Record payment</button>
-    </>}
+    {!isClosed(row) && row.status !== LAPSED_STATUS && (bookingCheck ? <p className="muted" role="status">{bookingCheck}</p>
+      : <button className="btn pri" onClick={() => setPaying(true)}><Wallet size={14} />Record payment</button>)}
     <CommitInput key={'d' + row.due} label={named('due', 'Due date')} type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso }) }} />
     <CommitInput key={'a' + row.amount} label={named('amount', 'Amount (₹)')} type="number" value={String(row.amount)} onCommit={value => { const amount = Number(value); if (amount > 0 && amount !== row.amount) { if (row.status === 'Paid' || amount <= Number(row.paid)) setAmountChange(amount); else patch({ amount }) } }} />
   </> : null

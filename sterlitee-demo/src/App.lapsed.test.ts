@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
-import { renderToPipeableStream } from 'react-dom/server'
+import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server'
 import { Writable } from 'node:stream'
 
 const state = vi.hoisted(() => ({ documents: {} as Record<string, unknown> }))
@@ -15,7 +15,7 @@ vi.mock('./crm/receivablesClient', async importOriginal => {
   return { ...actual, useCollection: (...args: Parameters<typeof actual.useCollection>) => (args[0] === 'crm_bookings' ? bookings : actual.useCollection(...args)) }
 })
 
-import App from './App'
+import App, { Drawer } from './App'
 import { DOCUMENT_SPECS } from './auth/documents'
 import { DOCUMENT_IDS } from './config'
 import { RECORD_IDS, RECORD_STORES } from './data/records'
@@ -46,5 +46,19 @@ describe('collections list', () => {
     const chips = [...html.matchAll(/<tr[^>]*>.*?<\/tr>/g)].map(found => found[0]).filter(line => /P\d/.test(line))
       .map(line => `${/P\d/.exec(line)?.[0]} ${/Booking cancelled|Overdue|Paid|Due(?=<)/.exec(line.slice(line.indexOf('chip')))?.[0]}`).sort()
     expect(chips).toEqual(['P1 Booking cancelled', 'P2 Booking cancelled', 'P3 Paid', 'P4 Due'])
+  })
+})
+
+describe('collections drawer', () => {
+  it.each([
+    [{ loading: true, failed: false }, 'Checking this booking', false],
+    [{ loading: false, failed: true }, 'Could not check this booking. Reload to try again.', false],
+    [{ loading: false, failed: false }, 'Record payment', true],
+  ])('says why there is no payment button: bookings %o', (bookings, text, button) => {
+    const cfg = { id: 'payments', label: 'Collections', singular: 'Payment', titleKey: 'customer', statusKey: 'status', statusOpts: [], cols: [], fields: [] }
+    const props = { bookings, cfg, staff: [], row: row('P4', 'B-D9', 'Due'), manage: true, canAssign: false, actions: {}, notify: () => undefined, onClose: () => undefined }
+    const html = renderToStaticMarkup(createElement(Drawer, props as never))
+    expect(html).toContain(text)
+    expect(html.includes('Record payment')).toBe(button)
   })
 })

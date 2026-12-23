@@ -4,6 +4,8 @@
 .banner-good{background:var(--good-bg);color:var(--good);border-color:var(--good-solid)}
 .banner-bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad-solid)}
 .banner-msg{flex:1 1 auto;min-width:0}
+.update-bar{position:fixed;top:calc(env(safe-area-inset-top) + var(--sp-2));left:var(--sp-3);right:var(--sp-3);max-width:600px;margin:0 auto;z-index:var(--z-toast);border-radius:var(--r-md);box-shadow:var(--sh-2)}
+body:has(.update-inline) .update-bar{display:none}
 .empty-action{margin-top:var(--sp-2)}
 @media(max-width:600px),(pointer:coarse){.banner .btn,.empty .btn{height:auto;min-height:var(--h-touch);font-size:var(--fs-input)}}
 .ds-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

@@ -1,4 +1,5 @@
 import { fmtTime } from '../data/util'
+import { STALE_SAVE } from '../release'
 import { getLastSyncError } from './sharedStore'
 import type { SyncStatus, ToastAction } from './useSharedDocuments'
 
@@ -14,6 +15,12 @@ export const offlineText = () => {
 
 export const formatTime = (timestamp: number) => fmtTime(new Date(timestamp).toISOString())
 
+export const pillText = (status: SyncStatus) => {
+  const records = status.recordsUnsaved ? RECORDS_OFFLINE_TEXT : ''
+  if (!status.refused) return records || offlineText()
+  return records ? `${STALE_SAVE} ${records}` : STALE_SAVE
+}
+
 // Failures are announced at once (alert); everything else politely (status).
 export const isErrorToast = (message: string) => /^(could not|couldn't|cannot|can't|failed|error|unable|no access|not saved)/i.test(message.trim()) || /\b(failed|must|locked|someone else)\b/i.test(message)
 
@@ -21,7 +28,7 @@ export const isErrorToast = (message: string) => /^(could not|couldn't|cannot|ca
 export function SyncNotice({ status, toast, action, kind }: { status: SyncStatus; toast: string; action?: ToastAction | null; kind?: 'error' | 'success' | null }) {
   return (
     <>
-      {status.offline && <div className="sync-pill" role="status">{status.recordsUnsaved ? RECORDS_OFFLINE_TEXT : offlineText()}</div>}
+      {status.offline && <div className="sync-pill" role="status">{pillText(status)}</div>}
       {toast && <div className="sync-toast" role={(kind ? kind === 'error' : isErrorToast(toast)) ? 'alert' : 'status'}><span>{toast}</span>{action && <button type="button" className="toast-act" onClick={() => { action.run() }}>{action.label}</button>}</div>}
     </>
   )

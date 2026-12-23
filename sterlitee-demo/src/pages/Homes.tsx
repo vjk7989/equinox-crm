@@ -13,7 +13,7 @@ import { removeAllowlistEntry, setAllowlistEntry } from '../auth/allowlist'
 import { hrOffboard } from '../hr/api'
 import { createStaffUser, deleteStaffUser, resetStaffPassword, setStaffDisabled, type StaffResult } from '../auth/staffAccounts'
 import { ADMIN_EMAIL, MIN_PASSWORD, addUser, deleteRole, removeUser, saveRole, setUserRole, setUserStatus, type AccessData, type Directory, type User } from '../auth/directory'
-import { offlineText, formatTime } from '../auth/SyncNotice'
+import { pillText, formatTime } from '../auth/SyncNotice'
 import type { SyncStatus } from '../auth/useSharedDocuments'
 import { RoleModal, UserModal } from './AccessModals'
 import { useEmployees } from '../hr/store'
@@ -69,7 +69,7 @@ export function AdminConsole({ store, directory, currentEmail, onChange, sync }:
     <TopBar title="Admin Console" icon={<ShieldCheck size={16} />} />
     <div className="pad">
       <div className="kpis stat-grid">{stats.map(s => <StatTile key={s[0]} label={s[0]} value={s[1]} note="workspace total" />)}</div>
-      <p className="sync-line">{sync.offline ? offlineText() : `Visible to signed-in staff only · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>
+      <p className="sync-line">{sync.offline ? pillText(sync) : `Visible to signed-in staff only · last synced ${sync.lastSynced ? formatTime(sync.lastSynced) : 'not yet'}`}</p>
       {notice && <div className="note">{notice}<button className="ico" aria-label="Dismiss" onClick={() => setNotice('')}><X size={14} /></button></div>}
       <div className="panel"><div className="ph"><h3>Users and roles</h3><button className="btn pri" onClick={() => setUserModal(true)}><Plus size={14} />Invite user</button></div>
         <div className="scroll"><table className="tbl small"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Status</th><th>Employee record</th><th>Last sign-in</th><th>Actions</th></tr></thead>

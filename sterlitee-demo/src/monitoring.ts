@@ -1,4 +1,5 @@
 import { Component, createElement, type ErrorInfo, type ReactNode } from 'react'
+import { UnlessUpdated } from './UpdateBar'
 import { getPerformance } from 'firebase/performance'
 import { httpsCallable } from 'firebase/functions'
 import { app, functions } from './firebase'
@@ -42,6 +43,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     reportClientError(error, info.componentStack ?? '')
   }
   render() {
-    return this.state.failed ? createElement('div', { className: 'empty', role: 'alert' }, 'Something went wrong. Reload the page to continue.') : this.props.children
+    return this.state.failed ? createElement(UnlessUpdated, null, createElement('div', { className: 'empty', role: 'alert' }, 'Something went wrong. Reload the page to continue.')) : this.props.children
   }
 }

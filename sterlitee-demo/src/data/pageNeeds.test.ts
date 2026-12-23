@@ -31,7 +31,7 @@ describe('an account with no role (source)', () => {
   const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
   it('is flagged only by a role read that came back, and gets the no-access screen instead of a skeleton', () => {
     expect(read('../auth/useSharedDocuments.ts')).toMatch(/setNoRole\(!isKnownAccess\(next\)\)/)
-    expect(read('../App.tsx')).toMatch(/if \(!user \|\| !role \|\| noRole\) return <><NoAccess email=\{email\} loading=\{!noRole && awaitingFirstSync\}/)
+    expect(read('../App.tsx')).toMatch(/if \(!user \|\| !role \|\| noRole \|\| settingsLoading\) return <><NoAccess email=\{email\} loading=\{!noRole && \(awaitingFirstSync \|\| settingsLoading\)\}/)
   })
 })
 

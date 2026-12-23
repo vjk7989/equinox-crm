@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, type ComponentType } from 'react'
 import { TopBar } from './ui'
 import { LoadError } from './ui/LoadError'
 import { SkeletonRows } from './ui/Skeleton'
+import { UnlessUpdated } from './UpdateBar'
 
 const RELOADED = 'chunk-reloaded'
 // The entry script's own URL: its hash changes with every deploy.
@@ -43,7 +44,7 @@ export function reloadOnStale(error: unknown): Promise<never> {
 export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>, title?: string) {
   const bar = title === undefined ? null : <TopBar title={title} />
   // Browsers may remember a failed import, so Retry reloads the page.
-  const failed = () => <>{bar}<div className="pad"><RetryError message="This page could not load." onRetry={() => location.reload()} /></div></>
+  const failed = () => <>{bar}<div className="pad"><UnlessUpdated><RetryError message="This page could not load." onRetry={() => location.reload()} /></UnlessUpdated></div></>
   const Page = lazy(() => load().then(
     page => ({ default: page as ComponentType<any> }),
     () => reloadOnce() ? new Promise<never>(() => {}) : { default: failed as ComponentType<any> },

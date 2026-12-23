@@ -49,6 +49,7 @@ import { RecordPaymentDialog } from './crm/RecordPaymentDialog'
 import type { PaymentInput } from './crm/paymentRecord'
 import { RECORD_IDS, RECORD_STORES, isRecordId } from './data/records'
 import { SyncNotice } from './auth/SyncNotice'
+import { UpdateBar } from './UpdateBar'
 import { CrmContext, useCrm, type CrmValue } from './crm/context'
 import { CommitInput } from './crm/fields'
 import { StatusChip, StatusSelect } from './crm/StatusSelect'
@@ -267,7 +268,7 @@ const go = (page: string) => { location.hash = '#/' + page }
 
 export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSetOwnLogin }: { email: string; onSignOut: () => Promise<void>; onLinkGoogle: (() => Promise<boolean>) | null; passwordOnly: boolean; onSetOwnLogin: (username: string, password: string) => Promise<string> }) {
   const hash = useHash()
-  const { data: documents, update: updateDocument, status: syncStatus, toast, toastAction, toastKind, notify, need, loading, loadFailed, retry, noRole } = useSharedDocuments()
+  const { data: documents, update: updateDocument, status: syncStatus, toast, toastAction, toastKind, notify, need, loading, loadFailed, retry, noRole, settingsLoading } = useSharedDocuments()
   const accessData = documents.access
   const [menu, setMenu] = useState(false)
   const [ownLogin, setOwnLogin] = useState(false)
@@ -322,7 +323,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
   const awaitingFirstSync = syncStatus.lastSynced === null
   // Limits wait for the admin's settings; a session call that fails signs nobody out.
   useSession(Boolean(user && role), () => (awaitingFirstSync ? null : crmSettings.security), signOut)
-  if (!user || !role || noRole) return <><NoAccess email={email} loading={!noRole && awaitingFirstSync} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} /></>
+  if (!user || !role || noRole || settingsLoading) return <><NoAccess email={email} loading={!noRole && (awaitingFirstSync || settingsLoading)} onSignOut={signOut} /><SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} /></>
   const page = resolveLegacyPage(hash && hash !== 'login' ? hash : role.home)
   const settingsTabs = settingsTabsFor(role)
   const staff: Staff[] = pickableStaff(directory.users)
@@ -515,6 +516,7 @@ export default function App({ email, onSignOut, onLinkGoogle, passwordOnly, onSe
     {devices && <Dialog title="Signed-in devices" onClose={() => setDevices(false)} dirty={false}><SessionsPanel people={role.id === 'admin' ? directory.users.filter(person => person.email !== email).map(person => ({ email: person.email, name: person.name || person.email })) : []} /></Dialog>}
     {ownLogin && <OwnLoginDialog title={passwordOnly ? 'Change username or password' : 'Set username and password'} onSave={onSetOwnLogin} onClose={saved => { setOwnLogin(false); if (saved) notify('Username and password saved') }} />}
     <SyncNotice status={syncStatus} toast={toast} action={toastAction} kind={toastKind} />
+    <UpdateBar />
   </CrmContext.Provider></CrmSettingsContext.Provider>)
 }
 

@@ -206,7 +206,7 @@ Shared states for every interactive component: **hover** `--hov` fill (primary: 
 - One toast at a time, bottom centre above the tab bar, about 4 seconds, longer with an action. `role="status"`, or `role="alert"` for failures. Use to confirm a save ("Visit scheduled") and to offer Undo. Not for errors the user must fix in a form.
 
 **Banner** (new; `.note` 22 uses, `.inline-note`, `.note-inline`, `.inv-banner`, `.cp-result`, `.warn`)
-- Props: `tone: 'info' | 'warn' | 'good' | 'bad'`, `children`, `action?: { label; onClick }`.
+- Props: `tone: 'info' | 'warn' | 'good' | 'bad'`, `children`, `action?: { label; onClick }`, `second?: { label; onClick }` (a second button, such as "Later").
 - A message that stays on the screen while it is true ("Not connected to WhatsApp"). `bad` uses `role="alert"`.
 
 **EmptyState** (exists, `ui/EmptyState.tsx`): `{ message: string; action?: { label; onClick } }`. Says why it is empty and offers the next step ("No site visits this week." + "Schedule visit").

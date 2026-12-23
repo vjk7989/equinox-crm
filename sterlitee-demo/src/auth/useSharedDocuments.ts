@@ -6,15 +6,18 @@ import { StaleRecordError, hasChanges, isKnownAccess, ownEmailOf, planChanges, s
 import { DOCUMENT_SPECS, type Documents } from './documents'
 import { flushQueuedEvents } from './activityLog'
 import { loadAll, saveDocument, withTimeout, type RemoteDocument, type SaveResult } from './sharedStore'
+import { isOutdated, releaseKnown, SETTINGS_LOADING, settingsRead, settingsSavable, STALE_SAVE } from '../release'
 
 export type Mutation<K extends DocumentId> = (data: Documents[K]) => Documents[K]
 type Pending = { [K in DocumentId]: Mutation<K>[] }
 type Target = { [K in DocumentId]: { id: K; mutation: Mutation<K> } }[DocumentId]
 
 // recordsUnsaved: offline, and crm_* records are affected (only shared documents are kept on the device).
-export type SyncStatus = { offline: boolean; lastSynced: number | null; recordsUnsaved?: boolean }
+export type SyncStatus = { offline: boolean; lastSynced: number | null; recordsUnsaved?: boolean; refused?: boolean }
 
 const POLL_MS = 15000
+// What a settings form says right after it asks to save.
+const SAVED = /^Saved($|\. )| settings saved$|^Added to channel partner list$/
 const MAX_CONFLICT_RETRIES = 4
 const TOAST_MS = 4000
 const TOAST_ACTION_MS = 8000
@@ -62,6 +65,12 @@ export function useSharedDocuments() {
   const failed = useRef(new Set<RecordId>())
   const waiters = useRef(new Map<RecordId, Array<(ok: boolean) => void>>())
   const toastTimer = useRef<ReturnType<typeof setTimeout>>()
+  // The version check of the CRM settings save being asked for right now.
+  const deciding = useRef<Promise<boolean> | null>(null)
+  // Messages shown when asked for; a held "Saved" gives way to any shown after it.
+  const said = useRef(0)
+  // Set once this old tab holds a settings change it will not write.
+  const unsaved = useRef(false)
 
   const show = useCallback(<K extends DocumentId>(id: K, next: Documents[K]) => {
     DOCUMENT_SPECS[id].writeLocal(next)
@@ -73,13 +82,25 @@ export function useSharedDocuments() {
     setData(previous => ({ ...previous, [id]: next }))
   }, [])
 
-  const notify = useCallback((message: string, action?: ToastAction, kind?: 'error' | 'success') => {
+  const say = useCallback((message: string, action?: ToastAction, kind?: 'error' | 'success') => {
     setToast(message)
     setToastAction(action ?? null)
     setToastKind(kind ?? null)
     clearTimeout(toastTimer.current)
     toastTimer.current = setTimeout(() => { setToast(''); setToastAction(null) }, action ? (action.ms ?? TOAST_ACTION_MS) : TOAST_MS)
   }, [])
+
+  const notify = useCallback((message: string, action?: ToastAction, kind?: 'error' | 'success') => {
+    // A form's "Saved", said right after it asks to save, waits for the check and is dropped on a refusal.
+    const check = deciding.current
+    if (check && SAVED.test(message)) {
+      const before = said.current
+      void check.then(refused => { if (!refused && said.current === before) say(message, action, kind) })
+      return
+    }
+    said.current += 1
+    say(message, action, kind)
+  }, [say])
 
   // The chain survives failures; the returned promise carries this job's own result.
   const enqueue = useCallback((job: () => Promise<void>): Promise<void> => {
@@ -88,7 +109,7 @@ export function useSharedDocuments() {
     return run
   }, [])
 
-  const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<SaveResult> => {
+  const settle = useCallback(async <K extends DocumentId>(id: K, remote: RemoteDocument, mutation: Mutation<K> | null): Promise<SaveResult | 'refused'> => {
     if (!remote.ok) {
       if (mutation) {
         pending.current[id].push(mutation)
@@ -96,6 +117,7 @@ export function useSharedDocuments() {
       }
       return 'failed'
     }
+    if (id === 'crm_settings') settingsRead.current = true
     const spec = DOCUMENT_SPECS[id]
     const base = spec.fromRemote(remote.doc)
     const mutations = mutation ? [...pending.current[id], mutation] : [...pending.current[id]]
@@ -104,6 +126,17 @@ export function useSharedDocuments() {
       return 'saved'
     }
     const merged = mutations.reduce((current, item) => item(current), base)
+    // An old tab would write the settings without the fields it does not know.
+    // The first write of a save reuses the read just made for it; a retry asks again.
+    if (id === 'crm_settings' && releaseKnown() && await isOutdated(mutation ? 5000 : 0)) {
+      if (mutation) pending.current[id].push(mutation)
+      // Kept on screen to be typed again, but not in the local copy, which a reloaded tab starts from.
+      spec.writeLocal(base)
+      setData(previous => ({ ...previous, [id]: merged }))
+      if (mutation || !unsaved.current) notify(STALE_SAVE, undefined, 'error')
+      unsaved.current = true
+      return 'refused'
+    }
     const result = await saveDocument(id, spec.toRemote(merged), remote.version)
     if (!alive.current) return result
     const held = pending.current[id]
@@ -125,7 +158,8 @@ export function useSharedDocuments() {
       return sync(null, attempt + 1)
     }
     const healthy = results.every(result => result === 'saved')
-    setOffline(!healthy)
+    // A refused change has its own notice; it does not mean the server is out of reach.
+    setOffline(results.some(result => result !== 'saved' && result !== 'refused'))
     if (healthy) setLastSynced(Date.now())
   }, [settle])
 
@@ -182,13 +216,26 @@ export function useSharedDocuments() {
 
   const update = useCallback(<K extends DocumentId>(id: K, mutation: Mutation<K>): Promise<void> => {
     if (isCollectionId(id)) return updateRecords(id, mutation as unknown as Mutation<RecordId>)
-    setData(previous => {
-      const next = mutation(previous[id])
-      DOCUMENT_SPECS[id].writeLocal(next)
-      return { ...previous, [id]: next }
-    })
-    return enqueue(() => sync({ id, mutation } as unknown as Target))
-  }, [enqueue, sync, updateRecords])
+    const apply = () => {
+      setData(previous => {
+        const next = mutation(previous[id])
+        DOCUMENT_SPECS[id].writeLocal(next)
+        return { ...previous, [id]: next }
+      })
+      return enqueue(() => sync({ id, mutation } as unknown as Target))
+    }
+    // Checked before anything changes on screen, so a refused form keeps what was typed.
+    if (id === 'crm_settings' && releaseKnown()) {
+      const refuse = (why: string) => notify(why, undefined, 'error')
+      const read = settingsSavable()
+      const check = read ? isOutdated() : Promise.resolve(true)
+      deciding.current = check
+      queueMicrotask(() => { deciding.current = null })
+      if (!read) return Promise.resolve(refuse(SETTINGS_LOADING))
+      return check.then(stale => (stale ? refuse(STALE_SAVE) : apply()))
+    }
+    return apply()
+  }, [enqueue, notify, sync, updateRecords])
 
   useEffect(() => {
     alive.current = true
@@ -197,7 +244,12 @@ export function useSharedDocuments() {
     const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
     const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh() }, POLL_MS)
     const onStorage = (event: StorageEvent) => {
-      if (SYNCED_IDS.some(id => DOCUMENT_SPECS[id].isLocalKey(event.key))) setData(readAll())
+      if (!SYNCED_IDS.some(id => DOCUMENT_SPECS[id].isLocalKey(event.key))) return
+      // A newer release removes this one's settings copy. That must not put default settings on screen here.
+      setData(previous => {
+        const next = readAll()
+        return next.crm_settings === DOCUMENT_SPECS.crm_settings.empty ? { ...next, crm_settings: previous.crm_settings } : next
+      })
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
@@ -207,6 +259,7 @@ export function useSharedDocuments() {
     return () => {
       window.removeEventListener('online', onOnline)
       alive.current = false
+      settingsRead.current = false
       clearInterval(timer)
       clearTimeout(toastTimer.current)
       window.removeEventListener('focus', onFocus)
@@ -292,6 +345,12 @@ export function useSharedDocuments() {
   // One of these never arrived, so a page would show it as empty.
   const loadFailed = (ids: readonly RecordId[]) => allowed.some(subscription => ids.includes(subscription.id) && errored.has(subscription.id) && !loaded.current.has(subscription.id))
   const down = offline || accessFailed || errored.size > 0
-  const status: SyncStatus = { offline: down, lastSynced, recordsUnsaved: COLLECTIONS && down }
-  return { data, update, status, toast, toastAction, toastKind, notify, need, loading, loadFailed, retry, noRole }
+  const status: SyncStatus = { offline: down || unsaved.current, lastSynced, recordsUnsaved: COLLECTIONS && down, refused: unsaved.current }
+  // No local copy of this release and no answer from the server yet: the settings on screen would be defaults.
+  const settingsWaiting = releaseKnown() && !down && data.crm_settings === DOCUMENT_SPECS.crm_settings.empty
+  // Once the pages have opened the loading screen never comes back: it would close them and lose typed text.
+  const settingsShown = useRef(false)
+  if (!settingsWaiting) settingsShown.current = true
+  const settingsLoading = settingsWaiting && !settingsShown.current
+  return { data, update, settingsLoading, status, toast, toastAction, toastKind, notify, need, loading, loadFailed, retry, noRole }
 }

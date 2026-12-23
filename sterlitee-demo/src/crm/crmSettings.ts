@@ -27,6 +27,7 @@ import { DEFAULT_VILLA_TYPES, sanitizeVillaTypes, type VillaType } from '../../f
 import { DEFAULT_ENTITY, sanitizeEntities, sanitizeProjectMeta, type Entity, type ProjectMeta } from '../../functions/src/crm/entityLib'
 import { DEFAULT_BOOKINGS, sanitizeBookings, type BookingSettings } from '../../functions/src/crm/bookingSettingsLib'
 import { DEFAULT_PERMISSIONS, sanitizePermissions, type RolePermissions } from '../auth/roles'
+import { runningRelease } from '../release'
 import { DEFAULT_DASHBOARD, sanitizeDashboard, type DashboardSettings } from './dashboardSettings'
 import { DEFAULT_FORMS, sanitizeForms, type FormSettings } from './formSettings'
 import { createSpec, isRecord } from './spec'
@@ -284,8 +285,23 @@ export function sanitizeCrmSettings(raw: unknown): CrmSettings {
   }
 }
 
+const COPY_KEY = 'sterlitee.crm_settings'
+// The local copy is kept per release, because an older tab writes it without the fields it does not know.
+// The copy without a release id stays: a tab from before this would fall back to default settings, and could save them.
+const copyKey = () => {
+  const release = runningRelease()
+  if (!release) return COPY_KEY
+  const key = `${COPY_KEY}.${release}`
+  try {
+    Object.keys(localStorage).filter(other => other !== key && other.startsWith(`${COPY_KEY}.`)).forEach(other => localStorage.removeItem(other))
+  } catch {
+    // No storage, so there is nothing to clear.
+  }
+  return key
+}
+
 export const CRM_SETTINGS_SPEC = createSpec<CrmSettings>({
-  storageKey: 'sterlitee.crm_settings',
+  storageKey: copyKey(),
   empty: DEFAULT_CRM_SETTINGS,
   fromRemote: sanitizeCrmSettings,
   toRemote: settings => ({ version: 1, updatedAt: Date.now(), ...settings }),

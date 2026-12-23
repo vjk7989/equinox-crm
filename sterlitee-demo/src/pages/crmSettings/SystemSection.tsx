@@ -1,6 +1,7 @@
 import { DEFAULT_CRM_BASE_URL, DEFAULT_FOLLOW_UP_WINDOW, TIME_ZONE, sanitizeFollowUpWindow, sanitizeScheduling } from '../../../functions/src/crm/schedulingLib'
 import { DEFAULT_LEAD_VIEWS, DEFAULT_TOTAL_LABEL, DEFAULT_VALIDATION, sanitizeLeadViews, sanitizeSiteMapPath, sanitizeTotalLabel, sanitizeSupport, sanitizeValidation, type LeadViewId } from '../../crm/crmSettings'
 import { publishSupportContact } from '../../crm/publicLogin'
+import { isOutdated, releaseKnown, settingsSavable } from '../../release'
 import { SectionFrame, useDraft, type SectionProps } from './section'
 
 export function SystemSection(props: SectionProps) {
@@ -22,9 +23,12 @@ export function SystemSection(props: SectionProps) {
   ]
   const save = () => {
     const crmBaseUrl = sanitizeScheduling({ crmBaseUrl: draft.crmBaseUrl }).crmBaseUrl
-    props.save(current => ({ ...current, system: { crmBaseUrl }, scheduling: { ...current.scheduling, crmBaseUrl, followUpWindow }, validation, leadViews: sanitizeLeadViews(draft.leadViews), inventory: { siteMapPath: sanitizeSiteMapPath(draft.siteMapPath), totalLabel: sanitizeTotalLabel(draft.totalLabel) }, support }))
+    const saved: unknown = props.save(current => ({ ...current, system: { crmBaseUrl }, scheduling: { ...current.scheduling, crmBaseUrl, followUpWindow }, validation, leadViews: sanitizeLeadViews(draft.leadViews), inventory: { siteMapPath: sanitizeSiteMapPath(draft.siteMapPath), totalLabel: sanitizeTotalLabel(draft.totalLabel) }, support }))
     props.notify('Saved')
-    void publishSupportContact(support.email, support.phone).then(ok => { if (!ok) props.notify("Saved, but the sign-in page support contact couldn't be updated") })
+    // The public sign-in contact changes only with an accepted save.
+    const publish = () => void publishSupportContact(support.email, support.phone).then(ok => { if (!ok) props.notify("Saved, but the sign-in page support contact couldn't be updated") })
+    if (!releaseKnown()) publish()
+    else if (settingsSavable()) void Promise.resolve(saved).then(() => isOutdated(5000)).then(stale => { if (!stale) publish() })
   }
   const reset = () => setDraft({ crmBaseUrl: DEFAULT_CRM_BASE_URL, phoneLength: String(DEFAULT_VALIDATION.phoneLength), countryCode: DEFAULT_VALIDATION.countryCode, siteMapPath: '', totalLabel: DEFAULT_TOTAL_LABEL, supportEmail: '', supportPhone: '', leadViews: DEFAULT_LEAD_VIEWS, startHour: String(DEFAULT_FOLLOW_UP_WINDOW.startHour), endHour: String(DEFAULT_FOLLOW_UP_WINDOW.endHour), slotMinutes: String(DEFAULT_FOLLOW_UP_WINDOW.slotMinutes) })
   const view = (id: LeadViewId, change: Partial<{ label: string; visible: boolean; days: number }>) => setDraft({ ...draft, leadViews: { ...draft.leadViews, [id]: { ...draft.leadViews[id], ...change } } })

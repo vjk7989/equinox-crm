@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { httpsCallable } from 'firebase/functions'
+import { isOutdated, releaseKnown, SETTINGS_LOADING, settingsSavable, STALE_SAVE } from '../../release'
 import { functions } from '../../firebase'
 import { DEFAULT_META_MANAGE, sanitizeMetaManage, type MetaManageSettings } from '../../../functions/src/metaManageDefaults'
 import { SectionFrame, useDraft, type SectionProps } from './section'
@@ -95,8 +96,12 @@ export function MetaManageSection({ settings, save, notify, canManageMarketing =
     }
     // The settings document is admin-write; marketing users save forms and campaign defaults through the server.
     const clean = sanitizeMetaManage(draft)
-    httpsCallable(functions, 'metaManageSave')({ forms: clean.forms, campaign: clean.campaign })
-      .then(() => notify('Saved'))
+    const send = () => httpsCallable(functions, 'metaManageSave')({ forms: clean.forms, campaign: clean.campaign }).then(() => notify('Saved'))
+    if (!settingsSavable()) {
+      notify(SETTINGS_LOADING)
+      return
+    }
+    ;(releaseKnown() ? isOutdated().then(stale => (stale ? notify(STALE_SAVE) : send())) : send())
       .catch((error: unknown) => notify(error instanceof Error && error.message ? error.message : 'Could not save. Try again.'))
   }
   const reset = () => {

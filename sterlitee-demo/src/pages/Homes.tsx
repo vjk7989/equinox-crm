@@ -178,8 +178,8 @@ export function CollectionsOverview({ store, onOpenCollections }: { store: Store
       {bookings.failed && <Banner tone="warn">Cancelled bookings could not be checked, so Due and Overdue may include money nobody owes.</Banner>}
       <div className="kpis stat-grid">{cards.map(c => <StatTile key={c[0]} label={c[0]} value={c[1]} note={c[2]} />)}</div>
       <div className="panel"><h3>Overdue payments</h3>
-        <div className="co-table"><div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Booking</th><th>Milestone</th><th>Due date</th><th>Owed, incl. GST</th></tr></thead>
-          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td>{p.booking}</td><td><Chip v={paymentName(p, chargeTypes)} /></td><td>{fmtDate(p.due)}</td><td className="num">{inr(p.owed)}</td></tr>)}</tbody></table></div></div>
+        <div className="co-table"><div className="scroll"><table className="tbl small"><thead><tr><th>Customer</th><th>Owed, incl. GST</th><th>Booking</th><th>Milestone</th><th>Due date</th></tr></thead>
+          <tbody>{overdue.map(p => <tr key={p.id}><td>{p.customer}</td><td className="num">{inr(p.owed)}</td><td>{p.booking}</td><td><Chip v={paymentName(p, chargeTypes)} /></td><td>{fmtDate(p.due)}</td></tr>)}</tbody></table></div></div>
         {overdue.length > 0 && <div className="co-cards">
           {overdue.map(p => <button type="button" className="mem co-card" key={p.id} onClick={onOpenCollections}><div><b>{p.customer}</b><small>{paymentName(p, chargeTypes)} · {p.booking}</small></div><span className="co-amt"><b>{inr(p.owed)}</b><small>{daysLate(p.due)} {daysLate(p.due) === 1 ? 'day' : 'days'} overdue</small></span></button>)}
           <div className="mem co-total"><div><b>Total overdue</b></div><span className="co-amt"><b>{inr(overdueTotal)}</b></span></div>

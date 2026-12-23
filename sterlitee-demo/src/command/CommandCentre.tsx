@@ -37,7 +37,7 @@ export type Summary = {
 }
 // What a figure opens. `needs` names the collections read only when it is opened; `build` gets them as they are now.
 type Found = { store: CommandCentreProps['store']; receipts: Row[]; payments: Row[]; bookings: Row[]; certs: Row[]; tax: TaxContext | null }
-type Figure = { title: string; needs: ('receipts' | 'payments' | 'bookings' | 'certs')[]; build: (found: Found) => DrillItem[] }
+type Figure = { title: string; gst?: string; needs: ('receipts' | 'payments' | 'bookings' | 'certs')[]; build: (found: Found) => DrillItem[] }
 type CommandCentreProps = { store: { leads: Row[]; deals: Row[]; visits: Row[]; tasks: Row[] }; staff: Staff[]; email: string; roleId: string }
 type ViewId = 'money' | 'people' | 'exceptions'
 
@@ -75,7 +75,7 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
 
   const today = summary?.today ?? ''
   const nameOf = (address: string) => staff.find(person => person.email === address)?.name ?? address
-  const due = (title: string, range: DueRange, certified?: boolean): Figure => ({ title, needs: ['payments', 'certs', 'bookings'], build: found => (found.tax ? dueItems(withoutLapsed(found.payments, found.bookings), found.store.deals, lists, found.tax, found.certs, range, certified) : []) })
+  const due = (title: string, range: DueRange, certified?: boolean): Figure => ({ title, gst: 'incl. GST', needs: ['payments', 'certs', 'bookings'], build: found => (found.tax ? dueItems(withoutLapsed(found.payments, found.bookings), found.store.deals, lists, found.tax, found.certs, range, certified) : []) })
   const liveLeads = (leads: Row[]) => leads.filter(lead => !isArchived(lead) && resolveStatus(lead.status, statuses).status?.isFinal !== true)
   const exceptionFigure = (id: string): Figure | undefined => {
     if (id === 'overdue-collections') return due(EXCEPTIONS[id], { overdueBefore: addDays(today, -command.overdueDays) })
@@ -93,7 +93,7 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
       open: ({ store }: Found) => taskItems(mine(openTasksOf(store.tasks)), lists),
       late: ({ store }: Found) => taskItems(mine(overdueTasksOf(store.tasks, command.taskOverdueDays)), lists),
     }[kind]
-    setFigure({ title: `${titles[kind]}: ${nameOf(address)}`, needs: kind === 'bookings' ? ['bookings'] : [], build })
+    setFigure({ title: `${titles[kind]}: ${nameOf(address)}`, gst: kind === 'bookings' ? 'before GST' : undefined, needs: kind === 'bookings' ? ['bookings'] : [], build })
   }
 
   const has: Record<ViewId, boolean> = { money: Boolean(summary?.sales || summary?.collections), people: Boolean(summary?.marketing || summary?.people), exceptions: Boolean(summary?.exceptions) }
@@ -112,23 +112,23 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
       {error && <Banner tone="bad">{error}</Banner>}
       {!summary && !error && <SkeletonRows />}
       {summary && <p className="muted">Totals worked out {fmtDT(summary.generatedAt)}{figure && '. This list is read now, so it can differ.'}</p>}
-      {summary && figure && <DrillView key={figure.title} title={figure.title} items={figure.build(found)} loading={live.some(source => source.loading) || (figure.needs.includes('payments') && !panelSettings)} failed={live.some(source => source.failed)} onClose={() => setFigure(null)} />}
+      {summary && figure && <DrillView key={figure.title} title={figure.title} gst={figure.gst} items={figure.build(found)} loading={live.some(source => source.loading) || (figure.needs.includes('payments') && !panelSettings)} failed={live.some(source => source.failed)} onClose={() => setFigure(null)} />}
       {summary && !figure && <>
         {summary.capped && <Banner tone="warn">Partial totals: there are more records than one total can read.</Banner>}
         {!views.length && <p className="muted">There are no figures for your role.</p>}
         {views.length > 1 && <Tabs label="Command centre views" active={active!} onChange={setView} tabs={[...views]} />}
         {active === 'money' && <>
           {summary.sales && <Panel title="Sales"><div className="stat-grid">
-            {summary.sales.map(row => <StatTile key={row.days} label={`Bookings, last ${row.days} days`} value={row.bookings} note={short(row.valuePaise)} onClick={() => setFigure({ title: `Bookings, last ${row.days} days`, needs: ['bookings'], build: found => salesItems(found.store.deals, found.bookings, lists, dashboard, today, row.days) })} />)}
+            {summary.sales.map(row => <StatTile key={row.days} label={`Bookings, last ${row.days} days`} value={row.bookings} note={short(row.valuePaise)} onClick={() => setFigure({ title: `Bookings, last ${row.days} days`, gst: 'before GST', needs: ['bookings'], build: found => salesItems(found.store.deals, found.bookings, lists, dashboard, today, row.days) })} />)}
           </div></Panel>}
           {summary.collections && <Panel title="Collections"><div className="stat-grid">
             <StatTile label="Overdue now" tone={summary.collections.overduePaise ? 'bad' : undefined} value={short(summary.collections.overduePaise)} note={`${summary.collections.overdueCount} payments, including GST`} onClick={() => setFigure(due('Overdue now', { overdueBefore: today }))} />
-            {summary.collections.windows.map(row => <StatTile key={'in' + row.days} label={`Collected, last ${row.days} days`} value={short(row.collectedPaise)} onClick={() => setFigure({ title: `Collected, last ${row.days} days`, needs: ['receipts'], build: found => receiptItems(found.receipts, found.store.deals, lists, today, row.days) })} />)}
+            {summary.collections.windows.map(row => <StatTile key={'in' + row.days} label={`Collected, last ${row.days} days`} value={short(row.collectedPaise)} note="including GST" onClick={() => setFigure({ title: `Collected, last ${row.days} days`, gst: 'incl. GST', needs: ['receipts'], build: found => receiptItems(found.receipts, found.store.deals, lists, today, row.days) })} />)}
             {summary.collections.windows.flatMap(row => {
               const range = { from: today, to: addDays(today, row.days - 1) }
               return [
                 <StatTile key={'due' + row.days} label={`Due in ${row.days} days`} value={short(row.duePaise)} note="including GST" onClick={() => setFigure(due(`Due in ${row.days} days`, range))} />,
-                <StatTile key={'wait' + row.days} label={`Awaiting certification, ${row.days} days`} value={short(row.uncertifiedPaise)} onClick={() => setFigure(due(`Awaiting certification, ${row.days} days`, range, false))} />,
+                <StatTile key={'wait' + row.days} label={`Awaiting certification, ${row.days} days`} value={short(row.uncertifiedPaise)} note="including GST" onClick={() => setFigure(due(`Awaiting certification, ${row.days} days`, range, false))} />,
               ]
             })}
           </div></Panel>}

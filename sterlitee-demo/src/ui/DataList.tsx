@@ -51,7 +51,10 @@ export function DataListView<Row>({ rows, columns, rowKey, loading, error, empty
         {rows.map(row => (
           <div key={rowKey(row)} className={'card' + (onOpen ? ' dl-open' : '')} role={onOpen ? 'button' : undefined} {...open(row)}>
             {first && <div className="dl-title">{first.render(row)}</div>}
-            {rest.filter(isColumn).map(col => <div key={col.key} className="dl-field"><span>{col.header}</span><span>{col.render(row)}</span></div>)}
+            {rest.filter(isColumn).map(col => {
+              const value = col.render(row)
+              return value === '' ? null : <div key={col.key} className="dl-field"><span>{col.header}</span><span>{value}</span></div>
+            })}
           </div>
         ))}
       </div>

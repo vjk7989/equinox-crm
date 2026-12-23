@@ -57,11 +57,11 @@ describe('A4 paymentProblem: amounts', () => {
   })
   it('rejects one rupee over the balance, with the balance in Indian grouping', () => {
     const big = { ...base, amount: 42932480, paid: 0 }
-    expect(paymentProblem(big, pay(42932481), NOW)).toBe('Amount is more than the balance due (4,29,32,480)')
+    expect(paymentProblem(big, pay(42932481), NOW)).toBe('Amount is more than the balance due (₹4,29,32,480)')
   })
   it('an overpaid or fully paid milestone takes no further payment', () => {
     expect(balanceOf({ ...base, paid: 1200 })).toBe(0)
-    expect(paymentProblem({ ...base, paid: 1200 }, pay(1), NOW)).toMatch(/balance due \(0\)/)
+    expect(paymentProblem({ ...base, paid: 1200 }, pay(1), NOW)).toMatch(/balance due \(₹0\)/)
   })
   it('string and missing amount/paid are read as numbers', () => {
     expect(balanceOf({ amount: '1000', paid: '250' })).toBe(750)

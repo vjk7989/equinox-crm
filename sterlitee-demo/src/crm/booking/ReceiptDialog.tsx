@@ -5,6 +5,7 @@ import { Dialog } from '../../ui/Dialog'
 import { Field } from '../../ui/Field'
 import { Segmented } from '../../ui/Segmented'
 import { Select } from '../../ui/Select'
+import { isLapsed } from '../../../functions/src/crm/demandLib'
 import { activeItems } from '../../../functions/src/crm/listsLib'
 import { istDate, toPaise } from '../../../functions/src/crm/moneyLib'
 import type { Track } from '../../../functions/src/crm/receiptLib'
@@ -42,7 +43,7 @@ export function ReceiptDialog({ booking, payments, settings, onClose, onDone }: 
   const manual = targetsOf(form.manual)
   const preview = problems.amount ? null : previewAllocation(toPaise(form.amount), payments, settings.bookings, { track, targets: manual.targets, tax })
   const isTds = form.mode === TDS_MODE
-  const payable = payments.filter(payment => payment.archived !== true && balanceOf(payment, tax) > 0 && (!track || payment.track === track))
+  const payable = isLapsed(booking as Record<string, unknown>) ? [] : payments.filter(payment => payment.archived !== true && balanceOf(payment, tax) > 0 && (!track || payment.track === track))
 
   const submit = async () => {
     setShown(true)

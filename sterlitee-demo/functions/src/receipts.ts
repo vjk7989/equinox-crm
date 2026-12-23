@@ -5,6 +5,7 @@ import { getStorage } from 'firebase-admin/storage'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { ledgerRowOf, paymentPatch } from './crm/approvalsLib'
 import { BUILTIN_TEMPLATES, sanitizeBookings, type BookingSettings, type RoleKey } from './crm/bookingSettingsLib'
+import { isLapsed } from './crm/demandLib'
 import { renderDocument, type DocumentContext } from './crm/documentLib'
 import { entityOfProject, sanitizeEntities, sanitizeProjectMeta, type Entity, type ProjectMeta } from './crm/entityLib'
 import { sanitizeFinance, type FinanceSettings } from './crm/financeSettingsLib'
@@ -123,6 +124,8 @@ export async function issueDocumentPdf(db: Firestore, input: { kind: 'demand' | 
   return { documentId: ref.id, pdfPath }
 }
 
+export const LAPSED_REFUSAL = 'This booking is cancelled, so no payment can be recorded. Use the refund on the booking file if money is due back.'
+
 // A booking's instalment rows. Rows made before they named their booking are found by its deal. The balance and receipts read the same ones.
 export async function rowsOfBooking(db: Firestore, bookingId: string, dealId: unknown, read: (query: Query) => Promise<QuerySnapshot> = query => query.get()) {
   const payments = db.collection('crm_payments')
@@ -150,7 +153,7 @@ export async function bookReceipt(db: Firestore, input: ReceiptInput, by: string
     const bookingSnap = await tx.get(db.doc(`crm_bookings/${input.bookingId}`))
     if (!bookingSnap.exists) throw new HttpsError('not-found', 'Booking not found')
     const booking = bookingSnap.data() as Row
-    if (booking.status === 'cancelled') throw new HttpsError('failed-precondition', 'The booking is cancelled')
+    if (isLapsed(booking)) throw new HttpsError('failed-precondition', LAPSED_REFUSAL)
     const rows = await readOpenRows(tx, db, input.bookingId, booking)
     const ledger = rows.map(row => ledgerRowOf(row.id, row.data() as Row))
     // Rows priced before GST are paid in gross: what is owed is the outstanding plus its GST.

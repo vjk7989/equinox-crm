@@ -18,7 +18,7 @@ export function paymentProblem(row: Row, input: PaymentInput, now = new Date(), 
   const balance = balanceOf(row, tax)
   if (!Number.isFinite(input.amount) || input.amount < 0.01) return 'Enter the amount received'
   if (Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-6) return 'Amount can have at most two decimals'
-  if (Math.round(input.amount * 100) > Math.round(balance * 100)) return `Amount is more than the balance due (${balance.toLocaleString('en-IN', { maximumFractionDigits: 2 })})`
+  if (Math.round(input.amount * 100) > Math.round(balance * 100)) return `Amount is more than the balance due (₹${balance.toLocaleString('en-IN', { maximumFractionDigits: 2 })})`
   if (!input.mode) return 'Choose the payment mode'
   if (!String(row.bookingId ?? '').trim()) return 'This milestone is not linked to a booking, so a receipt cannot be recorded'
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(new Date(input.date).getTime()) || new Date(`${input.date}T00:00:00Z`).toISOString().slice(0, 10) !== input.date) return 'Enter the date received'

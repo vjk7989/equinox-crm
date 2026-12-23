@@ -13,7 +13,7 @@ import { forecastByMonth, forecastByWeek, overdueByOwner } from '../../functions
 import { istDate } from '../../functions/src/crm/moneyLib'
 import { useCrm } from '../crm/context'
 import { csvFilename } from '../crm/csvExport'
-import { inr } from '../data/util'
+import { fmtDate, inr } from '../data/util'
 import {
   ageingOf, atsVsAtb, balanceOf, certifyMilestone, downloadCsv, forecastRows, isOpening, isReversal, mayDo, ownerFilter, receiptLabel, receiptRegister, receiptRegisterCsv, receiptsCsv, taxContextOf, useCollection, useSettings,
   type PanelSettings, type Row,
@@ -43,7 +43,7 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
 
   const receiptColumns: DataColumn<Row>[] = [
     { key: 'number', header: 'Receipt', render: receipt => <>{receiptLabel(receipt)}{isOpening(receipt) && <> <Badge tone="info">Opening balance</Badge></>}</> },
-    { key: 'date', header: 'Date', render: receipt => String(receipt.receivedOn ?? '') },
+    { key: 'date', header: 'Date', render: receipt => fmtDate(receipt.receivedOn) },
     { key: 'booking', header: 'Booking', render: receipt => String(receipt.bookingId ?? '') },
     { key: 'amount', header: 'Amount', render: receipt => rupees(Number(receipt.amountPaise) || 0) },
     { key: 'mode', header: 'Mode', render: receipt => [receipt.mode, receipt.reference].filter(Boolean).join(' · ') },
@@ -67,6 +67,12 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
   // Money received on a cancelled booking is still money received.
   const kept = atsVsAtb(cancelled, taxContextOf(settings))
   const owed = (side: 'ats' | 'atb') => payments.filter(payment => payment.archived !== true && (payment.track === 'atb') === (side === 'atb')).reduce((sum, payment) => sum + balanceOf(payment, taxContextOf(settings)), 0)
+  // Billed less received explains itself: money kept from cancelled bookings is received but no longer billed.
+  const receivedNote = (live: number, cancelledPaise: number) => (<>
+    {`${rupees(live + cancelledPaise)} received, including GST`}
+    {cancelledPaise > 0 && <><br />{`of which ${rupees(cancelledPaise)} on cancelled bookings`}</>}
+    <br />Billed includes GST
+  </>)
   const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
   const milestones = payments.filter(payment => payment.needsCertification === true && payment.archived !== true)
 
@@ -100,7 +106,7 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
           <FilterBar label="Forecast"><Select label="Group by" compact value={period} onChange={value => setPeriod(value === 'month' ? 'month' : 'week')} options={[{ value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} /></FilterBar>
           <DataList label="Collection forecast" rows={forecast} loading={loading} error={error$} rowKey={bucket => bucket.key} empty={{ message: 'Nothing is due.' }}
             columns={[
-              { key: 'key', header: period === 'week' ? 'Week from' : 'Month', render: bucket => (bucket.key === 'undated' ? 'No due date' : bucket.key) },
+              { key: 'key', header: period === 'week' ? 'Week from' : 'Month', render: bucket => (bucket.key === 'undated' ? 'No due date' : period === 'week' ? fmtDate(bucket.key) : bucket.key) },
               { key: 'certified', header: 'Ready to demand', render: bucket => rupees(bucket.certifiedPaise) },
               { key: 'uncertified', header: 'Waiting for certification', render: bucket => rupees(bucket.uncertifiedPaise) },
               { key: 'total', header: 'Total', render: bucket => rupees(bucket.totalPaise) },
@@ -112,8 +118,8 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
       )}
       {tab === 'atsatb' && (loading ? <Skeleton /> : (
         <div className="stat-grid">
-          <StatTile label="ATS billed" value={rupees(sides.ats.billed)} note={`${rupees(sides.ats.received + kept.ats.received)} received, including GST`} />
-          <StatTile label="ATB billed" value={rupees(sides.atb.billed)} note={`${rupees(sides.atb.received + kept.atb.received)} received, including GST`} />
+          <StatTile label="ATS billed" value={rupees(sides.ats.billed)} note={receivedNote(sides.ats.received, kept.ats.received)} />
+          <StatTile label="ATB billed" value={rupees(sides.atb.billed)} note={receivedNote(sides.atb.received, kept.atb.received)} />
           <StatTile label="ATS balance" value={rupees(owed('ats'))} note="including GST" />
           <StatTile label="ATB balance" value={rupees(owed('atb'))} note="including GST" />
         </div>

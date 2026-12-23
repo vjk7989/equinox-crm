@@ -11,7 +11,7 @@ import { Dialog } from '../../ui/Dialog'
 import { Field } from '../../ui/Field'
 import { Panel } from '../../ui/Panel'
 import { StatTile } from '../../ui/StatTile'
-import { inr } from '../../data/util'
+import { fmtDate, inr } from '../../data/util'
 import { ApplyAdvanceDialog, ChargeDialog, ReceiptDialog } from './ReceiptDialog'
 import { advanceLeftOf, cancelReceipt, grossRow, isOpening, isReversal, mayDo, receiptLabel, taxContextOf, useCollection, type Row, type TaxContext } from '../receivablesClient'
 import type { BookingPanelProps } from './bookingClient'
@@ -60,23 +60,23 @@ export function CollectionsView({ booking, settings, role: person, payments: row
 
   const columns: DataColumn<Row>[] = [
     { key: 'number', header: 'Receipt', render: receipt => <>{receiptLabel(receipt)}{isOpening(receipt) && <> <Badge tone="info">Opening balance</Badge></>}</> },
-    { key: 'date', header: 'Date', render: receipt => String(receipt.receivedOn ?? '') },
+    { key: 'date', header: 'Date', render: receipt => fmtDate(receipt.receivedOn) },
     { key: 'amount', header: 'Amount', render: receipt => inr((Number(receipt.amountPaise) || 0) / 100) },
     { key: 'mode', header: 'Mode', render: receipt => [receipt.mode, receipt.reference].filter(Boolean).join(' · ') },
     { key: 'status', header: 'Status', render: receipt => <Badge tone={receipt.status === 'cancelled' || isReversal(receipt) ? 'mute' : 'good'}>{isReversal(receipt) ? 'Reversal' : String(receipt.status ?? 'active')}</Badge> },
     ...(canRecord ? [{ key: 'actions', header: '', render: (receipt: Row) => {
       if (receipt.status !== 'active' || isReversal(receipt)) return null
       const cancel = <Button size="sm" variant="link" onClick={() => { setError(''); setReason(''); setCancelling(receipt) }}>Request cancellation</Button>
-      return advanceLeftOf(receipt) > 0 ? <><Button size="sm" variant="link" onClick={() => setApplying(receipt)}>Apply advance</Button>{cancel}</> : cancel
+      return advanceLeftOf(receipt) > 0 && !lapsed ? <><Button size="sm" variant="link" onClick={() => setApplying(receipt)}>Apply advance</Button>{cancel}</> : cancel
     } }] : []),
   ]
   const schedule: DataColumn<Row>[] = [
     { key: 'milestone', header: 'Milestone', render: payment => (payment.id === TOTAL ? <b>Total</b> : String(payment.milestone)) },
-    { key: 'due', header: 'Due', render: payment => String(payment.due ?? '') },
+    { key: 'balance', header: 'Balance, incl. GST', render: payment => inr((lapsed ? 0 : payment.id === TOTAL ? totals.balance : grossRow(payment, tax).balance) / 100) },
+    { key: 'due', header: 'Due', render: payment => (payment.id === TOTAL ? '' : fmtDate(payment.due)) },
     { key: 'amount', header: 'Amount before GST', render: payment => inr(amountsOf(payment).before / 100) },
     { key: 'gst', header: 'GST', render: payment => inr(amountsOf(payment).gst / 100) },
     { key: 'total', header: 'Total', render: payment => inr(amountsOf(payment).total / 100) },
-    { key: 'balance', header: 'Balance, incl. GST', render: payment => inr((lapsed ? 0 : payment.id === TOTAL ? totals.balance : grossRow(payment, tax).balance) / 100) },
   ]
   const sumOf = payments.filter(payment => payment.archived !== true).map(payment => scheduleAmounts(payment, tax.finance, tax.taxableCharges))
     .reduce((sum, row) => ({ before: sum.before + row.before, gst: sum.gst + row.gst, total: sum.total + row.total }), { before: 0, gst: 0, total: 0 })
@@ -84,7 +84,7 @@ export function CollectionsView({ booking, settings, role: person, payments: row
   const shown: Row[] = payments.length ? [...payments, { id: TOTAL, milestone: 'Total' }] : []
 
   return (
-    <Panel title="Collections" actions={canRecord && <><Button size="sm" onClick={() => setCharging(true)}>Add charge</Button><Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button></>}>
+    <Panel title="Collections" actions={canRecord && <><Button size="sm" onClick={() => setCharging(true)}>Add charge</Button>{!lapsed && <Button size="sm" variant="primary" onClick={() => setRecording(true)}>Record receipt</Button>}</>}>
       {notice && <Banner tone="good">{notice}</Banner>}
       <div className="stat-grid">
         <StatTile label="Billed" value={inr(totals.billed / 100)} note="including GST" />

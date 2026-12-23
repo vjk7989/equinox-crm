@@ -1,6 +1,7 @@
 // Page styles stay in the entry bundle, in this order, whichever page chunk loads first.
-import { useCollection } from './crm/receivablesClient'
+import { ownerFilter, useCollection } from './crm/receivablesClient'
 import { isClosed, scheduleAmounts, taxContext } from '../functions/src/crm/taxSnapshot'
+import { isLapsed, withoutLapsed } from '../functions/src/crm/demandLib'
 import { paymentName } from '../functions/src/crm/listsLib'
 import './ui/display.css'
 import './ui/feedback.css'
@@ -131,6 +132,8 @@ type Field = { key: string; label: string; type?: 'text' | 'number' | 'select' |
 interface Cfg { id: string; label: string; singular: string; kind: string; cols: Col[]; statusKey?: string; statusOpts?: readonly string[]; statusLabels?: Record<string, string>; fields: Field[]; titleKey: string; prefix: string; seed: Row[]; card?: Col[] }
 
 const sel = (key: string, label: string, options: readonly string[], optional?: boolean, labels?: Record<string, string>): Field => ({ key, label, type: 'select', options, optional, ...(labels ? { labels } : {}) })
+// Worked out from the booking, never stored: an open instalment of a cancelled or archived booking is owed by nobody.
+const LAPSED_STATUS = 'Booking cancelled'
 const widthStyle = (width: string) => ({ width })
 const minWidthStyle = (minWidth: number | string | undefined) => ({ minWidth })
 const ids = (items: readonly ConfigItem[]) => activeItems(items).map(item => item.id)
@@ -153,7 +156,7 @@ function buildCfgs(lists: Lists, finance?: Parameters<typeof taxContext>[0]['fin
   { id: 'visits', label: 'Site Visits', singular: 'Site Visit', kind: 'visit', prefix: 'V-', titleKey: 'lead', seed: [], statusKey: 'status', statusOpts: ids(lists.visitStatuses), statusLabels: labelMap(lists.visitStatuses),
     cols: [{ key: 'when', label: 'Date & time', w: 180, kind: 'datetime' }, { key: 'lead', label: 'Lead', w: 170 }, { key: 'project', label: 'Project', w: 170 }, { key: 'exec', label: 'Sales exec', w: 130 }, { key: 'status', label: 'Status', w: 120, kind: 'chip', list: lists.visitStatuses }, { key: 'calSync', label: 'Calendar', w: 150, fmt: value => (value === 'synced' ? 'Synced' : value === 'error' ? 'Calendar not connected' : value === '' ? 'Pending' : '—') }, { key: 'feedback', label: 'Feedback', w: 380 }],
     fields: [{ key: 'lead', label: 'Lead', type: 'lead' }, listSel('project', 'Project', lists.projects), when('when', 'Date & time', 'datetime'), sel('exec', 'Sales exec', []), listSel('status', 'Status', lists.visitStatuses), txt('feedback', 'Feedback')] },
-  { id: 'payments', label: 'Collections', singular: 'Payment', kind: 'payment', prefix: 'PM-', titleKey: 'customer', seed: [], statusKey: 'status', statusOpts: D.PAYMENT_STATUS,
+  { id: 'payments', label: 'Collections', singular: 'Payment', kind: 'payment', prefix: 'PM-', titleKey: 'customer', seed: [], statusKey: 'status', statusOpts: [...D.PAYMENT_STATUS, LAPSED_STATUS],
     cols: [{ key: 'booking', label: 'Booking', w: 260 }, { key: 'customer', label: 'Customer', w: 160 }, { key: 'milestone', label: 'Milestone', w: 130, kind: 'chip', list: lists.milestones, charges: lists.chargeTypes }, { key: 'due', label: 'Due date', w: 110, kind: 'date' }, { key: 'amount', label: 'Amount, before GST', w: 130, kind: 'money', fmt: beforeGst }, { key: 'paid', label: 'Paid, before GST', w: 130, kind: 'money', fmt: beforeGst }, { key: 'status', label: 'Status', w: 100, kind: 'chip' }, { key: 'paidOn', label: 'Paid on', w: 110, kind: 'date' }, { key: 'mode', label: 'Mode', w: 80 }],
     fields: [txt('booking', 'Booking'), txt('customer', 'Customer'), listSel('milestone', 'Milestone', lists.milestones), when('due', 'Due date', 'date'), num('amount', 'Amount (₹)')] },
   ]
@@ -561,7 +564,15 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   const customCols = useMemo(() => customListColumns(customDefs, customEntity, role.id, lists), [customDefs, customEntity, role.id, lists])
   const [showArchived, setShowArchived] = useState(false)
   const baseRows = showArchived ? archivedRows : liveRows
-  const rows = useMemo(() => withCustomColumns(baseRows, customCols), [baseRows, customCols])
+  const bookings = useCollection('crm_bookings', `${role.id}|${email}`, () => ownerFilter(role.id, email), cfg.id === 'payments')
+  const bookingsKnown = !bookings.loading && !bookings.failed
+  // A text, so the rows keep their identity until a booking is cancelled or restored.
+  const lapsedIds = bookings.rows.filter(booking => isLapsed(booking as Record<string, unknown>)).map(booking => String(booking.id)).join('\n')
+  const rows = useMemo(() => {
+    const off = lapsedIds.split('\n').filter(Boolean).map(id => ({ id, status: 'cancelled' }))
+    const seen = off.length ? baseRows.map(row => (isClosed(row) || withoutLapsed([row], off).length ? row : { ...row, status: LAPSED_STATUS })) : baseRows
+    return withCustomColumns(seen, customCols)
+  }, [baseRows, customCols, lapsedIds])
   const filterDefs = useMemo(() => customFilterDefs(customDefs, customEntity, role.id), [customDefs, customEntity, role.id])
   const [customFilter, setCustomFilter] = useState<Record<string, string>>({})
   const allCols: Col[] = useMemo(() => [...cfg.cols, ...(cfg.id === 'leads' ? SOURCE_COLUMNS : []), ...customCols.map(({ key, label, w, def, lists: allLists }): Col => (def.id === 'tags' && def.type === 'multiselect' ? { key, label, w, kind: 'tags', list: itemsOfList(allLists, def.listId) as ConfigItem[] } : { key, label, w }))], [cfg, customCols])
@@ -728,7 +739,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
         </div>
       )}
       {open && isRecordModule(cfg.id) && <RecordDrawer key={open.id} record={rows.find(r => r.id === open.id) ?? open} config={RECORD_CONFIGS[cfg.id]} manage={editable} canAssign={seesAllRecords(role, cfg.id) && editable} staff={staff} fields={cfg.cols.map(c => <div className="fr" key={c.key}><label>{c.label}</label><div>{c.kind === 'phone' && open[c.key] ? <PhoneText value={(rows.find(r => r.id === open.id) ?? open)[c.key]} revealFor={`${cfg.id} ${open.id}`} /> : cell(c, rows.find(r => r.id === open.id) ?? open)}</div></div>)} onDelete={cfg.id === 'leads' ? (role.id === 'admin' ? () => setRemoval({ title: 'Archive this lead?', body: 'It will be hidden from lists but kept in the database; admin can restore it any time.', label: 'Archive lead', run: () => { void actions.patch(open.id, { archived: 1, archivedAt: new Date().toISOString(), archivedBy: email }); logAudit('record_archived', `lead ${open.id} ${open.name}`); setOpen(null) } }) : undefined) : () => setRemoval({ title: `Delete ${cfg.singular.toLowerCase()}?`, body: `"${open[cfg.titleKey]}" will be deleted. This cannot be undone.`, label: `Delete ${cfg.singular.toLowerCase()}`, run: () => { actions.remove(open.id); setOpen(null) } })} onClose={() => setOpen(null)} />}
-      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} notify={notify} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
+      {open && !isRecordModule(cfg.id) && <Drawer key={open.id} canPay={bookingsKnown} notify={notify} cfg={cfg} staff={staff} row={rows.find(r => r.id === open.id) ?? open} manage={isRecordId(cfg.id) && editable} canAssign={seesAllRecords(role, cfg.id as PageId) && cfg.fields.some(f => f.key === 'exec')} actions={actions} onClose={() => setOpen(null)} />}
       {bulk && <Dialog title="Confirm" onClose={() => setBulk(null)} busy={bulkSave.busy} dirty={false}
         footer={requestClose => <><Button disabled={bulkSave.busy} onClick={requestClose}>Cancel</Button><Button variant="primary" busy={bulkSave.busy} disabled={bulk.kind === 'assign' && reasonError(assignment, reason) !== ''} onClick={() => { void bulkSave.submit(bulk.run).then(ok => { if (ok) setBulk(null) }) }}>{bulkSave.error ? 'Retry' : 'Confirm'}</Button></>}>
         <p>{confirmText(bulk.kind, chosenIds().length, bulk.detail, cfg.id === 'deals' ? 'deal' : 'lead')}</p>{bulk.kind === 'assign' && <label className="cset-field"><span>Reason{assignment.requireReason ? ' (required)' : ''}</span><textarea aria-label="Reassignment reason" maxLength={300} value={reason} onChange={e => { reasonRef.current = e.target.value; setReason(e.target.value) }} /></label>}{bulkSave.error && <em className="err">{bulkSave.error}</em>}
@@ -740,7 +751,7 @@ function ObjectView({ cfg, staff, email, leads, archivedLeads = [], loading, tas
   )
 }
 
-function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }: { notify: (message: string, action?: ToastAction) => void; cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
+function Drawer({ canPay, notify, cfg, staff, row, manage, canAssign, actions, onClose }: { canPay: boolean; notify: (message: string, action?: ToastAction) => void; cfg: Cfg; staff: Staff[]; row: Row; manage: boolean; canAssign: boolean; actions: RowActions; onClose: () => void }) {
   const { lists, forms } = useCrmSettings()
   const masked = usePhoneMasked()
   const panel = useRef<HTMLDivElement>(null)
@@ -767,7 +778,7 @@ function Drawer({ notify, cfg, staff, row, manage, canAssign, actions, onClose }
     <CommitInput key={'w' + row.when} label={named('when', 'Date & time')} type={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? 'date' : 'datetime-local'} value={/^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:00)?)?$/.test(String(row.when)) ? toInputDate(row.when) : toInputDateTime(row.when)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ when: iso, ...(row.status === 'Scheduled' ? { status: 'Rescheduled' } : {}) }) }} />
     {shown('feedback') && <CommitInput key={'f' + row.feedback} label={named('feedback', 'Feedback')} maxLength={120} value={row.feedback === '—' ? '' : String(row.feedback ?? '')} onCommit={value => { if (!value.trim() && mustFill('feedback')) return; patch({ feedback: value.trim() }) }} />}
   </> : cfg.id === 'payments' ? <>
-    {!isClosed(row) && <>
+    {canPay && !isClosed(row) && row.status !== LAPSED_STATUS && <>
       <button className="btn pri" onClick={() => setPaying(true)}><Wallet size={14} />Record payment</button>
     </>}
     <CommitInput key={'d' + row.due} label={named('due', 'Due date')} type="date" value={toInputDate(row.due)} onCommit={value => { const iso = fromInput(value); if (iso) patch({ due: iso }) }} />

@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import './display.css'
 
-type StatTileProps = { label: ReactNode; value: string | number; note?: string; tone?: 'bad'; pressed?: boolean; href?: string; onClick?: (event: MouseEvent<HTMLElement>) => void }
+type StatTileProps = { label: ReactNode; value: string | number; note?: ReactNode; tone?: 'bad'; pressed?: boolean; href?: string; onClick?: (event: MouseEvent<HTMLElement>) => void }
 
 // Put tiles in a `.stat-grid` for two per row on phones.
 export function StatTile({ label, value, note, tone, pressed, href, onClick }: StatTileProps) {

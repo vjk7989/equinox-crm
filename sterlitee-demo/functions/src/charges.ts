@@ -2,13 +2,14 @@ import './options'
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { ledgerRowOf, paymentPatch } from './crm/approvalsLib'
+import { isLapsed } from './crm/demandLib'
 import { resolveTags } from './crm/entityLib'
 import { sanitizeLists } from './crm/listsLib'
 import { toPaise } from './crm/moneyLib'
 import { allocate, istToday } from './crm/receiptLib'
 import { grossLedger, rowEffect, ruleOfRow, withTaxable } from './crm/taxSnapshot'
 import { requireActor } from './hr/auth'
-import { idOf, loadCollectionSettings, mayDo, parseTargets, parseTrack, readOpenRows, validDate } from './receipts'
+import { idOf, LAPSED_REFUSAL, loadCollectionSettings, mayDo, parseTargets, parseTrack, readOpenRows, validDate } from './receipts'
 
 type Row = Record<string, unknown>
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -78,7 +79,7 @@ export const applyAdvance = onCall({ timeoutSeconds: 60 }, async request => {
     const bookingId = String(receipt.bookingId)
     const booking = (await tx.get(db.doc(`crm_bookings/${bookingId}`))).data() as Row | undefined
     if (!booking) throw new HttpsError('not-found', 'Booking not found')
-    if (booking.status === 'cancelled') throw new HttpsError('failed-precondition', 'The booking is cancelled')
+    if (isLapsed(booking)) throw new HttpsError('failed-precondition', LAPSED_REFUSAL)
     const rows = await readOpenRows(tx, db, bookingId, booking)
     const ledger = rows.map(row => ledgerRowOf(row.id, row.data() as Row))
     const rules = new Map(rows.map(row => [row.id, ruleOfRow(row.data() as Row, settings.finance, settings.taxableCharges)]))

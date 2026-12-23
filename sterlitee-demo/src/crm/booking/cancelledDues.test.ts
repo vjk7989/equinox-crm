@@ -12,6 +12,8 @@ vi.mock('../receivablesClient', async importOriginal => ({
   useCollection: () => ({ rows: bookings.failed ? [] : [{ id: 'B-gone', status: 'cancelled' }], loading: false, failed: bookings.failed, retry: () => undefined }),
 }))
 const { CollectionsView } = await import('./CollectionsPanel')
+const { ReceiptDialog } = await import('./ReceiptDialog')
+const { ReceivablesView } = await import('../../pages/Receivables')
 const { CollectionsOverview } = await import('../../pages/Homes')
 const { PAYMENTS_STORE } = await import('../../data/records')
 const { CrmSettingsContext } = await import('../crmSettings')
@@ -48,6 +50,21 @@ describe('client dues and cancelled bookings', () => {
     const gone = view({ id: 'B-1', status: 'cancelled', archived: true })
     expect([tile(gone, 'Billed'), tile(gone, 'Received'), tile(gone, 'Balance')]).toEqual(['₹500', '₹200', '₹0'])
     expect(tile(view({ id: 'B-1', status: 'confirmed' }), 'Balance')).toBe('₹300')
+  })
+})
+
+describe('payments on a cancelled booking, and the figures that explain it', () => {
+  const view = (booking: object) => renderToStaticMarkup(h(CollectionsView, { booking: booking as unknown as BookingRow, customer: null, settings: DEFAULT_CRM_SETTINGS, role: { id: 'accounts' } as Role, payments: [row('P1', 'B-1', 'Due', 500)] as never, receipts: [] }))
+  it.each([{ status: 'cancelled' }, { archived: true }])('the booking file offers no receipt when %o', state => {
+    expect(view({ id: 'B-1', ...state })).not.toContain('Record receipt')
+    const dialog = renderToStaticMarkup(h(ReceiptDialog, { booking: { id: 'B-1', ...state } as unknown as BookingRow, payments: [row('P1', 'B-1', 'Due', 500)] as never, settings: DEFAULT_CRM_SETTINGS, onClose: () => undefined, onDone: () => undefined }))
+    expect(dialog).not.toContain('(owes')
+  })
+  it('a live booking still offers it', () => expect(view({ id: 'B-1', status: 'confirmed' })).toContain('Record receipt'))
+  it('ATS vs ATB says how much of the money received sits on cancelled bookings', () => {
+    const render = (cancelled: object[]) => renderToStaticMarkup(h(ReceivablesView, { settings: DEFAULT_CRM_SETTINGS, role: 'accounts', payments: [], cancelled: cancelled as never, receipts: [], certs: [], loading: false, failed: false, initialTab: 'atsatb' }))
+    expect(render([row('P1', 'B-gone', 'Partial', 500, 200)])).toContain('received, including GST<br/>of which ₹200 on cancelled bookings')
+    expect(render([])).not.toContain('on cancelled bookings')
   })
 })
 

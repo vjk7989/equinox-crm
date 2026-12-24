@@ -452,7 +452,7 @@ describe('GRE desk leads table', () => {
 })
 
 describe('call logs', () => {
-  const call = (over: Row = {}): any => ({ id: 'C1', at: '2026-12-20T10:00:00.000Z', direction: 'inbound', status: 'Missed', customerNumber: `+91${REAL}`, leadId: '', leadName: '', agent: 'Exec', agentEmail: 'exec@x.com', durationSec: 0, recordingUrl: '', ...over })
+  const call = (over: Row = {}): any => ({ id: 'C1', at: new Date().toISOString(), direction: 'inbound', status: 'Missed', customerNumber: `+91${REAL}`, leadId: '', leadName: '', agent: 'Exec', agentEmail: 'exec@x.com', durationSec: 0, recordingUrl: '', ...over })
   const logs = async (rows: unknown[], setup: Setup = {}) => {
     rt.runEffects = true
     vi.spyOn(callLogs, 'fetchCalls').mockResolvedValue({ calls: rows, more: false } as never)

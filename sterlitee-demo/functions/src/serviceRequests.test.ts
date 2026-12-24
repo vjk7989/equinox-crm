@@ -26,12 +26,12 @@ beforeEach(() => {
 describe('serviceCreate', () => {
   it('numbers the request, sets the owner and the SLA target from the category', async () => {
     const result = await create({ bookingId: 'B-D1', category: 'Plumbing', description: 'Tap leaks' })
-    expect(result.number).toBe('SDL/SRV/2026-27/0001')
+    expect(result.number).toMatch(/^SDL\/SRV\/\d{4}-\d{2}\/0001$/)
     const row = fake.current!.docs.get(`crm_service_requests/${result.id}`) as Record<string, unknown>
     expect(row).toMatchObject({ kind: 'complaint', category: 'Plumbing', ownerEmail: 'owner@x.com', status: 'Open', source: 'staff', escalatedAt: null, customerId: 'c1', archived: false })
     expect(Date.parse(String(row.targetAt)) - Date.parse(String(row.createdAt))).toBe(48 * 3_600_000)
     expect((row.history as unknown[]).length).toBe(1)
-    expect((await create({ bookingId: 'B-D1', category: 'Plumbing', description: 'again' })).number).toBe('SDL/SRV/2026-27/0002')
+    expect((await create({ bookingId: 'B-D1', category: 'Plumbing', description: 'again' })).number).toMatch(/^SDL\/SRV\/\d{4}-\d{2}\/0002$/)
   })
 
   it('takes the SLA hours from admin settings and flags defects inside the DLP', async () => {

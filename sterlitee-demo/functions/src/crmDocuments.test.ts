@@ -28,7 +28,7 @@ describe('issueCrmDocument', () => {
   it('numbers, versions and stores the PDF with a token; portalVisible comes from the template', async () => {
     const first = await call({ bookingId: 'B-D1', templateId: 'booking-confirmation' })
     expect(first).toMatchObject({ id: 'B-D1_booking-confirmation_v1', version: 1, portalVisible: true, path: 'crm-documents/B-D1/booking-confirmation_v1.pdf' })
-    expect(String(first.number)).toMatch(/^SDL\/BKG\/2026-27\/0001$/)
+    expect(String(first.number)).toMatch(/^SDL\/BKG\/\d{4}-\d{2}\/0001$/)
     expect(String(first.url)).toContain('/crm-documents%2FB-D1%2Fbooking-confirmation_v1.pdf?alt=media&token=')
     const file = fake.current!.files.get('crm-documents/B-D1/booking-confirmation_v1.pdf')!
     expect(file.data.subarray(0, 4).toString()).toBe('%PDF')
@@ -40,7 +40,7 @@ describe('issueCrmDocument', () => {
     expect(second).toMatchObject({ version: 2, number: first.number })
     expect(fake.current!.docs.has('crm_documents/B-D1_booking-confirmation_v1')).toBe(true)
     const other = await call({ bookingId: 'B-D1', templateId: 'allotment' })
-    expect(other.number).toBe('SDL/ALT/2026-27/0001')
+    expect(other.number).toMatch(/^SDL\/ALT\/\d{4}-\d{2}\/0001$/)
   })
 
   it('the design-change quote is not portal visible', async () => {

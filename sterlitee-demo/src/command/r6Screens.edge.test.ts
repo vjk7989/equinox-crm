@@ -249,6 +249,15 @@ describe('R6.2 command centre page', () => {
     expect((await open(summary())).text()).toContain('There are no figures for your role.')
     expect((await open(summary({ exceptions: [{ id: 'overdue-tasks', count: 0 }] }))).text()).toContain('Tasks overdue')
   })
+  it('says so on a drill-down when the settings could not be read', async () => {
+    const said = async (broken: string[]) => {
+      remote.broken = broken
+      const page = await open(summary({ collections: money }))
+      await page.press('Overdue now')
+      return page.text().includes('Could not load the settings')
+    }
+    expect([await said(['shared_documents/crm_settings']), await said([])]).toEqual([true, false])
+  })
   it('says when totals are partial, and not when they are whole', async () => {
     expect((await open(summary({ capped: true, sales: [] }))).text()).toContain('Partial totals')
     expect((await open(summary({ sales: [] }))).text()).not.toContain('Partial totals')

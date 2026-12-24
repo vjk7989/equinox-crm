@@ -12,13 +12,14 @@ import { toPaise } from '../../functions/src/crm/moneyLib'
 import { refundPolicyOf, refundQuote, type RefundQuote } from '../../functions/src/crm/refundLib'
 import type { TaxRule } from '../../functions/src/crm/taxLib'
 import { ledgerRowOf } from '../../functions/src/crm/approvalsLib'
+import { certifiedBy, needsCertification } from '../../functions/src/lapsed'
 import type { ForecastRow } from '../../functions/src/crm/collectionForecastLib'
 import { requestKycUpload } from './booking/bookingClient'
 import { toCsv, type CsvColumn } from './csvExport'
 
 export type Row = Record<string, any> & { id: string }
 /** What the booking panels and the Receivables page need from CRM settings. */
-export type PanelSettings = { lists: Lists; bookings: BookingSettings; finance?: FinanceSettings; taxableCharges?: string[] }
+export type PanelSettings = { lists: Lists; bookings: BookingSettings; finance?: FinanceSettings; taxableCharges?: string[]; failed?: boolean }
 /** What decides the GST on a row: the admin's finance settings and the charge types marked taxable. */
 export type TaxContext = { finance: FinanceSettings; taxableCharges: string[] }
 export const TDS_MODE = 'TDS (26QB)'
@@ -97,7 +98,7 @@ export function useCollection(name: string, key: string, constraints: () => Quer
 
 export function useSettings(): PanelSettings | null {
   const [settings, setSettings] = useState<PanelSettings | null>(null)
-  useEffect(() => onSnapshot(doc(db, 'shared_documents', 'crm_settings'), snapshot => setSettings(settingsOf(snapshot.data()?.doc)), () => setSettings(settingsOf(undefined))), [])
+  useEffect(() => onSnapshot(doc(db, 'shared_documents', 'crm_settings'), snapshot => setSettings(settingsOf(snapshot.data()?.doc)), () => setSettings({ ...settingsOf(undefined), failed: true })), [])
   return settings
 }
 
@@ -178,11 +179,11 @@ export function advanceLeftOf(receipt: Row): number {
   return Math.max(0, Number.isInteger(receipt.advanceLeftPaise) ? receipt.advanceLeftPaise : num(receipt.advancePaise))
 }
 
-export function forecastRows(payments: Row[], certs: Row[], tax?: TaxContext): ForecastRow[] {
-  const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
+export function forecastRows(payments: Row[], certs: Row[], tax?: TaxContext, rowNeedsCertification: Record<string, boolean> = {}): ForecastRow[] {
+  const certified = certifiedBy(certs)
   return payments.filter(payment => payment.archived !== true).map(payment => ({
-    id: payment.id, dueOn: text(payment.due).slice(0, 10), balancePaise: balanceOf(payment, tax), needsCertification: payment.needsCertification === true,
-    certified: certified.has(`${payment.projectId}_${payment.rowKey}`), ownerEmail: text(payment.execEmail),
+    id: payment.id, dueOn: text(payment.due).slice(0, 10), balancePaise: balanceOf(payment, tax), needsCertification: needsCertification(payment, rowNeedsCertification),
+    certified: certified(payment), ownerEmail: text(payment.execEmail),
   }))
 }
 

@@ -3,6 +3,7 @@ import { paymentName } from '../../functions/src/crm/listsLib'
 import { CLOSED_TASK_STATUSES } from '../../functions/src/crm/notifyLib'
 import { labelOf, type Lists } from '../../functions/src/crm/listsLib'
 import { computeKpis } from '../../functions/src/crm/summaryLib'
+import { certifiedBy, needsCertification } from '../../functions/src/lapsed'
 import { owedPaise } from '../../functions/src/crm/taxSnapshot'
 import { addDays, istDate, msOf } from '../../functions/src/command/commandLib'
 import type { TaxContext } from '../crm/receivablesClient'
@@ -64,14 +65,14 @@ export function receiptItems(receipts: Row[], deals: Row[], lists: Lists, today:
 export type DueRange = { overdueBefore: string } | { from: string; to: string }
 
 // What is still owed, GST included; `certified` narrows a window to what can or cannot be asked for yet.
-export function dueItems(payments: Row[], deals: Row[], lists: Lists, tax: TaxContext, certs: Row[], range: DueRange, certified?: boolean): DrillItem[] {
+export function dueItems(payments: Row[], deals: Row[], lists: Lists, tax: TaxContext, certs: Row[], range: DueRange, certified?: boolean, rowNeedsCertification: Record<string, boolean> = {}): DrillItem[] {
   const found = byId(deals)
-  const done = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
+  const held = certifiedBy(certs)
   return payments.filter(row => row.archived !== true).flatMap(row => {
     const due = typeof row.due === 'string' ? row.due.slice(0, 10) : ''
     const balance = owedPaise(row, tax.finance, tax.taxableCharges)
     const inRange = due !== '' && ('overdueBefore' in range ? due < range.overdueBefore : due >= range.from && due <= range.to)
-    const waiting = row.needsCertification === true && !done.has(`${row.projectId}_${row.rowKey}`)
+    const waiting = needsCertification(row, rowNeedsCertification) && !held(row)
     if (balance <= 0 || !inRange || (certified !== undefined && certified === waiting)) return []
     return [{ ...moneyItem(row, found, lists), label: paymentName(row, lists.chargeTypes) || 'Payment', date: due, paise: balance, href: '#/payments' }]
   })

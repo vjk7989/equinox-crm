@@ -136,11 +136,14 @@ function sanitizeTemplates(v: unknown): DocTemplate[] {
   return out
 }
 
+// The one limit for a row key or id, as stored and as looked up. Never ends on half of an emoji.
+export const cutKey = (value: string) => value.trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/, '')
+
 function sanitizeMap<T>(v: unknown, pick: (x: unknown) => T | undefined): Record<string, T> {
   const out: Record<string, T> = {}
   if (!isObj(v)) return out
   for (const [k, x] of Object.entries(v)) {
-    const key = k.trim().slice(0, 80)
+    const key = cutKey(k)
     const val = pick(x)
     if (!key || val === undefined || key === 'constructor' || key === 'prototype') continue
     Object.defineProperty(out, key, { value: val, enumerable: true, writable: true, configurable: true })

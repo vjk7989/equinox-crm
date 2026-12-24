@@ -24,6 +24,13 @@ describe('command centre drill-down', () => {
     expect([totals.overduePaise, totals.windows[0].duePaise]).toEqual([late[0].paise, next[0].paise])
     expect(dueItems(payments, deals, lists, tax, [], { from: '2026-12-22', to: '2027-01-20' }, true)).toEqual([])
   })
+  it('lists an unstamped row as waiting while the admin setting gates its key, until it is certified', () => {
+    const payments = [{ id: 'P1', due: '2026-12-25', amount: 500, paid: 0, projectId: 'x', rowKey: 'slab' }]
+    const waiting = (certs: typeof payments, gated?: Record<string, boolean>) => dueItems(payments, deals, lists, tax, certs, { from: '2026-12-22', to: '2027-01-20' }, false, gated).map(item => item.id)
+    expect(waiting([])).toEqual([])
+    expect(waiting([], { slab: true })).toEqual(['P1'])
+    expect(waiting([{ ...payments[0], rowKey: ' slab ' }], { slab: true })).toEqual([])
+  })
   it('counts only live receipts in the period, groups them, and finds late tasks', () => {
     const items = receiptItems([{ id: 'R1', bookingId: 'B-D1', status: 'active', receivedOn: '2026-12-22', amountPaise: 50 }, { id: 'R2', status: 'cancelled', receivedOn: '2026-12-22', amountPaise: 9 }], deals, lists, '2026-12-22', 30)
     expect(groupItems(items, 'person')).toEqual([{ key: 'Ravi', count: 1, paise: 50 }])

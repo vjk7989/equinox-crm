@@ -31,7 +31,9 @@
 .dl-open:hover{background:var(--hov)}
 .dl-title{font-weight:600;color:var(--tx);overflow-wrap:anywhere}
 .dl-field{display:flex;justify-content:space-between;gap:var(--sp-3);font-size:var(--fs-md);overflow-wrap:anywhere}
-.dl-field span:first-child{color:var(--mut)}
+.dl-field>span:first-child{color:var(--mut)}
+/* A long value wraps inside its table cell instead of widening the table or being cut off. */
+.dl-wide .dl-wrap{display:block;min-width:16ch;white-space:normal;overflow-wrap:anywhere}
 /* A plain label keeps its width; a long value beside it wraps instead. */
 .dl-field>span:first-child:not(:has(*)){flex-shrink:0}
 @media(max-width:600px){.dl-wide{display:none}.dl-narrow{display:block}.dl-cards{display:grid}.dl-open{min-height:var(--h-touch)}}

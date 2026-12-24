@@ -15,6 +15,7 @@ import { taxContextOf, useCollection, useSettings, type TaxContext } from '../cr
 import type { Staff } from '../crm/staff'
 import { fmtDate, fmtDT, inr, inrShort } from '../data/util'
 import { TopBar } from '../ui'
+import { LoadError } from '../ui/LoadError'
 import { Banner } from '../ui/Banner'
 import { Button } from '../ui/Button'
 import { DataList } from '../ui/DataList'
@@ -36,7 +37,7 @@ export type Summary = {
   exceptions?: { id: string; count: number; paise?: number }[]
 }
 // What a figure opens. `needs` names the collections read only when it is opened; `build` gets them as they are now.
-type Found = { store: CommandCentreProps['store']; receipts: Row[]; payments: Row[]; bookings: Row[]; certs: Row[]; tax: TaxContext | null }
+type Found = { store: CommandCentreProps['store']; receipts: Row[]; payments: Row[]; bookings: Row[]; certs: Row[]; tax: TaxContext | null; rowNeedsCertification?: Record<string, boolean> }
 type Figure = { title: string; gst?: string; needs: ('receipts' | 'payments' | 'bookings' | 'certs')[]; build: (found: Found) => DrillItem[] }
 type CommandCentreProps = { store: { leads: Row[]; deals: Row[]; visits: Row[]; tasks: Row[] }; staff: Staff[]; email: string; roleId: string }
 type ViewId = 'money' | 'people' | 'exceptions'
@@ -75,7 +76,7 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
 
   const today = summary?.today ?? ''
   const nameOf = (address: string) => staff.find(person => person.email === address)?.name ?? address
-  const due = (title: string, range: DueRange, certified?: boolean): Figure => ({ title, gst: 'incl. GST', needs: ['payments', 'certs', 'bookings'], build: found => (found.tax ? dueItems(withoutLapsed(found.payments, found.bookings), found.store.deals, lists, found.tax, found.certs, range, certified) : []) })
+  const due = (title: string, range: DueRange, certified?: boolean): Figure => ({ title, gst: 'incl. GST', needs: ['payments', 'certs', 'bookings'], build: found => (found.tax ? dueItems(withoutLapsed(found.payments, found.bookings), found.store.deals, lists, found.tax, found.certs, range, certified, found.rowNeedsCertification) : []) })
   const liveLeads = (leads: Row[]) => leads.filter(lead => !isArchived(lead) && resolveStatus(lead.status, statuses).status?.isFinal !== true)
   const exceptionFigure = (id: string): Figure | undefined => {
     if (id === 'overdue-collections') return due(EXCEPTIONS[id], { overdueBefore: addDays(today, -command.overdueDays) })
@@ -101,7 +102,7 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
   const active = has[view] ? view : views[0]?.id
   const live = [receipts, payments, bookings, certs]
   const marketing = summary?.marketing
-  const found: Found = { store, receipts: receipts.rows, payments: payments.rows, bookings: bookings.rows, certs: certs.rows, tax: panelSettings && taxContextOf(panelSettings) }
+  const found: Found = { store, receipts: receipts.rows, payments: payments.rows, bookings: bookings.rows, certs: certs.rows, tax: panelSettings && taxContextOf(panelSettings), rowNeedsCertification: panelSettings?.bookings.rowNeedsCertification }
   const peak = Math.max(1, ...(marketing?.months.map(month => month.spendPaise) ?? []))
 
   return (<>
@@ -112,6 +113,7 @@ export function CommandCentre({ store, staff, email, roleId }: CommandCentreProp
       {error && <Banner tone="bad">{error}</Banner>}
       {!summary && !error && <SkeletonRows />}
       {summary && <p className="muted">Totals worked out {fmtDT(summary.generatedAt)}{figure && '. This list is read now, so it can differ.'}</p>}
+      {summary && figure && figure.needs.includes('payments') && panelSettings?.failed && <LoadError message="Could not load the settings. Reload before relying on this list." onRetry={() => window.location.reload()} />}
       {summary && figure && <DrillView key={figure.title} title={figure.title} gst={figure.gst} items={figure.build(found)} loading={live.some(source => source.loading) || (figure.needs.includes('payments') && !panelSettings)} failed={live.some(source => source.failed)} onClose={() => setFigure(null)} />}
       {summary && !figure && <>
         {summary.capped && <Banner tone="warn">Partial totals: there are more records than one total can read.</Banner>}

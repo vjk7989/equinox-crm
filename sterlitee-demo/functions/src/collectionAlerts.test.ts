@@ -31,6 +31,28 @@ describe('quietSendAfter', () => {
 })
 
 describe('runCollectionAlerts', () => {
+  it.each([[{ due: '10 Dec 2026' }], [{ amount: 'lots' }], [{ paid: 'some' }], [{ paidPaise: null, paid: {} }]])('logs a damaged payment by id and does not alert it: %j', async over => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    fake.current!.docs.set('crm_payments/D1-m1', row(over))
+    expect(await mod.runCollectionAlerts(fake.current!.db as never, MORNING)).toBe(0)
+    expect(logged.mock.calls).toEqual([['damaged payment skipped', 'D1-m1']])
+    logged.mockRestore()
+  })
+
+  it('holds back a row the admin says needs a certificate until it has one', async () => {
+    fake.current!.docs.set('shared_documents/crm_settings', { doc: { bookings: { rowNeedsCertification: { slab: true } } } })
+    expect(await mod.runCollectionAlerts(fake.current!.db as never, MORNING)).toBe(0)
+    fake.current!.docs.set('milestone_certs/palm_slab', {})
+    expect(await mod.runCollectionAlerts(fake.current!.db as never, MORNING)).toBe(1)
+  })
+
+  it('finds the certificate of a project whose id has a space or underscore', async () => {
+    fake.current!.docs.set('crm_payments/D1-m1', row({ needsCertification: true, projectId: 'Regal Park_2' }))
+    expect(await mod.runCollectionAlerts(fake.current!.db as never, MORNING)).toBe(0)
+    fake.current!.docs.set('milestone_certs/Regal%20Park%5F2_slab', {})
+    expect(await mod.runCollectionAlerts(fake.current!.db as never, MORNING)).toBe(1)
+  })
+
   it('tells the deal owner and the admin recipients (address or role), in-app and by email', async () => {
     fake.current!.docs.set('shared_documents/crm_settings', { doc: { bookings: { overdueRecipients: ['boss@x.com', 'accounts'] } } })
     fake.current!.docs.set('shared_documents/access', { doc: { users: [{ email: 'acc@x.com', roleId: 'accounts', status: 'Active' }] } })

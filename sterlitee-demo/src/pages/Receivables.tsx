@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { withoutLapsed } from '../../functions/src/crm/demandLib'
 import { Badge } from '../ui/Badge'
+import { LoadError } from '../ui/LoadError'
 import { Banner } from '../ui/Banner'
 import { Button } from '../ui/Button'
 import { DataList, type DataColumn } from '../ui/DataList'
@@ -18,6 +19,7 @@ import {
   ageingOf, atsVsAtb, balanceOf, certifyMilestone, downloadCsv, forecastRows, isOpening, isReversal, mayDo, ownerFilter, receiptLabel, receiptRegister, receiptRegisterCsv, receiptsCsv, taxContextOf, useCollection, useSettings,
   type PanelSettings, type Row,
 } from '../crm/receivablesClient'
+import { certifiedBy, needsCertification } from '../../functions/src/lapsed'
 
 type TabId = 'receipts' | 'ageing' | 'forecast' | 'atsatb' | 'milestones'
 const TABS: { id: TabId; label: string }[] = [
@@ -60,7 +62,7 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
     { key: 'atb', header: 'ATB', render: bucket => rupees(bucket.atb) },
     { key: 'total', header: 'Total', render: bucket => rupees(bucket.total) },
   ]
-  const forecastInput = forecastRows(payments, certs, taxContextOf(settings))
+  const forecastInput = forecastRows(payments, certs, taxContextOf(settings), settings.bookings.rowNeedsCertification)
   const forecast = (period === 'week' ? forecastByWeek : forecastByMonth)(forecastInput, today)
   const owners = overdueByOwner(forecastInput, today)
   const sides = atsVsAtb(payments, taxContextOf(settings))
@@ -73,8 +75,9 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
     {cancelledPaise > 0 && <><br />{`of which ${rupees(cancelledPaise)} on cancelled bookings`}</>}
     <br />Billed includes GST
   </>)
-  const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
-  const milestones = payments.filter(payment => payment.needsCertification === true && payment.archived !== true)
+  const certified = certifiedBy(certs)
+  const nameOf = (payment: Row) => [payment.customer, payment.booking].filter(Boolean).join(' · ') || String(payment.bookingId ?? payment.id)
+  const milestones = payments.filter(payment => needsCertification(payment, settings.bookings.rowNeedsCertification) && payment.archived !== true)
 
   const certify = async (payment: Row) => {
     if (!onCertify) return
@@ -90,6 +93,7 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
   return (
     <div>
       <h2>Receivables</h2>
+      {settings.failed && <LoadError message="Could not load the settings. Reload before relying on these figures." onRetry={() => window.location.reload()} />}
       <Tabs label="Receivables" tabs={TABS} active={tab} onChange={setTab} />
       {notice && <Banner tone="good">{notice}</Banner>}
       {error && <Banner tone="bad">{error}</Banner>}
@@ -128,12 +132,15 @@ export function ReceivablesView({ settings, role, payments, cancelled = [], rece
         <DataList label="Milestones needing certification" rows={milestones} loading={loading} error={error$} rowKey={payment => payment.id} empty={{ message: 'No milestone needs certification.' }}
           columns={[
             { key: 'milestone', header: 'Milestone', render: payment => String(payment.milestone ?? payment.rowKey) },
+            { key: 'customer', header: 'Customer', render: payment => <span className="dl-wrap">{nameOf(payment)}</span> },
             { key: 'project', header: 'Project', render: payment => String(payment.projectId ?? '') },
             { key: 'balance', header: 'Balance', render: payment => rupees(balanceOf(payment, taxContextOf(settings))) },
-            { key: 'state', header: 'Certified', render: payment => {
+            { key: 'state', header: 'Certificate', render: payment => {
               const key = `${payment.projectId}_${payment.rowKey}`
-              if (certified.has(key)) return <Badge tone="good">Certified</Badge>
-              return canCertify ? <Button size="sm" variant="primary" busy={certifying === key} onClick={() => certify(payment)}>Certify</Button> : <Badge tone="warn">Not certified</Badge>
+              if (certified(payment)) return <Badge tone="good">Certified</Badge>
+              if (payment.status === 'Cancelled') return <Badge tone="mute">Cancelled</Badge>
+              if (payment.status === 'Paid' || (Number(payment.amount) > 0 && balanceOf(payment, taxContextOf(settings)) <= 0)) return <Badge tone="mute">Paid</Badge>
+              return canCertify ? <Button size="sm" variant="primary" busy={certifying === key} aria-label={`Certify ${payment.milestone ?? payment.rowKey}, ${nameOf(payment)}`} onClick={() => certify(payment)}>Certify</Button> : <Badge tone="warn">Not certified</Badge>
             } },
           ]} />
       )}

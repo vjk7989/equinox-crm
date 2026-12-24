@@ -60,6 +60,18 @@ beforeEach(() => {
 })
 
 describe('command summary', () => {
+  it('counts an unstamped row as waiting while the admin setting gates its key, until it is certified', async () => {
+    set('crm_payments/P2', { amount: 500, due: '2027-01-10', projectId: 'palm', rowKey: 'slab' })
+    const first = async () => (await run('admin')).collections.windows[0]
+    expect(await first()).toMatchObject({ certifiedPaise: 50000, uncertifiedPaise: 0 })
+    settings({ bookings: { rowNeedsCertification: { slab: true } } })
+    expect(await first()).toMatchObject({ duePaise: 50000, certifiedPaise: 0, uncertifiedPaise: 50000 })
+    set('milestone_certs/palm_slab', { projectId: 'palm', rowKey: 'slab' })
+    // A new certificate shows once the cached totals age out.
+    docs.delete('command_summary/admin@x.com')
+    expect(await first()).toMatchObject({ certifiedPaise: 50000, uncertifiedPaise: 0 })
+  })
+
   it('totals sales and collections in paise by window, leaving out cancelled and archived', async () => {
     const out = await run('admin')
     expect(out.sales).toEqual([{ days: 30, bookings: 1, valuePaise: 10000 }, { days: 60, bookings: 1, valuePaise: 10000 }, { days: 90, bookings: 2, valuePaise: 20000 }])

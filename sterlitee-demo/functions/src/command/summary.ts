@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto'
 import { getFirestore, type Firestore, type Query } from 'firebase-admin/firestore'
 import { onCall } from 'firebase-functions/v2/https'
 import { isArchivedLead } from '../archived'
+import { certifiedBy, needsCertification } from '../lapsed'
+import { sanitizeBookings } from '../crm/bookingSettingsLib'
 import type { ForecastRow } from '../crm/collectionForecastLib'
 import { sanitizeFinance } from '../crm/financeSettingsLib'
 import { isFinalLeadFor } from '../crm/finalStatuses'
@@ -47,7 +49,7 @@ export async function buildSummary(db: Firestore, actor: Actor, now = new Date()
 
   // Every setting the totals are worked out from, so a change shows at once.
   const leadSettings = (await db.doc('shared_documents/lead_settings').get()).data()
-  const inputs = createHash('sha1').update(JSON.stringify([doc.lists, doc.finance, doc.marketing, doc.waBot, leadSettings])).digest('hex')
+  const inputs = createHash('sha1').update(JSON.stringify([doc.lists, doc.finance, doc.bookings, doc.marketing, doc.waBot, leadSettings])).digest('hex')
   const key = JSON.stringify([today, role, settings, show, crmReader, ownOnly, teamOnly, paymentScope, receiptScope, inputs])
   const cacheRef = db.doc(`command_summary/${email}`)
   const cached = (await cacheRef.get()).data()
@@ -99,16 +101,17 @@ export async function buildSummary(db: Firestore, actor: Actor, now = new Date()
     const [all, certs, off, archived] = await Promise.all([read(paymentScope === 'own' ? payments.where('execEmail', '==', email) : payments), read(db.collection('milestone_certs')),
       cancelled(), read(db.collection('crm_bookings').where('archived', '==', true))])
     const rows = withoutLapsed(all, [...off, ...archived])
-    const certified = new Set(certs.map(cert => `${cert.projectId}_${cert.rowKey}`))
+    const certified = certifiedBy(certs)
     const tax = sanitizeFinance(doc.finance)
+    const { rowNeedsCertification } = sanitizeBookings(doc.bookings)
     const taxable = lists.chargeTypes.filter(item => item.taxable).map(item => item.id)
     return rows.filter(row => row.archived !== true).map(row => ({
       id: row.id,
       dueOn: typeof row.due === 'string' ? row.due.slice(0, 10) : '',
       // What the buyer still owes, GST included, as on the receivables page.
       balancePaise: owedPaise(row, tax, taxable),
-      needsCertification: row.needsCertification === true,
-      certified: certified.has(`${row.projectId}_${row.rowKey}`),
+      needsCertification: needsCertification(row, rowNeedsCertification),
+      certified: certified(row),
       ownerEmail: typeof row.execEmail === 'string' ? row.execEmail : '',
     }))
   })

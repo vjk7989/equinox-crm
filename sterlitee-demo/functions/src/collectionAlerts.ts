@@ -1,7 +1,7 @@
 import { paymentName } from './crm/listsLib'
 import './options'
-import { bookingPaths, runReads } from './lapsed'
-import { owedPaise } from './crm/taxSnapshot'
+import { bookingPaths, certOf, damagedPayment, dueDay, errorCode, needsCertification, runReads } from './lapsed'
+import { isClosed, owedPaise } from './crm/taxSnapshot'
 import { loadCollectionSettings } from './receipts'
 import { createHash } from 'node:crypto'
 import { getFirestore, type Firestore } from 'firebase-admin/firestore'
@@ -84,11 +84,16 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
   await reads.prime(bookingPaths(open.docs.map(item => item.data()))).catch(() => {})
   for (const item of open.docs) try {
     const row = item.data() ?? {}
+    if (row.archived === true || isClosed(row)) continue
+    if (damagedPayment(row)) {
+      console.error('damaged payment skipped', item.id)
+      continue
+    }
     const balancePaise = owedPaise({ ...row, id: item.id }, finance, taxableCharges)
-    const due = typeof row.due === 'string' ? row.due : ''
-    if (row.archived === true || balancePaise <= 0 || !due || due >= today || await reads.lapsed(row)) continue
+    const due = dueDay(row.due)
+    if (balancePaise <= 0 || !due || due >= today || await reads.lapsed(row)) continue
     // A milestone row that needs certification is not demandable, so not overdue, until it is certified.
-    if (row.needsCertification === true && !(await reads.get(`milestone_certs/${row.projectId}_${row.rowKey}`)).exists) continue
+    if (needsCertification(row, settings.bookings.rowNeedsCertification) && !(certOf(row) && (await reads.get(certOf(row))).exists)) continue
     const owner = typeof row.execEmail === 'string' ? row.execEmail.trim().toLowerCase() : ''
     const emails = [...new Set([...(owner && !inactive.has(owner) ? [owner] : []), ...extra])]
     if (!emails.length) continue
@@ -104,7 +109,7 @@ export async function runCollectionAlerts(db: Firestore, nowDate: Date = new Dat
     })
   } catch (error) {
     // One bad payment must not cost everyone else their alerts.
-    console.error('overdue alert failed', item.id, error)
+    console.error('overdue alert failed', item.id, errorCode(error))
   }
   return created
 }

@@ -91,7 +91,7 @@ export function EraseDetail({ id, canRun = false, onChange, onList, ticked, onTi
       {!found.kept.length && <p className="muted">Nothing that was found is kept.</p>}
       {kept}
       {found.leftOut.length > 0 && <p>Left alone, sharing the number or email: {found.leftOut.map(name => mask(name)).join(', ')}</p>}
-      <p className="muted">Not covered: files, call recordings, Google Calendar, Telegram, mail already sent and providers’ own copies. Booking and finance records are kept on purpose. Staff alerts sent before 23 December 2026 may still name the person.</p>
+      <p className="muted">Not covered: files, call recordings, Google Calendar, Telegram, mail already sent and providers’ own copies. Booking and finance records are kept on purpose. Staff alerts sent before 25 December 2026 may still name the person.</p>
     </> : found.status === 'incomplete' ? <><h4>Still to check by hand</h4>{kept}
       {canRun && found.recheck && <><p className="muted">A repeating task listed above named this person and still makes tasks. Take the name out of it or pause it, then check again.</p>
         {found.wording?.map(task => <div key={task.path}><p><b>{task.title}</b> <small className="muted">{task.notes} ({task.path})</small></p>

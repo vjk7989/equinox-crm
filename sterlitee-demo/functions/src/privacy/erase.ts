@@ -11,7 +11,7 @@ import { goneEmails } from '../tasks/access'
 import { submitServerApproval } from '../crmApprovals'
 import { DROP, eraseApplicants, erasePatch, erasePhone, phoneKeyOf, valuesAt } from './privacyLib'
 import { canSee, sanitizeLegalSettings, type Guarded } from '../legal/legalLib'
-import { capped, clearErasedTasks, clearLeadTasks, clearWritten, madeBy, checkRunning, missingName, moreOf, stillRunning, type Confirmed, type More } from './kept'
+import { capped, clearErasedTasks, clearLeadTasks, clearWritten, madeBy, checkRunning, distinct, missingName, moreOf, stillRunning, type Confirmed, type More } from './kept'
 import { bad, blockers, holds, LEGAL_HOLD, legalHits, said, dataOf, identityOf, idOf, masked, mayUse, planFor, privacyUser, staff, text, whoOf, type Entry, type Plan, type Seeds } from './store'
 
 const anyStaff = async (request: CallableRequest<unknown>) => {
@@ -63,7 +63,13 @@ type Stored = {
 
 // Everything that names the person leaves the request once it is settled; record ids can hold a phone number too.
 const settled = () => ({ phone: '', email: '', include: [], leftOut: [], seeds: FieldValue.delete(), plan: FieldValue.delete(), digest: '' })
-const again = async (db: Firestore, found: Stored, seeds = found.seeds) => (await planFor(db, { phone: found.phone, email: found.email, name: '' }, found.include, seeds)).plan
+const again = async (db: Firestore, found: Stored, seeds = found.seeds) => {
+  const { plan } = await planFor(db, { phone: found.phone, email: found.email, name: '' }, found.include, seeds)
+  // A name, number or email already erased from the records may still be written in a legal paper.
+  return { ...plan, names: [...new Set([...found.plan?.names ?? [], ...plan.names])], contacts: distinct([...found.plan?.contacts ?? [], ...plan.contacts]) }
+}
+// What the legal records are matched against: both what was there when it was asked and what is there now.
+const bothTimes = (asked: Plan, now: Plan) => ({ ...now, customerIds: [...asked.customerIds, ...now.customerIds], dealIds: [...asked.dealIds, ...now.dealIds] })
 const approvalFor = (db: Firestore, id: string, requestedBy: string, looked: string, { entries, mergedBefore }: Plan) =>
   submitServerApproval(db, { type: ERASE_APPROVAL, subjectId: id, amount: 0, requestedBy, summary: `Erase personal details (${looked}). Cannot be undone.${mergedBefore.length ? ` Also erases the history of ${mergedBefore.length} lead(s) merged in earlier.` : ''} ${summaryOf(entries)}` })
 
@@ -151,7 +157,9 @@ export const privacyRequestGet = onCall({ memory: '1GiB', timeoutSeconds: 300 },
   }))
   // Which legal records hold it is told only to someone who may see them; anyone else learns that an admin must check.
   const legalSettings = sanitizeLegalSettings((await db.doc('legal_settings/main').get()).data())
-  const hits = found.plan ? await legalHits(db, found.plan, found) : []
+  // While it waits, as the records are now, like the refusal; planning reads everything, so not for any other.
+  const waiting = ['check', 'pending', 'approved', 'stopped'].includes(found.status)
+  const hits = found.plan ? await legalHits(db, waiting ? bothTimes(found.plan, await again(db, found)) : found.plan, found) : []
   const checked = found.checked ?? []
   const listed = new Map(hits.map(hit => [hit.path, { row: hit.row, open: hit.open }]))
   for (const path of checked) if (!listed.has(path)) listed.set(path, { row: (await db.doc(path).get()).data() ?? {}, open: false })
@@ -325,12 +333,15 @@ export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, a
     refuse(await blockers(db, left, found, found.checked))
     if (left.entries.length) return askAgain(db, id, found, left, found.seeds!)
   } else {
-    const reasons = await blockers(db, found.plan, found, found.checked)
+    if (found.status === 'approved') before = await again(db, found)
+    // Names and contacts as read now too: a request stored without them must not slip a legal paper through.
+    const { names, contacts } = before ?? found.plan
+    const reasons = await blockers(db, { ...found.plan, names, contacts }, found, found.checked)
     // Partly run already: it stops and says why.
     if (reasons.length && found.status === 'running') return stop(db, id, actor.email, found, `Cannot erase: ${said(reasons)}`)
     refuse(reasons)
     // Before the first write the records must still be what was approved; after it they no longer match by design.
-    if (found.status === 'approved' && digest(before = await again(db, found)) !== found.digest) {
+    if (before && digest(before) !== found.digest) {
       await ref.update({ status: 'stale', ...settled() })
       throw new HttpsError('failed-precondition', 'The records have changed since the approval. Ask again.')
     }
@@ -363,7 +374,9 @@ export const privacyEraseRun = onCall({ memory: '1GiB', timeoutSeconds: 300 }, a
   const status = Object.keys(unresolved).length ? 'incomplete' : 'done'
   const more: More[] = moreOf(listed.why, [listed, plan, before, left])
   // What a person still has to check by hand stays readable: paths and reasons, without the number or email.
-  const unnamed = (path: string) => [found.phone, found.email].filter(Boolean).reduce((out, value) => out.split(value).join('(removed)'), path)
+  // Every number and email of theirs, not only those asked about; the longest first, so none is cut by a shorter one.
+  const theirs = [found.phone, found.email, ...[...left.contacts, ...before?.contacts ?? []].flatMap(one => [one.phone, one.email])].filter(Boolean).sort((a, b) => b.length - a.length)
+  const unnamed = (path: string) => theirs.reduce((out, value) => out.split(value).join('(removed)'), path)
   const keptList: Record<string, string[]> = {}
   for (const [path, reason] of Object.entries(listed.why)) (keptList[reason] ??= []).push(unnamed(path))
   const records = entries.length + late.length
@@ -390,9 +403,7 @@ export const privacyLegalCheck = onCall({ memory: '1GiB', timeoutSeconds: 300 },
   if (!found?.plan || !['check', 'pending', 'approved', 'stopped'].includes(found.status)) throw new HttpsError('failed-precondition', 'This request is not waiting for a check')
   // The records may have moved while it waited.
   const plan = await again(db, found)
-  // Both what was there when it was asked and what is there now.
-  const subjects = { ...plan, customerIds: [...found.plan.customerIds, ...plan.customerIds], dealIds: [...found.plan.dealIds, ...plan.dealIds] }
-  const hits = await legalHits(db, subjects, found)
+  const hits = await legalHits(db, bothTimes(found.plan, plan), found)
   if (hits.some(hit => hit.open)) throw new HttpsError('failed-precondition', 'A case is still open. Close it first.')
   const checked = [...new Set([...found.checked ?? [], ...hits.map(hit => hit.path)])].sort()
   await db.doc(`privacy_log/legal-check-${id}`).set({ action: 'legal-check', by: actor.email, at: new Date().toISOString(), requestId: id, records: checked })

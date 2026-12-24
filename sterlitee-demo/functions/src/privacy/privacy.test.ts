@@ -94,6 +94,28 @@ describe('erase', () => {
     expect(doc('crm_customers/c1').applicants[0].name).toBe('Asha Rao')
     expect(doc('crm_leads/l1').name).toBe('Erased')
   })
+
+  it('waits for an admin when a restricted paper has only the full name, also just before writing', async () => {
+    const { id, approvalId } = await ask()
+    await decide(approvalId)
+    put('legal_docs/r9', { restricted: true, title: 'Notice from ASHA  RAO' })
+    await expect(call(erase.privacyEraseRun, 'adm@x.com', { id })).rejects.toThrow('an admin needs to check this request first')
+    expect(doc('crm_leads/l1').name).toBe('Asha Rao')
+    await call(erase.privacyLegalCheck, 'adm@x.com', { id })
+    await call(erase.privacyEraseRun, 'adm@x.com', { id })
+    expect(doc('crm_leads/l1').name).toBe('Erased')
+  })
+
+  it('waits for an admin when a restricted paper has another of their numbers, also just before writing', async () => {
+    put('crm_leads/l1', { ...doc('crm_leads/l1'), altPhone: '9123456780' })
+    const { id, approvalId } = await ask()
+    await decide(approvalId)
+    put('legal_docs/r8', { restricted: true, title: 'Ring 91234 56780' })
+    await expect(call(erase.privacyEraseRun, 'adm@x.com', { id })).rejects.toThrow('an admin needs to check this request first')
+    await call(erase.privacyLegalCheck, 'adm@x.com', { id })
+    await call(erase.privacyEraseRun, 'adm@x.com', { id })
+    expect(JSON.stringify(doc(`privacy_requests/${id}`))).not.toContain('9123456780')
+  })
 })
 
 describe('several people on one number', () => {

@@ -188,7 +188,7 @@ describe('a restricted record with no link, that only names the person', () => {
     expect(await run(id)).toMatchObject({ status: 'done' })
   })
   it('another number, email or name does not hold it', async () => {
-    put('legal_docs/a', bare({ title: 'Asha Rao 9876543211, b@y.com' }))
+    put('legal_docs/a', bare({ title: 'Asha Raoji 9876543211, b@y.com' }))
     put('legal_docs/b', bare({ title: '98765 4321' }))
     expect(await ask()).toMatchObject({ approvalId: expect.any(String) })
   })

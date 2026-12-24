@@ -105,7 +105,7 @@ describe('erasing personal details', () => {
   it('is blocked by a case linked to the person until it is closed', async () => {
     const links = [{ kind: 'deal', id: 'd1' }]
     const { id } = await call(registers.legalCaseSave, 'adm@x.com', { title: 'Plot dispute', links })
-    const blocked = () => blockers(db as never, { customerIds: [], dealIds: ['d1'], bookingIds: [] })
+    const blocked = () => blockers(db as never, { customerIds: [], dealIds: ['d1'], bookingIds: [], names: [], contacts: [] }, { phone: '', email: '' })
     expect(await blocked()).toEqual(['a legal record blocks it'])
     await call(registers.legalCaseSave, 'adm@x.com', { id, rev: 1, title: 'Plot dispute', links, status: 'closed' })
     expect(await blocked()).toEqual([])

@@ -203,7 +203,7 @@ describe('nothing is lost', () => {
 
 describe("the status 'closed'", () => {
   const settings = (data: object, version = 1) => call(legalSettingsSave, 'adm@x.com', { version, ...data })
-  const blocked = () => blockers(db as never, { customerIds: [], dealIds: ['d1'], bookingIds: [] })
+  const blocked = () => blockers(db as never, { customerIds: [], dealIds: ['d1'], bookingIds: [], names: [], contacts: [] }, { phone: '', email: '' })
 
   it.each([
     ['left out', [{ id: 'open', label: 'Open' }]], ['an empty list', []],

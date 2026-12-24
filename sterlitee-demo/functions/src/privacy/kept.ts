@@ -17,19 +17,35 @@ async function eachDoc(query: Query, visit: (id: string, row: Row, path: string)
   }
 }
 
-type Reached = { phone: string; email: string }
 // Whether their number or email is written anywhere in the record.
-const mentions = (row: Row, reached: Reached[]) => {
-  const words = JSON.stringify(row).toLowerCase()
-  const digits = words.replace(/(?<=\d)[\s\-().]+(?=\d)/g, '')
-  return reached.some(({ phone, email }) => (!!phone && digits.includes(phone)) || (!!email && words.includes(email)))
+export type Reached = { phone: string; email: string }
+// Only a full number or a plausible address: '0' or 'na' would be found in other people's records.
+export const distinct = (reached: Reached[]) => [...new Map(reached
+  .map(({ phone, email }) => ({ phone: phone.length === 10 ? phone : '', email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '' }))
+  .filter(one => one.phone || one.email).map(one => [`${one.phone}|${one.email}`, one])).values()]
+// What may stand between the digits of one number.
+const GAP = '[\\s()\\[\\]{}.\\p{Pd}\\u2212]*'
+// Each key and value by itself, so two fields never join into one number.
+const texts = (value: unknown): string[] => (value && typeof value === 'object' ? Object.entries(value).flatMap(([key, inner]) => [key, ...texts(inner)]) : [String(value)])
+// Built once from all the contacts, then asked of each record.
+export const mentions = (contacts: Reached[]) => {
+  const reached = distinct(contacts)
+  const forms = [
+    // A whole number, with up to 5 digits of country or trunk code in front; the key may begin inside a long code.
+    ...[...new Set(reached.map(one => one.phone).filter(Boolean))].map(phone => new RegExp(`(?<!\\d)(?:\\d${GAP}){0,5}${[...phone].join(GAP)}(?!\\d)`, 'u')),
+    // A whole address: maya@y.com is not a@y.com.
+    ...[...new Set(reached.map(one => one.email).filter(Boolean))].map(email => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_%+-]\\.?)${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'u')),
+  ]
+  return (row: unknown) => forms.length > 0 && texts(JSON.parse(JSON.stringify(row) ?? 'null')).some(text => forms.some(form => form.test(text.toLowerCase())))
 }
 
 // A full name as whole words: "Asha Rao" is not in "Natasha Raoji". One word alone is too common to go by.
-const wholeNames = (names: unknown[]) => {
-  const all = names.map(name => JSON.stringify(String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ')).slice(1, -1)).filter(name => name.includes(' '))
+// Accents and the two ways of writing one are set aside; Indian-script vowel signs stay.
+const plain = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export const wholeNames = (names: unknown[]) => {
+  const all = names.map(name => JSON.stringify(plain(String(name ?? '')).trim().replace(/\s+/g, ' ')).slice(1, -1)).filter(name => name.includes(' '))
   const found = all.length ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(${[...new Set(all)].map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{M}\\p{N}])`, 'u') : null
-  return (row: unknown) => !!found && found.test(JSON.stringify(row).toLowerCase().replace(/\\[ntr]/g, ' ').replace(/\s+/g, ' '))
+  return (row: unknown) => !!found && found.test(plain(JSON.stringify(row) ?? '').replace(/\\[ntr]/g, ' ').replace(/\s+/g, ' '))
 }
 
 const byHand = (what: string) => `${what} is kept, with what was written in it. Check it by hand.`
@@ -51,7 +67,7 @@ const MENTIONED: [string, string][] = [
 ]
 
 export type Theirs = {
-  who: Reached; leads: Found[]; applicants: Row[]; bookings: Found[]
+  who: Reached; names: string[]; leads: Found[]; applicants: Row[]; bookings: Found[]
   leadIds: Set<string>; customerIds: string[]; dealIds: string[]
   // Customers and deals that are this person's own, not just ones they appear on.
   ownCustomers: string[]; ownDeals: string[]
@@ -150,12 +166,13 @@ const STILL_MAKES = ' It goes on making tasks with this name until someone chang
 // running: what is listed and will go on writing the person down, so the erase cannot be called complete.
 export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ kept: [string, string][]; cleared: Entry[]; running: Record<string, string> }> {
   const { leadIds, why } = theirs
-  const reached = [
+  const reached = distinct([
     theirs.who,
     ...theirs.leads.flatMap(({ row }) => [{ email: emailOf(row.email), phone: phoneKeyOf(row.phone) }, { email: '', phone: phoneKeyOf(row.altPhone) }]),
     ...theirs.applicants.map(applicant => ({ email: emailOf(applicant.email), phone: phoneKeyOf(applicant.phone) })),
-  ]
-  const byName = wholeNames([...theirs.leads.map(({ row }) => row.name), ...theirs.applicants.map(applicant => applicant.name)])
+  ])
+  const written = mentions(reached)
+  const byName = wholeNames(theirs.names)
   const customers = new Set(theirs.customerIds)
   const deals = new Set(theirs.dealIds)
   const bookings = new Set(theirs.bookings.map(booking => booking.id))
@@ -172,7 +189,7 @@ export async function keptElsewhere(db: Firestore, theirs: Theirs): Promise<{ ke
     const ids = [row.leadId, row.lead_id, row.customerId, row.bookingId, row.dealId, row.subjectId].filter(Boolean)
     return ids.length ? !ids.some(id => mine.has(String(id))) : !!row.match
   }
-  const named = (row: Row, theirsElsewhere = another(row)) => mentions(row, reached) || (!theirsElsewhere && byName(row))
+  const named = (row: Row, theirsElsewhere = another(row)) => written(row) || (!theirsElsewhere && byName(row))
   const erasing = new Set(theirs.erasing.map(entry => `${entry.c}/${entry.id}`))
   const kept = new Map<string, string>()
   const list = (path: string, reason: string) => { if (!erasing.has(path) && !why[path]) kept.set(path, reason) }

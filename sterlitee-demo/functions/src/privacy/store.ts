@@ -7,7 +7,7 @@ import type { Actor } from '../hr/auth'
 import { EARLIER_UNKNOWN } from '../crm/mergeLib'
 import { MERGE_CHILDREN } from '../mergeLeads'
 import { goneEmails } from '../tasks/access'
-import { capped, keptElsewhere, missingName, type More, LEGAL, LEGAL_KEPT } from './kept'
+import { capped, distinct, keptElsewhere, mentions, missingName, type More, type Reached, LEGAL, LEGAL_KEPT, wholeNames } from './kept'
 import { identityOn, leadShare, millis, recordShare, survivorsOf, UNSURE } from './merged'
 import { emailOf, ERASABLE, fieldsHolding, matches, personalFields, personOn, phoneKeyOf, sanitizePrivacy, tellApart, valuesAt, type PrivacySettings, type Sighting, type Told, type Who } from './privacyLib'
 
@@ -17,7 +17,7 @@ export type Found = { id: string; row: Row }
 // drop: the whole record is transient.
 // part: a lead that keeps someone else's details beside what is erased.
 export type Entry = { c: string; id: string; f: string[]; who?: string[]; only?: true; drop?: true; part?: true }
-export type Subjects = { customerIds: string[]; dealIds: string[]; bookingIds: string[] }
+export type Subjects = { customerIds: string[]; dealIds: string[]; bookingIds: string[]; names: string[]; contacts: Reached[] }
 // why: the plain reason for each kept record, by the same name as in kept.
 export type Plan = Subjects & { entries: Entry[]; kept: string[]; why: Record<string, string>; leadIds: string[]; unresolved: string[]; erasedIds: string[]; more: More[]; running: Record<string, string>; mergedBefore: MergedBefore[] }
 // A lead merged in without a note of what it brought. name and on are '' when not known.
@@ -304,8 +304,16 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
   strangers.forEach(({ id }) => keep(`crm_leads/${id}`, MERGED_IN))
   const ofCustomer = new Set(customerIds)
   const ofDeal = new Set(dealIds)
+  // A record may give another of their numbers or emails than the one asked about.
+  const reached = distinct([
+    who,
+    ...leads.filter(lead => leadIds.has(lead.id)).flatMap(lead => [{ email: emailOf(own(lead, 'email')), phone: phoneKeyOf(own(lead, 'phone')) }, { email: '', phone: phoneKeyOf(own(lead, 'altPhone')) }]),
+    ...[...mine.values()].flat().map(applicant => ({ email: emailOf(applicant.email), phone: phoneKeyOf(applicant.phone) })),
+  ])
+  const written = mentions(reached)
+  const fullNames = [...leads.filter(lead => leadIds.has(lead.id)).map(lead => own(lead, 'name')), ...[...mine.values()].flat().map(applicant => applicant.name), ...deals.map(deal => personOn(ERASABLE.crm_deals, deal.row))].map(name => String(name ?? '')).filter(Boolean)
   for (const collection of LEGAL) {
-    for (const { id, row } of await scan(db, collection)) if (row.restricted !== true && (linkedTo(row, ofCustomer, ofDeal) || mentions(row, who))) keep(`${collection}/${id}`, LEGAL_KEPT)
+    for (const { id, row } of await scan(db, collection)) if (row.restricted !== true && (linkedTo(row, ofCustomer, ofDeal) || written(row))) keep(`${collection}/${id}`, LEGAL_KEPT)
   }
   if (who.phone) {
     // Protects the partner's commission claim, so it stays; the number is in its id.
@@ -330,7 +338,7 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
     const others = ((customers.find(customer => customer.id === id)!.row.applicants ?? []) as Row[]).filter(applicant => !found.includes(applicant)).map(applicant => missingName(applicant.name))
     return [id, found.map(applicant => missingName(applicant.name)).filter(name => name && name !== 'erased' && !others.includes(name))]
   }))
-  const elsewhere = await keptElsewhere(db, { missing, who, leads: leads.filter(lead => leadIds.has(lead.id)), applicants: [...mine.values()].flat(), bookings, leadIds, customerIds, dealIds, ownCustomers, ownDeals, erasing: entries, why })
+  const elsewhere = await keptElsewhere(db, { missing, who, names: fullNames, leads: leads.filter(lead => leadIds.has(lead.id)), applicants: [...mine.values()].flat(), bookings, leadIds, customerIds, dealIds, ownCustomers, ownDeals, erasing: entries, why })
   for (const [record, reason] of elsewhere.kept) keep(record, reason)
   entries.push(...elsewhere.cleared)
   // Nothing says which history such a merge brought, so it goes with the lead it is on now. A person has to accept that.
@@ -356,21 +364,14 @@ export async function planFor(db: Firestore, who: Who, chosen?: string[], seeds?
   entries.sort((a, b) => `${a.c}/${a.id}`.localeCompare(`${b.c}/${b.id}`))
   const listed = capped(why, [...merged.unsure, ...Object.keys(elsewhere.running)])
   const running = Object.fromEntries(Object.entries(elsewhere.running).filter(([path]) => listed.why[path]))
-  return { plan: { entries, kept: Object.keys(listed.why).sort(), why: listed.why, more: listed.more, running, unresolved: [...merged.unsure].sort(), erasedIds: [...ownCustomers, ...ownDeals].sort(), leadIds: [...leadIds].sort(), customerIds, dealIds, bookingIds, mergedBefore }, people, include }
+  return { plan: { names: [...new Set(fullNames)], contacts: reached, entries, kept: Object.keys(listed.why).sort(), why: listed.why, more: listed.more, running, unresolved: [...merged.unsure].sort(), erasedIds: [...ownCustomers, ...ownDeals].sort(), leadIds: [...leadIds].sort(), customerIds, dealIds, bookingIds, mergedBefore }, people, include }
 }
 
 // Legal registers are evidence: an erase never changes them.
 const linkedTo = (row: Row, customers: Set<string>, deals: Set<string>) => valuesAt(row, 'links').some(value => {
-  const link = value as { kind?: string; id?: string }
+  const link = (value ?? {}) as { kind?: string; id?: string }
   return (link.kind === 'customer' && customers.has(String(link.id))) || (link.kind === 'deal' && deals.has(String(link.id)))
 })
-
-// Whether their number or email is written anywhere in the record.
-type Reached = { phone: string; email: string }
-const mentions = (row: Row, { phone, email }: Reached) => {
-  const words = JSON.stringify(row).toLowerCase()
-  return (!!phone && words.replace(/(?<=\d)[\s\-().]+(?=\d)/g, '').includes(phone)) || (!!email && words.includes(email))
-}
 
 // Every legal hold reads the same, so a restricted record is never given away. said() is what a person is shown.
 export const LEGAL_HOLD = 'a legal record blocks it'
@@ -378,12 +379,20 @@ export const said = (reasons: string[]) => reasons.map(why => (why === LEGAL_HOL
 export type LegalHit = { path: string; row: Row; open: boolean }
 
 // Legal records that hold an erase: an open case linked to them, and whatever is restricted that is linked to them or names
-// their number or email (it cannot be listed as kept without saying it exists).
+// any of their numbers or emails, or their full name (it cannot be listed as kept without saying it exists).
 export async function legalHits(db: Firestore, subjects: Subjects, who: Reached): Promise<LegalHit[]> {
   const customers = new Set(subjects.customerIds)
   const deals = new Set(subjects.dealIds)
+  // A request stored before these were kept has neither.
+  const written = mentions([who, ...subjects.contacts ?? []])
+  const byName = wholeNames(subjects.names ?? [])
   const found = await Promise.all(LEGAL.map(async name => (await scan(db, name)).map(({ id, row }) => ({ path: `${name}/${id}`, row, open: name === 'legal_cases' && row.status !== 'closed' }))))
-  return found.flat().filter(({ row, open }) => ((open || row.restricted === true) && linkedTo(row, customers, deals)) || (row.restricted === true && mentions(row, who)))
+  return found.flat().flatMap(hit => {
+    const { row, open } = hit
+    if (((open || row.restricted === true) && linkedTo(row, customers, deals)) || (row.restricted === true && written(row))) return [hit]
+    // A name alone may be a namesake's, so an admin's check is enough, open case or not.
+    return row.restricted === true && byName(row) ? [{ ...hit, open: false }] : []
+  })
 }
 
 // An open case holds until it is closed; anything else holds until an admin has checked it.
